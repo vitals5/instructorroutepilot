@@ -386,7 +386,7 @@ export const AuthView: React.FC = () => {
               InstructorRoutePilot
             </h1>
             <p className="text-xs text-slate-500">
-              KI-Fahrtenplanung · Fahrzeug- &amp; Getriebelogik · Portal
+              KI-Fahrtenplanung für Fahrschulen
             </p>
           </div>
         </div>

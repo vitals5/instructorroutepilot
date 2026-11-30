@@ -1,0 +1,365 @@
+# InstructorRoutePilot
+
+**KI-Fahrtenplanung für Fahrschulen**
+
+`InstructorRoutePilot` ist eine spezialisierte Dispositions-, Routenplanungs- und Portal-Lösung für Fahrschulen — bestehend aus einem **statischen Web-/PWA-Frontend** (GitHub Pages), einem optionalen **Desktop-Client** (Electron) sowie einem **DSGVO-orientierten EU-Backend** (Node.js / Fastify / PostgreSQL).
+
+Fahrlehrer organisieren damit ihren variablen Fuhrpark (PKW Schalter & Automatik, Motorräder, Anhänger/Gespanne, Begleitfahrzeuge), planen Fahrten und Sonderfahrten mit saisonaler Dunkelheitslogik und optimieren Routenketten automatisch über einen pseudonymisierten KI-Proxy. Fahrschüler sehen ihre Termine und ihren Ausbildungsstand in einem eigenen Portal und pflegen ihre Zeitfenster direkt selbst.
+
+---
+
+## Inhaltsverzeichnis
+
+1. [Systemarchitektur](#systemarchitektur)
+2. [Funktionsumfang nach Rollen](#funktionsumfang-nach-rollen)
+   - [Fahrlehrer-Arbeitsbereich](#fahrlehrer-arbeitsbereich)
+   - [Fahrschüler-Portal](#fahrschüler-portal)
+   - [Admin-Zentrale](#admin-zentrale)
+3. [Sicherheit & Datenschutz (DSGVO)](#sicherheit--datenschutz-dsgvo)
+4. [Technologie-Stack & Projektstruktur](#technologie-stack--projektstruktur)
+5. [Lokale Entwicklung](#lokale-entwicklung)
+6. [Konfiguration & Umgebungsvariablen](#konfiguration--umgebungsvariablen)
+7. [Deployment & Betrieb](#deployment--betrieb)
+   - [Web-Frontend (GitHub Pages & PWA)](#web-frontend-github-pages--pwa)
+   - [EU-Backend (Docker Compose, Hetzner VPS & Cloudflare Tunnel)](#eu-backend-docker-compose-hetzner-vps--cloudflare-tunnel)
+   - [Desktop-App (Electron)](#desktop-app-electron)
+   - [Wartung, Backups & Notfall-Skripte (Break-Glass)](#wartung-backups--notfall-skripte-break-glass)
+8. [API-Überblick](#api-überblick)
+9. [Tests & Qualitätssicherung](#tests--qualitätssicherung)
+10. [Pflege des integrierten Handbuchs](#pflege-des-integrierten-handbuchs)
+
+---
+
+## Systemarchitektur
+
+```mermaid
+flowchart LR
+  subgraph Client["Client (Browser / PWA / Electron)"]
+    UI["React 19 + Tailwind CSS + Leaflet<br/>Statisches Bundle inkl. Offline-Handbuch"]
+  end
+
+  subgraph Edge["Edge / Transport"]
+    GH["GitHub Pages<br/>(Custom Domain)"]
+    CF["Cloudflare DNS &amp; Tunnel<br/>(HTTPS, CF-Connecting-IP)"]
+  end
+
+  subgraph Backend["EU-Server (Docker Compose)"]
+    API["Fastify API (:3000)<br/>Argon2id · JWT/Refresh · EU-Proxy · SMTP"]
+    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–006)")]
+    BKP[("Backups (/backups)<br/>pg_dump · SHA-256")]
+  end
+
+  subgraph External["Externe Dienste (pseudonymisiert / konfiguriert)"]
+    OR["OpenRouter KI-API<br/>(nur S#, F#, X#, H1 – keine Klarnamen)"]
+    OSRM["OSRM &amp; Nominatim<br/>(Koordinaten / Geokodierung)"]
+    SMTP["SMTP-Mailserver<br/>(STARTTLS / SSL/TLS)"]
+  end
+
+  UI -- "lädt statisch" --- GH
+  UI -- "HTTPS JSON API" --> CF
+  CF --> API
+  API <--> DB
+  API <--> BKP
+  API -- "pseudonymisierte Prompts" --> OR
+  UI -. "Kartenrouting / Adressauflösung" .-> OSRM
+  API -- "Double-Opt-In / Hinweise" --> SMTP
+```
+
+**Kernprinzipien:**
+- **Keine Klartext-Geheimnisse im Browser:** OpenRouter API-Keys, SMTP-Passwörter, `JWT_SECRET` und Session-Hashes verbleiben vollständig auf dem EU-Backend (`AES-256-GCM` in PostgreSQL verschlüsselt).
+- **Pseudonymisierung vor KI-Nutzung:** Bevor Planungsdaten an OpenRouter gesendet werden, ersetzt das Backend alle Schülernamen (`S#`), Filialen (`F#`), Sonderorte (`X#`) und den optionalen Fahrlehrer-Wohnort (`H1`) serverseitig durch anonyme Codes.
+- **Statisches Frontend ohne Vendor-Lock-in:** Die gesamte Weboberfläche inklusive PWA-Service-Worker (`sw.js`) und integriertem Benutzerhandbuch läuft auf GitHub Pages oder im Electron-Client.
+
+---
+
+## Funktionsumfang nach Rollen
+
+### Fahrlehrer-Arbeitsbereich
+
+- **Terminkalender & Tages-Routenketten (`Tag & Kette`, `Woche`, `Monat`, `Karte`)**
+  - Verwaltung aller Terminstatus (`draft`, `confirmed`, `locked`, `completed`, `cancelled`, `no_show`).
+  - **Fixtermine (`locked`)**, Doppelstunden und Verbundstunden bleiben bei KI-Optimierungen fest verankert.
+  - Abhol-/Zielorttypen: `home`, `branch`, `meeting_point`, `custom` und direkte Schüler-Übergabe (`handoff`).
+  - Automatische Pufferprüfung bei Fahrzeugwechseln am selben Tag sowie automatische Feiertags-/Urlaubssperren (je Bundesland konfigurierbar).
+- **KI-Routen- & Fahrtenplaner**
+  - Optimierte Tages-/Wochenvorschläge über OpenRouter (mit heuristischem Fallback) für konfigurierbare Zeiträume und Schülerauswahl.
+  - Wählbare Sonderfahrten-Kategorien (**Allgemein**, **Überland**, **Autobahn**, **Nacht-/Dunkelheitsfahrt**, **Klassen-Sonderfahrt**) inkl. Block-Präferenz.
+  - **Saisonale Dunkelheitsberechnung** anhand von Datum und geografischen Koordinaten für realistische Beleuchtungs-/Nachtfahrten.
+  - Nachvollziehbare Vorschlags- und Debug-Ansicht inklusive selektiver Übernahme in den Kalender.
+- **Variabler Fahrzeugpool, Gespanne & B197-Logik**
+  - Beliebig erweiterbarer Fuhrpark mit Typen: `car_manual` (PKW Schalter), `car_automatic` (PKW Automatik), `motorcycle` (Motorrad/Zweirad), `trailer` (Anhänger) und `support_vehicle` (Begleit-/Transportfahrzeug).
+  - Kompatible Führerscheinklassen pro Fahrzeug (`B`, `B197`, `B78`, `BE`, `A`, `A2`, `A1`, `AM`).
+  - **Gespann- & Zwei-Fahrzeug-Kombinationen:** Haupt- und optionales Zweitfahrzeug (z. B. Zugfahrzeug + Anhänger für `BE` mit Depot oder Zweirad + Begleitfahrzeug für `A`).
+  - **Konfigurierbare B197-Wechselschwelle:** Automatische Umstellung von Automatik auf Schaltfahrzeug ab dem konfigurierten Termin (Standard: 5. allgemeine Fahrstunde).
+  - **Privat genutzte Fahrschulautos (`H1`):** Optionaler Fahrlehrer-Wohnort mit automatischem GPS-Abruf; bei Privatfahrzeugen startet der Tag am Wohnort (`H1`) statt an der Filiale.
+  - Individuelle Fahrzeugfarben für die Kartendarstellung und konfigurierbare Wechselpuffer.
+- **Fahrschülerverwaltung**
+  - Getrennte Zähler für **allgemeine Übungsstunden** und **Pflicht-Sonderfahrten** mit **Ist/Soll-Fortschritt** je Führerscheinklasse.
+  - Automatische Zähler-Inkrementierung bei `completed`-Fahrten **plus manuelle Korrekturmöglichkeit** (z. B. für Altdaten oder Fahrschulwechsel).
+  - Wöchentliche oder datumsbezogene Zeitfenster sowie Ausschlusszeiten (inkl. optional abweichendem Abholort mit eigenen Koordinaten).
+  - **Sichere Einmal-Einladungslinks:** Erstellen zeitlich begrenzter Registrierungslinks für das Schüler-Portal ohne Passwortversand durch den Fahrlehrer.
+- **Filialen & Interaktive Routenkarte (Leaflet + OSRM)**
+  - Filialverwaltung mit automatischem Hintergrund-Geocoding beim Speichern (ohne manuelle Koordinatenfelder im Filial-Formular).
+  - **Dynamische Fahrzeugfarben & dynamische Kartenlegende:** Auf der Karte werden ausschließlich die am gewählten Tag tatsächlich eingesetzten Fahrzeuge und Routenabschnitte farbig dargestellt.
+  - **Tagessimulation** zum schrittweisen Nachverfolgen der Tagesroute inklusive Filial- und Wohnort-Markern (`H`).
+- **Exporte & Integriertes Benutzerhandbuch**
+  - Exporte als **CSV**, **iCal (`.ics`)**, **JSON** und **Druckansicht**.
+  - **Statisch gebündeltes Handbuch (`src/help/`)**: Schnellhilfe-Drawer per **`Strg+K`** / **`Cmd+K`** (Schließen per **`Esc`**), kontextsensitive Einstiege (*„Hilfe zu diesem Bereich“*), Treffer-Hervorhebung mit deutscher Umlaut-/Tippfehler-Toleranz (`B 197` ↔ `B197`, `ä/ae`, `ö/oe`, `ü/ue`, `ß/ss`), **„Bereich öffnen“**-Direktsprünge sowie Vollansicht mit Inhaltsverzeichnis und PDF-Druck (`window.print()`).
+
+### Fahrschüler-Portal
+
+- Übersicht über alle kommenden und vergangenen Fahrstunden inklusive geplantem Fahrzeug (`Schalter`/`Automatik`/Kombination) und Kategorie.
+- Fortschrittsanzeige für allgemeine Stunden, Sonderfahrten (Ist/Soll) und aktuellen B197-Status.
+- Selbstständige Pflege der eigenen wöchentlichen Zeitfenster und Ausschlusszeiten.
+- Rechtzeitige Terminabsage (mit Rückmeldung im Fahrlehrer-Kalender), Profilansicht, Passwortwechsel und integrierte Hilfe.
+
+### Admin-Zentrale
+
+- **OpenRouter API & Modell:** Hinterlegen und Testen des zentralen API-Keys (verschlüsselt in PostgreSQL) sowie Modellauswahl.
+- **E-Mail / SMTP & Registrierungsschutz:**
+  - Pflege der SMTP-Verbindung (`Host`, `Port`, `STARTTLS` / `SSL/TLS` / `None`, `Benutzername`, verschlüsseltes `Passwort`, `Absendername`, `Absender-E-Mail`) mit `.env`-Fallback.
+  - Sofortiger Funktionstest über **„Test-E-Mail senden“** inklusive verständlicher SMTP-Fehlerdiagnose.
+  - Konfiguration der Token-Gültigkeit, Blockierung von **Wegwerf-E-Mail-Domains**, optionaler **Domain-Whitelist** und optionaler **manueller Admin-Freigabe (`admin_approved`)** für geschlossene Testphasen.
+  - Ein-Klick-Bereinigung abgelaufener unbestätigter Fahrlehrer-Konten (`> 48 Stunden`).
+- **Benutzerverwaltung:** Anlegen von Fahrlehrern und Admins, Suchen/Filtern, Aktivieren/Deaktivieren, Passwort-Reset, manuelle E-Mail-Bestätigung/Freigabe und Löschen.
+- **Backup & Restore:**
+  - Erstellen konsistenter PostgreSQL Custom-Dumps (`.dump`) mit **SHA-256-Prüfsumme**, Off-Site-Browser-Download und automatischem Zeitplan (Intervall + Retention Policy).
+  - **Isolierter Test-Restore (Verify)** zur risikofreien Prüfung von Sicherungen in einer temporären Datenbank.
+  - Wiederherstellung von Server-Snapshots oder hochgeladenen `.dump`/`.sql`/`.sql.gz`-Dateien (bis 50 MB) mit automatischem **Pre-Restore-Schutzbackup** und **Wartungs-/Schreibschutzmodus**.
+  - Überwachung des freien VPS-Speicherplatzes (`ok` / `warning` / `critical`) und integrierte Copy-Paste-CLI-Befehle (**Break-Glass**).
+- **System-Metriken & Admin-Passwort:** Nutzungsstatistiken (Konten, Fahrten, KI-Läufe & Tokenverbrauch) und Passwortänderung.
+
+---
+
+## Sicherheit & Datenschutz (DSGVO)
+
+| Schutzbereich | Implementierte Maßnahme |
+| :--- | :--- |
+| **Passwort-Hashing** | **Argon2id** (`19 MiB`, `t=2`, `p=1`) mit nahtlosem Upgrade älterer `scrypt`-Hashes beim Login. |
+| **Passwort-Richtlinie** | 10–128 Zeichen; blockiert triviale Passwörter, Zeichenfolgen sowie Bestandteile aus E-Mail/Name (`server/src/services/passwordPolicy.ts`). |
+| **Verschlüsselte Secrets** | OpenRouter-Key und SMTP-Passwort werden mit **AES-256-GCM** verschlüsselt in PostgreSQL abgelegt (`SETTINGS_MASTER_KEY` bzw. `JWT_SECRET`). |
+| **Brute-Force- & Bot-Schutz** | Zweidimensionales Rate-Limiting pro `CF-Connecting-IP` (nur über vertrauenswürdigen Tunnel-Proxy) und normalisierter E-Mail-Adresse; exponentieller Account-Lockout ab 5 Fehlversuchen (`15 Min. → 30 Min. → …`, `HTTP 423`). |
+| **Adaptives CAPTCHA** | Optionales **Cloudflare Turnstile** ab `>= 3` Fehlversuchen (`CAPTCHA_REQUIRED`). |
+| **Sitzungsverwaltung** | Kurzlebige Access-JWTs (Standard `15 Min.`) + **14-Tage rotierende Refresh-Tokens** mit Token-Family-Widerruf bei Replay (`REFRESH_TOKEN_REUSED`). |
+| **Double-Opt-In (Fahrlehrer)** | Pflicht-Verifizierung vor Login (`HTTP 403 EMAIL_NOT_VERIFIED`); Einmal-Link (`/#/verify-email?token=...`) & 6-stelliger Code nur als **SHA-256-Hash** gespeichert; max. 5 Code-Fehlversuche; max. 3 Registrierungen/Std. (5/Tag) pro IP; 60s Resend-Cooldown; automatische Löschung unbestätigter Konten nach **48 Stunden**. |
+| **Anti-Enumeration** | Konstantzeit-Argon2id-Prüfung auch bei unbekannten E-Mails beim Login; einheitliches `HTTP 202` bei Doppel-Registrierungen (inkl. Sicherheits-Infomail an aktive Kontoinhaber) und Resend-Anfragen. |
+| **Schüler-Einladungen** | Fahrschüler registrieren sich nicht offen, sondern ausschließlich über signierte Einmal-Tokens (`POST /api/auth/invite/accept`). |
+| **HTTP- & Log-Hygiene** | `@fastify/helmet` (`CSP`, `X-Frame-Options: DENY`, `HSTS`, `no-referrer`), strikte CORS-Whitelist; Audit-Logs (`security_audit_logs`) speichern E-Mails ausschließlich als HMAC-Hash und anonymisieren IP-Adressen (`x.y.z.0`). |
+
+---
+
+## Technologie-Stack & Projektstruktur
+
+- **Frontend:** React 19, TypeScript, Vite 7, Tailwind CSS 4, Leaflet, Lucide Icons, PWA Service Worker
+- **Desktop:** Electron 45 & Electron Builder (NSIS, DMG, AppImage/DEB)
+- **Backend:** Node.js 22+, Fastify 5, Zod, `pg`, `@node-rs/argon2`, `nodemailer`
+- **Datenbank:** PostgreSQL 17 (SQL-Migrationen unter `server/migrations/`)
+- **Tests:** Vitest (Frontend & Backend inkl. API-Integrations- & Sicherheits-Tests)
+
+```text
+instructorroutepilot/
+├── .github/workflows/
+│   └── deploy-pages.yml          # CI/CD: Typecheck, Tests & Build -> GitHub Pages
+├── deploy/
+│   ├── docker-compose.yml        # PostgreSQL 17 + API-Container (Hetzner VPS)
+│   ├── deploy.sh                 # Zero-downtime Pull, Build & Healthcheck auf dem VPS
+│   └── scripts/                  # Server-CLI: backup-db.sh, restore-db.sh, recover-corrupt-db.sh, break-glass-admin.sh
+├── electron/
+│   ├── main.ts                   # Electron Hauptprozess
+│   └── preload.ts                # Sichere IPC-Bridge
+├── public/
+│   ├── manifest.webmanifest      # PWA-Manifest
+│   ├── favicon.svg               # Lenkrad-Icon
+│   └── icons/                    # PWA- und Apple-Touch-Icons
+├── server/
+│   ├── Dockerfile                # Multi-stage Alpine-Build inkl. postgresql17-client
+│   ├── migrations/
+│   │   ├── 001_initial_schema.sql
+│   │   ├── 002_availability_override_coords.sql
+│   │   ├── 003_fleet_special_rides_darkness.sql
+│   │   ├── 004_vehicle_private_use.sql
+│   │   ├── 005_auth_security.sql
+│   │   └── 006_instructor_email_verification.sql
+│   └── src/
+│       ├── cli/breakGlassAdmin.ts
+│       ├── middleware/auth.ts
+│       ├── routes/               # auth.ts, admin.ts, adminBackups.ts, instructor.ts, student.ts
+│       ├── services/             # anonymizer, audit, backups, crypto, darkness, emailPolicy, mailer, openrouter, ...
+│       └── __tests__/            # Server Unit- & Integrationstests
+└── src/
+    ├── components/               # admin/, auth/, common/, help/, instructor/, layout/, map/, student/
+    ├── domain/                   # dateUtils, exporters, holidays, trainingRules, version
+    ├── help/                     # manualTypes.ts, manualEntries.ts, helpSearch.ts
+    ├── hooks/                    # usePwaInstall.ts
+    ├── services/                 # apiClient.ts, pwa.ts, routing.ts
+    ├── store/                    # AuthContext.tsx, HelpContext.tsx, InstructorContext.tsx, ToastContext.tsx
+    └── __tests__/                # Frontend Unit-Tests
+```
+
+---
+
+## Lokale Entwicklung
+
+### Voraussetzungen
+
+- **Node.js 22+** und **npm 10+**
+- **PostgreSQL 17** (lokal installiert oder per Docker Container)
+
+### Einrichtung & Start
+
+1. **Abhängigkeiten installieren (Frontend & Backend):**
+   ```bash
+   npm install
+   npm --prefix server install
+   ```
+
+2. **Umgebungsvariablen für das Backend anlegen:**
+   Kopiere `.env.example` (oder erstelle eine `.env` für den Server) und passe mindestens `POSTGRES_*` und `JWT_SECRET` (mind. 32 zufällige Zeichen) an.
+
+3. **Backend und Frontend starten:**
+   ```bash
+   # Terminal 1: API-Server mit automatischem Reload & DB-Migrationen
+   npm --prefix server run dev
+
+   # Terminal 2: Vite-Entwicklungsserver (http://localhost:5173)
+   npm run dev
+   ```
+   Optional kann auch die Desktop-App im Entwicklungsmodus gestartet werden:
+   ```bash
+   npm run electron:dev
+   ```
+
+### Wichtige `npm`-Skripte
+
+| Befehl | Beschreibung |
+| :--- | :--- |
+| `npm run dev` | Startet den Frontend-Dev-Server (`vite`). |
+| `npm run build` | Baut das Web-Bundle (`dist/`) und den Electron-Main-Prozess (`dist-electron/`). |
+| `npm run build:web` | Baut ausschließlich das statische Web-/PWA-Bundle (`dist/`). |
+| `npm run typecheck` | Führt TypeScript-Prüfungen für Frontend und Electron aus. |
+| `npm test` | Führt alle Frontend-Tests mit Vitest aus. |
+| `npm --prefix server run dev` | Startet das Backend mit `tsx watch`. |
+| `npm --prefix server run typecheck` | Prüft TypeScript-Typen des Backends. |
+| `npm --prefix server test` | Führt alle Backend-Tests mit Vitest aus. |
+| `npm run test:all` | Führt nacheinander alle Frontend- und Backend-Tests aus. |
+| `npm run electron:dist` | Erstellt plattformspezifische Electron-Installer in `release/`. |
+
+---
+
+## Konfiguration & Umgebungsvariablen
+
+### Frontend (Build-Zeit / Vite)
+
+| Variable | Standard | Beschreibung |
+| :--- | :--- | :--- |
+| `VITE_API_BASE_URL` | `https://instructorroutepilot-api.vs-net.uk` | Basis-URL der Backend-API (ohne abschließenden `/`). |
+| `VITE_BASE_PATH` | `./` | Basis-Pfad für Assets/PWA (z. B. `./` für GitHub Pages & Electron). |
+
+### Backend (`server/` / `.env`)
+
+| Variable | Standard | Beschreibung |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | *(aus `POSTGRES_*`)* | Optionaler vollständiger PostgreSQL-Connection-String. |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | `db` / `5432` | PostgreSQL-Host und Port (falls `DATABASE_URL` nicht gesetzt). |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `instructorroutepilot` / `postgres` / — | PostgreSQL-Datenbank, Benutzer und Passwort. |
+| `JWT_SECRET` | *(erforderlich in Prod.)* | Zufälliges Secret (mind. 32 Zeichen) zum Signieren von JWTs und als Fallback-Schlüssel. |
+| `SETTINGS_MASTER_KEY` | *(optional, >= 16 Zeichen)* | Dedizierter Master-Key für `AES-256-GCM`-Verschlüsselung von OpenRouter-Key & SMTP-Passwort (bestehende Keys bleiben über Fallback lesbar). |
+| `ACCESS_TOKEN_TTL_SECONDS` | `900` | Lebensdauer eines Access-JWT in Sekunden (`60`–`86400`, Standard 15 Minuten). |
+| `PORT` / `HOST` | `3000` / `0.0.0.0` | HTTP-Bind-Port und -Interface der Fastify-API. |
+| `CORS_ORIGINS` | `https://instructorroutepilot.vs-net.uk`, `https://vitals5.github.io`, `localhost` | Kommagetrennte Liste zusätzlicher erlaubter Frontend-Origins. |
+| `ALLOW_NULL_ORIGIN` | `false` | Optional `true`, falls `Origin: null` explizit erlaubt werden soll (`file://` ist standardmäßig erlaubt). |
+| `FRONTEND_URL` | `https://instructorroutepilot.vs-net.uk` | Basis-URL für Bestätigungslinks (`/#/verify-email?token=...`) in E-Mails. |
+| `ADMIN_EMAIL` | `instructorroutepilot@vs-net.de` | E-Mail für den initialen Admin-Account beim ersten Start. |
+| `ADMIN_INITIAL_PASSWORD` | *(zufällig generiert)* | Optionales Initialpasswort für den ersten Admin-Benutzer. |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | — / `~deepseek/deepseek-flash-latest` | Optionale Initialwerte für OpenRouter (überschreibbar in der Admin-Zentrale). |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | — / `587` (`465` bei TLS) / `starttls` | Optionaler `.env`-Fallback für SMTP (`starttls`, `tls`, `none`), solange in der DB kein Host gespeichert ist. |
+| `SMTP_USER` / `SMTP_PASSWORD` | — | Optionale SMTP-Zugangsdaten als `.env`-Fallback. |
+| `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | `InstructorRoutePilot` / `noreply@vs-net.uk` | Absendername und -E-Mail für den `.env`-Fallback. |
+| `EMAIL_VERIFICATION_TTL_MINUTES` | `60` | Gültigkeit neuer Verifizierungs-Tokens/-Codes (`5`–`10080` Minuten) als Fallback. |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Optionales Cloudflare Turnstile für adaptive Login-Challenges nach Fehlversuchen. |
+| `BACKUP_DIR` | `/backups` | Zielverzeichnis für Server-Backups (im Container `chmod 700`). |
+
+---
+
+## Deployment & Betrieb
+
+### Web-Frontend (GitHub Pages & PWA)
+
+Jeder Push auf `main` triggert [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml):
+1. Installiert Frontend- & Backend-Abhängigkeiten (`npm ci`).
+2. Führt Typprüfungen und sämtliche Vitest-Suites für Frontend und Server aus.
+3. Baut das statische Bundle (`VITE_API_BASE_URL=https://instructorroutepilot-api.vs-net.uk npm run build:web`), erstellt `404.html` + `.nojekyll` und veröffentlicht auf GitHub Pages.
+
+### EU-Backend (Docker Compose, Hetzner VPS & Cloudflare Tunnel)
+
+Auf dem Produktivserver unter `/opt/instructorroutepilot` automatisiert [`deploy/deploy.sh`](deploy/deploy.sh) den kompletten Rollout:
+
+```bash
+# Auf dem VPS als Deploy-User ausführen:
+/opt/instructorroutepilot/deploy.sh
+```
+
+Das Skript aktualisiert das Repository auf `main`, übernimmt `docker-compose.yml` sowie alle Wartungsskripte, setzt strikte Dateirechte (`chmod 700 backups`), baut `irp-api` neu (`docker compose up -d --build api`) und prüft `/health` (wobei ausstehende SQL-Migrationen unter `server/migrations/` beim Start automatisch unter PostgreSQL Advisory Lock eingespielt werden). Der öffentliche Zugriff erfolgt über einen lokalen **Cloudflare Tunnel** auf `127.0.0.1:3000`.
+
+### Desktop-App (Electron)
+
+Die Konfiguration in [`electron-builder.yml`](electron-builder.yml) erzeugt signierbare/installierbare Desktop-Pakete für Windows (`NSIS`), macOS (`DMG`) und Linux (`AppImage`, `DEB`):
+
+```bash
+npm run electron:pack   # Ungepacktes Verzeichnis in release/
+npm run electron:dist   # Fertige Installer in release/
+```
+
+### Wartung, Backups & Notfall-Skripte (Break-Glass)
+
+Alle Betriebsskripte liegen unter `deploy/scripts/` (auf dem VPS nach `/opt/instructorroutepilot/scripts/` synchronisiert):
+
+```bash
+# 1. Manuelles PostgreSQL-Backup (inkl. pg_restore --list Prüfung & optionaler Retention)
+/opt/instructorroutepilot/scripts/backup-db.sh --keep 14 --note "Vor Wartungsfenster"
+
+# 2. Wiederherstellung eines Backups bei laufender DB (inkl. Pre-Restore-Sicherung & SHA-256-Prüfung)
+/opt/instructorroutepilot/scripts/restore-db.sh irp-backup-YYYYMMDD-HHMMSS.dump
+
+# 3. Disaster Recovery bei beschädigtem postgres-data Verzeichnis (baut DB aus verifiziertem Dump neu auf)
+/opt/instructorroutepilot/scripts/recover-corrupt-db.sh irp-backup-YYYYMMDD-HHMMSS.dump
+
+# 4. Break-Glass Admin-Reset / Konto-Entsperrung direkt über PostgreSQL (ohne Web-Login)
+/opt/instructorroutepilot/scripts/break-glass-admin.sh --email admin@beispiel.de
+```
+
+---
+
+## API-Überblick
+
+| Bereich | Endpunkte | Authentifizierung |
+| :--- | :--- | :--- |
+| **System** | `GET /health` | Öffentlich |
+| **Auth & Onboarding** | `POST /api/auth/register-instructor` (`/register`), `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/invite/:token`, `POST /api/auth/invite/accept` | Öffentlich (Rate-Limited) |
+| **Konto** | `GET /api/auth/me`, `POST /api/auth/change-password` | Bearer JWT |
+| **Fahrlehrer** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/ai/plan` | Rolle `instructor` |
+| **Fahrschüler** | `GET /api/student/me`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities` | Rolle `student` |
+| **Admin** | `GET/PUT /api/admin/settings`, `GET /api/admin/openrouter/models`, `POST /api/admin/openrouter/test`, `GET/PUT /api/admin/smtp`, `POST /api/admin/smtp/test`, `POST /api/admin/cleanup/unverified`, `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/:id`, `GET /api/admin/stats` | Rolle `admin` |
+| **Admin-Backups** | `GET /api/admin/backups`, `GET /api/admin/backups/status`, `PUT /api/admin/backups/config`, `POST /api/admin/backups`, `POST /api/admin/backups/download-now`, `GET /api/admin/backups/:id/download`, `POST /api/admin/backups/:id/verify`, `POST /api/admin/backups/:id/restore`, `POST /api/admin/backups/upload-restore`, `DELETE /api/admin/backups/:id` | Rolle `admin` |
+
+---
+
+## Tests & Qualitätssicherung
+
+Vor jedem Push auf `main` sollten Typprüfungen, alle Tests und Builds fehlerfrei durchlaufen:
+
+```bash
+npm run typecheck
+npm --prefix server run typecheck
+npm run test:all
+npm run build
+npm --prefix server run build
+```
+
+---
+
+## Pflege des integrierten Handbuchs
+
+Die In-App-Dokumentation lebt als strukturierte TypeScript-Datenbank direkt im selben Repository unter [`src/help/manualEntries.ts`](src/help/manualEntries.ts) (Typen in [`src/help/manualTypes.ts`](src/help/manualTypes.ts), Suchmaschine in [`src/help/helpSearch.ts`](src/help/helpSearch.ts)).
+
+Bei neuen Funktionen oder geänderten Sicherheitsregeln sollte der passende Eintrag in `src/help/manualEntries.ts` idealerweise im selben Commit ergänzt oder aktualisiert werden, sodass Software, README und In-App-Handbuch stets synchron bleiben.
