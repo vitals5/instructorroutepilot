@@ -1,0 +1,587 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CalendarDays,
+  Clock3,
+  Cpu,
+  Download,
+  LogOut,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  User,
+} from 'lucide-react';
+import {
+  formatDateDe,
+  formatWeekdayShortDe,
+  todayIso,
+} from '../../domain/dateUtils';
+import { APP_VERSION_INFO } from '../../domain/version';
+import { usePwaInstall } from '../../hooks/usePwaInstall';
+import {
+  apiGetStudentAvailabilities,
+  apiGetStudentLessons,
+  apiGetStudentProfile,
+  apiSaveStudentAvailabilities,
+} from '../../services/apiClient';
+import { useAuth } from '../../store/AuthContext';
+import { useToast } from '../../store/ToastContext';
+import type {
+  AvailabilitySlotDto,
+  StudentPortalLesson,
+  StudentPortalProfile,
+} from '../../types/api';
+import { ChangePasswordCard } from '../common/ChangePasswordCard';
+import { EmptyState } from '../common/EmptyState';
+import { VehicleBadge } from '../common/VehicleBadge';
+
+const DAY_OPTIONS = [
+  { num: 1, label: 'Montag' },
+  { num: 2, label: 'Dienstag' },
+  { num: 3, label: 'Mittwoch' },
+  { num: 4, label: 'Donnerstag' },
+  { num: 5, label: 'Freitag' },
+  { num: 6, label: 'Samstag' },
+  { num: 7, label: 'Sonntag' },
+];
+
+export const StudentPortalView: React.FC = () => {
+  const { logout } = useAuth();
+  const { pushToast } = useToast();
+  const pwa = usePwaInstall();
+
+  const [tab, setTab] = useState<'lessons' | 'availability' | 'profile'>('lessons');
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<StudentPortalProfile | null>(null);
+  const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
+  const [slots, setSlots] = useState<AvailabilitySlotDto[]>([]);
+  const [savingSlots, setSavingSlots] = useState(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [pRes, lRes, aRes] = await Promise.all([
+        apiGetStudentProfile(),
+        apiGetStudentLessons(),
+        apiGetStudentAvailabilities(),
+      ]);
+      setProfile(pRes.profile);
+      setLessons(lRes.lessons);
+      setSlots(aRes.availabilities);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Schülerdaten konnten nicht geladen werden.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [pushToast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const addSlot = (mode: 'weekly' | 'date' | 'exclusion') => {
+    setSlots((prev) => [
+      ...prev,
+      {
+        dayOfWeek: mode === 'date' ? null : 1,
+        specificDate: mode === 'date' ? todayIso() : null,
+        startTime: mode === 'exclusion' ? '08:00' : '15:00',
+        endTime: mode === 'exclusion' ? '13:00' : '18:00',
+        pickupOverrideAddress: null,
+        isExclusion: mode === 'exclusion',
+        note: null,
+      },
+    ]);
+  };
+
+  const updateSlot = (index: number, patch: Partial<AvailabilitySlotDto>) => {
+    setSlots((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const removeSlot = (index: number) => {
+    setSlots((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSaveSlots = async () => {
+    setSavingSlots(true);
+    try {
+      const res = await apiSaveStudentAvailabilities(slots);
+      setSlots(res.availabilities);
+      pushToast('success', 'Deine Zeitfenster wurden gespeichert.');
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Zeitfenster konnten nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingSlots(false);
+    }
+  };
+
+  const today = todayIso();
+  const upcomingLessons = lessons.filter((l) => l.date >= today);
+  const pastLessons = lessons.filter((l) => l.date < today).reverse();
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
+              <Cpu className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-slate-900 sm:text-lg">
+                {profile ? `Hallo, ${profile.fullName}` : 'Fahrschüler-Portal'}
+              </h1>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span>InstructorRoutePilot</span>
+                {profile && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                    Klasse {profile.licenseClass}
+                  </span>
+                )}
+                <span className="font-mono text-[11px]">{APP_VERSION_INFO.label}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {pwa.hasUpdate ? (
+              <button
+                type="button"
+                onClick={pwa.reloadForUpdate}
+                className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Update</span>
+              </button>
+            ) : (
+              !pwa.isStandalone &&
+              !pwa.isInstalled &&
+              pwa.canPromptInstall && (
+                <button
+                  type="button"
+                  onClick={() => void pwa.promptInstall()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>App installieren</span>
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+              title="Aktualisieren"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Abmelden</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
+        {profile && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="space-y-0.5 text-xs text-slate-600">
+              <div className="font-semibold text-slate-900">
+                Nächste geplante Fahrzeugzuordnung (Termin{' '}
+                {profile.completedLessonsCount + 1})
+              </div>
+              <div>{profile.nextLessonVehicle.reason}</div>
+            </div>
+            <VehicleBadge
+              code={profile.nextLessonVehicle.vehicleCode}
+              transmission={profile.nextLessonVehicle.transmission}
+            />
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('lessons')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
+              tab === 'lessons'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarDays className="h-4 w-4" />
+            <span>Fahrstunden ({upcomingLessons.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('availability')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
+              tab === 'availability'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Clock3 className="h-4 w-4" />
+            <span>Zeitfenster ({slots.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('profile')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
+              tab === 'profile'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <User className="h-4 w-4" />
+            <span>Profil</span>
+          </button>
+        </div>
+
+        {tab === 'lessons' && (
+          <div className="space-y-4">
+            {upcomingLessons.length === 0 ? (
+              <EmptyState
+                icon={<CalendarDays className="h-6 w-6" />}
+                title="Noch keine kommenden Fahrstunden"
+                description="Trage im Tab „Zeitfenster“ ein, wann du Zeit hast — dein Fahrlehrer plant dann deine nächsten Stunden ein."
+              />
+            ) : (
+              <div className="space-y-3">
+                {upcomingLessons.map((lesson) => (
+                  <div
+                    key={lesson.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900">
+                          {formatWeekdayShortDe(lesson.date)}, {formatDateDe(lesson.date)}
+                        </span>
+                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
+                          {lesson.startTime}–{lesson.endTime} ({lesson.durationMin} Min.)
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            lesson.status === 'locked'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : lesson.status === 'confirmed'
+                                ? 'bg-teal-50 text-teal-700'
+                                : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {lesson.status === 'locked'
+                            ? 'Fixiert'
+                            : lesson.status === 'confirmed'
+                              ? 'Bestätigt'
+                              : 'Entwurf'}
+                        </span>
+                      </div>
+                      <VehicleBadge
+                        code={lesson.vehicleCode}
+                        transmission={lesson.transmission}
+                      />
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2">
+                      <div className="flex items-start gap-1.5">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
+                        <div>
+                          <span className="font-semibold text-slate-800">Abholung:</span>{' '}
+                          {lesson.pickupLabel}
+                          {lesson.pickupAddress ? ` (${lesson.pickupAddress})` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-1.5">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <div>
+                          <span className="font-semibold text-slate-800">Ziel:</span>{' '}
+                          {lesson.dropoffLabel}
+                          {lesson.dropoffAddress ? ` (${lesson.dropoffAddress})` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {pastLessons.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Vergangene Termine ({pastLessons.length})
+                </h2>
+                <div className="mt-2 divide-y divide-slate-100 text-xs">
+                  {pastLessons.slice(0, 10).map((l) => (
+                    <div key={l.id} className="flex items-center justify-between py-2">
+                      <span>
+                        {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
+                      </span>
+                      <VehicleBadge
+                        code={l.vehicleCode}
+                        transmission={l.transmission}
+                        compact
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'availability' && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Deine verfügbaren Zeiten &amp; abweichender Abholort
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Trage hier ein, wann du regelmäßig oder an einzelnen Tagen Zeit hast — sowie
+                  optional einen anderen Abholort (z. B. Berufsschule oder Arbeitsplatz).
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => addSlot('weekly')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Wöchentlich</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addSlot('date')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Einzeldatum</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addSlot('exclusion')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Sperrzeit</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {slots.length === 0 ? (
+                <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
+                  Noch keine Zeitfenster eingetragen (ohne Eintrag gilt: flexibel innerhalb
+                  der Arbeitszeiten deines Fahrlehrers).
+                </p>
+              ) : (
+                slots.map((slot, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-xl border p-3.5 ${
+                      slot.isExclusion
+                        ? 'border-rose-200 bg-rose-50/40'
+                        : 'border-slate-200 bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          slot.isExclusion
+                            ? 'bg-rose-100 text-rose-800'
+                            : slot.specificDate
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-teal-100 text-teal-800'
+                        }`}
+                      >
+                        {slot.isExclusion
+                          ? 'Ausschluss / Sperrzeit'
+                          : slot.specificDate
+                            ? 'Konkretes Datum'
+                            : 'Wöchentlich'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeSlot(idx)}
+                        className="rounded-lg p-1 text-rose-600 hover:bg-rose-100"
+                        title="Eintrag entfernen"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                      {slot.specificDate !== null ? (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Datum
+                          </label>
+                          <input
+                            type="date"
+                            value={slot.specificDate}
+                            onChange={(e) =>
+                              updateSlot(idx, { specificDate: e.target.value, dayOfWeek: null })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Wochentag
+                          </label>
+                          <select
+                            value={slot.dayOfWeek ?? 1}
+                            onChange={(e) =>
+                              updateSlot(idx, {
+                                dayOfWeek: Number(e.target.value),
+                                specificDate: null,
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          >
+                            {DAY_OPTIONS.map((d) => (
+                              <option key={d.num} value={d.num}>
+                                {d.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Von
+                        </label>
+                        <input
+                          type="time"
+                          value={slot.startTime}
+                          onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Bis
+                        </label>
+                        <input
+                          type="time"
+                          value={slot.endTime}
+                          onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      {!slot.isExclusion && (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Abweichender Abholort (opt.)
+                          </label>
+                          <input
+                            type="text"
+                            value={slot.pickupOverrideAddress ?? ''}
+                            onChange={(e) =>
+                              updateSlot(idx, {
+                                pickupOverrideAddress: e.target.value || null,
+                              })
+                            }
+                            placeholder="z. B. Straße, PLZ Ort"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                disabled={savingSlots}
+                onClick={() => void handleSaveSlots()}
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                <span>{savingSlots ? 'Speichere…' : 'Zeitfenster speichern'}</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {tab === 'profile' && profile && (
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
+                Ausbildungsprofil &amp; Zuordnung
+              </h2>
+              <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-slate-500">Fahrlehrer</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900">
+                    {profile.instructorName}
+                  </dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-slate-500">Ausbildungsvariante</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900">
+                    Klasse {profile.licenseClass} · {profile.completedLessonsCount}{' '}
+                    absolvierte Termine
+                  </dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-slate-500">Hinterlegte Wohnadresse</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900">
+                    {[
+                      profile.homeAddress.street,
+                      `${profile.homeAddress.postalCode} ${profile.homeAddress.city}`.trim(),
+                    ]
+                      .filter(Boolean)
+                      .join(', ') || 'Keine Adresse hinterlegt'}
+                  </dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-slate-500">Stammfiliale</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900">
+                    {profile.defaultBranch
+                      ? `${profile.defaultBranch.name} (${profile.defaultBranch.street}, ${profile.defaultBranch.postalCode} ${profile.defaultBranch.city})`
+                      : 'Keine Stammfiliale'}
+                  </dd>
+                </div>
+              </dl>
+              {profile.licenseClass === 'B197' && (
+                <p className="mt-3 rounded-xl bg-teal-50 p-3 text-xs text-teal-800">
+                  <strong>B197-Hinweis:</strong> Dein Fahrlehrer hat die Schaltphase ab
+                  Termin <strong>{profile.b197Rule.manualFromLesson}</strong>{' '}
+                  {profile.b197Rule.manualLessonCount
+                    ? `für ${profile.b197Rule.manualLessonCount} Termine`
+                    : '(ab dort flexibel)'}{' '}
+                  konfiguriert.
+                </p>
+              )}
+            </section>
+
+            <ChangePasswordCard />
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};

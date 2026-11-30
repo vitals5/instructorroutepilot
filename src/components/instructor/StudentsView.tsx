@@ -1,0 +1,803 @@
+import React, { useMemo, useState } from 'react';
+import {
+  KeyRound,
+  MapPin,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { todayIso } from '../../domain/dateUtils';
+import { geocodeAddressOsm } from '../../services/routing';
+import { useInstructor } from '../../store/InstructorContext';
+import { useToast } from '../../store/ToastContext';
+import type {
+  AvailabilitySlotDto,
+  LicenseClass,
+  StudentDto,
+  StudentStatus,
+  TransmissionType,
+} from '../../types/api';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { EmptyState } from '../common/EmptyState';
+import { Modal } from '../common/Modal';
+import { VehicleBadge } from '../common/VehicleBadge';
+
+const DAY_NAMES = [
+  { num: 1, label: 'Mo' },
+  { num: 2, label: 'Di' },
+  { num: 3, label: 'Mi' },
+  { num: 4, label: 'Do' },
+  { num: 5, label: 'Fr' },
+  { num: 6, label: 'Sa' },
+  { num: 7, label: 'So' },
+];
+
+export const StudentsView: React.FC = () => {
+  const { workspace, createStudent, updateStudent, deleteStudent } = useInstructor();
+  const { pushToast } = useToast();
+
+  const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState<'all' | LicenseClass>('all');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<StudentDto | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StudentDto | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [geocoding, setGeocoding] = useState(false);
+
+  // Student form fields
+  const [fullName, setFullName] = useState('');
+  const [shortCode, setShortCode] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [homeStreet, setHomeStreet] = useState('');
+  const [homePostalCode, setHomePostalCode] = useState('');
+  const [homeCity, setHomeCity] = useState('');
+  const [homeLat, setHomeLat] = useState('');
+  const [homeLng, setHomeLng] = useState('');
+  const [defaultBranchId, setDefaultBranchId] = useState('');
+  const [licenseClass, setLicenseClass] = useState<LicenseClass>('B197');
+  const [completedLessonsCount, setCompletedLessonsCount] = useState(0);
+  const [vehicleOverrideId, setVehicleOverrideId] = useState('');
+  const [transmissionOverride, setTransmissionOverride] = useState<'' | TransmissionType>('');
+  const [desiredLessonsPerWeek, setDesiredLessonsPerWeek] = useState(2);
+  const [lessonDurationMin, setLessonDurationMin] = useState<45 | 90 | 135>(45);
+  const [studentStatus, setStudentStatus] = useState<StudentStatus>('active');
+  const [notes, setNotes] = useState('');
+  const [availabilities, setAvailabilities] = useState<AvailabilitySlotDto[]>([]);
+
+  const filtered = useMemo(() => {
+    if (!workspace) return [];
+    const q = search.trim().toLowerCase();
+    return workspace.students.filter((s) => {
+      if (classFilter !== 'all' && s.licenseClass !== classFilter) return false;
+      if (!q) return true;
+      return (
+        s.fullName.toLowerCase().includes(q) ||
+        s.homeCity.toLowerCase().includes(q) ||
+        s.homePostalCode.includes(q) ||
+        (s.email ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [workspace, search, classFilter]);
+
+  if (!workspace) return null;
+
+  const openCreate = () => {
+    setEditing(null);
+    setFullName('');
+    setShortCode('');
+    setPhone('');
+    setEmail('');
+    setPassword('');
+    setHomeStreet('');
+    setHomePostalCode('');
+    setHomeCity('');
+    setHomeLat('');
+    setHomeLng('');
+    setDefaultBranchId(workspace.branches[0]?.id ?? '');
+    setLicenseClass('B197');
+    setCompletedLessonsCount(0);
+    setVehicleOverrideId('');
+    setTransmissionOverride('');
+    setDesiredLessonsPerWeek(2);
+    setLessonDurationMin(45);
+    setStudentStatus('active');
+    setNotes('');
+    setAvailabilities([
+      {
+        dayOfWeek: 1,
+        specificDate: null,
+        startTime: '15:00',
+        endTime: '19:00',
+        pickupOverrideAddress: null,
+        isExclusion: false,
+        note: null,
+      },
+    ]);
+    setModalOpen(true);
+  };
+
+  const openEdit = (s: StudentDto) => {
+    setEditing(s);
+    setFullName(s.fullName);
+    setShortCode(s.shortCode ?? '');
+    setPhone(s.phone ?? '');
+    setEmail(s.email ?? '');
+    setPassword('');
+    setHomeStreet(s.homeStreet);
+    setHomePostalCode(s.homePostalCode);
+    setHomeCity(s.homeCity);
+    setHomeLat(s.homeLat !== null ? String(s.homeLat) : '');
+    setHomeLng(s.homeLng !== null ? String(s.homeLng) : '');
+    setDefaultBranchId(s.defaultBranchId ?? '');
+    setLicenseClass(s.licenseClass);
+    setCompletedLessonsCount(s.completedLessonsCount);
+    setVehicleOverrideId(s.vehicleOverrideId ?? '');
+    setTransmissionOverride(s.transmissionOverride ?? '');
+    setDesiredLessonsPerWeek(s.desiredLessonsPerWeek);
+    setLessonDurationMin(s.lessonDurationMin);
+    setStudentStatus(s.studentStatus);
+    setNotes(s.notes ?? '');
+    setAvailabilities(s.availabilities);
+    setModalOpen(true);
+  };
+
+  const generateRandomStudentPass = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!';
+    let out = 'Irp';
+    for (let i = 0; i < 8; i += 1) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setPassword(out);
+  };
+
+  const handleGeocode = async () => {
+    setGeocoding(true);
+    try {
+      const res = await geocodeAddressOsm(
+        { street: homeStreet, postalCode: homePostalCode, city: homeCity },
+        workspace.workRules.routingSettings.geocodingMode,
+      );
+      if (!res) {
+        pushToast('warning', 'Keine Koordinaten gefunden.');
+      } else {
+        setHomeLat(String(res.lat));
+        setHomeLng(String(res.lng));
+        pushToast('success', `Koordinaten über ${res.provider} ermittelt.`);
+      }
+    } finally {
+      setGeocoding(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (email.trim() && !editing?.hasLogin && password.length < 8) {
+      pushToast(
+        'error',
+        'Für einen neuen Fahrschüler-Login bitte mindestens 8 Zeichen Passwort angeben.',
+      );
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        fullName: fullName.trim(),
+        shortCode: shortCode.trim() || null,
+        phone: phone.trim() || null,
+        email: email.trim() || null,
+        password: password || undefined,
+        homeStreet: homeStreet.trim(),
+        homePostalCode: homePostalCode.trim(),
+        homeCity: homeCity.trim(),
+        homeLat: homeLat.trim() ? Number(homeLat) : null,
+        homeLng: homeLng.trim() ? Number(homeLng) : null,
+        defaultBranchId: defaultBranchId || null,
+        licenseClass,
+        completedLessonsCount: Number(completedLessonsCount) || 0,
+        vehicleOverrideId: vehicleOverrideId || null,
+        transmissionOverride: transmissionOverride || null,
+        desiredLessonsPerWeek: Number(desiredLessonsPerWeek) || 0,
+        lessonDurationMin,
+        studentStatus,
+        notes: notes.trim() || null,
+        isActive: true,
+        availabilities,
+      };
+      if (editing) {
+        await updateStudent(editing.id, payload);
+        pushToast('success', 'Fahrschüler aktualisiert.');
+      } else {
+        await createStudent(payload);
+        pushToast('success', 'Fahrschüler angelegt.');
+      }
+      setModalOpen(false);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Speichern fehlgeschlagen.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px]">
+            <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Schüler, PLZ, Ort suchen…"
+              className="rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <select
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value as 'all' | LicenseClass)}
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="all">Alle Klassen ({workspace.students.length})</option>
+            <option value="B">Klasse B (Schalter)</option>
+            <option value="B197">Klasse B197 (Kombi)</option>
+            <option value="B78">Klasse B78 (Automatik)</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Neuer Fahrschüler</span>
+        </button>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<Users className="h-6 w-6" />}
+          title="Keine Fahrschüler gefunden"
+          description="Legen Sie Fahrschüler inklusive Führerscheinklasse (B, B197, B78), Wohnort und optionalen Portal-Zugangsdaten an."
+          action={
+            <button
+              type="button"
+              onClick={openCreate}
+              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Ersten Fahrschüler anlegen
+            </button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {filtered.map((stu) => {
+            const branch = workspace.branches.find((b) => b.id === stu.defaultBranchId);
+            return (
+              <div
+                key={stu.id}
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+              >
+                <div>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-slate-900">
+                          {stu.fullName}
+                        </h3>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
+                          Klasse {stu.licenseClass}
+                        </span>
+                        {stu.hasLogin && (
+                          <span
+                            title={`Portal-Login: ${stu.email}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
+                          >
+                            <UserCheck className="h-3 w-3" /> Portal aktiv
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {stu.completedLessonsCount} Std. absolviert · Wunsch:{' '}
+                        {stu.desiredLessonsPerWeek}×/Woche ({stu.lessonDurationMin} Min.) ·{' '}
+                        {branch ? branch.name : 'Keine Filiale'}
+                      </p>
+                    </div>
+                    <VehicleBadge
+                      code={stu.nextLessonVehicle.vehicleCode}
+                      transmission={stu.nextLessonVehicle.transmission}
+                    />
+                  </div>
+
+                  <div className="mt-2.5 text-xs text-slate-600">
+                    <span className="font-semibold text-slate-700">Fahrzeugregel:</span>{' '}
+                    {stu.nextLessonVehicle.reason}
+                  </div>
+
+                  <div className="mt-2 flex items-start gap-1.5 text-xs text-slate-600">
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <span>
+                      {[stu.homeStreet, `${stu.homePostalCode} ${stu.homeCity}`.trim()]
+                        .filter(Boolean)
+                        .join(', ') || 'Keine Adresse hinterlegt'}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 text-[11px] text-slate-500">
+                    Zeitfenster: {stu.availabilities.filter((a) => !a.isExclusion).length}{' '}
+                    verfügbar · {stu.availabilities.filter((a) => a.isExclusion).length}{' '}
+                    Ausschlüsse
+                  </div>
+                </div>
+
+                <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(stu)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Bearbeiten</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(stu)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Löschen</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        isOpen={modalOpen}
+        title={editing ? 'Fahrschüler bearbeiten' : 'Neuen Fahrschüler anlegen'}
+        onClose={() => setModalOpen(false)}
+        maxWidthClass="max-w-3xl"
+      >
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
+          {/* Stammdaten */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Name *
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Kürzel</label>
+              <input
+                type="text"
+                maxLength={12}
+                value={shortCode}
+                onChange={(e) => setShortCode(e.target.value)}
+                placeholder="z. B. LW"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Telefon
+              </label>
+              <input
+                type="text"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Stammfiliale
+              </label>
+              <select
+                value={defaultBranchId}
+                onChange={(e) => setDefaultBranchId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Keine feste Filiale</option>
+                {workspace.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>
+              <select
+                value={studentStatus}
+                onChange={(e) => setStudentStatus(e.target.value as StudentStatus)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="active">Aktiv</option>
+                <option value="paused">Pausiert</option>
+                <option value="completed">Abgeschlossen</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Führerscheinklasse & Fahrzeug/Getriebe */}
+          <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4">
+            <h3 className="text-xs font-bold tracking-wide text-teal-900 uppercase">
+              Führerscheinklasse, B197-Stand &amp; Fahrzeugzuordnung
+            </h3>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Ausbildungsvariante
+                </label>
+                <select
+                  value={licenseClass}
+                  onChange={(e) => setLicenseClass(e.target.value as LicenseClass)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                >
+                  <option value="B">Klasse B (Schalter)</option>
+                  <option value="B197">
+                    Klasse B197 (Automatik + Schalter ab Term.{' '}
+                    {workspace.workRules.b197ManualFromLesson})
+                  </option>
+                  <option value="B78">Klasse B78 (Automatik)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Bisher absolvierte Termine
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={completedLessonsCount}
+                  onChange={(e) => setCompletedLessonsCount(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Explizite Fahrzeugvorgabe
+                </label>
+                <select
+                  value={vehicleOverrideId}
+                  onChange={(e) => {
+                    const vid = e.target.value;
+                    setVehicleOverrideId(vid);
+                    const veh = workspace.vehicles.find((v) => v.id === vid);
+                    setTransmissionOverride(veh ? veh.transmission : '');
+                  }}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Automatisch nach Klassenregel</option>
+                  {workspace.vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.code} ({v.transmission === 'manual' ? 'Schalter' : 'Automatik'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Std./Woche (Wunsch)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={desiredLessonsPerWeek}
+                  onChange={(e) => setDesiredLessonsPerWeek(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Dauer je Termin
+                </label>
+                <select
+                  value={lessonDurationMin}
+                  onChange={(e) =>
+                    setLessonDurationMin(Number(e.target.value) as 45 | 90 | 135)
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value={45}>45 Minuten</option>
+                  <option value={90}>90 Minuten (Doppelstunde)</option>
+                  <option value={135}>135 Minuten</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Adresse + OSM */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">Wohn- / Abholadresse</span>
+              <button
+                type="button"
+                onClick={() => void handleGeocode()}
+                disabled={geocoding}
+                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-teal-700 ring-1 ring-slate-200"
+              >
+                <Search className="h-3 w-3" />
+                <span>{geocoding ? 'Suche…' : 'Koordinaten über OSM ermitteln'}</span>
+              </button>
+            </div>
+            <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <input
+                type="text"
+                placeholder="Straße & Hausnummer"
+                value={homeStreet}
+                onChange={(e) => setHomeStreet(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm sm:col-span-3"
+              />
+              <input
+                type="text"
+                placeholder="PLZ"
+                value={homePostalCode}
+                onChange={(e) => setHomePostalCode(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Ort"
+                value={homeCity}
+                onChange={(e) => setHomeCity(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm sm:col-span-2"
+              />
+            </div>
+          </div>
+
+          {/* Portal-Zugang */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+              <KeyRound className="h-4 w-4 text-teal-700" />
+              <span>Fahrschüler-Portal Login (optional)</span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <input
+                type="email"
+                placeholder="E-Mail-Adresse (leer = kein Portal-Zugang)"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  placeholder={
+                    editing?.hasLogin
+                      ? 'Neues Passwort (leer = behalten)'
+                      : 'Start-Passwort (min. 8 Zeichen)'
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={generateRandomStudentPass}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Generieren
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Zeitfenster */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">
+                Verfügbare Zeitfenster &amp; Ausschlüsse
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAvailabilities((prev) => [
+                      ...prev,
+                      {
+                        dayOfWeek: 1,
+                        specificDate: null,
+                        startTime: '15:00',
+                        endTime: '19:00',
+                        pickupOverrideAddress: null,
+                        isExclusion: false,
+                        note: null,
+                      },
+                    ])
+                  }
+                  className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800"
+                >
+                  + Wöchentlich
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAvailabilities((prev) => [
+                      ...prev,
+                      {
+                        dayOfWeek: null,
+                        specificDate: todayIso(),
+                        startTime: '14:00',
+                        endTime: '18:00',
+                        pickupOverrideAddress: null,
+                        isExclusion: false,
+                        note: null,
+                      },
+                    ])
+                  }
+                  className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
+                >
+                  + Einzeldatum
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAvailabilities((prev) => [
+                      ...prev,
+                      {
+                        dayOfWeek: 2,
+                        specificDate: null,
+                        startTime: '08:00',
+                        endTime: '13:00',
+                        pickupOverrideAddress: null,
+                        isExclusion: true,
+                        note: null,
+                      },
+                    ])
+                  }
+                  className="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700"
+                >
+                  + Sperrzeit
+                </button>
+              </div>
+            </div>
+
+            {availabilities.map((av, idx) => (
+              <div
+                key={idx}
+                className={`grid grid-cols-1 gap-2 rounded-xl border p-2.5 sm:grid-cols-5 ${
+                  av.isExclusion ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-white'
+                }`}
+              >
+                {av.specificDate !== null ? (
+                  <input
+                    type="date"
+                    value={av.specificDate}
+                    onChange={(e) =>
+                      setAvailabilities((prev) =>
+                        prev.map((x, i) =>
+                          i === idx ? { ...x, specificDate: e.target.value, dayOfWeek: null } : x,
+                        ),
+                      )
+                    }
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  />
+                ) : (
+                  <select
+                    value={av.dayOfWeek ?? 1}
+                    onChange={(e) =>
+                      setAvailabilities((prev) =>
+                        prev.map((x, i) =>
+                          i === idx
+                            ? { ...x, dayOfWeek: Number(e.target.value), specificDate: null }
+                            : x,
+                        ),
+                      )
+                    }
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    {DAY_NAMES.map((d) => (
+                      <option key={d.num} value={d.num}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  type="time"
+                  value={av.startTime}
+                  onChange={(e) =>
+                    setAvailabilities((prev) =>
+                      prev.map((x, i) => (i === idx ? { ...x, startTime: e.target.value } : x)),
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                />
+                <input
+                  type="time"
+                  value={av.endTime}
+                  onChange={(e) =>
+                    setAvailabilities((prev) =>
+                      prev.map((x, i) => (i === idx ? { ...x, endTime: e.target.value } : x)),
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder={av.isExclusion ? 'Sperrzeit' : 'Abweich. Abholort'}
+                  disabled={av.isExclusion}
+                  value={av.pickupOverrideAddress ?? ''}
+                  onChange={(e) =>
+                    setAvailabilities((prev) =>
+                      prev.map((x, i) =>
+                        i === idx ? { ...x, pickupOverrideAddress: e.target.value || null } : x,
+                      ),
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:bg-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAvailabilities((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {saving ? 'Speichere…' : 'Speichern'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title="Fahrschüler löschen?"
+        message={`Möchten Sie „${deleteTarget?.fullName ?? ''}“ inklusive aller zugehörigen Termine und Zeitfenster löschen?`}
+        confirmLabel="Löschen"
+        destructive
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          try {
+            await deleteStudent(deleteTarget.id);
+            pushToast('info', 'Fahrschüler gelöscht.');
+            setDeleteTarget(null);
+          } catch (err) {
+            pushToast('error', err instanceof Error ? err.message : 'Fehler beim Löschen.');
+          }
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+};

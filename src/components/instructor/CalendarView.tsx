@@ -1,0 +1,434 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  Map as MapIcon,
+  MapPin,
+  Plus,
+} from 'lucide-react';
+import {
+  addDays,
+  formatDateDe,
+  formatDateShortDe,
+  formatMonthYearDe,
+  formatWeekdayLongDe,
+  formatWeekdayShortDe,
+  getIsoWeekNumber,
+  getMonthGridDates,
+  getWeekDates,
+  parseIsoDate,
+  timeToMinutes,
+  todayIso,
+} from '../../domain/dateUtils';
+import { isDateBlocked } from '../../domain/holidays';
+import { useInstructor } from '../../store/InstructorContext';
+import type { PlannedRideDto } from '../../types/api';
+import { EmptyState } from '../common/EmptyState';
+import { VehicleBadge } from '../common/VehicleBadge';
+import { RouteMap } from '../map/RouteMap';
+
+interface CalendarViewProps {
+  onOpenLessonModal: (
+    lesson: PlannedRideDto | null,
+    prefill?: { date: string; startTime: string },
+  ) => void;
+}
+
+export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal }) => {
+  const { workspace, selectedDate, setSelectedDate, updateLesson } = useInstructor();
+  const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'map'>('day');
+
+  if (!workspace) return null;
+
+  const dayBlock = isDateBlocked(
+    selectedDate,
+    workspace.workRules.federalState,
+    workspace.blockedPeriods,
+  );
+
+  const stepDate = (dir: -1 | 1) => {
+    if (viewMode === 'week') setSelectedDate(addDays(selectedDate, dir * 7));
+    else if (viewMode === 'month') setSelectedDate(addDays(selectedDate, dir * 28));
+    else setSelectedDate(addDays(selectedDate, dir));
+  };
+
+  const dayLessons = workspace.lessons
+    .filter((l) => l.date === selectedDate && l.status !== 'cancelled')
+    .slice()
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+  const weekDates = getWeekDates(selectedDate);
+  const parsedSel = parseIsoDate(selectedDate);
+  const monthGrid = getMonthGridDates(parsedSel.getFullYear(), parsedSel.getMonth());
+
+  const toggleLock = async (lesson: PlannedRideDto) => {
+    const nextStatus = lesson.status === 'locked' ? 'confirmed' : 'locked';
+    await updateLesson(lesson.id, {
+      studentId: lesson.studentId,
+      branchId: lesson.branchId,
+      vehicleId: lesson.vehicleId,
+      transmission: lesson.transmission,
+      date: lesson.date,
+      startTime: lesson.startTime,
+      endTime: lesson.endTime,
+      pickupType: lesson.pickupType,
+      pickupLabel: lesson.pickupLabel,
+      pickupAddress: lesson.pickupAddress,
+      pickupLat: lesson.pickupLat,
+      pickupLng: lesson.pickupLng,
+      dropoffType: lesson.dropoffType,
+      dropoffLabel: lesson.dropoffLabel,
+      dropoffAddress: lesson.dropoffAddress,
+      dropoffLat: lesson.dropoffLat,
+      dropoffLng: lesson.dropoffLng,
+      estimatedDeadheadMin: lesson.estimatedDeadheadMin,
+      estimatedDeadheadKm: lesson.estimatedDeadheadKm,
+      status: nextStatus,
+      aiNote: lesson.aiNote,
+      source: lesson.source,
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => stepDate(-1)}
+            className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedDate(todayIso())}
+            className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Heute
+          </button>
+          <button
+            type="button"
+            onClick={() => stepDate(1)}
+            className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          <div className="ml-1 text-sm font-bold text-slate-900">
+            {viewMode === 'month'
+              ? formatMonthYearDe(parsedSel.getFullYear(), parsedSel.getMonth())
+              : viewMode === 'week'
+                ? `KW ${getIsoWeekNumber(selectedDate)} (${formatDateShortDe(
+                    weekDates[0],
+                  )} – ${formatDateShortDe(weekDates[6])})`
+                : `${formatWeekdayLongDe(selectedDate)}, ${formatDateDe(selectedDate)}`}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          {(
+            [
+              { id: 'day', label: 'Tag & Kette' },
+              { id: 'week', label: 'Woche' },
+              { id: 'month', label: 'Monat' },
+              { id: 'map', label: 'Karte' },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setViewMode(m.id)}
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition-colors ${
+                viewMode === m.id
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {m.id === 'map' && <MapIcon className="h-3.5 w-3.5" />}
+              <span>{m.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {dayBlock.blocked && (viewMode === 'day' || viewMode === 'map') && (
+        <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>
+            {formatDateDe(selectedDate)} ist blockiert ({dayBlock.label}) — reguläre
+            Fahrstunden werden an diesem Tag gesperrt.
+          </span>
+        </div>
+      )}
+
+      {viewMode === 'day' && (
+        <div className="space-y-3">
+          {dayLessons.length === 0 ? (
+            <EmptyState
+              icon={<CalendarDays className="h-6 w-6" />}
+              title={`Keine Fahrten am ${formatDateDe(selectedDate)}`}
+              description="Legen Sie manuell eine Fahrt an oder lassen Sie den KI-Planer eine optimierte Tageskette berechnen."
+              action={
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenLessonModal(null, { date: selectedDate, startTime: '09:00' })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Fahrt eintragen</span>
+                </button>
+              }
+            />
+          ) : (
+            dayLessons.map((lesson, idx) => {
+              const student = workspace.students.find((s) => s.id === lesson.studentId);
+              const prev = idx > 0 ? dayLessons[idx - 1] : null;
+              const gapMin = prev
+                ? timeToMinutes(lesson.startTime) - timeToMinutes(prev.endTime)
+                : null;
+              const isVehicleSwitch =
+                prev &&
+                (prev.transmission !== lesson.transmission ||
+                  (prev.vehicleId && lesson.vehicleId && prev.vehicleId !== lesson.vehicleId));
+
+              return (
+                <React.Fragment key={lesson.id}>
+                  {gapMin !== null && (
+                    <div className="flex items-center justify-center gap-2 text-[11px]">
+                      <span
+                        className={`rounded-full px-3 py-0.5 font-medium ${
+                          isVehicleSwitch
+                            ? gapMin < workspace.workRules.vehicleSwitchBufferMinutes
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        Pause: {gapMin} Min.
+                        {isVehicleSwitch &&
+                          ` · Fahrzeugwechsel ${prev?.vehicleCode} → ${lesson.vehicleCode}`}
+                        {lesson.estimatedDeadheadMin > 0 &&
+                          ` · Anfahrt ~${lesson.estimatedDeadheadMin} Min. (${lesson.estimatedDeadheadKm} km)`}
+                      </span>
+                    </div>
+                  )}
+
+                  <div
+                    onClick={() => onOpenLessonModal(lesson)}
+                    className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors hover:border-teal-300"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-white">
+                          {lesson.startTime}–{lesson.endTime}
+                        </span>
+                        <span className="text-sm font-bold text-slate-900">
+                          {student?.fullName ?? 'Fahrschüler'}
+                        </span>
+                        {student && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                            Klasse {student.licenseClass}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            lesson.status === 'locked'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : lesson.status === 'draft'
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-teal-50 text-teal-800'
+                          }`}
+                        >
+                          {lesson.status === 'locked'
+                            ? 'Fixiert'
+                            : lesson.status === 'draft'
+                              ? 'KI-Entwurf'
+                              : 'Bestätigt'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <VehicleBadge
+                          code={lesson.vehicleCode}
+                          transmission={lesson.transmission}
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleLock(lesson);
+                          }}
+                          title="Termin fixieren / entsperren"
+                          className={`rounded-lg border p-1.5 ${
+                            lesson.status === 'locked'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 text-slate-400 hover:text-slate-700'
+                          }`}
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 text-teal-700" />
+                        {lesson.pickupLabel} → {lesson.dropoffLabel}
+                      </span>
+                      {lesson.aiNote && (
+                        <span className="text-slate-500 italic">{lesson.aiNote}</span>
+                      )}
+                    </div>
+                  </div>
+                </React.Fragment>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {viewMode === 'week' && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
+          {weekDates.map((d) => {
+            const items = workspace.lessons
+              .filter((l) => l.date === d && l.status !== 'cancelled')
+              .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+            const blk = isDateBlocked(
+              d,
+              workspace.workRules.federalState,
+              workspace.blockedPeriods,
+            );
+            return (
+              <div
+                key={d}
+                className={`flex min-h-[220px] flex-col rounded-2xl border p-2.5 ${
+                  d === selectedDate
+                    ? 'border-teal-500 bg-teal-50/20'
+                    : blk.blocked
+                      ? 'border-rose-200 bg-rose-50/40'
+                      : 'border-slate-200 bg-white'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(d);
+                    setViewMode('day');
+                  }}
+                  className="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5 text-left text-xs font-bold text-slate-800"
+                >
+                  <span>
+                    {formatWeekdayShortDe(d)} {formatDateShortDe(d)}
+                  </span>
+                  <span className="text-[11px] font-normal text-slate-400">
+                    {items.length}
+                  </span>
+                </button>
+                {blk.blocked && (
+                  <div className="mb-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
+                    {blk.label}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  {items.map((l) => {
+                    const stu = workspace.students.find((s) => s.id === l.studentId);
+                    return (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => onOpenLessonModal(l)}
+                        className="w-full rounded-xl border border-slate-200 bg-white p-2 text-left text-[11px] shadow-2xs hover:border-teal-400"
+                      >
+                        <div className="font-mono font-bold text-slate-900">
+                          {l.startTime}–{l.endTime}
+                        </div>
+                        <div className="truncate font-semibold text-slate-800">
+                          {stu?.fullName ?? 'Schüler'}
+                        </div>
+                        <div className="mt-1">
+                          <VehicleBadge
+                            code={l.vehicleCode}
+                            transmission={l.transmission}
+                            compact
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {viewMode === 'month' && (
+        <div className="grid grid-cols-7 gap-1.5">
+          {['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => (
+            <div
+              key={w}
+              className="py-1 text-center text-xs font-semibold text-slate-500"
+            >
+              {w}
+            </div>
+          ))}
+          {monthGrid.map((d) => {
+            const count = workspace.lessons.filter(
+              (l) => l.date === d && l.status !== 'cancelled',
+            ).length;
+            const inMonth = parseIsoDate(d).getMonth() === parsedSel.getMonth();
+            const blk = isDateBlocked(
+              d,
+              workspace.workRules.federalState,
+              workspace.blockedPeriods,
+            );
+            return (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  setSelectedDate(d);
+                  setViewMode('day');
+                }}
+                className={`min-h-[72px] rounded-xl border p-2 text-left text-xs transition-colors ${
+                  d === selectedDate
+                    ? 'border-teal-600 bg-teal-50/50'
+                    : blk.blocked
+                      ? 'border-rose-200 bg-rose-50/40'
+                      : inMonth
+                        ? 'border-slate-200 bg-white hover:bg-slate-50'
+                        : 'border-slate-100 bg-slate-50 text-slate-400'
+                }`}
+              >
+                <div className="font-semibold">{d.slice(8, 10)}</div>
+                {count > 0 && (
+                  <div className="mt-1 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                    {count} {count === 1 ? 'Fahrt' : 'Fahrten'}
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {viewMode === 'map' && (
+        <RouteMap
+          date={selectedDate}
+          lessons={workspace.lessons}
+          branches={workspace.branches}
+          students={workspace.students}
+          routingSettings={workspace.workRules.routingSettings}
+          showAllStudents
+          heightClass="h-[440px]"
+          onSelectLesson={(l) => onOpenLessonModal(l)}
+        />
+      )}
+    </div>
+  );
+};

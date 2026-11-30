@@ -1,0 +1,35 @@
+{
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "name": "InstructorRoutePilot — KI-Fahrtenplanung",
+  "short_name": "InstructorRoutePilot",
+  "description": "Cloud-Fahrtenplanung für Fahrlehrer & Fahrschüler mit Fahrzeug- und Getriebelogik (Schalter/Automatik).",
+  "lang": "de",
+  "dir": "ltr",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "categories": ["productivity", "business", "navigation"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

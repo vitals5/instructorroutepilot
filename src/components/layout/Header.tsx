@@ -1,0 +1,137 @@
+import React from 'react';
+import { Download, Menu, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { formatDateDe, getIsoWeekNumber } from '../../domain/dateUtils';
+import { APP_VERSION_INFO } from '../../domain/version';
+import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { isElectronEnvironment } from '../../services/routing';
+import { useInstructor } from '../../store/InstructorContext';
+import { useToast } from '../../store/ToastContext';
+import type { ActiveInstructorTab } from '../../types/api';
+
+interface HeaderProps {
+  onOpenMobileMenu: () => void;
+  onQuickNewLesson: () => void;
+}
+
+const TAB_TITLES: Record<ActiveInstructorTab, { title: string; subtitle: string }> = {
+  calendar: {
+    title: 'Terminkalender & Routenketten',
+    subtitle: 'Fahrstunden inkl. Fahrzeug/Getriebe verwalten, fixieren und optimieren',
+  },
+  planner: {
+    title: 'KI-Routen- & Fahrtenplaner',
+    subtitle: 'Anonymisierte Optimierung über den EU-Server mit Fahrzeug- & B197-Logik',
+  },
+  students: {
+    title: 'Fahrschüler & Ausbildungsklassen',
+    subtitle: 'Klasse B / B197 / B78, Fahrzeugvorgabe, Portal-Logins und Zeitfenster',
+  },
+  branches: {
+    title: 'Fahrschul-Filialen',
+    subtitle: 'Standorte, Farben und Standard-Start-/Endpunkte verwalten',
+  },
+  rules: {
+    title: 'Fahrzeuge, Arbeitszeit & Feiertage',
+    subtitle: 'RMB 828 / RMB 833, B197-Schwelle, Wechselpuffer, Urlaube & Feiertage',
+  },
+  settings: {
+    title: 'Einstellungen, Exporte & App',
+    subtitle: 'Passwort, CSV-/iCal-/JSON-Export, OSRM-Karten und PWA-Installation',
+  },
+};
+
+export const Header: React.FC<HeaderProps> = ({
+  onOpenMobileMenu,
+  onQuickNewLesson,
+}) => {
+  const { activeTab, setActiveTab, selectedDate } = useInstructor();
+  const { pushToast } = useToast();
+  const pwa = usePwaInstall();
+  const isDesktop = isElectronEnvironment();
+  const canPromptMobileInstall =
+    !isDesktop && !pwa.isStandalone && !pwa.isInstalled && pwa.canPromptInstall;
+  const meta = TAB_TITLES[activeTab];
+
+  const handleMobileInstall = async () => {
+    const outcome = await pwa.promptInstall();
+    if (outcome === 'accepted') {
+      pushToast('success', 'InstructorRoutePilot wird als App installiert.');
+    }
+  };
+
+  return (
+    <header className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onOpenMobileMenu}
+          className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
+          aria-label="Menü öffnen"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+            {meta.title}
+          </h1>
+          <p className="text-xs text-slate-500 sm:text-sm">{meta.subtitle}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-500 lg:hidden"
+          title={APP_VERSION_INFO.tooltip}
+        >
+          {APP_VERSION_INFO.label}
+        </span>
+
+        {pwa.hasUpdate && (
+          <button
+            type="button"
+            onClick={pwa.reloadForUpdate}
+            className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 lg:hidden"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Update</span>
+          </button>
+        )}
+
+        {!pwa.hasUpdate && canPromptMobileInstall && (
+          <button
+            type="button"
+            onClick={() => void handleMobileInstall()}
+            className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 lg:hidden"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Installieren</span>
+          </button>
+        )}
+
+        <span className="hidden rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 md:inline-flex">
+          KW {getIsoWeekNumber(selectedDate)} · {formatDateDe(selectedDate)}
+        </span>
+
+        {activeTab !== 'planner' && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('planner')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 sm:text-sm"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>KI-Planung</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onQuickNewLesson}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 sm:text-sm"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Fahrt anlegen</span>
+        </button>
+      </div>
+    </header>
+  );
+};

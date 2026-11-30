@@ -1,0 +1,295 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { todayIso } from '../domain/dateUtils';
+import {
+  apiBatchCreateLessons,
+  apiCreateBlockedPeriod,
+  apiCreateBranch,
+  apiCreateLesson,
+  apiCreateStudent,
+  apiCreateVehicle,
+  apiDeleteBlockedPeriod,
+  apiDeleteBranch,
+  apiDeleteLesson,
+  apiDeleteStudent,
+  apiDeleteVehicle,
+  apiGenerateAiPlan,
+  apiGetInstructorWorkspace,
+  apiUpdateBranch,
+  apiUpdateLesson,
+  apiUpdateStudent,
+  apiUpdateVehicle,
+  apiUpdateWorkRules,
+  type UpsertLessonPayload,
+  type UpsertStudentPayload,
+} from '../services/apiClient';
+import type {
+  ActiveInstructorTab,
+  AiPlanProposal,
+  BlockedPeriodDto,
+  BranchDto,
+  InstructorWorkspaceDto,
+  PlannedRideDto,
+  VehicleDto,
+  WorkRulesDto,
+} from '../types/api';
+import { useAuth } from './AuthContext';
+import { useToast } from './ToastContext';
+
+interface InstructorContextValue {
+  workspace: InstructorWorkspaceDto | null;
+  isLoading: boolean;
+  loadError: string | null;
+  activeTab: ActiveInstructorTab;
+  setActiveTab: (tab: ActiveInstructorTab) => void;
+  selectedDate: string;
+  setSelectedDate: (iso: string) => void;
+  stagedProposal: AiPlanProposal | null;
+  setStagedProposal: (proposal: AiPlanProposal | null) => void;
+  reloadWorkspace: () => Promise<void>;
+  createBranch: (payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
+  updateBranch: (id: string, payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
+  deleteBranch: (id: string) => Promise<void>;
+  createVehicle: (payload: Omit<VehicleDto, 'id' | 'instructorId'>) => Promise<void>;
+  updateVehicle: (id: string, payload: Omit<VehicleDto, 'id' | 'instructorId'>) => Promise<void>;
+  deleteVehicle: (id: string) => Promise<void>;
+  updateWorkRules: (payload: Omit<WorkRulesDto, 'instructorId'>) => Promise<void>;
+  createBlockedPeriod: (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => Promise<void>;
+  deleteBlockedPeriod: (id: string) => Promise<void>;
+  createStudent: (payload: UpsertStudentPayload) => Promise<void>;
+  updateStudent: (id: string, payload: UpsertStudentPayload) => Promise<void>;
+  deleteStudent: (id: string) => Promise<void>;
+  createLesson: (payload: UpsertLessonPayload) => Promise<void>;
+  updateLesson: (id: string, payload: UpsertLessonPayload) => Promise<void>;
+  deleteLesson: (id: string) => Promise<void>;
+  generateAiPlan: (payload: {
+    rangeStart: string;
+    rangeEnd: string;
+    selectedStudentIds?: string[];
+    customInstruction?: string;
+  }) => Promise<AiPlanProposal>;
+  acceptStagedProposal: (
+    mode: 'draft' | 'confirmed',
+    lessonsSubset?: PlannedRideDto[],
+  ) => Promise<void>;
+}
+
+const InstructorContext = createContext<InstructorContextValue | null>(null);
+
+export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const { user } = useAuth();
+  const { pushToast } = useToast();
+  const [workspace, setWorkspace] = useState<InstructorWorkspaceDto | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveInstructorTab>('calendar');
+  const [selectedDate, setSelectedDate] = useState<string>(() => todayIso());
+  const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
+
+  const reloadWorkspace = useCallback(async () => {
+    if (user?.role !== 'instructor') return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const ws = await apiGetInstructorWorkspace();
+      setWorkspace(ws);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Arbeitsbereich konnte nicht geladen werden.';
+      setLoadError(msg);
+      pushToast('error', msg);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, pushToast]);
+
+  useEffect(() => {
+    if (user?.role === 'instructor') {
+      void reloadWorkspace();
+    } else {
+      setWorkspace(null);
+    }
+  }, [user, reloadWorkspace]);
+
+  const createBranch = useCallback(async (payload: Omit<BranchDto, 'id' | 'instructorId'>) => {
+    const res = await apiCreateBranch(payload);
+    setWorkspace((prev) => (prev ? { ...prev, branches: res.branches } : prev));
+  }, []);
+
+  const updateBranch = useCallback(
+    async (id: string, payload: Omit<BranchDto, 'id' | 'instructorId'>) => {
+      const res = await apiUpdateBranch(id, payload);
+      setWorkspace((prev) => (prev ? { ...prev, branches: res.branches } : prev));
+    },
+    [],
+  );
+
+  const deleteBranch = useCallback(async (id: string) => {
+    const res = await apiDeleteBranch(id);
+    setWorkspace((prev) => (prev ? { ...prev, branches: res.branches } : prev));
+  }, []);
+
+  const createVehicle = useCallback(async (payload: Omit<VehicleDto, 'id' | 'instructorId'>) => {
+    const res = await apiCreateVehicle(payload);
+    setWorkspace((prev) => (prev ? { ...prev, vehicles: res.vehicles } : prev));
+  }, []);
+
+  const updateVehicle = useCallback(
+    async (id: string, payload: Omit<VehicleDto, 'id' | 'instructorId'>) => {
+      const res = await apiUpdateVehicle(id, payload);
+      setWorkspace((prev) => (prev ? { ...prev, vehicles: res.vehicles } : prev));
+    },
+    [],
+  );
+
+  const deleteVehicle = useCallback(async (id: string) => {
+    const res = await apiDeleteVehicle(id);
+    setWorkspace((prev) => (prev ? { ...prev, vehicles: res.vehicles } : prev));
+  }, []);
+
+  const updateWorkRules = useCallback(async (payload: Omit<WorkRulesDto, 'instructorId'>) => {
+    const res = await apiUpdateWorkRules(payload);
+    setWorkspace((prev) =>
+      prev ? { ...prev, workRules: res.workRules, students: res.students } : prev,
+    );
+  }, []);
+
+  const createBlockedPeriod = useCallback(
+    async (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => {
+      const res = await apiCreateBlockedPeriod(payload);
+      setWorkspace((prev) => (prev ? { ...prev, blockedPeriods: res.blockedPeriods } : prev));
+    },
+    [],
+  );
+
+  const deleteBlockedPeriod = useCallback(async (id: string) => {
+    const res = await apiDeleteBlockedPeriod(id);
+    setWorkspace((prev) => (prev ? { ...prev, blockedPeriods: res.blockedPeriods } : prev));
+  }, []);
+
+  const createStudent = useCallback(async (payload: UpsertStudentPayload) => {
+    const res = await apiCreateStudent(payload);
+    setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+  }, []);
+
+  const updateStudent = useCallback(async (id: string, payload: UpsertStudentPayload) => {
+    const res = await apiUpdateStudent(id, payload);
+    setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+  }, []);
+
+  const deleteStudent = useCallback(async (id: string) => {
+    const res = await apiDeleteStudent(id);
+    setWorkspace((prev) =>
+      prev ? { ...prev, students: res.students, lessons: res.lessons } : prev,
+    );
+  }, []);
+
+  const createLesson = useCallback(async (payload: UpsertLessonPayload) => {
+    const res = await apiCreateLesson(payload);
+    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+  }, []);
+
+  const updateLesson = useCallback(async (id: string, payload: UpsertLessonPayload) => {
+    const res = await apiUpdateLesson(id, payload);
+    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+  }, []);
+
+  const deleteLesson = useCallback(async (id: string) => {
+    const res = await apiDeleteLesson(id);
+    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+  }, []);
+
+  const generateAiPlan = useCallback(
+    async (payload: {
+      rangeStart: string;
+      rangeEnd: string;
+      selectedStudentIds?: string[];
+      customInstruction?: string;
+    }) => {
+      const proposal = await apiGenerateAiPlan(payload);
+      setStagedProposal(proposal);
+      return proposal;
+    },
+    [],
+  );
+
+  const acceptStagedProposal = useCallback(
+    async (mode: 'draft' | 'confirmed', lessonsSubset?: PlannedRideDto[]) => {
+      const sourceLessons = lessonsSubset ?? stagedProposal?.lessons ?? [];
+      if (sourceLessons.length === 0) return;
+
+      const batchPayload: UpsertLessonPayload[] = sourceLessons.map((l) => ({
+        studentId: l.studentId,
+        branchId: l.branchId,
+        vehicleId: l.vehicleId,
+        transmission: l.transmission,
+        date: l.date,
+        startTime: l.startTime,
+        endTime: l.endTime,
+        pickupType: l.pickupType,
+        pickupLabel: l.pickupLabel,
+        pickupAddress: l.pickupAddress,
+        pickupLat: l.pickupLat,
+        pickupLng: l.pickupLng,
+        dropoffType: l.dropoffType,
+        dropoffLabel: l.dropoffLabel,
+        dropoffAddress: l.dropoffAddress,
+        dropoffLat: l.dropoffLat,
+        dropoffLng: l.dropoffLng,
+        estimatedDeadheadMin: l.estimatedDeadheadMin,
+        estimatedDeadheadKm: l.estimatedDeadheadKm,
+        status: mode,
+        aiNote: l.aiNote,
+        source: 'ai',
+      }));
+
+      const res = await apiBatchCreateLessons({ lessons: batchPayload, status: mode });
+      setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+      setStagedProposal(null);
+      setActiveTab('calendar');
+    },
+    [stagedProposal],
+  );
+
+  return (
+    <InstructorContext.Provider
+      value={{
+        workspace,
+        isLoading,
+        loadError,
+        activeTab,
+        setActiveTab,
+        selectedDate,
+        setSelectedDate,
+        stagedProposal,
+        setStagedProposal,
+        reloadWorkspace,
+        createBranch,
+        updateBranch,
+        deleteBranch,
+        createVehicle,
+        updateVehicle,
+        deleteVehicle,
+        updateWorkRules,
+        createBlockedPeriod,
+        deleteBlockedPeriod,
+        createStudent,
+        updateStudent,
+        deleteStudent,
+        createLesson,
+        updateLesson,
+        deleteLesson,
+        generateAiPlan,
+        acceptStagedProposal,
+      }}
+    >
+      {children}
+    </InstructorContext.Provider>
+  );
+};
+
+export function useInstructor(): InstructorContextValue {
+  const ctx = useContext(InstructorContext);
+  if (!ctx) throw new Error('useInstructor must be used within InstructorProvider');
+  return ctx;
+}

@@ -1,0 +1,142 @@
+import React, { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { AdminPortal } from './components/admin/AdminPortal';
+import { AuthView } from './components/auth/AuthView';
+import { ToastContainer } from './components/common/ToastContainer';
+import { AiPlannerView } from './components/instructor/AiPlannerView';
+import { BranchesView } from './components/instructor/BranchesView';
+import { CalendarView } from './components/instructor/CalendarView';
+import { LessonModal } from './components/instructor/LessonModal';
+import { ScheduleRulesView } from './components/instructor/ScheduleRulesView';
+import { SettingsView } from './components/instructor/SettingsView';
+import { StudentsView } from './components/instructor/StudentsView';
+import { Header } from './components/layout/Header';
+import { Sidebar } from './components/layout/Sidebar';
+import { StudentPortalView } from './components/student/StudentPortalView';
+import { useAuth } from './store/AuthContext';
+import { InstructorProvider, useInstructor } from './store/InstructorContext';
+import { useToast } from './store/ToastContext';
+import type { PlannedRideDto } from './types/api';
+
+const InstructorShell: React.FC = () => {
+  const { workspace, isLoading, loadError, reloadWorkspace, activeTab, selectedDate } =
+    useInstructor();
+  const { pushToast } = useToast();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [lessonModalState, setLessonModalState] = useState<{
+    isOpen: boolean;
+    lesson: PlannedRideDto | null;
+    prefillDate?: string;
+    prefillStartTime?: string;
+  }>({
+    isOpen: false,
+    lesson: null,
+  });
+
+  const openLessonModal = (
+    lesson: PlannedRideDto | null,
+    prefill?: { date: string; startTime: string },
+  ) => {
+    if (!lesson && (!workspace || workspace.students.length === 0)) {
+      pushToast('warning', 'Bitte legen Sie zuerst mindestens einen Fahrschüler an.');
+      return;
+    }
+    setLessonModalState({
+      isOpen: true,
+      lesson,
+      prefillDate: prefill?.date ?? selectedDate,
+      prefillStartTime: prefill?.startTime ?? '09:00',
+    });
+  };
+
+  if (isLoading && !workspace) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
+        Lade Cloud-Arbeitsbereich…
+      </div>
+    );
+  }
+
+  if (loadError && !workspace) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-3 bg-slate-50 p-6 text-center">
+        <p className="text-sm font-semibold text-rose-700">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => void reloadWorkspace()}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
+        >
+          <RefreshCw className="h-4 w-4" />
+          <span>Erneut versuchen</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-50">
+      <Sidebar
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <Header
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onQuickNewLesson={() =>
+            openLessonModal(null, { date: selectedDate, startTime: '09:00' })
+          }
+        />
+
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="mx-auto max-w-7xl">
+            {activeTab === 'calendar' && (
+              <CalendarView onOpenLessonModal={openLessonModal} />
+            )}
+            {activeTab === 'planner' && <AiPlannerView />}
+            {activeTab === 'students' && <StudentsView />}
+            {activeTab === 'branches' && <BranchesView />}
+            {activeTab === 'rules' && <ScheduleRulesView />}
+            {activeTab === 'settings' && <SettingsView />}
+          </div>
+        </main>
+      </div>
+
+      <LessonModal
+        isOpen={lessonModalState.isOpen}
+        initialLesson={lessonModalState.lesson}
+        prefillDate={lessonModalState.prefillDate}
+        prefillStartTime={lessonModalState.prefillStartTime}
+        onClose={() =>
+          setLessonModalState((prev) => ({ ...prev, isOpen: false }))
+        }
+      />
+    </div>
+  );
+};
+
+export default function App() {
+  const { user, isAuthReady } = useAuth();
+
+  if (!isAuthReady) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
+        InstructorRoutePilot wird geladen…
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {!user && <AuthView />}
+      {user?.role === 'admin' && <AdminPortal />}
+      {user?.role === 'student' && <StudentPortalView />}
+      {user?.role === 'instructor' && (
+        <InstructorProvider>
+          <InstructorShell />
+        </InstructorProvider>
+      )}
+      <ToastContainer />
+    </>
+  );
+}

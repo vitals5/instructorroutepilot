@@ -1,0 +1,379 @@
+import React, { useEffect, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import { useInstructor } from '../../store/InstructorContext';
+import { useToast } from '../../store/ToastContext';
+import type {
+  LessonLocationType,
+  LessonStatus,
+  PlannedRideDto,
+} from '../../types/api';
+import { Modal } from '../common/Modal';
+import { VehicleBadge } from '../common/VehicleBadge';
+
+interface LessonModalProps {
+  isOpen: boolean;
+  initialLesson: PlannedRideDto | null;
+  prefillDate?: string;
+  prefillStartTime?: string;
+  onClose: () => void;
+}
+
+export const LessonModal: React.FC<LessonModalProps> = ({
+  isOpen,
+  initialLesson,
+  prefillDate,
+  prefillStartTime,
+  onClose,
+}) => {
+  const { workspace, createLesson, updateLesson, deleteLesson } = useInstructor();
+  const { pushToast } = useToast();
+
+  const [studentId, setStudentId] = useState('');
+  const [branchId, setBranchId] = useState('');
+  const [vehicleOverrideId, setVehicleOverrideId] = useState('');
+  const [date, setDate] = useState('');
+  const [startTime, setStartTime] = useState('09:00');
+  const [endTime, setEndTime] = useState('09:45');
+  const [pickupType, setPickupType] = useState<LessonLocationType>('home');
+  const [pickupAddress, setPickupAddress] = useState('');
+  const [dropoffType, setDropoffType] = useState<LessonLocationType>('home');
+  const [dropoffAddress, setDropoffAddress] = useState('');
+  const [status, setStatus] = useState<LessonStatus>('confirmed');
+  const [aiNote, setAiNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !workspace) return;
+    if (initialLesson) {
+      setStudentId(initialLesson.studentId);
+      setBranchId(initialLesson.branchId ?? '');
+      setVehicleOverrideId(initialLesson.vehicleId ?? '');
+      setDate(initialLesson.date);
+      setStartTime(initialLesson.startTime);
+      setEndTime(initialLesson.endTime);
+      setPickupType(initialLesson.pickupType);
+      setPickupAddress(initialLesson.pickupAddress);
+      setDropoffType(initialLesson.dropoffType);
+      setDropoffAddress(initialLesson.dropoffAddress);
+      setStatus(initialLesson.status);
+      setAiNote(initialLesson.aiNote ?? '');
+    } else {
+      const firstStu = workspace.students[0];
+      const dur = firstStu?.lessonDurationMin ?? workspace.workRules.defaultLessonDurationMin ?? 45;
+      const start = prefillStartTime ?? '09:00';
+      setStudentId(firstStu?.id ?? '');
+      setBranchId(firstStu?.defaultBranchId ?? workspace.branches[0]?.id ?? '');
+      setVehicleOverrideId('');
+      setDate(prefillDate ?? new Date().toISOString().slice(0, 10));
+      setStartTime(start);
+      setEndTime(minutesToTime(timeToMinutes(start) + dur));
+      setPickupType('home');
+      setPickupAddress('');
+      setDropoffType('home');
+      setDropoffAddress('');
+      setStatus('confirmed');
+      setAiNote('');
+    }
+  }, [isOpen, initialLesson, prefillDate, prefillStartTime, workspace]);
+
+  if (!workspace) return null;
+
+  const selectedStudent = workspace.students.find((s) => s.id === studentId);
+  const selectedVehicle = workspace.vehicles.find((v) => v.id === vehicleOverrideId);
+
+  const handleStudentChange = (nextId: string) => {
+    setStudentId(nextId);
+    const stu = workspace.students.find((s) => s.id === nextId);
+    if (stu && !initialLesson) {
+      setBranchId(stu.defaultBranchId ?? workspace.branches[0]?.id ?? '');
+      setEndTime(minutesToTime(timeToMinutes(startTime) + stu.lessonDurationMin));
+    }
+  };
+
+  const handleStartTimeChange = (nextStart: string) => {
+    setStartTime(nextStart);
+    if (selectedStudent && !initialLesson) {
+      setEndTime(
+        minutesToTime(timeToMinutes(nextStart) + selectedStudent.lessonDurationMin),
+      );
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentId) {
+      pushToast('error', 'Bitte zuerst einen Fahrschüler auswählen.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        studentId,
+        branchId: branchId || null,
+        vehicleId: vehicleOverrideId || null,
+        transmission: selectedVehicle?.transmission,
+        date,
+        startTime,
+        endTime,
+        pickupType,
+        pickupLabel:
+          pickupType === 'custom' ? 'Abweichender Abholort' : '',
+        pickupAddress: pickupType === 'custom' ? pickupAddress : '',
+        dropoffType,
+        dropoffLabel:
+          dropoffType === 'custom' ? 'Abweichender Zielort' : '',
+        dropoffAddress: dropoffType === 'custom' ? dropoffAddress : '',
+        status,
+        aiNote: aiNote.trim() || null,
+        source: initialLesson?.source ?? ('manual' as const),
+      };
+
+      if (initialLesson) {
+        await updateLesson(initialLesson.id, payload);
+        pushToast('success', 'Fahrstunde aktualisiert.');
+      } else {
+        await createLesson(payload);
+        pushToast('success', 'Fahrstunde angelegt.');
+      }
+      onClose();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Fahrstunde konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!initialLesson) return;
+    try {
+      await deleteLesson(initialLesson.id);
+      pushToast('info', 'Fahrstunde gelöscht.');
+      onClose();
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      title={initialLesson ? 'Fahrstunde bearbeiten' : 'Neue Fahrstunde anlegen'}
+      onClose={onClose}
+      maxWidthClass="max-w-xl"
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Fahrschüler *
+            </label>
+            <select
+              required
+              value={studentId}
+              onChange={(e) => handleStudentChange(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              {workspace.students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.fullName} (Klasse {s.licenseClass} · {s.nextLessonVehicle.vehicleCode})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedStudent && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs sm:col-span-2">
+              <span className="text-slate-600">{selectedStudent.nextLessonVehicle.reason}</span>
+              <VehicleBadge
+                code={
+                  selectedVehicle
+                    ? selectedVehicle.code
+                    : selectedStudent.nextLessonVehicle.vehicleCode
+                }
+                transmission={
+                  selectedVehicle
+                    ? selectedVehicle.transmission
+                    : selectedStudent.nextLessonVehicle.transmission
+                }
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Fahrzeug / Getriebe (Terminvorgabe)
+            </label>
+            <select
+              value={vehicleOverrideId}
+              onChange={(e) => setVehicleOverrideId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">
+                Automatisch ({selectedStudent?.nextLessonVehicle.vehicleCode ?? 'Regel'})
+              </option>
+              {workspace.vehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.code} ({v.transmission === 'manual' ? 'Schalter' : 'Automatik'})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Filiale</label>
+            <select
+              value={branchId}
+              onChange={(e) => setBranchId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Keine Filiale</option>
+              {workspace.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Datum *</label>
+            <input
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Start</label>
+              <input
+                type="time"
+                required
+                value={startTime}
+                onChange={(e) => handleStartTimeChange(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Ende</label>
+              <input
+                type="time"
+                required
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Abholort</label>
+            <select
+              value={pickupType}
+              onChange={(e) => setPickupType(e.target.value as LessonLocationType)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="home">Wohnort Fahrschüler</option>
+              <option value="branch">Fahrschul-Filiale</option>
+              <option value="custom">Abweichende Adresse</option>
+            </select>
+            {pickupType === 'custom' && (
+              <input
+                type="text"
+                placeholder="Abholadresse"
+                value={pickupAddress}
+                onChange={(e) => setPickupAddress(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Zielort</label>
+            <select
+              value={dropoffType}
+              onChange={(e) => setDropoffType(e.target.value as LessonLocationType)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="home">Wohnort Fahrschüler</option>
+              <option value="branch">Fahrschul-Filiale</option>
+              <option value="custom">Abweichende Adresse</option>
+            </select>
+            {dropoffType === 'custom' && (
+              <input
+                type="text"
+                placeholder="Zieladresse"
+                value={dropoffAddress}
+                onChange={(e) => setDropoffAddress(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as LessonStatus)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="confirmed">Bestätigt</option>
+              <option value="locked">Fixiert (gesperrt für KI)</option>
+              <option value="draft">KI-Entwurf</option>
+              <option value="cancelled">Abgesagt</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Notiz</label>
+            <input
+              type="text"
+              value={aiNote}
+              onChange={(e) => setAiNote(e.target.value)}
+              placeholder="Optionaler Hinweis"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          {initialLesson ? (
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Löschen</span>
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {saving ? 'Speichere…' : 'Speichern'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+};
