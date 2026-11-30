@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Cpu,
   Download,
   Lock,
   LogIn,
@@ -14,6 +13,7 @@ import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { API_BASE_URL, apiCheckHealth } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
 import { useToast } from '../../store/ToastContext';
+import { BrandLogo } from '../common/BrandLogo';
 
 export const AuthView: React.FC = () => {
   const { login, registerInstructor } = useAuth();
@@ -74,9 +74,7 @@ export const AuthView: React.FC = () => {
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-slate-50 via-teal-50/40 to-slate-100 p-4">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl sm:p-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-sm">
-            <Cpu className="h-6 w-6" />
-          </div>
+          <BrandLogo className="h-11 w-11 rounded-2xl" />
           <div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
               InstructorRoutePilot

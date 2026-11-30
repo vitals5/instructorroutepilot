@@ -3,7 +3,6 @@ import {
   Building2,
   CalendarDays,
   CarFront,
-  Cpu,
   Download,
   Globe,
   LogOut,
@@ -21,6 +20,7 @@ import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { ActiveInstructorTab } from '../../types/api';
+import { BrandLogo } from '../common/BrandLogo';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -106,9 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     <div className="flex h-full flex-col border-r border-slate-200 bg-white">
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
-            <Cpu className="h-5 w-5" />
-          </div>
+          <BrandLogo className="h-9 w-9 rounded-xl" />
           <div className="min-w-0">
             <div className="truncate text-sm font-bold tracking-tight text-slate-900">
               InstructorRoutePilot
