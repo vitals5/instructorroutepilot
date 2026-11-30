@@ -1,13 +1,10 @@
 import React, { useState } from 'react';
-import { Building2, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Building2, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   formatSingleLineAddress,
   parseSingleLineAddress,
 } from '../../domain/address';
-import {
-  geocodeAddressOsm,
-  resolveFormCoordsOnSave,
-} from '../../services/routing';
+import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { BranchDto } from '../../types/api';
@@ -24,13 +21,11 @@ export const BranchesView: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BranchDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BranchDto | null>(null);
-  const [geocoding, setGeocoding] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
+  const [initialAddress, setInitialAddress] = useState('');
   const [color, setColor] = useState('#0f766e');
   const [isDefaultStart, setIsDefaultStart] = useState(false);
   const [isActive, setIsActive] = useState(true);
@@ -41,8 +36,7 @@ export const BranchesView: React.FC = () => {
     setEditing(null);
     setName('');
     setAddress('');
-    setLat('');
-    setLng('');
+    setInitialAddress('');
     setColor(COLOR_PRESETS[workspace.branches.length % COLOR_PRESETS.length]);
     setIsDefaultStart(workspace.branches.length === 0);
     setIsActive(true);
@@ -52,39 +46,17 @@ export const BranchesView: React.FC = () => {
   const openEdit = (b: BranchDto) => {
     setEditing(b);
     setName(b.name);
-    setAddress(
-      formatSingleLineAddress({
-        street: b.street,
-        postalCode: b.postalCode,
-        city: b.city,
-      }),
-    );
-    setLat(b.lat !== null ? String(b.lat) : '');
-    setLng(b.lng !== null ? String(b.lng) : '');
+    const formattedAddr = formatSingleLineAddress({
+      street: b.street,
+      postalCode: b.postalCode,
+      city: b.city,
+    });
+    setAddress(formattedAddr);
+    setInitialAddress(formattedAddr);
     setColor(b.color);
     setIsDefaultStart(b.isDefaultStart);
     setIsActive(b.isActive);
     setModalOpen(true);
-  };
-
-  const handleGeocode = async () => {
-    setGeocoding(true);
-    try {
-      const parsedAddr = parseSingleLineAddress(address);
-      const res = await geocodeAddressOsm(
-        parsedAddr,
-        workspace.workRules.routingSettings.geocodingMode,
-      );
-      if (!res) {
-        pushToast('warning', 'Keine Koordinaten für diese Adresse gefunden.');
-      } else {
-        setLat(String(res.lat));
-        setLng(String(res.lng));
-        pushToast('success', `Koordinaten über ${res.provider} ermittelt.`);
-      }
-    } finally {
-      setGeocoding(false);
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -94,8 +66,8 @@ export const BranchesView: React.FC = () => {
       const parsedAddr = parseSingleLineAddress(address);
       const resolvedCoords = await resolveFormCoordsOnSave({
         address: parsedAddr,
-        latText: lat,
-        lngText: lng,
+        latText: editing?.lat != null ? String(editing.lat) : '',
+        lngText: editing?.lng != null ? String(editing.lng) : '',
         previous: editing
           ? {
               street: editing.street,
@@ -219,10 +191,16 @@ export const BranchesView: React.FC = () => {
                     })}
                   </span>
                 </div>
-                <div className="mt-1.5 font-mono text-[11px] text-slate-400">
-                  {branch.lat !== null && branch.lng !== null
-                    ? `${branch.lat.toFixed(4)}, ${branch.lng.toFixed(4)}`
-                    : 'Noch ohne GPS-Koordinaten'}
+                <div className="mt-2">
+                  {branch.lat !== null && branch.lng !== null ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      GPS aktiv
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                      Noch ohne GPS-Koordinaten
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -281,41 +259,15 @@ export const BranchesView: React.FC = () => {
                 onChange={(e) => setAddress(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">
-                GPS-Koordinaten (für OSRM-Routing &amp; Karte)
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleGeocode()}
-                disabled={geocoding}
-                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-teal-700 ring-1 ring-slate-200 hover:bg-teal-50 disabled:opacity-50"
-              >
-                <Search className="h-3 w-3" />
-                <span>{geocoding ? 'Suche…' : 'Koordinaten über OSM ermitteln'}</span>
-              </button>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                step="any"
-                placeholder="Breitengrad (Lat)"
-                value={lat}
-                onChange={(e) => setLat(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-              />
-              <input
-                type="number"
-                step="any"
-                placeholder="Längengrad (Lng)"
-                value={lng}
-                onChange={(e) => setLng(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-              />
+              <div className="mt-1.5 font-mono text-[11px] text-slate-500">
+                {!address.trim()
+                  ? 'GPS-Koordinaten werden beim Speichern automatisch ermittelt.'
+                  : editing && address.trim() !== initialAddress.trim()
+                    ? 'Adresse geändert — GPS-Koordinaten werden beim Speichern automatisch neu bestimmt.'
+                    : editing && editing.lat !== null && editing.lng !== null
+                      ? 'GPS-Koordinaten aktiv (werden bei Adressänderung automatisch aktualisiert).'
+                      : 'GPS-Koordinaten werden beim Speichern automatisch bestimmt.'}
+              </div>
             </div>
           </div>
 
