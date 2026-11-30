@@ -79,9 +79,20 @@ export interface VehicleDto {
   compatibleClasses: LicenseClass[];
   homeLocation: string;
   homeBranchId: string | null;
+  usedPrivately: boolean;
   isDefaultForTransmission: boolean;
   isActive: boolean;
   color: string;
+}
+
+export interface InstructorProfileDto {
+  id: string;
+  fullName: string;
+  homeStreet: string;
+  homePostalCode: string;
+  homeCity: string;
+  homeLat: number | null;
+  homeLng: number | null;
 }
 
 export interface DaySchedule {
@@ -307,6 +318,7 @@ export interface AiPlanProposal {
 }
 
 export interface InstructorWorkspaceDto {
+  instructorProfile: InstructorProfileDto;
   branches: BranchDto[];
   vehicles: VehicleDto[];
   workRules: WorkRulesDto;

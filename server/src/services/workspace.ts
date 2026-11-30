@@ -6,6 +6,7 @@ import type {
   BranchDto,
   DaySchedule,
   GermanState,
+  InstructorProfileDto,
   InstructorWorkspaceDto,
   LicenseClass,
   PlannedRideDto,
@@ -111,6 +112,7 @@ export async function loadInstructorVehicles(
     compatible_classes: LicenseClass[] | null;
     home_location: string | null;
     home_branch_id: string | null;
+    used_privately: boolean | null;
     is_default_for_transmission: boolean;
     is_active: boolean;
     color: string;
@@ -135,6 +137,7 @@ export async function loadInstructorVehicles(
           : ['B', 'B197'],
     homeLocation: r.home_location ?? '',
     homeBranchId: r.home_branch_id ?? null,
+    usedPrivately: Boolean(r.used_privately),
     isDefaultForTransmission: r.is_default_for_transmission,
     isActive: r.is_active,
     color: r.color,
@@ -429,11 +432,55 @@ export async function loadInstructorLessons(
   });
 }
 
+export async function loadInstructorProfile(
+  instructorId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<InstructorProfileDto> {
+  const res = await db.query<{
+    id: string;
+    full_name: string;
+    home_street: string;
+    home_postal_code: string;
+    home_city: string;
+    home_lat: number | null;
+    home_lng: number | null;
+  }>(
+    `SELECT id, full_name, home_street, home_postal_code, home_city, home_lat, home_lng
+     FROM users
+     WHERE id = $1 AND role = 'instructor'`,
+    [instructorId],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    return {
+      id: instructorId,
+      fullName: '',
+      homeStreet: '',
+      homePostalCode: '',
+      homeCity: '',
+      homeLat: null,
+      homeLng: null,
+    };
+  }
+
+  return {
+    id: row.id,
+    fullName: row.full_name ?? '',
+    homeStreet: row.home_street ?? '',
+    homePostalCode: row.home_postal_code ?? '',
+    homeCity: row.home_city ?? '',
+    homeLat: row.home_lat ?? null,
+    homeLng: row.home_lng ?? null,
+  };
+}
+
 export async function loadInstructorWorkspace(
   instructorId: string,
   db: pg.Pool | pg.PoolClient = getPool(),
 ): Promise<InstructorWorkspaceDto> {
-  const [branches, vehicles, workRules, blockedPeriods] = await Promise.all([
+  const [instructorProfile, branches, vehicles, workRules, blockedPeriods] = await Promise.all([
+    loadInstructorProfile(instructorId, db),
     loadInstructorBranches(instructorId, db),
     loadInstructorVehicles(instructorId, db),
     loadInstructorWorkRules(instructorId, db),
@@ -445,6 +492,7 @@ export async function loadInstructorWorkspace(
   ]);
 
   return {
+    instructorProfile,
     branches,
     vehicles,
     workRules,

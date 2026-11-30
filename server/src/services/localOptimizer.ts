@@ -6,6 +6,7 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  InstructorProfileDto,
   PlannedRideDto,
   RideCategory,
   RideTransmissionType,
@@ -30,6 +31,7 @@ import {
   estimateLocationTravel,
   formatAddress,
   type LocationDescriptor,
+  resolveVehicleDayAnchorLocation,
   type RoadMatrix,
   studentHomeToLocation,
 } from './distance.js';
@@ -49,6 +51,7 @@ import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export interface LocalPlannerInput {
   instructorId: string;
+  instructorProfile?: InstructorProfileDto | null;
   rangeStart: string;
   rangeEnd: string;
   branches: BranchDto[];
@@ -261,9 +264,6 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     input.branches.find((b) => b.isDefaultStart && b.isActive) ??
     input.branches.find((b) => b.isActive) ??
     input.branches[0];
-  const defaultStartLoc: LocationDescriptor = defaultBranch
-    ? branchToLocation(defaultBranch)
-    : { label: 'Startpunkt', addressText: '' };
 
   const proposed: PlannedRideDto[] = [];
 
@@ -482,9 +482,23 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               .filter((l) => timeToMinutes(l.startTime) >= endMin)
               .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))[0];
 
+            const primaryVehObj = reqVehicle.vehicleId
+              ? input.vehicles.find((v) => v.id === reqVehicle.vehicleId) ?? null
+              : null;
+            const secondaryVehObj = reqVehicle.secondaryVehicleId
+              ? input.vehicles.find((v) => v.id === reqVehicle.secondaryVehicleId) ?? null
+              : null;
+            const dayStartAnchor = resolveVehicleDayAnchorLocation({
+              vehicle: primaryVehObj,
+              secondaryVehicle: secondaryVehObj,
+              branches: input.branches,
+              instructorProfile: input.instructorProfile,
+              role: 'start',
+            });
+
             const prevEndLoc = prevRide
               ? rideToEndLocation(prevRide, input.students, input.branches)
-              : defaultStartLoc;
+              : dayStartAnchor.location;
             const deadheadEst = estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
 
             const isSwitchPrev =
@@ -520,6 +534,21 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const gapAfterPrev = prevRide ? startMin - timeToMinutes(prevRide.endTime) : 0;
 
             let score = deadheadEst.minutes * 4 + deadheadEst.km;
+            if (!nextRide && endMin >= dayEnd - 180) {
+              const dayEndAnchor = resolveVehicleDayAnchorLocation({
+                vehicle: primaryVehObj,
+                secondaryVehicle: secondaryVehObj,
+                branches: input.branches,
+                instructorProfile: input.instructorProfile,
+                role: 'end',
+              });
+              const returnEst = estimateLocationTravel(
+                homeLoc,
+                dayEndAnchor.location,
+                input.roadMatrix,
+              );
+              score += Math.round(returnEst.minutes * 1.5 + returnEst.km * 0.4);
+            }
             if (isSwitchPrev) score += 28;
             if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
             if (dockedAnchor) score -= 40;

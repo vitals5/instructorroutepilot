@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createAnonymizationSession } from '../services/anonymizer.js';
+import {
+  estimateLocationTravel,
+  instructorHomeToLocation,
+  studentHomeToLocation,
+} from '../services/distance.js';
 import { parseAndHydrateAiResponse } from '../services/openrouter.js';
 import type {
   BranchDto,
+  InstructorProfileDto,
   PlannedRideDto,
   StudentDto,
   VehicleDto,
@@ -37,6 +43,7 @@ const VEHICLES: VehicleDto[] = [
     compatibleClasses: ['B', 'B197', 'BE'],
     homeLocation: '',
     homeBranchId: 'br-1',
+    usedPrivately: false,
     isDefaultForTransmission: true,
     isActive: true,
     color: '#0f766e',
@@ -51,6 +58,7 @@ const VEHICLES: VehicleDto[] = [
     compatibleClasses: ['B78', 'B197'],
     homeLocation: '',
     homeBranchId: 'br-1',
+    usedPrivately: false,
     isDefaultForTransmission: true,
     isActive: true,
     color: '#2563eb',
@@ -65,6 +73,7 @@ const VEHICLES: VehicleDto[] = [
     compatibleClasses: ['BE'],
     homeLocation: '',
     homeBranchId: 'br-1',
+    usedPrivately: false,
     isDefaultForTransmission: false,
     isActive: true,
     color: '#4f46e5',
@@ -476,5 +485,95 @@ describe('openrouter new JSON schema parser and hydration', () => {
     expect(ride.pickupType).toBe('meeting_point');
     expect(result.unscheduled[0]?.category).toBe('night');
     expect(result.summary).toContain('Überlandfahrten gebündelt');
+  });
+
+  it('computes first-ride deadhead from instructor home for private vehicles vs vehicle branch for fleet vehicles', () => {
+    const instructorProfile: InstructorProfileDto = {
+      id: 'inst-1',
+      fullName: 'Max Fahrlehrer',
+      homeStreet: 'Stadtplatz 1',
+      homePostalCode: '94209',
+      homeCity: 'Regen',
+      homeLat: 48.972,
+      homeLng: 13.128,
+    };
+
+    const privateVehicles: VehicleDto[] = VEHICLES.map((v) =>
+      v.id === 'veh-manual' ? { ...v, usedPrivately: true } : v,
+    );
+
+    const sessionPriv = createAnonymizationSession({
+      instructorProfile,
+      branches: BRANCHES,
+      vehicles: privateVehicles,
+      students: STUDENTS,
+      lockedLessons: [],
+      workRules: WORK_RULES,
+      rangeStart: '2026-12-08',
+      rangeEnd: '2026-12-11',
+    });
+
+    const aiJson = JSON.stringify({
+      planned_rides: [
+        {
+          student_id: 'S1',
+          branch_id: 'F1',
+          date: '2026-12-08',
+          start_time: '08:30',
+          end_time: '09:15',
+          duration_min: 45,
+          units_count: 1,
+          category: 'regular',
+          vehicle_id: 'V1',
+          pickup_type: 'home',
+          pickup_location: 'Wohnort S1',
+          dropoff_type: 'home',
+          dropoff_location: 'Wohnort S1',
+          route_chain_reason: 'Erste Fahrt ab H1 mit Privatfahrzeug.',
+        },
+      ],
+      unscheduled_students: [],
+      summary: { total_rides_planned: 1 },
+    });
+
+    const privRes = parseAndHydrateAiResponse({
+      rawContent: aiJson,
+      instructorId: 'inst-1',
+      instructorProfile,
+      rangeStart: '2026-12-08',
+      rangeEnd: '2026-12-11',
+      branches: BRANCHES,
+      vehicles: privateVehicles,
+      students: STUDENTS,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [],
+      session: sessionPriv,
+    });
+
+    const expectedHomeDist = estimateLocationTravel(
+      instructorHomeToLocation(instructorProfile),
+      studentHomeToLocation(STUDENTS[0]),
+    );
+    expect(privRes.parseError).toBeUndefined();
+    expect(privRes.lessons[0]?.estimatedDeadheadKm).toBe(expectedHomeDist.km);
+    expect(privRes.lessons[0]?.estimatedDeadheadMin).toBe(expectedHomeDist.minutes);
+    expect(privRes.lessons[0]?.estimatedDeadheadKm).toBeGreaterThan(30);
+
+    const branchRes = parseAndHydrateAiResponse({
+      rawContent: aiJson,
+      instructorId: 'inst-1',
+      instructorProfile,
+      rangeStart: '2026-12-08',
+      rangeEnd: '2026-12-11',
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: STUDENTS,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [],
+      session: sessionPriv,
+    });
+    expect(branchRes.lessons[0]?.estimatedDeadheadKm).toBeLessThan(5);
   });
 });

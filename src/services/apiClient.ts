@@ -8,6 +8,7 @@ import type {
   AvailabilitySlotDto,
   BlockedPeriodDto,
   BranchDto,
+  InstructorProfileDto,
   InstructorWorkspaceDto,
   OpenRouterModelInfo,
   PlannedRideDto,
@@ -335,10 +336,27 @@ export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
     },
   );
 
+export interface UpsertInstructorProfilePayload {
+  homeAddress?: string;
+  homeStreet: string;
+  homePostalCode: string;
+  homeCity: string;
+  homeLat?: number | null;
+  homeLng?: number | null;
+}
+
+export const apiUpdateInstructorProfile = (payload: UpsertInstructorProfilePayload) =>
+  apiRequest<{ instructorProfile: InstructorProfileDto }>('/api/instructor/profile', {
+    method: 'PUT',
+    body: payload,
+  });
+
 export const apiGeocodeMissingCoordinates = () =>
   apiRequest<{
     updatedBranches: number;
     updatedStudents: number;
+    updatedInstructor?: boolean;
+    instructorProfile?: InstructorProfileDto;
     branches: BranchDto[];
     students: StudentDto[];
     lessons: PlannedRideDto[];

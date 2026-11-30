@@ -10,6 +10,7 @@ import {
 import { buildSchedulingPrompts } from '../services/promptBuilder.js';
 import type {
   BranchDto,
+  InstructorProfileDto,
   PlannedRideDto,
   StudentDto,
   VehicleDto,
@@ -44,6 +45,7 @@ const VEHICLES: VehicleDto[] = [
     compatibleClasses: ['B', 'B197'],
     homeLocation: 'Depot am Hafen 99',
     homeBranchId: null,
+    usedPrivately: false,
     isDefaultForTransmission: true,
     isActive: true,
     color: '#0f766e',
@@ -58,6 +60,7 @@ const VEHICLES: VehicleDto[] = [
     compatibleClasses: ['B78', 'B197'],
     homeLocation: '',
     homeBranchId: 'br-1',
+    usedPrivately: false,
     isDefaultForTransmission: true,
     isActive: true,
     color: '#2563eb',
@@ -299,5 +302,60 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     expect(built.session.lockedRides[0]?.realId).toBe('completed-ride-1');
     expect(built.session.customByAnonId['X1']?.lat).toBe(48.149);
     expect(built.session.customByAnonId['X1']?.lng).toBe(11.552);
+  });
+
+  it('anonymizes instructor home as H1, detects instructor PII leaks, and exposes private vehicle anchors', () => {
+    const instructorProfile: InstructorProfileDto = {
+      id: 'inst-1',
+      fullName: 'Max Fahrlehrer',
+      homeStreet: 'Birkenallee 42',
+      homePostalCode: '82152',
+      homeCity: 'Planegg',
+      homeLat: 48.106,
+      homeLng: 11.425,
+    };
+    const mixedVehicles: VehicleDto[] = [
+      { ...VEHICLES[0], homeBranchId: 'br-1', usedPrivately: true },
+      VEHICLES[1],
+    ];
+
+    const built = buildSchedulingPrompts({
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+      instructorProfile,
+      branches: BRANCHES,
+      vehicles: mixedVehicles,
+      students: STUDENTS,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [],
+    });
+
+    expect(built.session.hasInstructorHome).toBe(true);
+    expect(built.session.instructorHomeAnonId).toBe('H1');
+
+    const promptText = `${built.systemPrompt}\n${built.userPrompt}`;
+    expect(
+      findLeakedStudentPii(promptText, STUDENTS, BRANCHES, mixedVehicles, instructorProfile),
+    ).toEqual([]);
+    expect(built.userPrompt).toContain('Wohnort Fahrlehrer (H1)');
+    expect(built.userPrompt).toContain('"used_privately": true');
+    expect(built.userPrompt).toContain('"day_start_location": "Wohnort Fahrlehrer (H1)"');
+    expect(built.userPrompt).toContain('"day_start_location": "Filiale F1"');
+
+    const caught = findLeakedStudentPii(
+      'Treffpunkt Birkenallee 42 in 82152 Planegg',
+      STUDENTS,
+      BRANCHES,
+      mixedVehicles,
+      instructorProfile,
+    );
+    expect(caught).toContain('instructor.street:Birkenallee 42');
+    expect(caught).toContain('instructor.postalCode:82152');
+    expect(caught).toContain('instructor.city:Planegg');
+
+    expect(deanonymizeText('Erste Fahrt ab Wohnort H1, Rückweg H1', built.session)).toBe(
+      'Erste Fahrt ab Wohnort Fahrlehrer, Rückweg Wohnort Fahrlehrer',
+    );
   });
 });

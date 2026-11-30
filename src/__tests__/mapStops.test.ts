@@ -3,7 +3,13 @@ import {
   buildMapStopData,
   normalizeAddressKey,
 } from '../components/map/mapHelpers';
-import type { BranchDto, PlannedRideDto, StudentDto } from '../types/api';
+import type {
+  BranchDto,
+  InstructorProfileDto,
+  PlannedRideDto,
+  StudentDto,
+  VehicleDto,
+} from '../types/api';
 
 const BRANCHES: BranchDto[] = [
   {
@@ -295,5 +301,117 @@ describe('RouteMap stop grouping & missing-coordinate resolution', () => {
     expect(result.activeSimulationItem?.deadheadFromCoords).toEqual(juliaGeo);
     expect(result.allLegendItems.filter((i) => i.isVisible)).toHaveLength(1);
     expect(result.allLegendItems.find((i) => i.index === 2)?.isSimulated).toBe(true);
+  });
+
+  it('uses instructor home as stop #1 deadhead origin for private vehicles and overrides to trailer depot when non-private secondary vehicle is attached', () => {
+    const branchOst: BranchDto = {
+      id: 'br-ost',
+      instructorId: 'inst-1',
+      name: 'Filiale Ost',
+      street: 'Chamer Str. 22',
+      postalCode: '94315',
+      city: 'Straubing',
+      lat: 48.895,
+      lng: 12.61,
+      color: '#2563eb',
+      isDefaultStart: false,
+      isDefaultEnd: false,
+      isActive: true,
+    };
+    const instructorHome: InstructorProfileDto = {
+      id: 'inst-1',
+      fullName: 'Max Fahrlehrer',
+      homeStreet: 'Bogenweg 5',
+      homePostalCode: '94327',
+      homeCity: 'Bogen',
+      homeLat: 48.911,
+      homeLng: 12.689,
+    };
+    const vehPriv: VehicleDto = {
+      id: 'veh-priv',
+      instructorId: 'inst-1',
+      code: 'SR-P 1',
+      label: 'Privatwagen',
+      vehicleType: 'car_manual',
+      transmission: 'manual',
+      compatibleClasses: ['B', 'BE', 'B197'],
+      homeLocation: '',
+      homeBranchId: branchOst.id,
+      usedPrivately: true,
+      isDefaultForTransmission: true,
+      isActive: true,
+      color: '#0f766e',
+    };
+    const vehFleet: VehicleDto = {
+      ...vehPriv,
+      id: 'veh-fleet',
+      code: 'SR-F 2',
+      usedPrivately: false,
+    };
+    const vehTrailer: VehicleDto = {
+      id: 'veh-trailer',
+      instructorId: 'inst-1',
+      code: 'SR-A 9',
+      label: 'Anhänger BE',
+      vehicleType: 'trailer',
+      transmission: 'none',
+      compatibleClasses: ['BE'],
+      homeLocation: '',
+      homeBranchId: 'br-zentrum',
+      usedPrivately: false,
+      isDefaultForTransmission: false,
+      isActive: true,
+      color: '#4f46e5',
+    };
+
+    const ridePriv = makeRide({
+      id: 'ride-priv',
+      studentId: julia.id,
+      branchId: 'br-zentrum',
+      vehicleId: vehPriv.id,
+      startTime: '08:00',
+      endTime: '08:45',
+      pickupType: 'home',
+      pickupLat: 48.889127,
+      pickupLng: 12.637804,
+    });
+    const privRes = buildMapStopData({
+      dayLessons: [ridePriv],
+      branches: [BRANCHES[0], branchOst],
+      students: [julia],
+      vehicles: [vehPriv, vehFleet, vehTrailer],
+      instructorProfile: instructorHome,
+    });
+    expect(privRes.dayStartSource).toBe('instructor_home');
+    expect(privRes.instructorHomeCoords).toEqual({ lat: 48.911, lng: 12.689 });
+    expect(privRes.localizedItems[0]?.deadheadFromLabel).toBe('Wohnort Fahrlehrer');
+    expect(privRes.localizedItems[0]?.deadheadFromCoords).toEqual({ lat: 48.911, lng: 12.689 });
+
+    const fleetRes = buildMapStopData({
+      dayLessons: [{ ...ridePriv, id: 'ride-fleet', vehicleId: vehFleet.id }],
+      branches: [BRANCHES[0], branchOst],
+      students: [julia],
+      vehicles: [vehPriv, vehFleet, vehTrailer],
+      instructorProfile: instructorHome,
+    });
+    expect(fleetRes.dayStartSource).toBe('vehicle_branch');
+    expect(fleetRes.localizedItems[0]?.deadheadFromLabel).toBe('Filiale Ost');
+    expect(fleetRes.localizedItems[0]?.deadheadFromCoords).toEqual({ lat: 48.895, lng: 12.61 });
+
+    const comboRes = buildMapStopData({
+      dayLessons: [
+        { ...ridePriv, id: 'ride-combo', vehicleId: vehPriv.id, secondaryVehicleId: vehTrailer.id },
+      ],
+      branches: [BRANCHES[0], branchOst],
+      students: [julia],
+      vehicles: [vehPriv, vehFleet, vehTrailer],
+      instructorProfile: instructorHome,
+    });
+    expect(comboRes.dayStartSource).toBe('secondary_branch');
+    expect(comboRes.localizedItems[0]?.deadheadFromLabel).toBe('Filiale Zentrum');
+    expect(comboRes.localizedItems[0]?.deadheadFromCoords).toEqual({
+      lat: 48.878604,
+      lng: 12.571362,
+    });
   });
 });

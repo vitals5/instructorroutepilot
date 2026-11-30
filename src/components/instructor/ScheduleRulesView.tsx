@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarOff, CarFront, Clock3, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  CalendarOff,
+  CarFront,
+  Clock3,
+  Home,
+  MapPin,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { formatSingleLineAddress, parseSingleLineAddress } from '../../domain/address';
 import {
   formatDateDe,
   WEEKDAY_LABELS_LONG,
@@ -12,6 +24,7 @@ import {
   ALL_VEHICLE_TYPES,
   VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
+import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -35,6 +48,7 @@ function defaultClassesForType(vt: VehicleType): LicenseClass[] {
 export const ScheduleRulesView: React.FC = () => {
   const {
     workspace,
+    updateInstructorProfile,
     createVehicle,
     updateVehicle,
     deleteVehicle,
@@ -49,6 +63,10 @@ export const ScheduleRulesView: React.FC = () => {
   );
   const [savingRules, setSavingRules] = useState(false);
 
+  // Instructor home address (for private vehicles)
+  const [homeAddressInput, setHomeAddressInput] = useState('');
+  const [savingHome, setSavingHome] = useState(false);
+
   // Vehicle modal
   const [vehModalOpen, setVehModalOpen] = useState(false);
   const [editingVeh, setEditingVeh] = useState<VehicleDto | null>(null);
@@ -59,6 +77,7 @@ export const ScheduleRulesView: React.FC = () => {
   const [vehCompatibleClasses, setVehCompatibleClasses] = useState<LicenseClass[]>(['B', 'B197']);
   const [vehHomeBranchId, setVehHomeBranchId] = useState('');
   const [vehHomeLocation, setVehHomeLocation] = useState('');
+  const [vehUsedPrivately, setVehUsedPrivately] = useState(false);
   const [vehDefault, setVehDefault] = useState(false);
   const [vehActive, setVehActive] = useState(true);
 
@@ -72,10 +91,86 @@ export const ScheduleRulesView: React.FC = () => {
     if (workspace) {
       const { instructorId: _ignored, ...rest } = workspace.workRules;
       setRulesDraft(rest);
+      setHomeAddressInput(
+        formatSingleLineAddress({
+          street: workspace.instructorProfile.homeStreet,
+          postalCode: workspace.instructorProfile.homePostalCode,
+          city: workspace.instructorProfile.homeCity,
+        }),
+      );
     }
   }, [workspace]);
 
   if (!workspace || !rulesDraft) return null;
+
+  const hasInstructorHome = Boolean(
+    workspace.instructorProfile.homeStreet.trim() ||
+      workspace.instructorProfile.homePostalCode.trim() ||
+      workspace.instructorProfile.homeCity.trim(),
+  );
+  const hasInstructorCoords =
+    workspace.instructorProfile.homeLat !== null && workspace.instructorProfile.homeLng !== null;
+  const defaultStartBranch =
+    workspace.branches.find((b) => b.isActive && b.isDefaultStart) ??
+    workspace.branches.find((b) => b.isActive);
+
+  const handleSaveInstructorHome = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingHome(true);
+    try {
+      const trimmed = homeAddressInput.trim();
+      if (!trimmed) {
+        await updateInstructorProfile({
+          homeAddress: '',
+          homeStreet: '',
+          homePostalCode: '',
+          homeCity: '',
+          homeLat: null,
+          homeLng: null,
+        });
+        pushToast('info', 'Fahrlehrer-Wohnort entfernt.');
+        return;
+      }
+
+      const parsedAddr = parseSingleLineAddress(trimmed);
+      const resolvedCoords = await resolveFormCoordsOnSave({
+        address: parsedAddr,
+        latText:
+          workspace.instructorProfile.homeLat != null
+            ? String(workspace.instructorProfile.homeLat)
+            : '',
+        lngText:
+          workspace.instructorProfile.homeLng != null
+            ? String(workspace.instructorProfile.homeLng)
+            : '',
+        previous: {
+          street: workspace.instructorProfile.homeStreet,
+          postalCode: workspace.instructorProfile.homePostalCode,
+          city: workspace.instructorProfile.homeCity,
+          lat: workspace.instructorProfile.homeLat,
+          lng: workspace.instructorProfile.homeLng,
+        },
+        mode: workspace.workRules.routingSettings.geocodingMode,
+      });
+
+      await updateInstructorProfile({
+        homeAddress: trimmed,
+        homeStreet: parsedAddr.street,
+        homePostalCode: parsedAddr.postalCode,
+        homeCity: parsedAddr.city,
+        homeLat: resolvedCoords.lat,
+        homeLng: resolvedCoords.lng,
+      });
+      pushToast('success', 'Fahrlehrer-Wohnort gespeichert.');
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Wohnort konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingHome(false);
+    }
+  };
 
   const openCreateVehicle = () => {
     setEditingVeh(null);
@@ -86,6 +181,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehCompatibleClasses(['B', 'B197']);
     setVehHomeBranchId('');
     setVehHomeLocation('');
+    setVehUsedPrivately(false);
     setVehDefault(false);
     setVehActive(true);
     setVehModalOpen(true);
@@ -102,6 +198,7 @@ export const ScheduleRulesView: React.FC = () => {
     );
     setVehHomeBranchId(v.homeBranchId ?? '');
     setVehHomeLocation(v.homeLocation ?? '');
+    setVehUsedPrivately(Boolean(v.usedPrivately));
     setVehDefault(v.isDefaultForTransmission);
     setVehActive(v.isActive);
     setVehModalOpen(true);
@@ -140,6 +237,7 @@ export const ScheduleRulesView: React.FC = () => {
             : defaultClassesForType(vehType),
         homeLocation: vehHomeLocation.trim(),
         homeBranchId: vehHomeBranchId || null,
+        usedPrivately: vehUsedPrivately,
         isDefaultForTransmission: vehDefault,
         isActive: vehActive,
         color:
@@ -201,6 +299,62 @@ export const ScheduleRulesView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* 0. Wohnort des Fahrlehrers (Start/Ende für Privatfahrzeuge) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Home className="h-5 w-5 text-indigo-600" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Wohnort des Fahrlehrers (für Privatfahrzeuge)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Wird ein Fahrzeug privat genutzt, startet die erste Fahrt des Tages ab diesem
+                Wohnort und der Feierabend wird bevorzugt wieder in diese Richtung geplant.
+              </p>
+            </div>
+          </div>
+          {hasInstructorHome && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                hasInstructorCoords
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-800'
+              }`}
+            >
+              <MapPin className="h-3 w-3" />
+              {hasInstructorCoords ? 'GPS ermittelt' : 'GPS ausstehend'}
+            </span>
+          )}
+        </div>
+
+        <form
+          onSubmit={(e) => void handleSaveInstructorHome(e)}
+          className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
+        >
+          <input
+            type="text"
+            value={homeAddressInput}
+            onChange={(e) => setHomeAddressInput(e.target.value)}
+            placeholder="z. B. Musterstraße 12, 94315 Straubing"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={savingHome}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{savingHome ? 'Ermittle & speichere…' : 'Wohnort speichern'}</span>
+          </button>
+        </form>
+        <p className="mt-2 text-[11px] text-slate-500">
+          Die GPS-Koordinaten werden beim Speichern automatisch bestimmt. Datenschutz: Der Wohnort
+          wird nur pseudonymisiert als <strong>H1</strong> an die KI übergeben und ist für
+          Fahrschüler nicht sichtbar.
+        </p>
+      </section>
+
       {/* 1. Fahrzeuge */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
@@ -231,7 +385,10 @@ export const ScheduleRulesView: React.FC = () => {
             const depotBranch = v.homeBranchId
               ? workspace.branches.find((b) => b.id === v.homeBranchId)
               : undefined;
-            const depotLabel = depotBranch?.name || v.homeLocation || '';
+            const effectiveStartBranchName =
+              depotBranch?.name || defaultStartBranch?.name || 'Standard-Filiale';
+            const privateWithHome = Boolean(v.usedPrivately && hasInstructorHome);
+            const privateMissingHome = Boolean(v.usedPrivately && !hasInstructorHome);
             return (
               <div
                 key={v.id}
@@ -255,9 +412,26 @@ export const ScheduleRulesView: React.FC = () => {
                       </span>
                     ))}
                   </div>
-                  {depotLabel && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {privateWithHome ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                        <Home className="h-2.5 w-2.5" />
+                        Privatfahrzeug · Start: Wohnort
+                      </span>
+                    ) : privateMissingHome ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                        <AlertTriangle className="h-2.5 w-2.5" />
+                        Privatfahrzeug (Wohnort fehlt → {effectiveStartBranchName})
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200">
+                        Start-Filiale: {effectiveStartBranchName}
+                      </span>
+                    )}
+                  </div>
+                  {v.homeLocation && !depotBranch && (
                     <div className="mt-1 truncate text-[11px] text-slate-500">
-                      Standort: {depotLabel}
+                      Hinweis: {v.homeLocation}
                     </div>
                   )}
                 </div>
@@ -665,14 +839,14 @@ export const ScheduleRulesView: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Heimat-Filiale / Depot
+                Start- / Heimat-Filiale (Depot)
               </label>
               <select
                 value={vehHomeBranchId}
                 onChange={(e) => setVehHomeBranchId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Keine feste Filiale</option>
+                <option value="">Keine feste Filiale (Standard-Filiale nutzen)</option>
                 {workspace.branches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -692,6 +866,31 @@ export const ScheduleRulesView: React.FC = () => {
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <label className="flex cursor-pointer items-start gap-2 text-xs font-medium text-slate-800">
+              <input
+                type="checkbox"
+                checked={vehUsedPrivately}
+                onChange={(e) => setVehUsedPrivately(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Wird auch privat genutzt (erste Fahrt des Tages ab Fahrlehrer-Wohnort, Feierabend
+                Richtung Wohnort)
+              </span>
+            </label>
+            {vehUsedPrivately && !hasInstructorHome && (
+              <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 ring-1 ring-amber-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>
+                  Warnung: Oben ist noch kein Fahrlehrer-Wohnort hinterlegt. Solange kein Wohnort
+                  gespeichert ist, startet die Planung automatisch ab der gewählten bzw.
+                  Standard-Filiale.
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-4 text-xs">

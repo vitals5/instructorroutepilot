@@ -27,6 +27,7 @@ import {
   loadInstructorBlockedPeriods,
   loadInstructorBranches,
   loadInstructorLessons,
+  loadInstructorProfile,
   loadInstructorStudents,
   loadInstructorVehicles,
   loadInstructorWorkRules,
@@ -67,9 +68,19 @@ const vehicleSchema = z.object({
   compatibleClasses: z.array(licenseClassEnum).min(1).optional(),
   homeLocation: z.string().max(250).default(''),
   homeBranchId: z.string().uuid().nullable().optional(),
+  usedPrivately: z.boolean().default(false),
   isDefaultForTransmission: z.boolean().default(false),
   isActive: z.boolean().default(true),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0f766e'),
+});
+
+const instructorProfileSchema = z.object({
+  homeAddress: z.string().max(300).optional(),
+  homeStreet: z.string().max(200).default(''),
+  homePostalCode: z.string().max(20).default(''),
+  homeCity: z.string().max(120).default(''),
+  homeLat: z.number().finite().nullable().optional(),
+  homeLng: z.number().finite().nullable().optional(),
 });
 
 function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
@@ -313,6 +324,63 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return loadInstructorWorkspace(request.authUser!.id);
   });
 
+  app.put('/api/instructor/profile', { preHandler: instructorGuard }, async (request, reply) => {
+    const parsed = instructorProfileSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: parsed.error.issues[0]?.message || 'Ungültige Profildaten.' });
+    }
+    const instructorId = request.authUser!.id;
+    const d = parsed.data;
+    const normAddr = normalizeIncomingAddress({
+      address: d.homeAddress,
+      street: d.homeStreet,
+      postalCode: d.homePostalCode,
+      city: d.homeCity,
+    });
+    const hasAddress = Boolean(normAddr.street || normAddr.postalCode || normAddr.city);
+    let resolvedLat: number | null = null;
+    let resolvedLng: number | null = null;
+
+    if (hasAddress) {
+      const existing = await loadInstructorProfile(instructorId);
+      const resolved = await resolveCoordsOnSave({
+        instructorId,
+        address: normAddr,
+        incomingLat: d.homeLat,
+        incomingLng: d.homeLng,
+        existing: {
+          street: existing.homeStreet,
+          postalCode: existing.homePostalCode,
+          city: existing.homeCity,
+          lat: existing.homeLat,
+          lng: existing.homeLng,
+        },
+      });
+      resolvedLat = resolved.lat;
+      resolvedLng = resolved.lng;
+    }
+
+    await getPool().query(
+      `UPDATE users
+       SET home_street = $1, home_postal_code = $2, home_city = $3,
+           home_lat = $4, home_lng = $5, updated_at = NOW()
+       WHERE id = $6 AND role = 'instructor'`,
+      [
+        normAddr.street,
+        normAddr.postalCode,
+        normAddr.city,
+        resolvedLat,
+        resolvedLng,
+        instructorId,
+      ],
+    );
+
+    const instructorProfile = await loadInstructorProfile(instructorId);
+    return reply.send({ instructorProfile });
+  });
+
   // --- Branches ---
   app.post('/api/instructor/branches', { preHandler: instructorGuard }, async (request, reply) => {
     const parsed = branchSchema.safeParse(request.body);
@@ -490,8 +558,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       await client.query(
         `INSERT INTO vehicles (
            instructor_id, code, label, vehicle_type, transmission, compatible_classes,
-           home_location, home_branch_id, is_default_for_transmission, is_active, color
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+           home_location, home_branch_id, used_privately, is_default_for_transmission, is_active, color
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           instructorId,
           d.code.trim(),
@@ -501,6 +569,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           norm.compatibleClasses,
           norm.homeLocation,
           norm.homeBranchId,
+          d.usedPrivately,
           d.isDefaultForTransmission,
           d.isActive,
           d.color,
@@ -529,8 +598,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       const res = await client.query(
         `UPDATE vehicles
          SET code=$1, label=$2, vehicle_type=$3, transmission=$4, compatible_classes=$5,
-             home_location=$6, home_branch_id=$7, is_default_for_transmission=$8, is_active=$9, color=$10
-         WHERE id=$11 AND instructor_id=$12`,
+             home_location=$6, home_branch_id=$7, used_privately=$8, is_default_for_transmission=$9, is_active=$10, color=$11
+         WHERE id=$12 AND instructor_id=$13`,
         [
           d.code.trim(),
           d.label.trim(),
@@ -539,6 +608,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           norm.compatibleClasses,
           norm.homeLocation,
           norm.homeBranchId,
+          d.usedPrivately,
           d.isDefaultForTransmission,
           d.isActive,
           d.color,
@@ -1482,11 +1552,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       instructorId,
       branches: ws.branches,
       students: ws.students,
+      instructorProfile: ws.instructorProfile,
       geocodingMode: ws.workRules.routingSettings.geocodingMode,
       maxItems: 30,
     });
 
-    const [branches, students, lessons] = await Promise.all([
+    const [instructorProfile, branches, students, lessons] = await Promise.all([
+      loadInstructorProfile(instructorId),
       loadInstructorBranches(instructorId),
       loadInstructorStudents(instructorId, ws.vehicles, ws.workRules),
       loadInstructorLessons(instructorId, ws.vehicles),
@@ -1494,6 +1566,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return {
       updatedBranches: result.updatedBranches,
       updatedStudents: result.updatedStudents,
+      updatedInstructor: result.updatedInstructor,
+      instructorProfile,
       branches,
       students,
       lessons,
@@ -1513,6 +1587,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       instructorId,
       branches: ws.branches,
       students: ws.students,
+      instructorProfile: ws.instructorProfile,
       geocodingMode: ws.workRules.routingSettings.geocodingMode,
       maxItems: 15,
     });
@@ -1524,6 +1599,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       instructorId,
       rangeStart: parsed.data.rangeStart,
       rangeEnd: parsed.data.rangeEnd,
+      instructorProfile: ws.instructorProfile,
       branches: ws.branches,
       vehicles: ws.vehicles,
       students: ws.students,

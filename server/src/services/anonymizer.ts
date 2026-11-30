@@ -1,5 +1,6 @@
 import type {
   BranchDto,
+  InstructorProfileDto,
   LicenseClass,
   PlannedRideDto,
   StudentDto,
@@ -11,6 +12,8 @@ import type {
 import {
   branchToLocation,
   estimateLocationTravel,
+  hasInstructorHomeAddress,
+  instructorHomeToLocation,
   type LocationDescriptor,
   type RoadMatrix,
   studentHomeToLocation,
@@ -31,6 +34,7 @@ export interface AnonymizedVehicleEntry {
   vehicleType: VehicleType;
   transmission: TransmissionType;
   compatibleClasses: LicenseClass[];
+  usedPrivately: boolean;
   homeBranchAnonId?: string;
   homeCustomAnonId?: string;
 }
@@ -82,9 +86,12 @@ export interface AnonymizationSession {
   lockedRideByAnonId: Record<string, AnonymizedLockedRideEntry>;
   startAnonLabel: string;
   startLocationId: string;
+  hasInstructorHome: boolean;
+  instructorHomeAnonId: 'H1' | null;
 }
 
 export interface CreateAnonymizationSessionInput {
+  instructorProfile?: InstructorProfileDto | null;
   branches: BranchDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
@@ -171,6 +178,7 @@ export function createAnonymizationSession(
       vehicleType: v.vehicleType,
       transmission: v.transmission,
       compatibleClasses: [...v.compatibleClasses],
+      usedPrivately: Boolean(v.usedPrivately),
       homeBranchAnonId: v.homeBranchId ? branchByRealId[v.homeBranchId]?.anonId : undefined,
     };
     vehicles.push(entry);
@@ -341,6 +349,7 @@ export function createAnonymizationSession(
   const defaultBranch =
     includedBranches.find((b) => b.isDefaultStart) ?? includedBranches[0];
   const startAnonBranch = defaultBranch ? branchByRealId[defaultBranch.id] : undefined;
+  const hasInstructorHome = hasInstructorHomeAddress(input.instructorProfile);
 
   return {
     students,
@@ -360,6 +369,8 @@ export function createAnonymizationSession(
     lockedRideByAnonId,
     startAnonLabel: startAnonBranch ? `Filiale ${startAnonBranch.anonId}` : 'START',
     startLocationId: startAnonBranch ? startAnonBranch.anonId : 'START',
+    hasInstructorHome,
+    instructorHomeAnonId: hasInstructorHome ? 'H1' : null,
   };
 }
 
@@ -378,6 +389,7 @@ export function buildAnonymizedDistanceMatrix(
   branches: BranchDto[],
   students: StudentDto[],
   roadMatrix?: RoadMatrix,
+  instructorProfile?: InstructorProfileDto | null,
 ): string {
   if (session.students.length === 0) {
     return 'Keine aktiven Fahrschüler ausgewählt.';
@@ -400,6 +412,56 @@ export function buildAnonymizedDistanceMatrix(
   }
 
   const lines: string[] = [];
+
+  if (session.hasInstructorHome && instructorProfile && hasInstructorHomeAddress(instructorProfile)) {
+    const hLoc = instructorHomeToLocation(instructorProfile);
+    const branchDists = session.branches
+      .map((bEntry) => {
+        const bLoc = branchLocByAnon.get(bEntry.anonId);
+        if (!bLoc) return null;
+        return {
+          anonId: bEntry.anonId,
+          est: estimateLocationTravel(hLoc, bLoc, roadMatrix),
+        };
+      })
+      .filter((x): x is { anonId: string; est: ReturnType<typeof estimateLocationTravel> } =>
+        Boolean(x),
+      )
+      .sort((a, b) => a.est.minutes - b.est.minutes)
+      .map((item) => `${item.anonId}: ~${item.est.minutes}m/${item.est.km}km`)
+      .join(', ');
+
+    const studentDists = session.students
+      .map((sEntry) => {
+        const sLoc = studentLocByAnon.get(sEntry.anonId);
+        if (!sLoc) return null;
+        return {
+          anonId: sEntry.anonId,
+          est: estimateLocationTravel(hLoc, sLoc, roadMatrix),
+        };
+      })
+      .filter((x): x is { anonId: string; est: ReturnType<typeof estimateLocationTravel> } =>
+        Boolean(x),
+      )
+      .sort((a, b) => a.est.minutes - b.est.minutes)
+      .map((item) => `${item.anonId}: ~${item.est.minutes}m/${item.est.km}km`)
+      .join(', ');
+
+    const customDists = session.customLocations
+      .map((c) => {
+        const est = estimateLocationTravel(hLoc, customToLocation(c), roadMatrix);
+        return `${c.anonId}: ~${est.minutes}m/${est.km}km`;
+      })
+      .join(', ');
+
+    lines.push(
+      `- Wohnort Fahrlehrer (${session.instructorHomeAnonId ?? 'H1'}): Filialen [${
+        branchDists || 'k.A.'
+      }]; Schüler [${studentDists || 'keine'}]${
+        customDists ? `; Sonderorte [${customDists}]` : ''
+      }`,
+    );
+  }
 
   if (session.branches.length > 1) {
     for (const fromB of session.branches) {
@@ -526,10 +588,35 @@ export function sanitizeFreeTextForAi(
   students: StudentDto[],
   branches: BranchDto[],
   vehicles: VehicleDto[] = [],
+  instructorProfile?: InstructorProfileDto | null,
 ): string {
   if (!text.trim()) return text;
 
   const replacements: Array<{ needle: string; replacement: string; wordBound: boolean }> = [];
+
+  if (instructorProfile) {
+    if (instructorProfile.homeStreet.trim().length >= 3) {
+      replacements.push({
+        needle: instructorProfile.homeStreet.trim(),
+        replacement: session.instructorHomeAnonId ?? '[Adresse]',
+        wordBound: false,
+      });
+    }
+    if (instructorProfile.homePostalCode.trim().length >= 4) {
+      replacements.push({
+        needle: instructorProfile.homePostalCode.trim(),
+        replacement: '[PLZ]',
+        wordBound: true,
+      });
+    }
+    if (instructorProfile.homeCity.trim().length >= 3) {
+      replacements.push({
+        needle: instructorProfile.homeCity.trim(),
+        replacement: '[Ort]',
+        wordBound: true,
+      });
+    }
+  }
 
   const tokenOwners = new Map<string, Set<string>>();
   for (const s of students) {
@@ -782,6 +869,17 @@ export function deanonymizeText(
     pairs.push({ token: c.anonId, replacement: c.realLabel });
   }
 
+  if (session.hasInstructorHome && session.instructorHomeAnonId) {
+    pairs.push({
+      token: `Wohnort ${session.instructorHomeAnonId}`,
+      replacement: 'Wohnort Fahrlehrer',
+    });
+    pairs.push({
+      token: session.instructorHomeAnonId,
+      replacement: 'Wohnort Fahrlehrer',
+    });
+  }
+
   pairs.sort((a, b) => b.token.length - a.token.length);
 
   let out = text;
@@ -829,9 +927,30 @@ export function findLeakedStudentPii(
   students: StudentDto[],
   branches: BranchDto[],
   _vehicles: VehicleDto[] = [],
+  instructorProfile?: InstructorProfileDto | null,
 ): string[] {
   const leaks: string[] = [];
   const lower = text.toLowerCase();
+
+  if (instructorProfile) {
+    if (
+      instructorProfile.homeStreet.trim().length >= 4 &&
+      lower.includes(instructorProfile.homeStreet.trim().toLowerCase())
+    ) {
+      leaks.push(`instructor.street:${instructorProfile.homeStreet}`);
+    }
+    if (instructorProfile.homePostalCode.trim()) {
+      const re = new RegExp(`\\b${escapeRegExp(instructorProfile.homePostalCode.trim())}\\b`);
+      if (re.test(text)) leaks.push(`instructor.postalCode:${instructorProfile.homePostalCode}`);
+    }
+    if (instructorProfile.homeCity.trim().length >= 3) {
+      const re = new RegExp(
+        `(?<![A-Za-zÀ-ÿ0-9_])${escapeRegExp(instructorProfile.homeCity.trim())}(?![A-Za-zÀ-ÿ0-9_])`,
+        'i',
+      );
+      if (re.test(text)) leaks.push(`instructor.city:${instructorProfile.homeCity}`);
+    }
+  }
 
   for (const s of students) {
     if (s.fullName.trim() && lower.includes(s.fullName.trim().toLowerCase())) {

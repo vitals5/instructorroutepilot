@@ -3,6 +3,7 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  InstructorProfileDto,
   PlannedRideDto,
   StudentDto,
   ValidationIssue,
@@ -39,6 +40,7 @@ import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 export interface PromptBuildInput {
   rangeStart: string;
   rangeEnd: string;
+  instructorProfile?: InstructorProfileDto | null;
   branches: BranchDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
@@ -94,6 +96,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
   const session =
     input.existingSession ??
     createAnonymizationSession({
+      instructorProfile: input.instructorProfile,
       branches: input.branches,
       vehicles: input.vehicles,
       students: input.students,
@@ -123,7 +126,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
 Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizienten, konfliktfreien Fahrstundenplan zu erstellen, der Leerfahrten zwischen Fahrschülern, Fahrschul-Filialen und Fahrzeug-/Anhänger-Standorten minimiert, zusammengehörige Fahrstunden sinnvoll bündelt sowie alle gesetzlichen, zeitlichen, fahrzeugtechnischen und saisonalen Regeln strikt einhält.
 
 ### 1. DATENSCHUTZ & IDENTIFIKATOREN
-- Du erhältst ausschließlich pseudonymisierte Schüler-IDs (z. B. "S1", "S2"), Fahrzeug-IDs ("V1", "V2", ...), Filial-IDs ("F1", "F2"), Sonderorte/Treffpunkte ("X1", "X2"), Fixtermin-IDs ("LOCKED_1", ...) und abstrahierte Ortsangaben bzw. die vorberechnete Fahrzeit-/Distanzmatrix.
+- Du erhältst ausschließlich pseudonymisierte Schüler-IDs (z. B. "S1", "S2"), Fahrzeug-IDs ("V1", "V2", ...), Filial-IDs ("F1", "F2"), optional den pseudonymisierten Fahrlehrer-Wohnort ("H1"), Sonderorte/Treffpunkte ("X1", "X2"), Fixtermin-IDs ("LOCKED_1", ...) und abstrahierte Ortsangaben bzw. die vorberechnete Fahrzeit-/Distanzmatrix.
 - Verwende in deiner Ausgabe exakt diese IDs ("student_id", "vehicle_id", "secondary_vehicle_id", "branch_id"). Erfinde niemals eigene IDs oder Klarnamen.
 
 ### 2. HARTE REGELN (DÜRFEN NIEMALS VERLETZT WERDEN)
@@ -144,7 +147,12 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
      - **Klasse \`B197\`:** Richte dich exakt nach \`b197_switch_at_lesson\` (Standard ${manualFromDefault}) und \`completed_counts.regular\`: Vor der Schwelle (\`completed_counts.regular + geplante_allgemeine_davor < b197_switch_at_lesson - 1\`) ein Automatikfahrzeug (\`car_automatic\`), ab der Schwellen-Stunde (\`>= b197_switch_at_lesson - 1\`) ein Schaltfahrzeug (\`car_manual\`)${b197PhaseEndHint}. Ein Automatik- und ein Schalt-Termin dürfen niemals zu einem Block ohne Filialwechsel oder \`vehicle_switch_buffer_minutes\` verschmolzen werden!
      - **Klasse \`BE\` (Anhänger-Gespann):** Kombiniere ein geeignetes Zugfahrzeug (\`vehicle_id\`) mit einem Anhänger (\`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`home_location\` für das Ankuppeln/Abstellen.
      - **Zweirad-Klassen (\`A\`, \`A2\`, \`A1\`, \`AM\`):** Wähle ein passendes Zweirad (\`vehicle_id\`) und falls vorhanden ein Begleitfahrzeug (\`secondary_vehicle_id\`); berücksichtige Treffpunkte (\`pickup_type: "meeting_point"\`) und Rückführung.
-   - **Fahrzeug-/Gespannwechsel:** Ein Wechsel des \`vehicle_id\` oder \`secondary_vehicle_id\` zwischen aufeinanderfolgenden Terminen am selben Tag ist nur zulässig über eine Filiale/Basis (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mit mindestens \`work_rules.vehicle_switch_buffer_minutes\` (${input.workRules.vehicleSwitchBufferMinutes} Min.) Wechselpause. Gruppiere daher möglichst fahrzeugreine Blöcke.
+   - **Fahrzeug-/Gespannwechsel:** Ein Wechsel des \`vehicle_id\` oder \`secondary_vehicle_id\` zwischen aufeinanderfolgenden Terminen am selben Tag ist nur zulässig über eine Filiale/Basis (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mit mindestens \`work_rules.vehicle_switch_buffer_minutes\` (${input.workRules.vehicleSwitchBufferMinutes} Min.) Wechselpause. Ein nicht privat genutztes Filialfahrzeug (\`used_privately: false\`) darf bei einem untertägigen Wechsel oder am Feierabend nicht abseits seiner Filiale stehen bleiben; ein Wechsel zwischen Privat- und Filialfahrzeug muss daher über eine Filiale erfolgen. Gruppiere möglichst fahrzeugreine Blöcke.
+   - **Tagesstart & Tagesende (Privatfahrzeug \`used_privately\` vs. Filiale):**
+     - Für jedes Fahrzeug sind in \`vehicles\` die effektiven Anker \`day_start_location\` und \`day_end_location\` angegeben:
+     - Ist \`used_privately: true\` und \`instructor_home.available: true\`, beginnt die **erste Fahrt des Tages** mit diesem Einzelfahrzeug vom **Wohnort des Fahrlehrers (\`H1\`)** und der Tag endet bevorzugt wieder in Richtung **\`H1\`**. Wähle den ersten und letzten Schüler des Tages nach Möglichkeit nahe \`H1\` (siehe Zeile \`H1\` in der Distanzmatrix).
+     - Ist \`used_privately: false\` oder kein \`H1\` hinterlegt, startet und endet der Tag an der jeweils ausgewählten Fahrzeug-Filiale bzw. Standard-Start-/End-Filiale (\`day_start_location\` / \`day_end_location\`).
+     - **Gespann-/Zweitfahrzeug-Depotregel (\`BE\` / Zweirad):** Wird neben einem privat genutzten Zugfahrzeug ein \`secondary_vehicle_id\` (z. B. Anhänger oder Ausbildungs-Zweirad) mit \`used_privately: false\` eingesetzt, müssen Tagesstart/Tagesende bzw. Ankuppeln/Abstellen an der Filiale / dem Depot des nicht-privaten Fahrzeugs stattfinden.
 5. **Auswählbare Fahrten-Kategorien (\`planning_options\`):**
    - Plane **AUSSCHLIESSLICH** Kategorien, die in \`planning_options.enabled_categories\` aktiviert sind:
      - \`regular\`: Allgemeine / reguläre Übungsstunden
@@ -162,7 +170,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 ### 3. OPTIMIERUNGSZIELE (VERBUNDFAHRTEN, FIXIERTE TERMINE & ANTI-LEERFAHRT-LOGIK)
 1. **Verbundstunden & Andocken an \`existing_locked_rides\` (höchste Priorität):** Mehrere Einheiten eines Schülers am selben Tag direkt als Block planen oder mit \`attached_to_locked_ride_id\` nahtlos an bestehende Termine mit selbem Fahrzeug/Gespann andocken.
 2. **Räumliche Kettenbildung & Treffpunkte:** Folgefahrten nahe beim vorherigen Zielort („Wohnort“, „Filiale F#“, „Sonderort X#“ oder \`meeting_point\`) ansetzen, Zickzackfahrten vermeiden.
-3. **Filial- & Depot-Anbindung:** Filialen (\`branches\`) und Fahrzeug-/Anhänger-Standorte (\`home_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
+3. **Filial-, Wohnort- & Depot-Anbindung:** Filialen (\`branches\`), den Fahrlehrer-Wohnort (\`H1\` bei Privatfahrzeugen) sowie Fahrzeug-/Anhänger-Standorte (\`home_location\`, \`day_start_location\`, \`day_end_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
 4. **Fahrzeug-Kontinuität:** Fahrzeug- und Anhängerwechsel innerhalb eines Tages auf das Minimum reduzieren.
 
 ### 4. AUSGABEFORMAT (STRIKTES JSON)
@@ -289,18 +297,49 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     };
   });
 
-  const vehiclesPayload = session.vehicles.map((v) => ({
-    vehicle_id: v.anonId,
-    label: v.realCode,
-    vehicle_type: v.vehicleType,
-    transmission: v.transmission,
-    compatible_classes: v.compatibleClasses,
-    home_location: v.homeBranchAnonId
+  const defaultEndBranch =
+    input.branches.find((b) => b.isActive && b.isDefaultEnd) ??
+    input.branches.find((b) => b.isActive) ??
+    input.branches[0];
+  const defaultEndBranchAnonId =
+    (defaultEndBranch && session.branchByRealId[defaultEndBranch.id]?.anonId) ||
+    session.startLocationId;
+
+  const instructorHomePayload = {
+    location_id: session.instructorHomeAnonId,
+    available: session.hasInstructorHome,
+    label: session.hasInstructorHome ? 'Wohnort Fahrlehrer (H1)' : null,
+    note: session.hasInstructorHome
+      ? 'Start- und Endpunkt für privat genutzte Einzelfahrzeuge (used_privately: true), sofern kein nicht-privates Zweitfahrzeug/Anhänger am Filial-/Depot-Standort benötigt wird.'
+      : 'Kein Fahrlehrer-Wohnort hinterlegt – alle Fahrzeuge starten/enden an ihrer zugeordneten Filiale bzw. Standard-Filiale.',
+  };
+
+  const vehiclesPayload = session.vehicles.map((v) => {
+    const branchOrDepotAnchor = v.homeBranchAnonId
       ? `Filiale ${v.homeBranchAnonId}`
       : v.homeCustomAnonId
         ? `Sonderort ${v.homeCustomAnonId}`
-        : `Filiale ${session.startLocationId}`,
-  }));
+        : `Filiale ${session.startLocationId}`;
+    const branchOrDepotEndAnchor = v.homeBranchAnonId
+      ? `Filiale ${v.homeBranchAnonId}`
+      : v.homeCustomAnonId
+        ? `Sonderort ${v.homeCustomAnonId}`
+        : `Filiale ${defaultEndBranchAnonId}`;
+    const useHomeAnchor = v.usedPrivately && session.hasInstructorHome;
+    const hLabel = `Wohnort Fahrlehrer (${session.instructorHomeAnonId ?? 'H1'})`;
+
+    return {
+      vehicle_id: v.anonId,
+      label: v.realCode,
+      vehicle_type: v.vehicleType,
+      transmission: v.transmission,
+      compatible_classes: v.compatibleClasses,
+      used_privately: v.usedPrivately,
+      home_location: branchOrDepotAnchor,
+      day_start_location: useHomeAnchor ? hLabel : branchOrDepotAnchor,
+      day_end_location: useHomeAnchor ? hLabel : branchOrDepotEndAnchor,
+    };
+  });
 
   const activeAnchors = input.lockedLessons
     .filter(
@@ -481,6 +520,7 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     input.branches,
     input.students,
     input.roadMatrix,
+    input.instructorProfile,
   );
 
   const sanitizedNote = input.customInstruction?.trim()
@@ -490,6 +530,7 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
         input.students,
         input.branches,
         input.vehicles,
+        input.instructorProfile,
       )
     : '';
 
@@ -498,8 +539,9 @@ Beachte insbesondere:
 - Plane ausschließlich Kategorien aus \`planning_options.enabled_categories\`: ${planningOptions.enabledCategories.join(', ')}.
 - Prüfe für Nachtfahrten (\`night\`) strikt die täglichen \`darkness_windows[date].night_windows\`.
 - Nutze nur passende Fahrzeuge/Gespanne (\`vehicle_id\` + ggf. \`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`completed_counts\` vs. \`required_special_units\` sowie pro B197-Schüler \`b197_switch_at_lesson\`.
+- Beachte pro Fahrzeug \`day_start_location\` und \`day_end_location\` (Privatfahrzeuge ab \`H1\`, Filialfahrzeuge ab zugeordneter Filiale; nicht-private Anhänger/Zweiräder am Depot).
 - Bündele zusammengehörige Einheiten eines Schülers als Verbundblock und docke nahtlos an \`existing_locked_rides\` an.
-- Minimiere Leerfahrten zwischen Schülern, Filialen, Treffpunkten und Anhänger-Depots.
+- Minimiere Leerfahrten zwischen Schülern, Filialen, Wohnort Fahrlehrer (\`H1\`), Treffpunkten und Anhänger-Depots.
 
 ### PLANUNGSZEITRAUM
 - Von: ${input.rangeStart} (${formatDateDe(input.rangeStart)})
@@ -524,6 +566,9 @@ ${JSON.stringify(workRulesPayload, null, 2)}
 
 ### SPERRZEITEN / URLAUB / FEIERTAGE (\`blocked_periods\`)
 ${JSON.stringify(overlappingBlocked, null, 2)}
+
+### FAHRLEHRER-WOHNORT (\`instructor_home\`)
+${JSON.stringify(instructorHomePayload, null, 2)}
 
 ### FAHRSCHUL-FILIALEN (\`branches\`)
 ${JSON.stringify(branchesPayload, null, 2)}
@@ -552,6 +597,7 @@ export function buildRepairPrompt(
   students: StudentDto[],
   branches: BranchDto[],
   vehicles: VehicleDto[],
+  instructorProfile?: InstructorProfileDto | null,
 ): string {
   const issueLines =
     issues.length > 0
@@ -563,6 +609,7 @@ export function buildRepairPrompt(
               students,
               branches,
               vehicles,
+              instructorProfile,
             );
             return `- [${i.severity.toUpperCase()}] ${i.code}${i.date ? ` (${i.date})` : ''}: ${safeMsg}`;
           })

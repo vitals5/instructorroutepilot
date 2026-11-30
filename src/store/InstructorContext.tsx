@@ -16,11 +16,13 @@ import {
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiUpdateBranch,
+  apiUpdateInstructorProfile,
   apiUpdateLesson,
   apiUpdateLessonStatus,
   apiUpdateStudent,
   apiUpdateVehicle,
   apiUpdateWorkRules,
+  type UpsertInstructorProfilePayload,
   type UpsertLessonPayload,
   type UpsertStudentPayload,
 } from '../services/apiClient';
@@ -50,6 +52,7 @@ interface InstructorContextValue {
   stagedProposal: AiPlanProposal | null;
   setStagedProposal: (proposal: AiPlanProposal | null) => void;
   reloadWorkspace: () => Promise<void>;
+  updateInstructorProfile: (payload: UpsertInstructorProfilePayload) => Promise<void>;
   createBranch: (payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
   updateBranch: (id: string, payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBranch: (id: string) => Promise<void>;
@@ -207,12 +210,23 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
+  const updateInstructorProfile = useCallback(
+    async (payload: UpsertInstructorProfilePayload) => {
+      const res = await apiUpdateInstructorProfile(payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, instructorProfile: res.instructorProfile } : prev,
+      );
+    },
+    [],
+  );
+
   const geocodeMissingCoordinates = useCallback(async () => {
     const res = await apiGeocodeMissingCoordinates();
     setWorkspace((prev) =>
       prev
         ? {
             ...prev,
+            instructorProfile: res.instructorProfile ?? prev.instructorProfile,
             branches: res.branches,
             students: res.students,
             lessons: res.lessons,
@@ -339,6 +353,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         stagedProposal,
         setStagedProposal,
         reloadWorkspace,
+        updateInstructorProfile,
         createBranch,
         updateBranch,
         deleteBranch,

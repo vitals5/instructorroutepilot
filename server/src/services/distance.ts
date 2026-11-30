@@ -1,4 +1,4 @@
-import type { BranchDto, StudentDto } from '../types.js';
+import type { BranchDto, InstructorProfileDto, StudentDto, VehicleDto } from '../types.js';
 
 export interface LatLng {
   lat: number;
@@ -241,5 +241,114 @@ export function studentHomeToLocation(student: StudentDto): LocationDescriptor {
     street: student.homeStreet,
     lat: student.homeLat,
     lng: student.homeLng,
+  };
+}
+
+export function hasInstructorHomeAddress(profile?: InstructorProfileDto | null): boolean {
+  return Boolean(
+    profile &&
+      (profile.homeStreet.trim() || profile.homePostalCode.trim() || profile.homeCity.trim()),
+  );
+}
+
+export function instructorHomeToLocation(profile: InstructorProfileDto): LocationDescriptor {
+  return {
+    label: 'Wohnort Fahrlehrer',
+    addressText: formatAddress({
+      street: profile.homeStreet,
+      postalCode: profile.homePostalCode,
+      city: profile.homeCity,
+    }),
+    postalCode: profile.homePostalCode,
+    city: profile.homeCity,
+    street: profile.homeStreet,
+    lat: profile.homeLat,
+    lng: profile.homeLng,
+  };
+}
+
+export interface VehicleDayAnchorResult {
+  source: 'instructor_home' | 'secondary_branch' | 'vehicle_branch' | 'default_branch';
+  branch: BranchDto | null;
+  location: LocationDescriptor;
+}
+
+/**
+ * Resolves where a day starts or ends for a given primary vehicle (and optional
+ * secondary/trailer vehicle). Non-private secondary equipment (e.g. a trailer or
+ * training motorcycle parked at a depot/branch) overrides a privately kept tractor.
+ * Privately used vehicles start/end at the instructor's home when configured,
+ * otherwise fall back to the vehicle's assigned branch or default start/end branch.
+ */
+export function resolveVehicleDayAnchorLocation(params: {
+  vehicle: VehicleDto | null | undefined;
+  secondaryVehicle?: VehicleDto | null | undefined;
+  branches: BranchDto[];
+  instructorProfile?: InstructorProfileDto | null;
+  role: 'start' | 'end';
+}): VehicleDayAnchorResult {
+  const activeBranches = params.branches.filter((b) => b.isActive);
+  const findBranch = (id: string | null | undefined): BranchDto | null =>
+    id
+      ? activeBranches.find((b) => b.id === id) ??
+        params.branches.find((b) => b.id === id) ??
+        null
+      : null;
+
+  const fallbackBranch =
+    (params.role === 'start'
+      ? activeBranches.find((b) => b.isDefaultStart)
+      : activeBranches.find((b) => b.isDefaultEnd)) ??
+    activeBranches[0] ??
+    params.branches[0] ??
+    null;
+
+  const vehicleBranch = findBranch(params.vehicle?.homeBranchId);
+
+  if (params.secondaryVehicle && !params.secondaryVehicle.usedPrivately) {
+    const secondaryBranch = findBranch(params.secondaryVehicle.homeBranchId);
+    const chosenBranch = secondaryBranch ?? vehicleBranch ?? fallbackBranch;
+    if (chosenBranch) {
+      return {
+        source: secondaryBranch
+          ? 'secondary_branch'
+          : vehicleBranch
+            ? 'vehicle_branch'
+            : 'default_branch',
+        branch: chosenBranch,
+        location: branchToLocation(chosenBranch),
+      };
+    }
+  }
+
+  if (params.vehicle?.usedPrivately && hasInstructorHomeAddress(params.instructorProfile)) {
+    return {
+      source: 'instructor_home',
+      branch: null,
+      location: instructorHomeToLocation(params.instructorProfile!),
+    };
+  }
+
+  const chosenBranch = vehicleBranch ?? fallbackBranch;
+  if (chosenBranch) {
+    return {
+      source: vehicleBranch ? 'vehicle_branch' : 'default_branch',
+      branch: chosenBranch,
+      location: branchToLocation(chosenBranch),
+    };
+  }
+
+  return {
+    source: 'default_branch',
+    branch: null,
+    location: {
+      label: params.role === 'start' ? 'Startpunkt' : 'Endpunkt',
+      addressText: '',
+      postalCode: '',
+      city: '',
+      street: '',
+      lat: null,
+      lng: null,
+    },
   };
 }

@@ -23,9 +23,11 @@ import {
 } from '../../services/routing';
 import type {
   BranchDto,
+  InstructorProfileDto,
   PlannedRideDto,
   RoutingSettings,
   StudentDto,
+  VehicleDto,
 } from '../../types/api';
 import {
   buildMapStopData,
@@ -38,6 +40,8 @@ interface RouteMapProps {
   lessons: PlannedRideDto[];
   branches: BranchDto[];
   students: StudentDto[];
+  vehicles?: VehicleDto[];
+  instructorProfile?: InstructorProfileDto | null;
   routingSettings: RoutingSettings;
   proposedLessonIds?: string[];
   showAllStudents?: boolean;
@@ -147,6 +151,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   lessons,
   branches,
   students,
+  vehicles,
+  instructorProfile,
   routingSettings,
   proposedLessonIds,
   showAllStudents = false,
@@ -195,6 +201,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         dayLessons,
         branches,
         students,
+        vehicles,
+        instructorProfile,
         geocodedMap: resolvedGeoCoords,
         proposedLessonIds,
         hiddenLessonIds,
@@ -204,6 +212,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       dayLessons,
       branches,
       students,
+      vehicles,
+      instructorProfile,
       resolvedGeoCoords,
       proposedLessonIds,
       hiddenLessonIds,
@@ -332,6 +342,39 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       L.marker(pos, { icon, zIndexOffset: 250 })
         .bindPopup(
           `<div style="font-size:12px"><strong>${escapeHtml(branch.name)}</strong><br/>${escapeHtml(formatSingleLineAddress(branch))}</div>`,
+        )
+        .addTo(group);
+    }
+
+    const showInstructorHomePin =
+      Boolean(stopData.instructorHomeCoords) &&
+      (stopData.dayStartSource === 'instructor_home' ||
+        Boolean(vehicles?.some((v) => v.isActive && v.usedPrivately)));
+    if (showInstructorHomePin && stopData.instructorHomeCoords) {
+      const pos: [number, number] = [
+        stopData.instructorHomeCoords.lat,
+        stopData.instructorHomeCoords.lng,
+      ];
+      coveredPinKeys.add(coordKey(stopData.instructorHomeCoords));
+      if (!isSimulating || stopData.visibleLocalizedItems.length === 0) {
+        boundsPoints.push(pos);
+      }
+      const homeIcon = L.divIcon({
+        className: 'irp-map-instructor-home',
+        html: `<div style="width:26px;height:26px;border-radius:8px;background:#4f46e5;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;">H</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      });
+      const homeAddr = instructorProfile
+        ? formatSingleLineAddress({
+            street: instructorProfile.homeStreet,
+            postalCode: instructorProfile.homePostalCode,
+            city: instructorProfile.homeCity,
+          })
+        : '';
+      L.marker(pos, { icon: homeIcon, zIndexOffset: 260 })
+        .bindPopup(
+          `<div style="font-size:12px"><strong>Wohnort Fahrlehrer</strong>${homeAddr ? `<br/>${escapeHtml(homeAddr)}` : ''}</div>`,
         )
         .addTo(group);
     }
@@ -521,12 +564,19 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   }, [
     branches,
     students,
+    vehicles,
+    instructorProfile,
     stopData,
     routingSettings,
     showAllStudents,
     proposedLessonIds,
     activeSimLessonId,
   ]);
+
+  const showHomeLegend =
+    Boolean(stopData.instructorHomeCoords) &&
+    (stopData.dayStartSource === 'instructor_home' ||
+      Boolean(vehicles?.some((v) => v.isActive && v.usedPrivately)));
 
   const hasProposalMode = Boolean(proposedLessonIds && proposedLessonIds.length > 0);
   const allLocalized =
@@ -580,6 +630,14 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           <span className="inline-flex items-center gap-1">
             <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
           </span>
+          {showHomeLegend && (
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-indigo-600 text-[9px] font-bold text-white">
+                H
+              </span>{' '}
+              Wohnort
+            </span>
+          )}
           {hasProposalMode && (
             <>
               <span className="inline-flex items-center gap-1">

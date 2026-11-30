@@ -1,6 +1,7 @@
 import { getPool } from '../db.js';
 import type {
   BranchDto,
+  InstructorProfileDto,
   PlannedRideDto,
   RoutingSettings,
   StudentDto,
@@ -280,14 +281,47 @@ export async function ensureMissingCoordinatesForInstructor(params: {
   instructorId: string;
   branches: BranchDto[];
   students: StudentDto[];
+  instructorProfile?: InstructorProfileDto | null;
   geocodingMode: RoutingSettings['geocodingMode'];
   maxItems?: number;
-}): Promise<{ updatedBranches: number; updatedStudents: number }> {
+}): Promise<{ updatedBranches: number; updatedStudents: number; updatedInstructor: boolean }> {
   const limit = Math.max(1, params.maxItems ?? 15);
   let remaining = limit;
   let updatedBranches = 0;
   let updatedStudents = 0;
+  let updatedInstructor = false;
   const pool = getPool();
+
+  if (
+    params.instructorProfile &&
+    remaining > 0 &&
+    (params.instructorProfile.homeLat === null || params.instructorProfile.homeLng === null) &&
+    Boolean(
+      params.instructorProfile.homeStreet.trim() ||
+        params.instructorProfile.homePostalCode.trim() ||
+        params.instructorProfile.homeCity.trim(),
+    )
+  ) {
+    remaining -= 1;
+    const coords = await geocodeAddressServer(
+      {
+        street: params.instructorProfile.homeStreet,
+        postalCode: params.instructorProfile.homePostalCode,
+        city: params.instructorProfile.homeCity,
+      },
+      params.geocodingMode,
+    );
+    if (coords) {
+      await pool.query(
+        `UPDATE users SET home_lat = $1, home_lng = $2, updated_at = NOW()
+         WHERE id = $3 AND role = 'instructor'`,
+        [coords.lat, coords.lng, params.instructorId],
+      );
+      params.instructorProfile.homeLat = coords.lat;
+      params.instructorProfile.homeLng = coords.lng;
+      updatedInstructor = true;
+    }
+  }
 
   const missingBranches = [...params.branches]
     .sort((a, b) => Number(b.isActive) - Number(a.isActive))
@@ -401,7 +435,7 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     }
   }
 
-  return { updatedBranches, updatedStudents };
+  return { updatedBranches, updatedStudents, updatedInstructor };
 }
 
 export async function fillMissingLessonCoordinates(
@@ -455,6 +489,7 @@ function putCachedPair(key: string, entry: RoadMatrixEntry): void {
 export function collectPlannableCoordinates(
   branches: BranchDto[],
   students: StudentDto[],
+  instructorProfile?: InstructorProfileDto | null,
 ): LatLng[] {
   const seen = new Set<string>();
   const points: LatLng[] = [];
@@ -469,6 +504,9 @@ export function collectPlannableCoordinates(
     points.push(pt);
   };
 
+  if (instructorProfile) {
+    pushPoint(instructorProfile.homeLat, instructorProfile.homeLng);
+  }
   for (const b of branches) {
     if (b.isActive) pushPoint(b.lat, b.lng);
   }

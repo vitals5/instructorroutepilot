@@ -547,6 +547,8 @@ export const AiPlannerView: React.FC = () => {
                 lessons={mapLessons}
                 branches={workspace.branches}
                 students={workspace.students}
+                vehicles={workspace.vehicles}
+                instructorProfile={workspace.instructorProfile}
                 routingSettings={workspace.workRules.routingSettings}
                 proposedLessonIds={stagedProposal.lessons.map((l) => l.id)}
                 heightClass="h-80"

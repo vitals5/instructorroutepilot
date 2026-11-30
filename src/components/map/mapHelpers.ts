@@ -4,8 +4,10 @@ import { isRideActiveStatus } from '../../domain/trainingRules';
 import { coordKey, type LatLng } from '../../services/routing';
 import type {
   BranchDto,
+  InstructorProfileDto,
   PlannedRideDto,
   StudentDto,
+  VehicleDto,
 } from '../../types/api';
 
 export interface MapStopItem {
@@ -58,6 +60,8 @@ export interface MapStopDataResult {
   activeSimulationItem: MapStopItem | null;
   unmappedLessons: UnmappedLessonInfo[];
   missingAddressesToGeocode: string[];
+  dayStartSource: 'instructor_home' | 'secondary_branch' | 'vehicle_branch' | 'default_branch';
+  instructorHomeCoords: LatLng | null;
 }
 
 export function normalizeAddressKey(raw: string): string {
@@ -127,6 +131,8 @@ export function buildMapStopData(params: {
   dayLessons: PlannedRideDto[];
   branches: BranchDto[];
   students: StudentDto[];
+  vehicles?: VehicleDto[];
+  instructorProfile?: InstructorProfileDto | null;
   geocodedMap?: Record<string, LatLng>;
   proposedLessonIds?: string[];
   hiddenLessonIds?: Iterable<string>;
@@ -153,19 +159,106 @@ export function buildMapStopData(params: {
       .map((b) => coordKey({ lat: b.lat!, lng: b.lng! })),
   );
 
-  const defBranch =
-    params.branches.find((b) => b.isDefaultStart && b.isActive) ??
-    params.branches.find((b) => b.isActive);
-  let prevLoc: LatLng | null =
-    defBranch && defBranch.lat !== null && defBranch.lng !== null
-      ? { lat: defBranch.lat, lng: defBranch.lng }
-      : null;
-  let prevLabel = defBranch?.name || 'Startpunkt';
-
   const missingAddrMap = new Map<string, string>();
   const localizedItems: MapStopItem[] = [];
   const allLegendItems: MapLegendItem[] = [];
   const unmappedLessons: UnmappedLessonInfo[] = [];
+
+  const instructorHomeAddress = params.instructorProfile
+    ? formatSingleLineAddress({
+        street: params.instructorProfile.homeStreet,
+        postalCode: params.instructorProfile.homePostalCode,
+        city: params.instructorProfile.homeCity,
+      })
+    : '';
+  const hasInstructorHome = Boolean(instructorHomeAddress.trim());
+  const instructorHomeCoords: LatLng | null = (() => {
+    const prof = params.instructorProfile;
+    if (!prof) return null;
+    if (
+      typeof prof.homeLat === 'number' &&
+      typeof prof.homeLng === 'number' &&
+      Number.isFinite(prof.homeLat) &&
+      Number.isFinite(prof.homeLng)
+    ) {
+      return { lat: prof.homeLat, lng: prof.homeLng };
+    }
+    if (instructorHomeAddress) {
+      return geocodedMap[normalizeAddressKey(instructorHomeAddress)] ?? null;
+    }
+    return null;
+  })();
+
+  const findBranch = (id?: string | null): BranchDto | undefined =>
+    id ? params.branches.find((b) => b.id === id) : undefined;
+  const defBranch =
+    params.branches.find((b) => b.isDefaultStart && b.isActive) ??
+    params.branches.find((b) => b.isActive) ??
+    params.branches[0];
+  const resolveBranchCoords = (b?: BranchDto): LatLng | null => {
+    if (!b) return null;
+    if (b.lat !== null && b.lng !== null) return { lat: b.lat, lng: b.lng };
+    const addr = formatSingleLineAddress({
+      street: b.street,
+      postalCode: b.postalCode,
+      city: b.city,
+    });
+    if (addr) {
+      const cached = geocodedMap[normalizeAddressKey(addr)];
+      if (cached) return cached;
+      const k = normalizeAddressKey(addr);
+      if (!missingAddrMap.has(k)) missingAddrMap.set(k, addr);
+    }
+    return null;
+  };
+
+  const firstLesson = sortedDayLessons[0];
+  const firstVehicle = firstLesson?.vehicleId
+    ? params.vehicles?.find((v) => v.id === firstLesson.vehicleId)
+    : undefined;
+  const firstSecondary = firstLesson?.secondaryVehicleId
+    ? params.vehicles?.find((v) => v.id === firstLesson.secondaryVehicleId)
+    : undefined;
+
+  let dayStartSource: MapStopDataResult['dayStartSource'] = 'default_branch';
+  let prevLoc: LatLng | null = null;
+  let prevLabel = 'Startpunkt';
+
+  if (firstSecondary && !firstSecondary.usedPrivately) {
+    const secBranch = findBranch(firstSecondary.homeBranchId);
+    const primBranch = findBranch(firstVehicle?.homeBranchId);
+    const chosen = secBranch ?? primBranch ?? defBranch;
+    dayStartSource = secBranch
+      ? 'secondary_branch'
+      : primBranch
+        ? 'vehicle_branch'
+        : 'default_branch';
+    prevLoc = resolveBranchCoords(chosen);
+    prevLabel = chosen?.name || 'Depot / Filiale';
+  } else if (firstVehicle?.usedPrivately && hasInstructorHome) {
+    dayStartSource = 'instructor_home';
+    prevLoc = instructorHomeCoords;
+    prevLabel = 'Wohnort Fahrlehrer';
+    if (!instructorHomeCoords && instructorHomeAddress) {
+      const k = normalizeAddressKey(instructorHomeAddress);
+      if (!missingAddrMap.has(k)) missingAddrMap.set(k, instructorHomeAddress);
+    }
+  } else {
+    const vehBranch = findBranch(firstVehicle?.homeBranchId);
+    const chosen = vehBranch ?? defBranch;
+    dayStartSource = vehBranch ? 'vehicle_branch' : 'default_branch';
+    prevLoc = resolveBranchCoords(chosen);
+    prevLabel = chosen?.name || 'Startpunkt';
+  }
+
+  if (
+    !instructorHomeCoords &&
+    hasInstructorHome &&
+    params.vehicles?.some((v) => v.isActive && v.usedPrivately)
+  ) {
+    const k = normalizeAddressKey(instructorHomeAddress);
+    if (!missingAddrMap.has(k)) missingAddrMap.set(k, instructorHomeAddress);
+  }
 
   sortedDayLessons.forEach((lesson, idx) => {
     const index = idx + 1;
@@ -326,5 +419,7 @@ export function buildMapStopData(params: {
     activeSimulationItem,
     unmappedLessons,
     missingAddressesToGeocode: Array.from(missingAddrMap.values()),
+    dayStartSource,
+    instructorHomeCoords,
   };
 }

@@ -8,6 +8,7 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  InstructorProfileDto,
   LessonLocationType,
   PlannedRideDto,
   RideCategory,
@@ -29,10 +30,10 @@ import {
 } from './anonymizer.js';
 import { getIsoWeekNumber, getWeekdayNumber, timeToMinutes } from './dateUtils.js';
 import {
-  branchToLocation,
   estimateLocationTravel,
   formatAddress,
   type LocationDescriptor,
+  resolveVehicleDayAnchorLocation,
   type RoadMatrix,
 } from './distance.js';
 import { generateLocalHeuristicPlan } from './localOptimizer.js';
@@ -382,6 +383,7 @@ function findMatchingPickupOverride(
 
 function hydrateAiLessons(params: {
   instructorId: string;
+  instructorProfile?: InstructorProfileDto | null;
   rawRides: CanonicalRawRide[];
   branches: BranchDto[];
   vehicles: VehicleDto[];
@@ -393,6 +395,7 @@ function hydrateAiLessons(params: {
 }): PlannedRideDto[] {
   const {
     instructorId,
+    instructorProfile,
     rawRides,
     branches,
     vehicles,
@@ -402,11 +405,6 @@ function hydrateAiLessons(params: {
     session,
     roadMatrix,
   } = params;
-
-  const defaultBranch =
-    branches.find((b) => b.isDefaultStart && b.isActive) ??
-    branches.find((b) => b.isActive) ??
-    branches[0];
 
   const sortedProposed = [...rawRides].sort((a, b) =>
     `${a.date}_${a.startTime}`.localeCompare(`${b.date}_${b.startTime}`),
@@ -670,6 +668,20 @@ function hydrateAiLessons(params: {
       .filter((l) => timeToMinutes(l.endTime) <= startMin)
       .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
 
+    const primaryVehicleObj = expectedVeh.vehicleId
+      ? vehicles.find((v) => v.id === expectedVeh.vehicleId) ?? null
+      : null;
+    const secondaryVehicleObj = expectedVeh.secondaryVehicleId
+      ? vehicles.find((v) => v.id === expectedVeh.secondaryVehicleId) ?? null
+      : null;
+    const dayStartAnchor = resolveVehicleDayAnchorLocation({
+      vehicle: primaryVehicleObj,
+      secondaryVehicle: secondaryVehicleObj,
+      branches,
+      instructorProfile,
+      role: 'start',
+    });
+
     const fromLoc: LocationDescriptor = priorSameDay
       ? {
           label: priorSameDay.dropoffLabel,
@@ -677,9 +689,7 @@ function hydrateAiLessons(params: {
           lat: priorSameDay.dropoffLat,
           lng: priorSameDay.dropoffLng,
         }
-      : defaultBranch
-        ? branchToLocation(defaultBranch)
-        : { label: 'Startpunkt', addressText: '' };
+      : dayStartAnchor.location;
 
     const toLoc: LocationDescriptor = {
       label: pickup.label,
@@ -758,6 +768,7 @@ function hydrateAiLessons(params: {
 export function parseAndHydrateAiResponse(params: {
   rawContent: string;
   instructorId: string;
+  instructorProfile?: InstructorProfileDto | null;
   rangeStart: string;
   rangeEnd: string;
   branches: BranchDto[];
@@ -909,6 +920,7 @@ export function parseAndHydrateAiResponse(params: {
 
     const hydratedTemp = hydrateAiLessons({
       instructorId: params.instructorId,
+      instructorProfile: params.instructorProfile,
       rawRides: canonicalRides,
       branches: params.branches,
       vehicles: params.vehicles,
@@ -1001,6 +1013,7 @@ export function parseAndHydrateAiResponse(params: {
 
   const hydrated = hydrateAiLessons({
     instructorId: params.instructorId,
+    instructorProfile: params.instructorProfile,
     rawRides: canonicalRides,
     branches: params.branches,
     vehicles: params.vehicles,
@@ -1134,6 +1147,7 @@ async function logAiPlanningRun(entry: {
 
 export async function generateAiSchedulePlan(params: {
   instructorId: string;
+  instructorProfile?: InstructorProfileDto | null;
   rangeStart: string;
   rangeEnd: string;
   branches: BranchDto[];
@@ -1152,13 +1166,18 @@ export async function generateAiSchedulePlan(params: {
   const usedModel = params.modelOverride?.trim() || runtime.model;
   const planningOptions = params.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
 
-  const coords = collectPlannableCoordinates(params.branches, params.students);
+  const coords = collectPlannableCoordinates(
+    params.branches,
+    params.students,
+    params.instructorProfile,
+  );
   const routingResult = await fetchOsrmDistanceMatrix(coords, params.workRules.routingSettings);
 
   const lockedLessons = params.existingLessons.filter((l) => isRideActiveStatus(l.status));
   const { systemPrompt, userPrompt, session, darknessWindows } = buildSchedulingPrompts({
     rangeStart: params.rangeStart,
     rangeEnd: params.rangeEnd,
+    instructorProfile: params.instructorProfile,
     branches: params.branches,
     vehicles: params.vehicles,
     students: params.students,
@@ -1172,12 +1191,13 @@ export async function generateAiSchedulePlan(params: {
   });
   const darknessWindowsByDate = Object.fromEntries(darknessWindows.map((d) => [d.date, d]));
 
-  // Safety barrier: assert zero student/branch/vehicle-depot PII leaked into prompts
+  // Safety barrier: assert zero student/branch/vehicle-depot/instructor-home PII leaked into prompts
   const leaks = findLeakedStudentPii(
     `${systemPrompt}\n${userPrompt}`,
     params.students,
     params.branches,
     params.vehicles,
+    params.instructorProfile,
   );
   if (leaks.length > 0) {
     throw new Error(`Datenschutz-Prüfung fehlgeschlagen (${leaks.join(', ')})`);
@@ -1205,6 +1225,7 @@ export async function generateAiSchedulePlan(params: {
   if (!runtime.apiKey) {
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
+      instructorProfile: params.instructorProfile,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       branches: params.branches,
@@ -1272,6 +1293,7 @@ export async function generateAiSchedulePlan(params: {
       const outcome = parseAndHydrateAiResponse({
         rawContent,
         instructorId: params.instructorId,
+        instructorProfile: params.instructorProfile,
         rangeStart: params.rangeStart,
         rangeEnd: params.rangeEnd,
         branches: params.branches,
@@ -1347,6 +1369,7 @@ export async function generateAiSchedulePlan(params: {
           params.students,
           params.branches,
           params.vehicles,
+          params.instructorProfile,
         );
         const repaired = await callOpenRouterJson(runtime.apiKey, usedModel, [
           { role: 'system', content: systemPrompt },
@@ -1375,6 +1398,7 @@ export async function generateAiSchedulePlan(params: {
       params.students,
       params.branches,
       params.vehicles,
+      params.instructorProfile,
     );
     const sanitizedValidationErrors = parseIssues.map((i) => {
       const msg = sanitizeFreeTextForAi(
@@ -1383,12 +1407,14 @@ export async function generateAiSchedulePlan(params: {
         params.students,
         params.branches,
         params.vehicles,
+        params.instructorProfile,
       );
       return `[${i.code}${i.date ? ` · ${i.date}` : ''}] ${msg}`;
     });
 
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
+      instructorProfile: params.instructorProfile,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       branches: params.branches,

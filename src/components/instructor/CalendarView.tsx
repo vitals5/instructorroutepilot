@@ -657,6 +657,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
           lessons={workspace.lessons}
           branches={workspace.branches}
           students={workspace.students}
+          vehicles={workspace.vehicles}
+          instructorProfile={workspace.instructorProfile}
           routingSettings={workspace.workRules.routingSettings}
           showAllStudents
           heightClass="h-[440px]"
