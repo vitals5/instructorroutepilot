@@ -34,14 +34,34 @@ export async function authenticateRequest(
     instructor_id: string | null;
     license_class: LicenseClass;
     is_active: boolean;
+    email_verified: boolean;
+    admin_approved: boolean;
   }>(
-    'SELECT id, email, role, full_name, instructor_id, license_class, is_active FROM users WHERE id = $1',
+    `SELECT id, email, role, full_name, instructor_id, license_class, is_active,
+            COALESCE(email_verified, TRUE) AS email_verified,
+            COALESCE(admin_approved, TRUE) AS admin_approved
+     FROM users
+     WHERE id = $1`,
     [claims.sub],
   );
 
   const row = res.rows[0];
   if (!row || !row.is_active) {
     await reply.code(401).send({ error: 'Benutzerkonto ist deaktiviert oder nicht vorhanden.' });
+    return;
+  }
+  if (!row.email_verified) {
+    await reply.code(403).send({
+      error: 'EMAIL_NOT_VERIFIED',
+      message: 'Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse.',
+    });
+    return;
+  }
+  if (!row.admin_approved) {
+    await reply.code(403).send({
+      error: 'ADMIN_APPROVAL_REQUIRED',
+      message: 'Ihr Konto wartet noch auf die Freigabe durch einen Administrator.',
+    });
     return;
   }
 

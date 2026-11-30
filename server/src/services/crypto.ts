@@ -5,6 +5,7 @@ import {
   createHash,
   createHmac,
   randomBytes,
+  randomInt,
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
@@ -48,8 +49,14 @@ function getJwtSecret(): string {
   return secret;
 }
 
-function getEncryptionKey(): Buffer {
+function getLegacyJwtEncryptionKey(): Buffer {
   return createHash('sha256').update(`irp-aes-v1:${getJwtSecret()}`).digest();
+}
+
+function getEncryptionKey(): Buffer {
+  const masterKey = process.env.SETTINGS_MASTER_KEY?.trim();
+  const secretSource = masterKey && masterKey.length >= 16 ? masterKey : getJwtSecret();
+  return createHash('sha256').update(`irp-aes-v1:${secretSource}`).digest();
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -98,6 +105,27 @@ export async function getDummyPasswordHash(): Promise<string> {
     dummyHashPromise = hashPassword('dummy-constant-time-verification-secret');
   }
   return dummyHashPromise;
+}
+
+export function generateNumericVerificationCode(digits = 6): string {
+  const max = 10 ** digits;
+  return String(randomInt(0, max)).padStart(digits, '0');
+}
+
+export function hashVerificationCode(userId: string, code: string): string {
+  return hashOpaqueToken(`verify-code:${userId}:${code.trim()}`);
+}
+
+export function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    const bufA = Buffer.from(a, 'hex');
+    const bufB = Buffer.from(b, 'hex');
+    if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+    return timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
 }
 
 export function generateOpaqueToken(bytes = 32): string {
@@ -194,15 +222,15 @@ export function encryptSecret(plaintext: string): string {
   return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
-export function decryptSecret(ciphertext: string): string {
-  const parts = ciphertext.split(':');
-  if (parts.length !== 5 || parts[0] !== 'enc' || parts[1] !== 'v1') {
-    throw new Error('Ungültiges Geheimnis-Format');
-  }
-  const [, , ivHex, tagHex, dataHex] = parts;
+function decryptWithKey(
+  ivHex: string,
+  tagHex: string,
+  dataHex: string,
+  key: Buffer,
+): string {
   const decipher = createDecipheriv(
     'aes-256-gcm',
-    getEncryptionKey(),
+    key,
     Buffer.from(ivHex, 'hex'),
   );
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
@@ -211,6 +239,24 @@ export function decryptSecret(ciphertext: string): string {
     decipher.final(),
   ]);
   return decrypted.toString('utf8');
+}
+
+export function decryptSecret(ciphertext: string): string {
+  const parts = ciphertext.split(':');
+  if (parts.length !== 5 || parts[0] !== 'enc' || parts[1] !== 'v1') {
+    throw new Error('Ungültiges Geheimnis-Format');
+  }
+  const [, , ivHex, tagHex, dataHex] = parts;
+  const primaryKey = getEncryptionKey();
+  try {
+    return decryptWithKey(ivHex, tagHex, dataHex, primaryKey);
+  } catch (err) {
+    const legacyKey = getLegacyJwtEncryptionKey();
+    if (!legacyKey.equals(primaryKey)) {
+      return decryptWithKey(ivHex, tagHex, dataHex, legacyKey);
+    }
+    throw err;
+  }
 }
 
 export function maskApiKey(key: string): string {

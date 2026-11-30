@@ -58,6 +58,9 @@ async function main(): Promise<void> {
       `UPDATE users
        SET role = 'admin',
            is_active = TRUE,
+           email_verified = TRUE,
+           email_verified_at = COALESCE(email_verified_at, NOW()),
+           admin_approved = TRUE,
            password_hash = $1,
            password_updated_at = NOW(),
            failed_login_attempts = 0,
@@ -75,8 +78,8 @@ async function main(): Promise<void> {
   } else {
     action = 'created';
     const ins = await pool.query<{ id: string }>(
-      `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at)
-       VALUES ($1, $2, 'admin', $3, TRUE, NOW())
+      `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at, email_verified, email_verified_at, admin_approved)
+       VALUES ($1, $2, 'admin', $3, TRUE, NOW(), TRUE, NOW(), TRUE)
        RETURNING id`,
       [email, passwordHash, fullName],
     );

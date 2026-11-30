@@ -792,7 +792,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            completed_regular_units, completed_overland_units, completed_highway_units,
            completed_night_units, completed_special_units, b197_switch_at_lesson,
            vehicle_override_id, secondary_vehicle_override_id, transmission_override,
-           desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active
+           desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active,
+           email_verified, email_verified_at, admin_approved
          ) VALUES (
            $1,$2,$3,'student',$4,$5,$6,$7,
            $8,$9,$10,$11,$12,
@@ -800,7 +801,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            $16,$17,$18,
            $19,$20,$21,
            $22,$23,$24,
-           $25,$26,$27,$28,$29
+           $25,$26,$27,$28,$29,
+           TRUE,NOW(),TRUE
          ) RETURNING id`,
         [
           cleanEmail,

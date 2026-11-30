@@ -342,6 +342,61 @@ export interface AdminSettingsDto {
   updatedAt: string | null;
 }
 
+export type SmtpSecureMode = 'starttls' | 'tls' | 'none';
+
+export interface AdminSmtpSettingsDto {
+  source: 'database' | 'env' | 'none';
+  configured: boolean;
+  host: string;
+  port: number;
+  secure: SmtpSecureMode;
+  user: string;
+  hasPassword: boolean;
+  passwordMasked: string;
+  fromName: string;
+  fromEmail: string;
+  verificationTtlMinutes: number;
+  blockDisposableEmails: boolean;
+  allowedEmailDomains: string;
+  requireAdminApproval: boolean;
+  updatedAt: string | null;
+}
+
+export interface UpdateAdminSmtpPayload {
+  host?: string;
+  port?: number;
+  secure?: SmtpSecureMode;
+  user?: string;
+  password?: string;
+  clearPassword?: boolean;
+  fromName?: string;
+  fromEmail?: string;
+  verificationTtlMinutes?: number;
+  blockDisposableEmails?: boolean;
+  allowedEmailDomains?: string;
+  requireAdminApproval?: boolean;
+}
+
+export interface AdminSmtpTestResultDto {
+  ok: boolean;
+  errorCode?: string;
+  message: string;
+}
+
+export interface RegisterInstructorResponseDto {
+  ok: boolean;
+  requiresVerification: boolean;
+  message: string;
+}
+
+export interface VerifyEmailResponseDto {
+  ok: boolean;
+  verified: boolean;
+  email: string;
+  requiresAdminApproval?: boolean;
+  message: string;
+}
+
 export interface OpenRouterModelInfo {
   id: string;
   name: string;
@@ -361,6 +416,9 @@ export interface AdminUserRow {
   licenseClass: LicenseClass;
   studentStatus: string;
   isActive: boolean;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
+  adminApproved?: boolean;
   ridesCount: number;
   studentsCount: number;
   createdAt: string;

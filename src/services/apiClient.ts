@@ -1,6 +1,8 @@
 import type {
   AdminBackupsOverviewDto,
   AdminSettingsDto,
+  AdminSmtpSettingsDto,
+  AdminSmtpTestResultDto,
   AdminStatsDto,
   AdminUserRow,
   AiPlanProposal,
@@ -18,11 +20,14 @@ import type {
   InstructorWorkspaceDto,
   OpenRouterModelInfo,
   PlannedRideDto,
+  RegisterInstructorResponseDto,
   RideCategory,
   StudentDto,
   StudentPortalLesson,
   StudentPortalProfile,
+  UpdateAdminSmtpPayload,
   VehicleDto,
+  VerifyEmailResponseDto,
   WorkRulesDto,
 } from '../types/api';
 
@@ -69,6 +74,21 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   RATE_LIMITED: 'Zu viele Anfragen. Bitte warten Sie einen Moment.',
   CAPTCHA_REQUIRED: 'Bitte bestätigen Sie die Sicherheitsprüfung (Turnstile).',
   ACCOUNT_DISABLED: 'Dieses Konto wurde vom Administrator deaktiviert.',
+  EMAIL_NOT_VERIFIED:
+    'Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse über den Link oder Bestätigungscode.',
+  ADMIN_APPROVAL_REQUIRED:
+    'Ihre E-Mail-Adresse ist bestätigt, aber Ihr Konto wartet noch auf Admin-Freigabe.',
+  DISPOSABLE_EMAIL_NOT_ALLOWED:
+    'Wegwerf-E-Mail-Adressen sind für die Registrierung nicht zugelassen.',
+  EMAIL_DOMAIN_NOT_ALLOWED:
+    'Diese E-Mail-Domain ist aktuell nicht für die Registrierung freigeschaltet.',
+  VERIFICATION_INVALID: 'Der Bestätigungslink ist ungültig oder abgelaufen.',
+  VERIFICATION_CODE_INVALID: 'Bestätigungscode ist falsch oder abgelaufen.',
+  VERIFICATION_CODE_LOCKED:
+    'Zu viele Fehlversuche. Bitte fordern Sie eine neue Bestätigungs-E-Mail an.',
+  SMTP_NOT_CONFIGURED:
+    'Die E-Mail-Zustellung (SMTP) ist aktuell nicht im Admin-Bereich konfiguriert.',
+  SMTP_DELIVERY_FAILED: 'Die Bestätigungs-E-Mail konnte nicht versendet werden.',
   WEAK_PASSWORD: 'Das Passwort entspricht nicht den Sicherheitsanforderungen.',
   INVITE_INVALID: 'Einladungslink ist ungültig oder abgelaufen.',
   REFRESH_TOKEN_REUSED: 'Sitzung aus Sicherheitsgründen beendet. Bitte neu anmelden.',
@@ -287,11 +307,30 @@ export const apiRegisterInstructor = (payload: {
   password: string;
   fullName: string;
 }) =>
-  apiRequest<AuthSessionResponse>('/api/auth/register', {
+  apiRequest<RegisterInstructorResponseDto>('/api/auth/register-instructor', {
     method: 'POST',
     auth: false,
     body: payload,
   });
+
+export const apiVerifyEmail = (
+  payload: { token: string } | { email: string; code: string },
+) =>
+  apiRequest<VerifyEmailResponseDto>('/api/auth/verify-email', {
+    method: 'POST',
+    auth: false,
+    body: payload,
+  });
+
+export const apiResendVerification = (email: string) =>
+  apiRequest<{ ok: boolean; cooldownSec?: number; message: string }>(
+    '/api/auth/resend-verification',
+    {
+      method: 'POST',
+      auth: false,
+      body: { email },
+    },
+  );
 
 export const apiLogout = (refreshToken?: string | null) =>
   apiRequest<{ ok: boolean }>('/api/auth/logout', {
@@ -371,6 +410,32 @@ export const apiTestAdminOpenRouter = (payload: {
     },
   );
 
+export const apiGetAdminSmtpSettings = () =>
+  apiRequest<AdminSmtpSettingsDto>('/api/admin/smtp');
+
+export const apiUpdateAdminSmtpSettings = (payload: UpdateAdminSmtpPayload) =>
+  apiRequest<AdminSmtpSettingsDto>('/api/admin/smtp', {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiTestAdminSmtp = (
+  payload: UpdateAdminSmtpPayload & { toEmail?: string } = {},
+) =>
+  apiRequest<AdminSmtpTestResultDto>('/api/admin/smtp/test', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiRunUnverifiedCleanup = () =>
+  apiRequest<{ ok: boolean; deletedAccounts: number; deletedTokens: number }>(
+    '/api/admin/cleanup/unverified',
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+
 export const apiGetAdminUsers = () =>
   apiRequest<{ users: AdminUserRow[] }>('/api/admin/users');
 
@@ -387,7 +452,13 @@ export const apiAdminCreateUser = (payload: {
 
 export const apiAdminPatchUser = (
   id: string,
-  payload: { isActive?: boolean; fullName?: string; password?: string },
+  payload: {
+    isActive?: boolean;
+    emailVerified?: boolean;
+    adminApproved?: boolean;
+    fullName?: string;
+    password?: string;
+  },
 ) =>
   apiRequest<{ ok: boolean }>(`/api/admin/users/${id}`, {
     method: 'PATCH',

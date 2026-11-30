@@ -4,16 +4,50 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import { hashPassword } from '../services/crypto.js';
+import { sendAdminTestEmail } from '../services/mailer.js';
 import { fetchOpenRouterModels, testOpenRouterConnection } from '../services/openrouter.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
 import { getMaskedAdminSettings, updateAdminSettings } from '../services/settings.js';
+import { getMaskedSmtpSettings, updateSmtpSettings } from '../services/smtpSettings.js';
+import { cleanupExpiredUnverifiedAccounts } from '../services/unverifiedCleanup.js';
 import { seedInstructorDefaults } from '../services/vehicles.js';
 import type { LicenseClass, UserRole } from '../types.js';
 
 const updateSettingsSchema = z.object({
   openrouterApiKey: z.string().max(400).optional(),
   openrouterModel: z.string().min(2).max(200).optional(),
+});
+
+const updateSmtpSchema = z.object({
+  host: z.string().max(255).optional(),
+  port: z.coerce.number().int().min(1).max(65535).optional(),
+  secure: z.enum(['starttls', 'tls', 'none']).optional(),
+  user: z.string().max(255).optional(),
+  password: z.string().max(400).optional(),
+  clearPassword: z.boolean().optional(),
+  fromName: z.string().max(120).optional(),
+  fromEmail: z
+    .union([z.string().email('Bitte eine gültige Absender-E-Mail eingeben.').max(255), z.literal('')])
+    .optional(),
+  verificationTtlMinutes: z.coerce.number().int().min(5).max(10080).optional(),
+  blockDisposableEmails: z.boolean().optional(),
+  allowedEmailDomains: z.string().max(2000).optional(),
+  requireAdminApproval: z.boolean().optional(),
+});
+
+const testSmtpSchema = z.object({
+  toEmail: z.string().email('Bitte eine gültige Ziel-E-Mail-Adresse eingeben.').optional(),
+  host: z.string().max(255).optional(),
+  port: z.coerce.number().int().min(1).max(65535).optional(),
+  secure: z.enum(['starttls', 'tls', 'none']).optional(),
+  user: z.string().max(255).optional(),
+  password: z.string().max(400).optional(),
+  clearPassword: z.boolean().optional(),
+  fromName: z.string().max(120).optional(),
+  fromEmail: z
+    .union([z.string().email().max(255), z.literal('')])
+    .optional(),
 });
 
 const testOpenRouterSchema = z.object({
@@ -30,6 +64,8 @@ const createUserSchema = z.object({
 
 const patchUserSchema = z.object({
   isActive: z.boolean().optional(),
+  emailVerified: z.boolean().optional(),
+  adminApproved: z.boolean().optional(),
   fullName: z.string().min(2).max(120).optional(),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH).optional(),
 });
@@ -70,6 +106,76 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     return reply.send(result);
   });
 
+  app.get('/api/admin/smtp', { preHandler: adminGuard }, async () => {
+    return getMaskedSmtpSettings();
+  });
+
+  app.put('/api/admin/smtp', { preHandler: adminGuard }, async (request, reply) => {
+    const parsed = updateSmtpSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'INVALID_SMTP_SETTINGS',
+        message: parsed.error.issues[0]?.message || 'Ungültige SMTP-Einstellungen.',
+      });
+    }
+    const updated = await updateSmtpSettings(parsed.data, request.authUser!.id);
+    await recordSecurityAuditEvent({
+      eventType: 'SMTP_SETTINGS_UPDATED',
+      userId: request.authUser!.id,
+      ip: extractClientIp(request),
+      details: {
+        host: updated.host,
+        port: updated.port,
+        secure: updated.secure,
+        blockDisposableEmails: updated.blockDisposableEmails,
+        requireAdminApproval: updated.requireAdminApproval,
+      },
+    });
+    return reply.send(updated);
+  });
+
+  app.post('/api/admin/smtp/test', { preHandler: adminGuard }, async (request, reply) => {
+    const parsed = testSmtpSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        ok: false,
+        errorCode: 'INVALID_REQUEST',
+        message: parsed.error.issues[0]?.message || 'Ungültige SMTP-Testdaten.',
+      });
+    }
+    const to = (parsed.data.toEmail ?? request.authUser!.email ?? '').trim();
+    if (!to) {
+      return reply.code(400).send({
+        ok: false,
+        errorCode: 'EMAIL_REQUIRED',
+        message: 'Bitte eine gültige Ziel-E-Mail-Adresse für die Test-Mail angeben.',
+      });
+    }
+
+    const result = await sendAdminTestEmail({
+      to,
+      override: parsed.data,
+    });
+
+    await recordSecurityAuditEvent({
+      eventType: 'SMTP_TEST_SENT',
+      userId: request.authUser!.id,
+      ip: extractClientIp(request),
+      details: { ok: result.ok, ...(result.errorCode ? { errorCode: result.errorCode } : {}) },
+    });
+
+    return reply.send(result);
+  });
+
+  app.post(
+    '/api/admin/cleanup/unverified',
+    { preHandler: adminGuard },
+    async (_request, reply) => {
+      const result = await cleanupExpiredUnverifiedAccounts();
+      return reply.send({ ok: true, ...result });
+    },
+  );
+
   app.get('/api/admin/users', { preHandler: adminGuard }, async () => {
     const res = await getPool().query<{
       id: string;
@@ -82,6 +188,9 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       license_class: LicenseClass;
       student_status: string;
       is_active: boolean;
+      email_verified: boolean;
+      email_verified_at: Date | string | null;
+      admin_approved: boolean;
       created_at: Date | string;
       rides_count: string;
       students_count: string;
@@ -97,6 +206,9 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         u.license_class,
         u.student_status,
         u.is_active,
+        u.email_verified,
+        u.email_verified_at,
+        u.admin_approved,
         u.created_at,
         (
           SELECT COUNT(*)::text FROM planned_rides pr
@@ -125,6 +237,13 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         licenseClass: r.license_class,
         studentStatus: r.student_status,
         isActive: r.is_active,
+        emailVerified: r.email_verified,
+        emailVerifiedAt: r.email_verified_at
+          ? r.email_verified_at instanceof Date
+            ? r.email_verified_at.toISOString()
+            : String(r.email_verified_at)
+          : null,
+        adminApproved: r.admin_approved,
         ridesCount: Number(r.rides_count),
         studentsCount: Number(r.students_count),
         createdAt:
@@ -167,8 +286,8 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         full_name: string;
         is_active: boolean;
       }>(
-        `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at)
-         VALUES ($1, $2, $3, $4, TRUE, NOW())
+        `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at, email_verified, email_verified_at, admin_approved)
+         VALUES ($1, $2, $3, $4, TRUE, NOW(), TRUE, NOW(), TRUE)
          RETURNING id, email, role, full_name, is_active`,
         [email, passwordHash, parsed.data.role, parsed.data.fullName.trim()],
       );
@@ -221,6 +340,19 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       values.push(parsed.data.isActive);
       fields.push(`is_active = $${values.length}`);
     }
+    if (typeof parsed.data.emailVerified === 'boolean') {
+      values.push(parsed.data.emailVerified);
+      fields.push(`email_verified = $${values.length}`);
+      if (parsed.data.emailVerified) {
+        fields.push('email_verified_at = COALESCE(email_verified_at, NOW())');
+      } else {
+        fields.push('email_verified_at = NULL');
+      }
+    }
+    if (typeof parsed.data.adminApproved === 'boolean') {
+      values.push(parsed.data.adminApproved);
+      fields.push(`admin_approved = $${values.length}`);
+    }
     if (typeof parsed.data.fullName === 'string') {
       values.push(parsed.data.fullName.trim());
       fields.push(`full_name = $${values.length}`);
@@ -248,7 +380,12 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`,
         values,
       );
-      if (typeof parsed.data.password === 'string' || parsed.data.isActive === false) {
+      if (
+        typeof parsed.data.password === 'string' ||
+        parsed.data.isActive === false ||
+        parsed.data.adminApproved === false ||
+        parsed.data.emailVerified === false
+      ) {
         await client.query(
           `UPDATE refresh_tokens
            SET revoked_at = COALESCE(revoked_at, NOW())

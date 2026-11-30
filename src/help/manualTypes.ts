@@ -28,7 +28,7 @@ export type HelpDeepLink =
     }
   | {
       role: 'admin';
-      tab: 'ai' | 'users' | 'backups' | 'stats';
+      tab: 'ai' | 'smtp' | 'users' | 'backups' | 'stats';
       label: string;
     }
   | {

@@ -14,7 +14,7 @@ import {
   setStoredAuthToken,
   setStoredRefreshToken,
 } from '../services/apiClient';
-import type { AuthUser } from '../types/api';
+import type { AuthUser, RegisterInstructorResponseDto } from '../types/api';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -24,7 +24,7 @@ interface AuthContextValue {
     email: string;
     password: string;
     fullName: string;
-  }) => Promise<AuthUser>;
+  }) => Promise<RegisterInstructorResponseDto>;
   acceptStudentInvite: (payload: {
     token: string;
     email?: string;
@@ -100,11 +100,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const registerInstructor = useCallback(
-    async (payload: { email: string; password: string; fullName: string }): Promise<AuthUser> => {
-      const res = await apiRegisterInstructor(payload);
-      return persistSession(res);
+    async (payload: {
+      email: string;
+      password: string;
+      fullName: string;
+    }): Promise<RegisterInstructorResponseDto> => {
+      return apiRegisterInstructor(payload);
     },
-    [persistSession],
+    [],
   );
 
   const acceptStudentInvite = useCallback(

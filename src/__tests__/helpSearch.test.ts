@@ -21,7 +21,7 @@ describe('Static manual data integrity', () => {
       'rules',
       'settings',
     ]);
-    const validAdminTabs = new Set(['ai', 'users', 'backups', 'stats']);
+    const validAdminTabs = new Set(['ai', 'smtp', 'users', 'backups', 'stats']);
     const validStudentTabs = new Set(['lessons', 'availability', 'profile']);
 
     for (const entry of MANUAL_ENTRIES) {

@@ -78,8 +78,8 @@ export async function bootstrapSystemSettingsAndAdmin(): Promise<{
   );
   if (byEmail.rowCount === 0) {
     await pool.query(
-      `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at)
-       VALUES ($1, $2, 'admin', $3, TRUE, NOW())`,
+      `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at, email_verified, email_verified_at, admin_approved)
+       VALUES ($1, $2, 'admin', $3, TRUE, NOW(), TRUE, NOW(), TRUE)`,
       [adminEmail, passwordHash, 'System-Administrator'],
     );
     return {

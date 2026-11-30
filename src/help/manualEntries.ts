@@ -1073,6 +1073,62 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   // 8. Admin-Zentrale
   // =========================================================================
   {
+    id: 'admin-smtp-config',
+    title: 'Admin: SMTP-Mailserver & Registrierungsschutz konfigurieren',
+    roles: ['admin'],
+    category: 'admin-portal',
+    keywords: [
+      'SMTP',
+      'E-Mail',
+      'Mailserver',
+      'STARTTLS',
+      'SSL',
+      'TLS',
+      'Test-E-Mail',
+      'Wegwerf',
+      'Domain-Whitelist',
+      'Freigabe',
+    ],
+    summary:
+      'Für die E-Mail-Verifizierung neuer Fahrlehrer konfigurieren Sie im Admin-Bereich den SMTP-Dienst inklusive Test-Mail und Anti-Spam-Regeln.',
+    steps: [
+      'Öffnen Sie in der Admin-Zentrale den Tab „E-Mail / SMTP“.',
+      'Tragen Sie SMTP-Host, Port (z. B. 587 für STARTTLS oder 465 für SSL/TLS), Benutzername, Passwort sowie Absendername und Absender-E-Mail-Adresse ein (das Passwort wird verschlüsselt gespeichert).',
+      'Nutzen Sie „Test-E-Mail senden“, um Zustellung und Zertifikate sofort zu verifizieren.',
+      'Steuern Sie darunter optional die Token-Gültigkeit, die Blockierung von Wegwerf-E-Mails, eine erlaubte Domain-Whitelist sowie eine manuelle Admin-Freigabe.',
+    ],
+    tip: 'Solange in der Datenbank noch kein Host gespeichert ist, nutzt das Backend automatisch eventuelle SMTP_*-Variablen aus der Server-.env als Fallback.',
+    deepLink: {
+      role: 'admin',
+      tab: 'smtp',
+      label: 'Zu E-Mail / SMTP',
+    },
+  },
+  {
+    id: 'instructor-email-verification',
+    title: 'Fahrlehrer-Registrierung: E-Mail-Verifizierung & Anti-Spam-Schutz',
+    roles: ['instructor', 'admin'],
+    category: 'security-backup',
+    keywords: [
+      'Verifizierung',
+      'Registrierung',
+      'Double Opt-In',
+      'Bestätigungslink',
+      'Bestätigungscode',
+      '6-stellig',
+      'Wegwerf-E-Mail',
+      'Bereinigung',
+    ],
+    summary:
+      'Neu registrierte Fahrlehrer müssen ihre E-Mail-Adresse per Einmal-Link oder 6-stelligem Code bestätigen, bevor eine Anmeldung möglich ist.',
+    steps: [
+      'Nach dem Absenden des Registrierungsformulars sendet das System eine E-Mail mit Direktlink und 6-stelligem Bestätigungscode.',
+      'Klicken Sie auf den Link in der E-Mail oder geben Sie den 6-stelligen Code direkt auf der Anmeldeseite unter „E-Mail bestätigen“ ein (maximal 5 Fehlversuche pro Code).',
+      'Falls keine Mail angekommen ist, können Sie nach 60 Sekunden Wartezeit eine neue Bestätigungs-E-Mail anfordern (maximal 3-mal pro Stunde).',
+    ],
+    tip: 'Unbestätigte Fahrlehrer-Registrierungen werden nach 48 Stunden automatisch bereinigt, um Bot-Reste aus der Datenbank zu entfernen.',
+  },
+  {
     id: 'admin-openrouter-config',
     title: 'OpenRouter API-Key & Standard-KI-Modell zentral konfigurieren',
     roles: ['admin'],

@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { closePool, runMigrations } from './db.js';
 import { startBackupScheduler } from './services/backupScheduler.js';
 import { bootstrapSystemSettingsAndAdmin } from './services/settings.js';
+import { startUnverifiedCleanupScheduler } from './services/unverifiedCleanup.js';
 
 async function main(): Promise<void> {
   const applied = await runMigrations();
@@ -16,11 +17,13 @@ async function main(): Promise<void> {
 
   const app = await createApp();
   const scheduler = startBackupScheduler();
+  const cleanupScheduler = startUnverifiedCleanupScheduler();
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || '0.0.0.0';
 
   const shutdown = async () => {
     scheduler.stop();
+    cleanupScheduler.stop();
     await app.close().catch(() => undefined);
     await closePool().catch(() => undefined);
     process.exit(0);

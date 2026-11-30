@@ -6,20 +6,31 @@ import { getPool, withTransaction } from '../db.js';
 import { authenticateRequest } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
+  generateNumericVerificationCode,
   generateOpaqueToken,
   getAccessTokenTtlSeconds,
   getDummyPasswordHash,
   hashOpaqueToken,
   hashPassword,
+  hashVerificationCode,
   isLegacyPasswordHash,
   REFRESH_TOKEN_TTL_DAYS,
   signJwt,
+  timingSafeHexEqual,
   verifyJwt,
   verifyPassword,
 } from '../services/crypto.js';
+import { validateEmailDomainPolicy } from '../services/emailPolicy.js';
+import {
+  formatSmtpError,
+  sendDuplicateRegistrationNoticeEmail,
+  sendVerificationEmail,
+} from '../services/mailer.js';
 import { MAX_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
 import {
   checkAuthIpRateLimit,
+  checkRegistrationIpRateLimit,
+  checkResendEmailRateLimit,
   clearEmailFailures,
   computeNextUserLockoutState,
   EMAIL_FAIL_WINDOW_MS,
@@ -29,6 +40,7 @@ import {
   recordEmailFailure,
   recordIpLoginFailure,
 } from '../services/rateLimit.js';
+import { getEffectiveSmtpConfig } from '../services/smtpSettings.js';
 import {
   CAPTCHA_FAILURE_THRESHOLD,
   getTurnstileConfig,
@@ -37,10 +49,29 @@ import {
 import { seedInstructorDefaults } from '../services/vehicles.js';
 import type { AuthUser, LicenseClass, UserRole } from '../types.js';
 
+const VERIFICATION_MAX_CODE_ATTEMPTS = 5;
+const UNIFIED_REGISTER_MESSAGE =
+  'Falls die E-Mail-Adresse gültig ist, wurde eine Bestätigungs-E-Mail versendet. Bitte prüfen Sie Ihr Postfach (auch den Spam-Ordner).';
+
 const registerSchema = z.object({
   email: z.string().email('Bitte eine gültige E-Mail-Adresse eingeben.'),
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
-  fullName: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120),
+  fullName: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120).optional(),
+  full_name: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120).optional(),
+});
+
+const verifyEmailSchema = z.union([
+  z.object({
+    token: z.string().min(20, 'Ungültiger Verifizierungs-Token.').max(512),
+  }),
+  z.object({
+    email: z.string().email('Bitte eine gültige E-Mail-Adresse eingeben.'),
+    code: z.string().min(4, 'Bitte den 6-stelligen Bestätigungscode eingeben.').max(16),
+  }),
+]);
+
+const resendVerificationSchema = z.object({
+  email: z.string().email('Bitte eine gültige E-Mail-Adresse eingeben.'),
 });
 
 const loginSchema = z.object({
@@ -132,20 +163,54 @@ async function issueSessionTokens(
   };
 }
 
+async function issueVerificationChallenge(
+  client: pg.PoolClient,
+  userId: string,
+  ttlMinutes: number,
+): Promise<{ rawToken: string; rawCode: string }> {
+  await client.query(
+    `UPDATE email_verifications
+     SET used_at = COALESCE(used_at, NOW())
+     WHERE user_id = $1 AND used_at IS NULL`,
+    [userId],
+  );
+
+  const rawToken = generateOpaqueToken(32);
+  const rawCode = generateNumericVerificationCode(6);
+  const tokenHash = hashOpaqueToken(rawToken);
+  const codeHash = hashVerificationCode(userId, rawCode);
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
+
+  await client.query(
+    `INSERT INTO email_verifications (user_id, token_hash, code_hash, expires_at)
+     VALUES ($1, $2, $3, $4)`,
+    [userId, tokenHash, codeHash, expiresAt.toISOString()],
+  );
+
+  return { rawToken, rawCode };
+}
+
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/auth/register', async (request, reply) => {
+  const handleRegisterInstructor = async (
+    request: import('fastify').FastifyRequest,
+    reply: import('fastify').FastifyReply,
+  ) => {
     const clientIp = extractClientIp(request);
-    const rateRes = checkAuthIpRateLimit(clientIp, 'auth');
+    const rateRes = checkRegistrationIpRateLimit(clientIp);
     if (!rateRes.allowed) {
       await recordSecurityAuditEvent({
         eventType: 'RATE_LIMITED',
         ip: clientIp,
-        details: { route: '/api/auth/register', minuteCount: rateRes.minuteCount },
+        details: {
+          route: request.url,
+          hourCount: rateRes.hourCount,
+          dayCount: rateRes.dayCount,
+        },
       });
       reply.header('Retry-After', String(rateRes.retryAfterSec));
       return reply.code(429).send({
         error: 'RATE_LIMITED',
-        message: `Zu viele Registrierungsversuche. Bitte warten Sie ${rateRes.retryAfterSec} Sekunden.`,
+        message: `Zu viele Registrierungsversuche von dieser IP-Adresse. Bitte warten Sie ${Math.max(1, Math.ceil(rateRes.retryAfterSec / 60))} Min.`,
         retryAfterSec: rateRes.retryAfterSec,
       });
     }
@@ -153,12 +218,20 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const parsed = registerSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({
-        error: parsed.error.issues[0]?.message || 'Ungültige Registrierungsdaten.',
+        error: 'INVALID_REQUEST',
+        message: parsed.error.issues[0]?.message || 'Ungültige Registrierungsdaten.',
       });
     }
 
     const email = parsed.data.email.trim().toLowerCase();
-    const fullName = parsed.data.fullName.trim();
+    const fullName = (parsed.data.fullName ?? parsed.data.full_name ?? '').trim();
+    if (fullName.length < 2) {
+      return reply.code(400).send({
+        error: 'INVALID_REQUEST',
+        message: 'Bitte vollständigen Namen (mindestens 2 Zeichen) angeben.',
+      });
+    }
+
     const policy = validatePasswordPolicy(parsed.data.password, { email, fullName });
     if (!policy.valid) {
       return reply.code(400).send({
@@ -167,40 +240,556 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const existing = await getPool().query<{ id: string }>(
-      'SELECT id FROM users WHERE LOWER(email) = $1',
-      [email],
-    );
-    if (existing.rowCount && existing.rowCount > 0) {
-      return reply.code(409).send({
-        error: 'EMAIL_EXISTS',
-        message: 'Diese E-Mail-Adresse ist bereits registriert.',
+    const smtpCfg = await getEffectiveSmtpConfig();
+    const domainCheck = validateEmailDomainPolicy(email, {
+      blockDisposable: smtpCfg.blockDisposableEmails,
+      allowedDomainsRaw: smtpCfg.allowedEmailDomains,
+    });
+    if (!domainCheck.ok) {
+      return reply.code(400).send({
+        error: domainCheck.errorCode,
+        message: domainCheck.message,
       });
     }
 
+    if (!smtpCfg.configured) {
+      return reply.code(503).send({
+        error: 'SMTP_NOT_CONFIGURED',
+        message:
+          'Die E-Mail-Verifizierung ist aktuell nicht konfiguriert. Bitte kontaktieren Sie den Administrator.',
+      });
+    }
+
+    // Equalize password-hashing time before querying existing users
     const passwordHash = await hashPassword(parsed.data.password);
 
-    const session = await withTransaction(async (client) => {
-      const insertRes = await client.query<AuthUserRow>(
-        `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at)
-         VALUES ($1, $2, 'instructor', $3, TRUE, NOW())
-         RETURNING id, email, role, full_name, instructor_id, license_class, is_active`,
-        [email, passwordHash, fullName],
-      );
-      const user = formatAuthUser(insertRes.rows[0]);
-      await seedInstructorDefaults(client, user.id);
-      return issueSessionTokens(client, user);
-    });
+    const existingRes = await getPool().query<{
+      id: string;
+      role: UserRole;
+      full_name: string;
+      is_active: boolean;
+      email_verified: boolean;
+    }>(
+      `SELECT id, role, full_name, is_active, COALESCE(email_verified, TRUE) AS email_verified
+       FROM users
+       WHERE LOWER(email) = $1`,
+      [email],
+    );
 
-    clearEmailFailures(email);
+    const existing = existingRes.rows[0];
+
+    if (!existing) {
+      const created = await withTransaction(async (client) => {
+        const insertRes = await client.query<AuthUserRow>(
+          `INSERT INTO users (
+             email, password_hash, role, full_name, is_active, password_updated_at,
+             email_verified, admin_approved
+           )
+           VALUES ($1, $2, 'instructor', $3, TRUE, NOW(), FALSE, $4)
+           RETURNING id, email, role, full_name, instructor_id, license_class, is_active`,
+          [email, passwordHash, fullName, !smtpCfg.requireAdminApproval],
+        );
+        const user = formatAuthUser(insertRes.rows[0]);
+        await seedInstructorDefaults(client, user.id);
+        const challenge = await issueVerificationChallenge(
+          client,
+          user.id,
+          smtpCfg.verificationTtlMinutes,
+        );
+        return { user, challenge };
+      });
+
+      try {
+        await sendVerificationEmail({
+          to: email,
+          fullName: created.user.fullName,
+          token: created.challenge.rawToken,
+          code: created.challenge.rawCode,
+          ttlMinutes: smtpCfg.verificationTtlMinutes,
+          config: smtpCfg,
+        });
+      } catch (err) {
+        // Clean up unverified user if initial email dispatch failed
+        await getPool()
+          .query('DELETE FROM users WHERE id = $1 AND email_verified = FALSE', [
+            created.user.id,
+          ])
+          .catch(() => undefined);
+        const formatted = formatSmtpError(err);
+        return reply.code(502).send({
+          error: 'SMTP_DELIVERY_FAILED',
+          message: `Bestätigungs-E-Mail konnte nicht gesendet werden (${formatted.message}).`,
+        });
+      }
+
+      clearEmailFailures(email);
+      await recordSecurityAuditEvent({
+        eventType: 'REGISTER_PENDING_VERIFICATION',
+        userId: created.user.id,
+        email,
+        ip: clientIp,
+      });
+
+      return reply.code(202).send({
+        ok: true,
+        requiresVerification: true,
+        message: UNIFIED_REGISTER_MESSAGE,
+      });
+    }
+
+    // Existing account: never reveal existence (HTTP 202 with identical body & no tokens)
+    if (existing.role === 'instructor' && !existing.email_verified && existing.is_active) {
+      const resendLimit = checkResendEmailRateLimit(email);
+      if (resendLimit.allowed) {
+        const challenge = await withTransaction((client) =>
+          issueVerificationChallenge(client, existing.id, smtpCfg.verificationTtlMinutes),
+        );
+        await sendVerificationEmail({
+          to: email,
+          fullName: existing.full_name,
+          token: challenge.rawToken,
+          code: challenge.rawCode,
+          ttlMinutes: smtpCfg.verificationTtlMinutes,
+          config: smtpCfg,
+        }).catch(() => undefined);
+      }
+    } else if (existing.is_active && existing.email_verified) {
+      const noticeLimit = checkResendEmailRateLimit(email);
+      if (noticeLimit.allowed) {
+        await sendDuplicateRegistrationNoticeEmail({
+          to: email,
+          fullName: existing.full_name,
+          config: smtpCfg,
+        }).catch(() => undefined);
+      }
+    }
+
     await recordSecurityAuditEvent({
-      eventType: 'REGISTER_SUCCESS',
-      userId: session.user.id,
+      eventType: 'REGISTER_DUPLICATE_ATTEMPT',
+      userId: existing.id,
       email,
       ip: clientIp,
+      details: { alreadyVerified: existing.email_verified },
     });
 
-    return reply.code(201).send(session);
+    return reply.code(202).send({
+      ok: true,
+      requiresVerification: true,
+      message: UNIFIED_REGISTER_MESSAGE,
+    });
+  };
+
+  app.post('/api/auth/register-instructor', handleRegisterInstructor);
+  app.post('/api/auth/register', handleRegisterInstructor);
+
+  app.post('/api/auth/verify-email', async (request, reply) => {
+    const clientIp = extractClientIp(request);
+    const rateRes = checkAuthIpRateLimit(clientIp, 'auth');
+    if (!rateRes.allowed) {
+      await recordSecurityAuditEvent({
+        eventType: 'RATE_LIMITED',
+        ip: clientIp,
+        details: { route: '/api/auth/verify-email', minuteCount: rateRes.minuteCount },
+      });
+      reply.header('Retry-After', String(rateRes.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Zu viele Anfragen. Bitte warten Sie ${rateRes.retryAfterSec} Sekunden.`,
+        retryAfterSec: rateRes.retryAfterSec,
+      });
+    }
+
+    const parsed = verifyEmailSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'INVALID_REQUEST',
+        message: parsed.error.issues[0]?.message || 'Ungültige Verifizierungsdaten.',
+      });
+    }
+
+    if ('token' in parsed.data) {
+      const tokenHash = hashOpaqueToken(parsed.data.token.trim());
+      const outcome = await withTransaction(async (client) => {
+        const res = await client.query<{
+          verification_id: string;
+          user_id: string;
+          expires_at: Date | string;
+          used_at: Date | string | null;
+          attempts: number;
+          email: string | null;
+          is_active: boolean;
+          admin_approved: boolean;
+        }>(
+          `SELECT ev.id AS verification_id, ev.user_id, ev.expires_at, ev.used_at, ev.attempts,
+                  u.email, u.is_active, COALESCE(u.admin_approved, TRUE) AS admin_approved
+           FROM email_verifications ev
+           JOIN users u ON u.id = ev.user_id
+           WHERE ev.token_hash = $1
+           FOR UPDATE`,
+          [tokenHash],
+        );
+
+        if (res.rowCount === 0) {
+          return {
+            ok: false as const,
+            error: 'VERIFICATION_INVALID',
+            message: 'Der Bestätigungslink ist ungültig oder abgelaufen.',
+            userId: null,
+          };
+        }
+
+        const row = res.rows[0];
+        if (
+          row.used_at !== null ||
+          row.attempts >= VERIFICATION_MAX_CODE_ATTEMPTS ||
+          new Date(row.expires_at).getTime() <= Date.now() ||
+          !row.is_active
+        ) {
+          return {
+            ok: false as const,
+            error: 'VERIFICATION_INVALID',
+            message: 'Dieser Bestätigungslink ist abgelaufen oder wurde bereits verwendet.',
+            userId: row.user_id,
+          };
+        }
+
+        await client.query(
+          `UPDATE email_verifications
+           SET used_at = COALESCE(used_at, NOW())
+           WHERE user_id = $1 AND used_at IS NULL`,
+          [row.user_id],
+        );
+        await client.query(
+          `UPDATE users
+           SET email_verified = TRUE,
+               email_verified_at = COALESCE(email_verified_at, NOW()),
+               updated_at = NOW()
+           WHERE id = $1`,
+          [row.user_id],
+        );
+
+        return {
+          ok: true as const,
+          userId: row.user_id,
+          email: row.email ?? '',
+          requiresAdminApproval: !row.admin_approved,
+        };
+      });
+
+      if (!outcome.ok) {
+        await recordSecurityAuditEvent({
+          eventType: 'EMAIL_VERIFICATION_FAILED',
+          userId: outcome.userId,
+          ip: clientIp,
+          details: { mode: 'token', error: outcome.error },
+        });
+        return reply.code(400).send({
+          error: outcome.error,
+          message: outcome.message,
+        });
+      }
+
+      await recordSecurityAuditEvent({
+        eventType: 'EMAIL_VERIFIED',
+        userId: outcome.userId,
+        email: outcome.email,
+        ip: clientIp,
+        details: { mode: 'token' },
+      });
+
+      return reply.send({
+        ok: true,
+        verified: true,
+        email: outcome.email,
+        requiresAdminApproval: outcome.requiresAdminApproval,
+        message: outcome.requiresAdminApproval
+          ? 'Ihre E-Mail-Adresse wurde bestätigt. Ihr Konto wartet nun noch auf die Freigabe durch einen Administrator.'
+          : 'Ihre E-Mail-Adresse wurde erfolgreich bestätigt. Sie können sich jetzt anmelden.',
+      });
+    }
+
+    // 6-digit code mode
+    const email = parsed.data.email.trim().toLowerCase();
+    const cleanCode = parsed.data.code.replace(/[\s-]+/g, '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return reply.code(400).send({
+        error: 'VERIFICATION_CODE_INVALID',
+        message: 'Bitte einen gültigen 6-stelligen Zahlencode eingeben.',
+      });
+    }
+
+    const codeOutcome = await withTransaction(async (client) => {
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        is_active: boolean;
+        email_verified: boolean;
+        admin_approved: boolean;
+      }>(
+        `SELECT id, email, is_active,
+                COALESCE(email_verified, TRUE) AS email_verified,
+                COALESCE(admin_approved, TRUE) AS admin_approved
+         FROM users
+         WHERE LOWER(email) = $1 AND role = 'instructor'`,
+        [email],
+      );
+
+      const user = userRes.rows[0];
+      if (!user || !user.is_active) {
+        return {
+          ok: false as const,
+          error: 'VERIFICATION_CODE_INVALID',
+          message: 'Bestätigungscode ungültig oder abgelaufen.',
+          userId: null,
+        };
+      }
+
+      const evRes = await client.query<{
+        id: string;
+        code_hash: string | null;
+        attempts: number;
+        expires_at: Date | string;
+        used_at: Date | string | null;
+      }>(
+        `SELECT id, code_hash, attempts, expires_at, used_at
+         FROM email_verifications
+         WHERE user_id = $1 AND used_at IS NULL
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [user.id],
+      );
+
+      if (evRes.rowCount === 0) {
+        return {
+          ok: false as const,
+          error: 'VERIFICATION_CODE_INVALID',
+          message:
+            'Kein aktiver Bestätigungscode vorhanden. Bitte fordern Sie eine neue E-Mail an.',
+          userId: user.id,
+        };
+      }
+
+      const ev = evRes.rows[0];
+      if (new Date(ev.expires_at).getTime() <= Date.now()) {
+        await client.query(
+          'UPDATE email_verifications SET used_at = NOW() WHERE id = $1',
+          [ev.id],
+        );
+        return {
+          ok: false as const,
+          error: 'VERIFICATION_INVALID',
+          message:
+            'Dieser Bestätigungscode ist abgelaufen. Bitte fordern Sie eine neue Bestätigungs-E-Mail an.',
+          userId: user.id,
+        };
+      }
+
+      if (ev.attempts >= VERIFICATION_MAX_CODE_ATTEMPTS || !ev.code_hash) {
+        await client.query(
+          'UPDATE email_verifications SET used_at = NOW() WHERE id = $1',
+          [ev.id],
+        );
+        return {
+          ok: false as const,
+          error: 'VERIFICATION_CODE_LOCKED',
+          message:
+            'Zu viele Fehlversuche. Dieser Code wurde ungültig — bitte fordern Sie einen neuen Code an.',
+          userId: user.id,
+        };
+      }
+
+      const candidateHash = hashVerificationCode(user.id, cleanCode);
+      if (!timingSafeHexEqual(candidateHash, ev.code_hash)) {
+        const nextAttempts = ev.attempts + 1;
+        if (nextAttempts >= VERIFICATION_MAX_CODE_ATTEMPTS) {
+          await client.query(
+            'UPDATE email_verifications SET attempts = $1, used_at = NOW() WHERE id = $2',
+            [nextAttempts, ev.id],
+          );
+          return {
+            ok: false as const,
+            error: 'VERIFICATION_CODE_LOCKED',
+            message:
+              'Zu viele Fehlversuche (5/5). Der Code wurde ungültig — bitte fordern Sie eine neue E-Mail an.',
+            userId: user.id,
+          };
+        }
+
+        await client.query(
+          'UPDATE email_verifications SET attempts = $1 WHERE id = $2',
+          [nextAttempts, ev.id],
+        );
+        const remaining = VERIFICATION_MAX_CODE_ATTEMPTS - nextAttempts;
+        return {
+          ok: false as const,
+          error: 'VERIFICATION_CODE_INVALID',
+          message: `Bestätigungscode ist falsch (${remaining} ${
+            remaining === 1 ? 'Versuch' : 'Versuche'
+          } verbleibend).`,
+          userId: user.id,
+          attemptsRemaining: remaining,
+        };
+      }
+
+      await client.query(
+        `UPDATE email_verifications
+         SET used_at = COALESCE(used_at, NOW())
+         WHERE user_id = $1 AND used_at IS NULL`,
+        [user.id],
+      );
+      await client.query(
+        `UPDATE users
+         SET email_verified = TRUE,
+             email_verified_at = COALESCE(email_verified_at, NOW()),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [user.id],
+      );
+
+      return {
+        ok: true as const,
+        userId: user.id,
+        email: user.email,
+        requiresAdminApproval: !user.admin_approved,
+      };
+    });
+
+    if (!codeOutcome.ok) {
+      await recordSecurityAuditEvent({
+        eventType: 'EMAIL_VERIFICATION_FAILED',
+        userId: codeOutcome.userId,
+        email,
+        ip: clientIp,
+        details: { mode: 'code', error: codeOutcome.error },
+      });
+      return reply.code(400).send({
+        error: codeOutcome.error,
+        message: codeOutcome.message,
+        ...('attemptsRemaining' in codeOutcome
+          ? { attemptsRemaining: codeOutcome.attemptsRemaining }
+          : {}),
+      });
+    }
+
+    await recordSecurityAuditEvent({
+      eventType: 'EMAIL_VERIFIED',
+      userId: codeOutcome.userId,
+      email: codeOutcome.email,
+      ip: clientIp,
+      details: { mode: 'code' },
+    });
+
+    return reply.send({
+      ok: true,
+      verified: true,
+      email: codeOutcome.email,
+      requiresAdminApproval: codeOutcome.requiresAdminApproval,
+      message: codeOutcome.requiresAdminApproval
+        ? 'Ihre E-Mail-Adresse wurde bestätigt. Ihr Konto wartet nun noch auf die Freigabe durch einen Administrator.'
+        : 'Ihre E-Mail-Adresse wurde erfolgreich bestätigt. Sie können sich jetzt anmelden.',
+    });
+  });
+
+  app.post('/api/auth/resend-verification', async (request, reply) => {
+    const clientIp = extractClientIp(request);
+    const rateRes = checkAuthIpRateLimit(clientIp, 'auth');
+    if (!rateRes.allowed) {
+      await recordSecurityAuditEvent({
+        eventType: 'RATE_LIMITED',
+        ip: clientIp,
+        details: { route: '/api/auth/resend-verification', minuteCount: rateRes.minuteCount },
+      });
+      reply.header('Retry-After', String(rateRes.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Zu viele Anfragen. Bitte warten Sie ${rateRes.retryAfterSec} Sekunden.`,
+        retryAfterSec: rateRes.retryAfterSec,
+      });
+    }
+
+    const parsed = resendVerificationSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'INVALID_REQUEST',
+        message: parsed.error.issues[0]?.message || 'Bitte eine gültige E-Mail-Adresse eingeben.',
+      });
+    }
+
+    const email = parsed.data.email.trim().toLowerCase();
+    const resendLimit = checkResendEmailRateLimit(email);
+    if (!resendLimit.allowed) {
+      await recordSecurityAuditEvent({
+        eventType: 'RATE_LIMITED',
+        email,
+        ip: clientIp,
+        details: { route: '/api/auth/resend-verification', hourCount: resendLimit.hourCount },
+      });
+      reply.header('Retry-After', String(resendLimit.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Bitte warten Sie ${resendLimit.retryAfterSec} Sekunden, bevor Sie eine neue Bestätigungs-E-Mail anfordern.`,
+        retryAfterSec: resendLimit.retryAfterSec,
+      });
+    }
+
+    const smtpCfg = await getEffectiveSmtpConfig();
+    if (!smtpCfg.configured) {
+      return reply.code(503).send({
+        error: 'SMTP_NOT_CONFIGURED',
+        message:
+          'Die E-Mail-Verifizierung ist aktuell nicht konfiguriert. Bitte kontaktieren Sie den Administrator.',
+      });
+    }
+
+    const userRes = await getPool().query<{
+      id: string;
+      role: UserRole;
+      full_name: string;
+      is_active: boolean;
+      email_verified: boolean;
+    }>(
+      `SELECT id, role, full_name, is_active, COALESCE(email_verified, TRUE) AS email_verified
+       FROM users
+       WHERE LOWER(email) = $1`,
+      [email],
+    );
+    const user = userRes.rows[0];
+
+    if (user && user.role === 'instructor' && user.is_active && !user.email_verified) {
+      const challenge = await withTransaction((client) =>
+        issueVerificationChallenge(client, user.id, smtpCfg.verificationTtlMinutes),
+      );
+      try {
+        await sendVerificationEmail({
+          to: email,
+          fullName: user.full_name,
+          token: challenge.rawToken,
+          code: challenge.rawCode,
+          ttlMinutes: smtpCfg.verificationTtlMinutes,
+          config: smtpCfg,
+        });
+      } catch (err) {
+        const formatted = formatSmtpError(err);
+        return reply.code(502).send({
+          error: 'SMTP_DELIVERY_FAILED',
+          message: `Bestätigungs-E-Mail konnte nicht gesendet werden (${formatted.message}).`,
+        });
+      }
+      await recordSecurityAuditEvent({
+        eventType: 'VERIFICATION_RESENT',
+        userId: user.id,
+        email,
+        ip: clientIp,
+      });
+    }
+
+    return reply.code(202).send({
+      ok: true,
+      cooldownSec: 60,
+      message:
+        'Falls ein noch nicht bestätigtes Fahrlehrer-Konto für diese Adresse existiert, wurde eine neue Bestätigungs-E-Mail versendet.',
+    });
   });
 
   app.post('/api/auth/login', async (request, reply) => {
@@ -234,6 +823,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const res = await getPool().query<
       AuthUserRow & {
         password_hash: string | null;
+        email_verified: boolean;
+        admin_approved: boolean;
         failed_login_attempts: number;
         last_failed_login_at: Date | null;
         locked_until: Date | null;
@@ -242,6 +833,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       }
     >(
       `SELECT id, email, password_hash, role, full_name, instructor_id, license_class, is_active,
+              COALESCE(email_verified, TRUE) AS email_verified,
+              COALESCE(admin_approved, TRUE) AS admin_approved,
               failed_login_attempts, last_failed_login_at, locked_until, lockout_count_24h, last_lockout_at
        FROM users
        WHERE LOWER(email) = $1`,
@@ -402,6 +995,34 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    if (!row.email_verified) {
+      await recordSecurityAuditEvent({
+        eventType: 'LOGIN_BLOCKED_UNVERIFIED',
+        userId: row.id,
+        email,
+        ip: clientIp,
+      });
+      return reply.code(403).send({
+        error: 'EMAIL_NOT_VERIFIED',
+        message:
+          'Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse über den Bestätigungslink oder den 6-stelligen Code.',
+      });
+    }
+
+    if (!row.admin_approved) {
+      await recordSecurityAuditEvent({
+        eventType: 'LOGIN_BLOCKED_PENDING_APPROVAL',
+        userId: row.id,
+        email,
+        ip: clientIp,
+      });
+      return reply.code(403).send({
+        error: 'ADMIN_APPROVAL_REQUIRED',
+        message:
+          'Ihre E-Mail-Adresse ist bestätigt, aber Ihr Konto wartet noch auf die Freigabe durch einen Administrator.',
+      });
+    }
+
     const user = formatAuthUser(row);
     const shouldRehash = row.password_hash ? isLegacyPasswordHash(row.password_hash) : false;
     const upgradedHash = shouldRehash ? await hashPassword(parsed.data.password) : null;
@@ -514,12 +1135,18 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         return { ok: false as const, error: 'REFRESH_TOKEN_EXPIRED' as const };
       }
 
-      const userRes = await client.query<AuthUserRow>(
-        'SELECT id, email, role, full_name, instructor_id, license_class, is_active FROM users WHERE id = $1',
+      const userRes = await client.query<
+        AuthUserRow & { email_verified: boolean; admin_approved: boolean }
+      >(
+        `SELECT id, email, role, full_name, instructor_id, license_class, is_active,
+                COALESCE(email_verified, TRUE) AS email_verified,
+                COALESCE(admin_approved, TRUE) AS admin_approved
+         FROM users
+         WHERE id = $1`,
         [rt.user_id],
       );
       const userRow = userRes.rows[0];
-      if (!userRow || !userRow.is_active) {
+      if (!userRow || !userRow.is_active || !userRow.email_verified || !userRow.admin_approved) {
         await client.query(
           `UPDATE refresh_tokens
            SET revoked_at = COALESCE(revoked_at, NOW())
@@ -899,6 +1526,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
          SET email = $1,
              password_hash = $2,
              password_updated_at = NOW(),
+             email_verified = TRUE,
+             email_verified_at = COALESCE(email_verified_at, NOW()),
+             admin_approved = TRUE,
              failed_login_attempts = 0,
              last_failed_login_at = NULL,
              locked_until = NULL,

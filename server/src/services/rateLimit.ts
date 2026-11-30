@@ -4,6 +4,10 @@ export const AUTH_IP_LIMIT_PER_MIN = 10;
 export const AUTH_IP_LIMIT_PER_HOUR = 30;
 export const REFRESH_IP_LIMIT_PER_MIN = 30;
 export const REFRESH_IP_LIMIT_PER_HOUR = 120;
+export const REGISTER_IP_LIMIT_PER_HOUR = 3;
+export const REGISTER_IP_LIMIT_PER_DAY = 5;
+export const RESEND_COOLDOWN_MS = 60 * 1000;
+export const RESEND_LIMIT_PER_HOUR = 3;
 
 export const EMAIL_FAIL_WINDOW_MS = 15 * 60 * 1000;
 export const EMAIL_LOCKOUT_THRESHOLD = 5;
@@ -14,6 +18,7 @@ export const LOCKOUT_ESCALATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_STORE_ENTRIES = 5000;
 const ONE_MIN_MS = 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 class BoundedMap<K, V> {
   private readonly map = new Map<K, V>();
@@ -67,6 +72,8 @@ interface EmailLockoutEntry {
 }
 
 const ipRateStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
+const registerIpRateStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
+const resendEmailRateStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const ipLoginFailureStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const emailFailureStore = new BoundedMap<string, EmailLockoutEntry>(MAX_STORE_ENTRIES);
 
@@ -75,6 +82,16 @@ export function pruneRateLimitStores(now = Date.now()): void {
     const fresh = list.filter((ts) => ts > now - ONE_HOUR_MS);
     if (fresh.length === 0) ipRateStore.delete(k);
     else if (fresh.length !== list.length) ipRateStore.set(k, fresh);
+  }
+  for (const [k, list] of Array.from(registerIpRateStore.entries())) {
+    const fresh = list.filter((ts) => ts > now - ONE_DAY_MS);
+    if (fresh.length === 0) registerIpRateStore.delete(k);
+    else if (fresh.length !== list.length) registerIpRateStore.set(k, fresh);
+  }
+  for (const [k, list] of Array.from(resendEmailRateStore.entries())) {
+    const fresh = list.filter((ts) => ts > now - ONE_HOUR_MS);
+    if (fresh.length === 0) resendEmailRateStore.delete(k);
+    else if (fresh.length !== list.length) resendEmailRateStore.set(k, fresh);
   }
   for (const [k, list] of Array.from(ipLoginFailureStore.entries())) {
     const fresh = list.filter((ts) => ts > now - EMAIL_FAIL_WINDOW_MS);
@@ -364,8 +381,112 @@ export function getIpLoginFailureCount(ip: string, nowMs = Date.now()): number {
   return list.length;
 }
 
+export function checkRegistrationIpRateLimit(
+  ip: string,
+  nowMs = Date.now(),
+): {
+  allowed: boolean;
+  retryAfterSec: number;
+  hourCount: number;
+  dayCount: number;
+} {
+  const key = ip || 'unknown';
+  const dayList = (registerIpRateStore.get(key) ?? []).filter(
+    (ts) => ts > nowMs - ONE_DAY_MS,
+  );
+  const hourList = dayList.filter((ts) => ts > nowMs - ONE_HOUR_MS);
+
+  if (hourList.length >= REGISTER_IP_LIMIT_PER_HOUR) {
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((hourList[0] + ONE_HOUR_MS - nowMs) / 1000),
+    );
+    registerIpRateStore.set(key, dayList);
+    return {
+      allowed: false,
+      retryAfterSec,
+      hourCount: hourList.length,
+      dayCount: dayList.length,
+    };
+  }
+
+  if (dayList.length >= REGISTER_IP_LIMIT_PER_DAY) {
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((dayList[0] + ONE_DAY_MS - nowMs) / 1000),
+    );
+    registerIpRateStore.set(key, dayList);
+    return {
+      allowed: false,
+      retryAfterSec,
+      hourCount: hourList.length,
+      dayCount: dayList.length,
+    };
+  }
+
+  dayList.push(nowMs);
+  registerIpRateStore.set(key, dayList);
+  return {
+    allowed: true,
+    retryAfterSec: 0,
+    hourCount: hourList.length + 1,
+    dayCount: dayList.length,
+  };
+}
+
+export function checkResendEmailRateLimit(
+  normalizedEmail: string,
+  nowMs = Date.now(),
+): {
+  allowed: boolean;
+  retryAfterSec: number;
+  hourCount: number;
+} {
+  const key = normalizedEmail.trim().toLowerCase() || 'unknown';
+  const list = (resendEmailRateStore.get(key) ?? []).filter(
+    (ts) => ts > nowMs - ONE_HOUR_MS,
+  );
+
+  const lastTs = list.length > 0 ? list[list.length - 1] : null;
+  if (lastTs !== null && nowMs - lastTs < RESEND_COOLDOWN_MS) {
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((lastTs + RESEND_COOLDOWN_MS - nowMs) / 1000),
+    );
+    resendEmailRateStore.set(key, list);
+    return {
+      allowed: false,
+      retryAfterSec,
+      hourCount: list.length,
+    };
+  }
+
+  if (list.length >= RESEND_LIMIT_PER_HOUR) {
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((list[0] + ONE_HOUR_MS - nowMs) / 1000),
+    );
+    resendEmailRateStore.set(key, list);
+    return {
+      allowed: false,
+      retryAfterSec,
+      hourCount: list.length,
+    };
+  }
+
+  list.push(nowMs);
+  resendEmailRateStore.set(key, list);
+  return {
+    allowed: true,
+    retryAfterSec: 0,
+    hourCount: list.length,
+  };
+}
+
 export function resetAllRateLimitStoresForTest(): void {
   ipRateStore.clear();
+  registerIpRateStore.clear();
+  resendEmailRateStore.clear();
   ipLoginFailureStore.clear();
   emailFailureStore.clear();
 }

@@ -10,6 +10,8 @@ interface DbUserRow {
   instructor_id: string | null;
   license_class: 'B' | 'B197' | 'B78' | 'BE' | 'A' | 'A2' | 'A1' | 'AM';
   is_active: boolean;
+  email_verified: boolean;
+  admin_approved: boolean;
   failed_login_attempts: number;
   last_failed_login_at: Date | null;
   locked_until: Date | null;
@@ -91,6 +93,8 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
       instructor_id: null,
       license_class: 'B',
       is_active: true,
+      email_verified: true,
+      admin_approved: true,
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,
@@ -103,9 +107,7 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   }
 
   if (
-    sql.startsWith(
-      'SELECT id, email, password_hash, role, full_name, instructor_id, license_class, is_active, failed_login_attempts',
-    )
+    sql.startsWith('SELECT id, email, password_hash, role, full_name, instructor_id, license_class, is_active')
   ) {
     const email = String(params[0]).toLowerCase();
     const hits = memDb.users.filter((u) => u.email?.toLowerCase() === email);
@@ -113,9 +115,7 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   }
 
   if (
-    sql.startsWith(
-      'SELECT id, email, role, full_name, instructor_id, license_class, is_active FROM users WHERE id = $1',
-    )
+    sql.startsWith('SELECT id, email, role, full_name, instructor_id, license_class, is_active')
   ) {
     const id = String(params[0]);
     const hits = memDb.users.filter((u) => u.id === id);
@@ -201,6 +201,8 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     u.email = String(params[0]);
     u.password_hash = String(params[1]);
     u.password_updated_at = new Date();
+    u.email_verified = true;
+    u.admin_approved = true;
     u.failed_login_attempts = 0;
     u.last_failed_login_at = null;
     u.locked_until = null;
@@ -438,6 +440,8 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
       instructor_id: null,
       license_class: 'B',
       is_active: true,
+      email_verified: true,
+      admin_approved: true,
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,
@@ -550,6 +554,8 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
       instructor_id: null,
       license_class: 'B',
       is_active: true,
+      email_verified: true,
+      admin_approved: true,
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,
@@ -601,6 +607,8 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
       instructor_id: null,
       license_class: 'B',
       is_active: true,
+      email_verified: true,
+      admin_approved: true,
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,
@@ -704,6 +712,8 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
       instructor_id: null,
       license_class: 'B',
       is_active: true,
+      email_verified: true,
+      admin_approved: true,
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,
@@ -732,6 +742,8 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
       instructor_id: instructorId,
       license_class: 'B197',
       is_active: true,
+      email_verified: true,
+      admin_approved: true,
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,

@@ -11,10 +11,12 @@ import {
   HelpCircle,
   KeyRound,
   LogOut,
+  Mail,
   Plus,
   RefreshCw,
   Search,
   Shield,
+  ShieldCheck,
   Trash2,
   UserCheck,
   Users,
@@ -49,8 +51,9 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 import { HelpManualView } from '../help/HelpManualView';
 import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
 import { AdminBackupTab } from './AdminBackupTab';
+import { AdminSmtpTab } from './AdminSmtpTab';
 
-type AdminPortalTab = 'ai' | 'users' | 'backups' | 'stats' | 'help';
+type AdminPortalTab = 'ai' | 'smtp' | 'users' | 'backups' | 'stats' | 'help';
 
 export const AdminPortal: React.FC = () => {
   const [tab, setTab] = useState<AdminPortalTab>('ai');
@@ -235,6 +238,32 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
     }
   };
 
+  const handleApproveUser = async (target: AdminUserRow) => {
+    try {
+      await apiAdminPatchUser(target.id, { adminApproved: true });
+      pushToast('success', `${target.fullName} wurde für den Betrieb freigegeben.`);
+      await loadAll();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Freigabe fehlgeschlagen.',
+      );
+    }
+  };
+
+  const handleVerifyUserEmail = async (target: AdminUserRow) => {
+    try {
+      await apiAdminPatchUser(target.id, { emailVerified: true });
+      pushToast('success', `E-Mail für ${target.fullName} manuell bestätigt.`);
+      await loadAll();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Bestätigung fehlgeschlagen.',
+      );
+    }
+  };
+
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
@@ -352,6 +381,18 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
           >
             <Bot className="h-4 w-4" />
             <span>OpenRouter API &amp; Modell</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('smtp')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+              tab === 'smtp'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Mail className="h-4 w-4" />
+            <span>E-Mail / SMTP</span>
           </button>
           <button
             type="button"
@@ -658,18 +699,50 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                           {u.role === 'admin' && 'Vollzugriff'}
                         </td>
                         <td className="py-3 pr-3">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              u.isActive
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-rose-50 text-rose-700'
-                            }`}
-                          >
-                            {u.isActive ? 'Aktiv' : 'Deaktiviert'}
-                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                u.isActive
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {u.isActive ? 'Aktiv' : 'Deaktiviert'}
+                            </span>
+                            {u.role === 'instructor' && u.emailVerified === false && (
+                              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                E-Mail offen
+                              </span>
+                            )}
+                            {u.role === 'instructor' && u.adminApproved === false && (
+                              <span className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-semibold text-purple-800">
+                                Freigabe offen
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 text-right">
                           <div className="inline-flex items-center gap-1">
+                            {u.role === 'instructor' && u.emailVerified === false && (
+                              <button
+                                type="button"
+                                title="E-Mail manuell bestätigen"
+                                onClick={() => void handleVerifyUserEmail(u)}
+                                className="rounded-lg border border-amber-200 bg-amber-50 p-1.5 text-amber-800 hover:bg-amber-100"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {u.role === 'instructor' && u.adminApproved === false && (
+                              <button
+                                type="button"
+                                title="Fahrlehrer freigeben"
+                                onClick={() => void handleApproveUser(u)}
+                                className="rounded-lg border border-teal-200 bg-teal-50 p-1.5 text-teal-800 hover:bg-teal-100"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             {u.hasLogin && (
                               <button
                                 type="button"
@@ -717,6 +790,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             </div>
           </section>
         )}
+
+        {tab === 'smtp' && <AdminSmtpTab onDataChanged={loadAll} />}
 
         {tab === 'backups' && <AdminBackupTab onDataRestored={loadAll} />}
 

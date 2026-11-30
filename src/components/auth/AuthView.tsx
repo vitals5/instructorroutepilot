@@ -5,6 +5,8 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  MailCheck,
+  RefreshCw,
   ShieldCheck,
   UserPlus,
   WifiOff,
@@ -16,11 +18,31 @@ import {
   ApiError,
   apiCheckHealth,
   apiGetStudentInvite,
+  apiResendVerification,
+  apiVerifyEmail,
   type StudentInviteInfo,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
 import { useToast } from '../../store/ToastContext';
 import { BrandLogo } from '../common/BrandLogo';
+
+const processedVerifyTokens = new Set<string>();
+
+function extractVerifyTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (hash.includes('verify-email')) {
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
+      if (tok) return tok;
+    }
+  }
+  const searchTok = new URLSearchParams(window.location.search)
+    .get('verify_token')
+    ?.trim();
+  return searchTok || null;
+}
 
 declare global {
   interface Window {
@@ -44,13 +66,27 @@ export const AuthView: React.FC = () => {
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'verify'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+
+  // Instructor email verification state (link token + 6-digit code)
+  const [urlVerifyToken, setUrlVerifyToken] = useState<string | null>(() =>
+    extractVerifyTokenFromUrl(),
+  );
+  const [urlVerifyStatus, setUrlVerifyStatus] = useState<
+    'idle' | 'verifying' | 'success' | 'error'
+  >(urlVerifyToken ? 'verifying' : 'idle');
+  const [urlVerifyMsg, setUrlVerifyMsg] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+  const [resending, setResending] = useState(false);
 
   // Adaptive Cloudflare Turnstile support (shown only if backend requests captcha)
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
@@ -113,6 +149,51 @@ export const AuthView: React.FC = () => {
   }, [inviteToken]);
 
   useEffect(() => {
+    if (!urlVerifyToken) return;
+    if (processedVerifyTokens.has(urlVerifyToken)) return;
+    processedVerifyTokens.add(urlVerifyToken);
+
+    let active = true;
+    setUrlVerifyStatus('verifying');
+    setUrlVerifyMsg('');
+
+    apiVerifyEmail({ token: urlVerifyToken })
+      .then((res) => {
+        if (!active) return;
+        setUrlVerifyStatus('success');
+        setUrlVerifyMsg(res.message);
+        if (res.email) setEmail(res.email);
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setUrlVerifyStatus('error');
+        setUrlVerifyMsg(
+          err instanceof Error
+            ? err.message
+            : 'Der Bestätigungslink ist ungültig oder abgelaufen.',
+        );
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [urlVerifyToken]);
+
+  useEffect(() => {
+    if (resendCooldownSec <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendCooldownSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldownSec]);
+
+  useEffect(() => {
     if (!turnstileSiteKey || mode !== 'login') return;
     let cancelled = false;
 
@@ -168,29 +249,42 @@ export const AuthView: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setErrorCode(null);
+    setSuccessMsg(null);
     setSubmitting(true);
     try {
       if (mode === 'login') {
         const loggedUser = await login(email.trim(), password, turnstileToken || undefined);
         pushToast('success', `Willkommen zurück, ${loggedUser.fullName}!`);
-      } else {
+      } else if (mode === 'register') {
         if (password.length < 10) {
           setErrorMsg('Das Passwort muss mindestens 10 Zeichen lang sein.');
           setSubmitting(false);
           return;
         }
-        const created = await registerInstructor({
+        const res = await registerInstructor({
           email: email.trim(),
           password,
           fullName: fullName.trim(),
         });
-        pushToast(
-          'success',
-          `Fahrlehrer-Konto für ${created.fullName} angelegt (inkl. Starter-Fuhrpark & Arbeitsregeln).`,
-        );
+        setPassword('');
+        setVerifyCode('');
+        setSuccessMsg(res.message);
+        setMode('verify');
+        pushToast('info', 'Bitte bestätigen Sie nun Ihre E-Mail-Adresse.');
+      } else {
+        const res = await apiVerifyEmail({
+          email: email.trim(),
+          code: verifyCode.replace(/[\s-]+/g, '').trim(),
+        });
+        setVerifyCode('');
+        setMode('login');
+        setSuccessMsg(res.message);
+        pushToast('success', 'E-Mail-Adresse erfolgreich bestätigt.');
       }
     } catch (err) {
       if (err instanceof ApiError) {
+        setErrorCode(err.code ?? null);
         if (err.requireCaptcha && err.turnstileSiteKey) {
           setTurnstileSiteKey(err.turnstileSiteKey);
           setTurnstileToken('');
@@ -201,6 +295,9 @@ export const AuthView: React.FC = () => {
               // ignore
             }
           }
+        }
+        if (err.retryAfterSec && mode === 'verify' && err.code === 'RATE_LIMITED') {
+          setResendCooldownSec(err.retryAfterSec);
         }
         if (err.retryAfterSec && !err.message.includes('Sekunden') && !err.message.includes('Min.')) {
           const waitLabel =
@@ -216,6 +313,34 @@ export const AuthView: React.FC = () => {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setErrorMsg('Bitte geben Sie zuerst Ihre E-Mail-Adresse ein.');
+      return;
+    }
+    setErrorMsg(null);
+    setErrorCode(null);
+    setResending(true);
+    try {
+      const res = await apiResendVerification(cleanEmail);
+      setSuccessMsg(res.message);
+      setResendCooldownSec(res.cooldownSec ?? 60);
+      pushToast('info', 'Bestätigungs-E-Mail wurde angefordert.');
+    } catch (err) {
+      if (err instanceof ApiError && err.retryAfterSec) {
+        setResendCooldownSec(err.retryAfterSec);
+      }
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Erneutes Senden der E-Mail ist fehlgeschlagen.',
+      );
+    } finally {
+      setResending(false);
     }
   };
 
@@ -286,7 +411,67 @@ export const AuthView: React.FC = () => {
           )}
         </div>
 
-        {inviteToken ? (
+        {urlVerifyToken ? (
+          <div className="mt-5 space-y-4">
+            <div className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
+              <MailCheck className="h-4 w-4 text-teal-700" />
+              <span>E-Mail-Bestätigung</span>
+            </div>
+
+            {urlVerifyStatus === 'verifying' ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                Prüfe Bestätigungslink…
+              </div>
+            ) : urlVerifyStatus === 'success' ? (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs font-medium text-emerald-900">
+                  {urlVerifyMsg}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUrlVerifyToken(null);
+                    setUrlVerifyStatus('idle');
+                    setMode('login');
+                    setSuccessMsg(urlVerifyMsg);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>Jetzt anmelden</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+                  {urlVerifyMsg || 'Der Bestätigungslink ist ungültig oder abgelaufen.'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUrlVerifyToken(null);
+                    setUrlVerifyStatus('idle');
+                    setMode('verify');
+                  }}
+                  className="w-full rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  6-stelligen Code eingeben oder Link neu anfordern
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUrlVerifyToken(null);
+                    setUrlVerifyStatus('idle');
+                    setMode('login');
+                  }}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Zur Anmeldung
+                </button>
+              </div>
+            )}
+          </div>
+        ) : inviteToken ? (
           <div className="mt-5 space-y-4">
             <div className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
               <KeyRound className="h-4 w-4 text-teal-700" />
@@ -398,6 +583,7 @@ export const AuthView: React.FC = () => {
                 onClick={() => {
                   setMode('login');
                   setErrorMsg(null);
+                  setErrorCode(null);
                 }}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
                   mode === 'login'
@@ -413,9 +599,11 @@ export const AuthView: React.FC = () => {
                 onClick={() => {
                   setMode('register');
                   setErrorMsg(null);
+                  setErrorCode(null);
+                  setSuccessMsg(null);
                 }}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
-                  mode === 'register'
+                  mode === 'register' || mode === 'verify'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -424,6 +612,12 @@ export const AuthView: React.FC = () => {
                 <span>Fahrlehrer-Konto</span>
               </button>
             </div>
+
+            {successMsg && (
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900">
+                {successMsg}
+              </div>
+            )}
 
             <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
               {mode === 'register' && (
@@ -458,22 +652,40 @@ export const AuthView: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Passwort
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={mode === 'register' ? 10 : 1}
-                  maxLength={128}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'Mindestens 10 Zeichen' : '••••••••'}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
-                />
-              </div>
+              {mode === 'verify' ? (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    6-stelliger Bestätigungscode aus der E-Mail
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={8}
+                    value={verifyCode}
+                    onChange={(e) => setVerifyCode(e.target.value)}
+                    placeholder="123456"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center font-mono text-lg font-bold tracking-[0.35em] focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Passwort
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={mode === 'register' ? 10 : 1}
+                    maxLength={128}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'register' ? 'Mindestens 10 Zeichen' : '••••••••'}
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              )}
 
               {mode === 'login' && turnstileSiteKey && (
                 <div className="flex justify-center rounded-xl border border-slate-200 bg-slate-50 p-2">
@@ -482,8 +694,22 @@ export const AuthView: React.FC = () => {
               )}
 
               {errorMsg && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-                  {errorMsg}
+                <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+                  <div>{errorMsg}</div>
+                  {errorCode === 'EMAIL_NOT_VERIFIED' && mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setErrorCode(null);
+                        setMode('verify');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100"
+                    >
+                      <MailCheck className="h-3.5 w-3.5" />
+                      <span>Bestätigungscode eingeben / E-Mail erneut senden</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -492,15 +718,52 @@ export const AuthView: React.FC = () => {
                 disabled={submitting}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 disabled:opacity-50"
               >
-                <Lock className="h-4 w-4" />
+                {mode === 'verify' ? (
+                  <MailCheck className="h-4 w-4" />
+                ) : (
+                  <Lock className="h-4 w-4" />
+                )}
                 <span>
                   {submitting
                     ? 'Bitte warten…'
                     : mode === 'login'
                       ? 'Anmelden'
-                      : 'Als Fahrlehrer registrieren'}
+                      : mode === 'register'
+                        ? 'Als Fahrlehrer registrieren'
+                        : 'E-Mail-Adresse bestätigen'}
                 </span>
               </button>
+
+              {mode === 'verify' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={resending || resendCooldownSec > 0}
+                    onClick={() => void handleResendVerification()}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 disabled:text-slate-400"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${resending ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {resendCooldownSec > 0
+                        ? `Erneut senden in ${resendCooldownSec}s`
+                        : 'Bestätigungs-E-Mail erneut senden'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setErrorCode(null);
+                      setMode('login');
+                    }}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    Zur Anmeldung
+                  </button>
+                </div>
+              )}
             </form>
 
             <div className="mt-5 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
@@ -510,10 +773,29 @@ export const AuthView: React.FC = () => {
                   Einladungslink erhalten Sie direkt von Ihrem Fahrlehrer. Admins und Fahrlehrer
                   melden sich ebenfalls hier an.
                 </>
+              ) : mode === 'register' ? (
+                <div className="space-y-1.5">
+                  <div>
+                    Nach der Registrierung erhalten Sie eine Bestätigungs-E-Mail (Link &amp;
+                    6-stelliger Code). Erst danach ist Ihr Fahrlehrer-Konto mit Starter-Fuhrpark
+                    freigeschaltet.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setErrorCode(null);
+                      setMode('verify');
+                    }}
+                    className="font-semibold text-teal-700 hover:underline"
+                  >
+                    Bereits registriert? Bestätigungscode eingeben →
+                  </button>
+                </div>
               ) : (
                 <>
-                  Bei der Registrierung wird automatisch ein anpassbarer Starter-Fuhrpark
-                  (Schalter &amp; Automatik) sowie die B197-Standardregeln eingerichtet.
+                  Klicken Sie in der E-Mail direkt auf den Bestätigungslink oder geben Sie oben
+                  den 6-stelligen Code ein (maximal 5 Versuche).
                 </>
               )}
             </div>
