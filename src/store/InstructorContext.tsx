@@ -13,6 +13,7 @@ import {
   apiDeleteStudent,
   apiDeleteVehicle,
   apiGenerateAiPlan,
+  apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiUpdateBranch,
   apiUpdateLesson,
@@ -58,6 +59,10 @@ interface InstructorContextValue {
   createStudent: (payload: UpsertStudentPayload) => Promise<void>;
   updateStudent: (id: string, payload: UpsertStudentPayload) => Promise<void>;
   deleteStudent: (id: string) => Promise<void>;
+  geocodeMissingCoordinates: () => Promise<{
+    updatedBranches: number;
+    updatedStudents: number;
+  }>;
   createLesson: (payload: UpsertLessonPayload) => Promise<void>;
   updateLesson: (id: string, payload: UpsertLessonPayload) => Promise<void>;
   deleteLesson: (id: string) => Promise<void>;
@@ -119,7 +124,15 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const updateBranch = useCallback(
     async (id: string, payload: Omit<BranchDto, 'id' | 'instructorId'>) => {
       const res = await apiUpdateBranch(id, payload);
-      setWorkspace((prev) => (prev ? { ...prev, branches: res.branches } : prev));
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              branches: res.branches,
+              lessons: res.lessons ?? prev.lessons,
+            }
+          : prev,
+      );
     },
     [],
   );
@@ -174,7 +187,33 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const updateStudent = useCallback(async (id: string, payload: UpsertStudentPayload) => {
     const res = await apiUpdateStudent(id, payload);
-    setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            students: res.students,
+            lessons: res.lessons ?? prev.lessons,
+          }
+        : prev,
+    );
+  }, []);
+
+  const geocodeMissingCoordinates = useCallback(async () => {
+    const res = await apiGeocodeMissingCoordinates();
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            branches: res.branches,
+            students: res.students,
+            lessons: res.lessons,
+          }
+        : prev,
+    );
+    return {
+      updatedBranches: res.updatedBranches,
+      updatedStudents: res.updatedStudents,
+    };
   }, []);
 
   const deleteStudent = useCallback(async (id: string) => {
@@ -208,6 +247,10 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     }) => {
       const proposal = await apiGenerateAiPlan(payload);
       setStagedProposal(proposal);
+      // Sync any server-side auto-geocoded branch/student/lesson coordinates silently
+      void apiGetInstructorWorkspace()
+        .then((ws) => setWorkspace(ws))
+        .catch(() => {});
       return proposal;
     },
     [],
@@ -276,6 +319,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         createStudent,
         updateStudent,
         deleteStudent,
+        geocodeMissingCoordinates,
         createLesson,
         updateLesson,
         deleteLesson,

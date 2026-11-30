@@ -13,10 +13,12 @@ import {
   addDays,
   formatDateDe,
   getMondayOfWeek,
+  timeToMinutes,
   todayIso,
 } from '../../domain/dateUtils';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
+import type { PlannedRideDto } from '../../types/api';
 import { VehicleBadge } from '../common/VehicleBadge';
 import { RouteMap } from '../map/RouteMap';
 
@@ -38,12 +40,18 @@ export const AiPlannerView: React.FC = () => {
   const [accepting, setAccepting] = useState(false);
   const [showPrivacyPreview, setShowPrivacyPreview] = useState(false);
   const [mapDate, setMapDate] = useState('');
+  const [includeExistingOnMap, setIncludeExistingOnMap] = useState(true);
 
   if (!workspace) return null;
 
   const activeStudents = workspace.students.filter(
     (s) => s.isActive && s.studentStatus === 'active',
   );
+  const missingGpsCount = activeStudents.filter(
+    (s) =>
+      (s.homeLat === null || s.homeLng === null) &&
+      Boolean(s.homeStreet.trim() || s.homePostalCode.trim() || s.homeCity.trim()),
+  ).length;
 
   const toggleStudent = (id: string) => {
     setSelectedStudentIds((prev) =>
@@ -108,6 +116,30 @@ export const AiPlannerView: React.FC = () => {
     : [];
   const activeMapDate =
     uniqueProposedDates.includes(mapDate) ? mapDate : uniqueProposedDates[0] ?? rangeStart;
+
+  const existingOnActiveDate = workspace.lessons.filter(
+    (l) => l.date === activeMapDate && l.status !== 'cancelled',
+  );
+
+  const mapLessons: PlannedRideDto[] = [];
+  if (stagedProposal) {
+    const seenIds = new Set<string>();
+    const combined = includeExistingOnMap
+      ? [...existingOnActiveDate, ...stagedProposal.lessons]
+      : [...stagedProposal.lessons];
+    for (const item of combined) {
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      mapLessons.push(item);
+    }
+  }
+
+  const activeDateStopIndex = new Map<string, number>();
+  mapLessons
+    .filter((l) => l.date === activeMapDate && l.status !== 'cancelled')
+    .slice()
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))
+    .forEach((l, idx) => activeDateStopIndex.set(l.id, idx + 1));
 
   return (
     <div className="space-y-6">
@@ -185,6 +217,16 @@ export const AiPlannerView: React.FC = () => {
           <div className="mb-1.5 text-xs font-semibold text-slate-700">
             Fahrschüler-Auswahl (leer = alle {activeStudents.length} aktiven Schüler)
           </div>
+          {missingGpsCount > 0 && (
+            <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Hinweis: {missingGpsCount}{' '}
+              {missingGpsCount === 1
+                ? 'aktiver Fahrschüler hat'
+                : 'aktive Fahrschüler haben'}{' '}
+              noch keine GPS-Koordinaten — diese werden beim Start der KI-Planung
+              automatisch über OSM ermittelt.
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             {activeStudents.map((s) => {
               const checked = selectedStudentIds.includes(s.id);
@@ -280,6 +322,7 @@ export const AiPlannerView: React.FC = () => {
           <div className="space-y-2">
             {stagedProposal.lessons.map((l) => {
               const s = workspace.students.find((x) => x.id === l.studentId);
+              const stopNum = activeDateStopIndex.get(l.id);
               return (
                 <div
                   key={l.id}
@@ -287,6 +330,11 @@ export const AiPlannerView: React.FC = () => {
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {stopNum !== undefined && (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-700 px-1.5 font-mono text-[11px] font-bold text-white">
+                          #{stopNum}
+                        </span>
+                      )}
                       <span className="font-mono font-bold text-slate-900">
                         {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
                       </span>
@@ -323,29 +371,54 @@ export const AiPlannerView: React.FC = () => {
 
           {uniqueProposedDates.length > 0 && (
             <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {uniqueProposedDates.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setMapDate(d)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                      activeMapDate === d
-                        ? 'bg-teal-700 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {formatDateDe(d)}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {uniqueProposedDates.map((d) => {
+                    const propCount = stagedProposal.lessons.filter(
+                      (l) => l.date === d,
+                    ).length;
+                    const existCount = workspace.lessons.filter(
+                      (l) => l.date === d && l.status !== 'cancelled',
+                    ).length;
+                    const countLabel =
+                      includeExistingOnMap && existCount > 0
+                        ? `${propCount}+${existCount}`
+                        : String(propCount);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setMapDate(d)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                          activeMapDate === d
+                            ? 'bg-teal-700 text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        {formatDateDe(d)} ({countLabel})
+                      </button>
+                    );
+                  })}
+                </div>
+                {existingOnActiveDate.length > 0 && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={includeExistingOnMap}
+                      onChange={(e) => setIncludeExistingOnMap(e.target.checked)}
+                    />
+                    <span>Bestandstermine einblenden ({existingOnActiveDate.length})</span>
+                  </label>
+                )}
               </div>
               <RouteMap
                 date={activeMapDate}
-                lessons={stagedProposal.lessons}
+                lessons={mapLessons}
                 branches={workspace.branches}
                 students={workspace.students}
                 routingSettings={workspace.workRules.routingSettings}
-                heightClass="h-64"
+                proposedLessonIds={stagedProposal.lessons.map((l) => l.id)}
+                heightClass="h-80"
               />
             </div>
           )}

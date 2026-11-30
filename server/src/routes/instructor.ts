@@ -5,6 +5,10 @@ import { requireRole } from '../middleware/auth.js';
 import { hashPassword } from '../services/crypto.js';
 import { formatAddress } from '../services/distance.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
+import {
+  ensureMissingCoordinatesForInstructor,
+  geocodeAddressServer,
+} from '../services/routing.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
   loadInstructorBlockedPeriods,
@@ -143,6 +147,65 @@ const aiPlanRequestSchema = z.object({
   customInstruction: z.string().max(1200).optional(),
 });
 
+async function resolveCoordsOnSave(params: {
+  instructorId: string;
+  address: { street: string; postalCode: string; city: string };
+  incomingLat: number | null | undefined;
+  incomingLng: number | null | undefined;
+  existing?: {
+    street: string | null;
+    postalCode: string | null;
+    city: string | null;
+    lat: number | null;
+    lng: number | null;
+  };
+  requireCityOrPostal?: boolean;
+}): Promise<{ lat: number | null; lng: number | null; addressChanged: boolean }> {
+  const street = params.address.street.trim();
+  const postalCode = params.address.postalCode.trim();
+  const city = params.address.city.trim();
+
+  const addressChanged = Boolean(
+    params.existing &&
+      ((params.existing.street ?? '').trim() !== street ||
+        (params.existing.postalCode ?? '').trim() !== postalCode ||
+        (params.existing.city ?? '').trim() !== city),
+  );
+  const coordsUnchanged = Boolean(
+    params.existing &&
+      (params.incomingLat ?? null) === (params.existing.lat ?? null) &&
+      (params.incomingLng ?? null) === (params.existing.lng ?? null),
+  );
+
+  const hasAddress = params.requireCityOrPostal
+    ? Boolean(postalCode || city)
+    : Boolean(street || postalCode || city);
+  const needsLookup =
+    params.incomingLat == null ||
+    params.incomingLng == null ||
+    (addressChanged && coordsUnchanged);
+
+  if (needsLookup && hasAddress) {
+    const rules = await loadInstructorWorkRules(params.instructorId);
+    const geo = await geocodeAddressServer(
+      { street, postalCode, city },
+      rules.routingSettings.geocodingMode,
+    );
+    if (geo) {
+      return { lat: geo.lat, lng: geo.lng, addressChanged };
+    }
+    if (addressChanged && coordsUnchanged) {
+      return { lat: null, lng: null, addressChanged };
+    }
+  }
+
+  return {
+    lat: params.incomingLat ?? null,
+    lng: params.incomingLng ?? null,
+    addressChanged,
+  };
+}
+
 export async function registerInstructorRoutes(app: FastifyInstance): Promise<void> {
   const instructorGuard = requireRole('instructor');
 
@@ -158,6 +221,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const d = parsed.data;
+    const resolved = await resolveCoordsOnSave({
+      instructorId,
+      address: { street: d.street, postalCode: d.postalCode, city: d.city },
+      incomingLat: d.lat,
+      incomingLng: d.lng,
+      requireCityOrPostal: true,
+    });
+
     await withTransaction(async (client) => {
       if (d.isDefaultStart) {
         await client.query(
@@ -176,8 +247,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.street.trim(),
           d.postalCode.trim(),
           d.city.trim(),
-          d.lat ?? null,
-          d.lng ?? null,
+          resolved.lat,
+          resolved.lng,
           d.color,
           d.isDefaultStart,
           d.isDefaultEnd,
@@ -196,14 +267,44 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const d = parsed.data;
-    const updated = await withTransaction(async (client) => {
+
+    const existingRes = await getPool().query<{
+      street: string;
+      postal_code: string;
+      city: string;
+      lat: number | null;
+      lng: number | null;
+    }>(
+      'SELECT street, postal_code, city, lat, lng FROM branches WHERE id = $1 AND instructor_id = $2',
+      [id, instructorId],
+    );
+    if (existingRes.rowCount === 0) {
+      return reply.code(404).send({ error: 'Filiale nicht gefunden.' });
+    }
+    const prev = existingRes.rows[0];
+    const resolved = await resolveCoordsOnSave({
+      instructorId,
+      address: { street: d.street, postalCode: d.postalCode, city: d.city },
+      incomingLat: d.lat,
+      incomingLng: d.lng,
+      existing: {
+        street: prev.street,
+        postalCode: prev.postal_code,
+        city: prev.city,
+        lat: prev.lat,
+        lng: prev.lng,
+      },
+      requireCityOrPostal: true,
+    });
+
+    await withTransaction(async (client) => {
       if (d.isDefaultStart) {
         await client.query(
           'UPDATE branches SET is_default_start = FALSE WHERE instructor_id = $1',
           [instructorId],
         );
       }
-      const res = await client.query(
+      await client.query(
         `UPDATE branches
          SET name=$1, street=$2, postal_code=$3, city=$4, lat=$5, lng=$6,
              color=$7, is_default_start=$8, is_default_end=$9, is_active=$10
@@ -213,8 +314,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.street.trim(),
           d.postalCode.trim(),
           d.city.trim(),
-          d.lat ?? null,
-          d.lng ?? null,
+          resolved.lat,
+          resolved.lng,
           d.color,
           d.isDefaultStart,
           d.isDefaultEnd,
@@ -223,10 +324,27 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           instructorId,
         ],
       );
-      return (res.rowCount ?? 0) > 0;
+      if (resolved.lat !== null && resolved.lng !== null) {
+        await client.query(
+          `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
+           WHERE instructor_id = $3 AND branch_id = $4 AND pickup_type = 'branch'
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+        );
+        await client.query(
+          `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
+           WHERE instructor_id = $3 AND branch_id = $4 AND dropoff_type = 'branch'
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+        );
+      }
     });
-    if (!updated) return reply.code(404).send({ error: 'Filiale nicht gefunden.' });
-    return reply.send({ branches: await loadInstructorBranches(instructorId) });
+
+    const [branches, lessons] = await Promise.all([
+      loadInstructorBranches(instructorId),
+      loadInstructorLessons(instructorId),
+    ]);
+    return reply.send({ branches, lessons });
   });
 
   app.delete('/api/instructor/branches/:id', { preHandler: instructorGuard }, async (request, reply) => {
@@ -426,6 +544,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
+    const resolved = await resolveCoordsOnSave({
+      instructorId,
+      address: {
+        street: d.homeStreet,
+        postalCode: d.homePostalCode,
+        city: d.homeCity,
+      },
+      incomingLat: d.homeLat,
+      incomingLng: d.homeLng,
+    });
+
     await withTransaction(async (client) => {
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
@@ -451,8 +580,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.homeStreet.trim(),
           d.homePostalCode.trim(),
           d.homeCity.trim(),
-          d.homeLat ?? null,
-          d.homeLng ?? null,
+          resolved.lat,
+          resolved.lng,
           d.defaultBranchId ?? null,
           d.licenseClass,
           d.completedLessonsCount,
@@ -513,19 +642,48 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
-    const updated = await withTransaction(async (client) => {
-      const curRes = await client.query<{ id: string; password_hash: string | null }>(
-        "SELECT id, password_hash FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
-        [id, instructorId],
-      );
-      if (curRes.rowCount === 0) return false;
+    const curRes = await getPool().query<{
+      id: string;
+      password_hash: string | null;
+      home_street: string | null;
+      home_postal_code: string | null;
+      home_city: string | null;
+      home_lat: number | null;
+      home_lng: number | null;
+    }>(
+      `SELECT id, password_hash, home_street, home_postal_code, home_city, home_lat, home_lng
+       FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'`,
+      [id, instructorId],
+    );
+    if (curRes.rowCount === 0) {
+      return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+    }
+    const cur = curRes.rows[0];
+    const resolved = await resolveCoordsOnSave({
+      instructorId,
+      address: {
+        street: d.homeStreet,
+        postalCode: d.homePostalCode,
+        city: d.homeCity,
+      },
+      incomingLat: d.homeLat,
+      incomingLng: d.homeLng,
+      existing: {
+        street: cur.home_street,
+        postalCode: cur.home_postal_code,
+        city: cur.home_city,
+        lat: cur.home_lat,
+        lng: cur.home_lng,
+      },
+    });
 
-      const nextPasswordHash = d.password
-        ? hashPassword(d.password)
-        : cleanEmail
-          ? curRes.rows[0].password_hash
-          : null;
+    const nextPasswordHash = d.password
+      ? hashPassword(d.password)
+      : cleanEmail
+        ? cur.password_hash
+        : null;
 
+    await withTransaction(async (client) => {
       await client.query(
         `UPDATE users SET
            email = $1,
@@ -559,8 +717,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.homeStreet.trim(),
           d.homePostalCode.trim(),
           d.homeCity.trim(),
-          d.homeLat ?? null,
-          d.homeLng ?? null,
+          resolved.lat,
+          resolved.lng,
           d.defaultBranchId ?? null,
           d.licenseClass,
           d.completedLessonsCount,
@@ -575,6 +733,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           instructorId,
         ],
       );
+
+      if (resolved.lat !== null && resolved.lng !== null) {
+        await client.query(
+          `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
+           WHERE instructor_id = $3 AND student_id = $4 AND pickup_type = 'home'
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+        );
+        await client.query(
+          `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
+           WHERE instructor_id = $3 AND student_id = $4 AND dropoff_type = 'home'
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+        );
+      }
 
       if (d.availabilities) {
         await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
@@ -597,11 +770,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           );
         }
       }
-      return true;
     });
 
-    if (!updated) return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
-    return reply.send({ students: await loadInstructorStudents(instructorId) });
+    const [students, lessons] = await Promise.all([
+      loadInstructorStudents(instructorId),
+      loadInstructorLessons(instructorId),
+    ]);
+    return reply.send({ students, lessons });
   });
 
   app.delete('/api/instructor/students/:id', { preHandler: instructorGuard }, async (request, reply) => {
@@ -870,6 +1045,32 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return reply.send({ lessons: await loadInstructorLessons(instructorId) });
   });
 
+  // --- Batch Geocoding for Missing Coordinates ---
+  app.post('/api/instructor/geocode-missing', { preHandler: instructorGuard }, async (request) => {
+    const instructorId = request.authUser!.id;
+    const ws = await loadInstructorWorkspace(instructorId);
+    const result = await ensureMissingCoordinatesForInstructor({
+      instructorId,
+      branches: ws.branches,
+      students: ws.students,
+      geocodingMode: ws.workRules.routingSettings.geocodingMode,
+      maxItems: 30,
+    });
+
+    const [branches, students, lessons] = await Promise.all([
+      loadInstructorBranches(instructorId),
+      loadInstructorStudents(instructorId, ws.vehicles, ws.workRules),
+      loadInstructorLessons(instructorId, ws.vehicles),
+    ]);
+    return {
+      updatedBranches: result.updatedBranches,
+      updatedStudents: result.updatedStudents,
+      branches,
+      students,
+      lessons,
+    };
+  });
+
   // --- Central OpenRouter AI Schedule Planner ---
   app.post('/api/instructor/ai/plan', { preHandler: instructorGuard }, async (request, reply) => {
     const parsed = aiPlanRequestSchema.safeParse(request.body);
@@ -878,6 +1079,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const ws = await loadInstructorWorkspace(instructorId);
+
+    const geoRes = await ensureMissingCoordinatesForInstructor({
+      instructorId,
+      branches: ws.branches,
+      students: ws.students,
+      geocodingMode: ws.workRules.routingSettings.geocodingMode,
+      maxItems: 15,
+    });
+    if (geoRes.updatedBranches > 0 || geoRes.updatedStudents > 0) {
+      ws.lessons = await loadInstructorLessons(instructorId, ws.vehicles);
+    }
 
     const proposal = await generateAiSchedulePlan({
       instructorId,

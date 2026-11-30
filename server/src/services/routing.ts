@@ -1,4 +1,10 @@
-import type { BranchDto, RoutingSettings, StudentDto } from '../types.js';
+import { getPool } from '../db.js';
+import type {
+  BranchDto,
+  PlannedRideDto,
+  RoutingSettings,
+  StudentDto,
+} from '../types.js';
 import {
   coordKey,
   coordPairKey,
@@ -9,6 +15,342 @@ import {
 
 const MATRIX_CACHE_LIMIT = 1500;
 const matrixCache: RoadMatrix = {};
+
+const GEOCODE_CACHE_LIMIT = 1000;
+const GEOCODE_MISS_TTL_MS = 10 * 60 * 1000;
+const geocodeCache = new Map<
+  string,
+  { value: LatLng | null; cachedAt: number }
+>();
+
+export function clearGeocodeCacheForTests(): void {
+  geocodeCache.clear();
+}
+
+function roundCoord(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+function setCachedGeocode(key: string, value: LatLng | null): void {
+  if (geocodeCache.size >= GEOCODE_CACHE_LIMIT) {
+    const oldest = geocodeCache.keys().next().value;
+    if (oldest !== undefined) geocodeCache.delete(oldest);
+  }
+  geocodeCache.set(key, { value, cachedAt: Date.now() });
+}
+
+function getCachedGeocode(
+  key: string,
+): { hit: true; value: LatLng | null } | { hit: false } {
+  const entry = geocodeCache.get(key);
+  if (!entry) return { hit: false };
+  if (entry.value === null && Date.now() - entry.cachedAt > GEOCODE_MISS_TTL_MS) {
+    geocodeCache.delete(key);
+    return { hit: false };
+  }
+  return { hit: true, value: entry.value };
+}
+
+function stripHouseNumber(street: string): string {
+  return street
+    .trim()
+    .replace(/\s+\d+(?:[\s\-\/]*\d*[a-zA-Z]?)\s*$/u, '')
+    .trim();
+}
+
+async function lookupOsmQuery(query: string): Promise<LatLng | null> {
+  const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1`;
+  try {
+    const res = await fetch(photonUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'InstructorRoutePilot/1.0',
+      },
+      signal: AbortSignal.timeout(4_500),
+    });
+    if (res.ok) {
+      const parsed = (await res.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+        }>;
+      };
+      const coords = parsed.features?.[0]?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const [lng, lat] = coords;
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return { lat: roundCoord(lat), lng: roundCoord(lng) };
+        }
+      }
+    }
+  } catch {
+    // Fallback to Nominatim
+  }
+
+  const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=de&q=${encodeURIComponent(query)}`;
+  try {
+    const res = await fetch(nominatimUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'InstructorRoutePilot/1.0',
+      },
+      signal: AbortSignal.timeout(4_500),
+    });
+    if (res.ok) {
+      const items = (await res.json()) as Array<{
+        lat?: string;
+        lon?: string;
+      }>;
+      const first = items?.[0];
+      if (first?.lat && first?.lon) {
+        const lat = Number(first.lat);
+        const lng = Number(first.lon);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return { lat: roundCoord(lat), lng: roundCoord(lng) };
+        }
+      }
+    }
+  } catch {
+    // Lookup failed
+  }
+
+  return null;
+}
+
+export async function geocodeAddressServer(
+  address: { street: string; postalCode: string; city: string },
+  mode: RoutingSettings['geocodingMode'] = 'address',
+): Promise<LatLng | null> {
+  const street = address.street.trim();
+  const postalCode = address.postalCode.trim();
+  const city = address.city.trim();
+  const cityPart = [postalCode, city].filter(Boolean).join(' ');
+
+  const cacheKey = `${mode}:${street.toLowerCase()}|${postalCode.toLowerCase()}|${city.toLowerCase()}`;
+  const cached = getCachedGeocode(cacheKey);
+  if (cached.hit) return cached.value;
+
+  const queries: string[] = [];
+  if (mode === 'postal_only') {
+    const q = [cityPart, 'Deutschland'].filter(Boolean).join(', ');
+    if (q && q !== 'Deutschland') queries.push(q);
+  } else {
+    const full = [street, cityPart, 'Deutschland'].filter(Boolean).join(', ');
+    if (full && full !== 'Deutschland') queries.push(full);
+    const streetNoNum = stripHouseNumber(street);
+    if (streetNoNum && streetNoNum !== street) {
+      const fallbackQ = [streetNoNum, cityPart, 'Deutschland']
+        .filter(Boolean)
+        .join(', ');
+      if (fallbackQ && fallbackQ !== full) queries.push(fallbackQ);
+    }
+  }
+
+  if (queries.length === 0) {
+    setCachedGeocode(cacheKey, null);
+    return null;
+  }
+
+  let result: LatLng | null = null;
+  for (const query of queries) {
+    result = await lookupOsmQuery(query);
+    if (result) break;
+  }
+
+  setCachedGeocode(cacheKey, result);
+  return result;
+}
+
+export async function geocodeFreeformAddressServer(
+  addressText: string,
+  mode: RoutingSettings['geocodingMode'] = 'address',
+): Promise<LatLng | null> {
+  const clean = addressText.trim();
+  if (!clean) return null;
+
+  if (mode === 'postal_only') {
+    const plzMatch = clean.match(/\b(\d{5})\b\s*([^,]*)/);
+    if (plzMatch) {
+      return geocodeAddressServer(
+        { street: '', postalCode: plzMatch[1], city: (plzMatch[2] ?? '').trim() },
+        'postal_only',
+      );
+    }
+    const commaParts = clean
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (commaParts.length > 1) {
+      return geocodeAddressServer(
+        { street: '', postalCode: '', city: commaParts[commaParts.length - 1] },
+        'postal_only',
+      );
+    }
+    return null;
+  }
+
+  const structuredMatch = clean.match(/^([^,]+),\s*(\d{5})\s+(.+)$/);
+  if (structuredMatch) {
+    return geocodeAddressServer(
+      {
+        street: structuredMatch[1].trim(),
+        postalCode: structuredMatch[2].trim(),
+        city: structuredMatch[3].trim(),
+      },
+      'address',
+    );
+  }
+
+  const cacheKey = `free:${clean.toLowerCase()}`;
+  const cached = getCachedGeocode(cacheKey);
+  if (cached.hit) return cached.value;
+
+  const hasCountry = /\b(deutschland|germany)\b/i.test(clean);
+  const query = hasCountry ? clean : `${clean}, Deutschland`;
+  const result = await lookupOsmQuery(query);
+  setCachedGeocode(cacheKey, result);
+  return result;
+}
+
+export async function ensureMissingCoordinatesForInstructor(params: {
+  instructorId: string;
+  branches: BranchDto[];
+  students: StudentDto[];
+  geocodingMode: RoutingSettings['geocodingMode'];
+  maxItems?: number;
+}): Promise<{ updatedBranches: number; updatedStudents: number }> {
+  const limit = Math.max(1, params.maxItems ?? 15);
+  let remaining = limit;
+  let updatedBranches = 0;
+  let updatedStudents = 0;
+  const pool = getPool();
+
+  const missingBranches = [...params.branches]
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive))
+    .filter(
+      (b) =>
+        (b.lat === null || b.lng === null) &&
+        Boolean(b.postalCode.trim() || b.city.trim()),
+    );
+
+  for (const branch of missingBranches) {
+    if (remaining <= 0) break;
+    remaining -= 1;
+    const coords = await geocodeAddressServer(
+      { street: branch.street, postalCode: branch.postalCode, city: branch.city },
+      params.geocodingMode,
+    );
+    if (!coords) continue;
+
+    await pool.query(
+      'UPDATE branches SET lat = $1, lng = $2 WHERE id = $3 AND instructor_id = $4',
+      [coords.lat, coords.lng, branch.id, params.instructorId],
+    );
+    await pool.query(
+      `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
+       WHERE instructor_id = $3 AND branch_id = $4 AND pickup_type = 'branch'
+         AND (pickup_lat IS NULL OR pickup_lng IS NULL)`,
+      [coords.lat, coords.lng, params.instructorId, branch.id],
+    );
+    await pool.query(
+      `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
+       WHERE instructor_id = $3 AND branch_id = $4 AND dropoff_type = 'branch'
+         AND (dropoff_lat IS NULL OR dropoff_lng IS NULL)`,
+      [coords.lat, coords.lng, params.instructorId, branch.id],
+    );
+    branch.lat = coords.lat;
+    branch.lng = coords.lng;
+    updatedBranches += 1;
+  }
+
+  const missingStudents = [...params.students]
+    .sort(
+      (a, b) =>
+        Number(b.isActive && b.studentStatus === 'active') -
+        Number(a.isActive && a.studentStatus === 'active'),
+    )
+    .filter(
+      (s) =>
+        (s.homeLat === null || s.homeLng === null) &&
+        Boolean(s.homeStreet.trim() || s.homePostalCode.trim() || s.homeCity.trim()),
+    );
+
+  for (const student of missingStudents) {
+    if (remaining <= 0) break;
+    remaining -= 1;
+    const coords = await geocodeAddressServer(
+      {
+        street: student.homeStreet,
+        postalCode: student.homePostalCode,
+        city: student.homeCity,
+      },
+      params.geocodingMode,
+    );
+    if (!coords) continue;
+
+    await pool.query(
+      `UPDATE users SET home_lat = $1, home_lng = $2, updated_at = NOW()
+       WHERE id = $3 AND instructor_id = $4 AND role = 'student'`,
+      [coords.lat, coords.lng, student.id, params.instructorId],
+    );
+    await pool.query(
+      `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
+       WHERE instructor_id = $3 AND student_id = $4 AND pickup_type = 'home'
+         AND (pickup_lat IS NULL OR pickup_lng IS NULL)`,
+      [coords.lat, coords.lng, params.instructorId, student.id],
+    );
+    await pool.query(
+      `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
+       WHERE instructor_id = $3 AND student_id = $4 AND dropoff_type = 'home'
+         AND (dropoff_lat IS NULL OR dropoff_lng IS NULL)`,
+      [coords.lat, coords.lng, params.instructorId, student.id],
+    );
+    student.homeLat = coords.lat;
+    student.homeLng = coords.lng;
+    updatedStudents += 1;
+  }
+
+  return { updatedBranches, updatedStudents };
+}
+
+export async function fillMissingLessonCoordinates(
+  lessons: PlannedRideDto[],
+  mode: RoutingSettings['geocodingMode'],
+): Promise<void> {
+  for (const lesson of lessons) {
+    if (
+      (lesson.pickupLat === null || lesson.pickupLng === null) &&
+      lesson.pickupAddress.trim()
+    ) {
+      const coords = await geocodeFreeformAddressServer(lesson.pickupAddress, mode);
+      if (coords) {
+        lesson.pickupLat = coords.lat;
+        lesson.pickupLng = coords.lng;
+      }
+    }
+
+    if (
+      (lesson.dropoffLat === null || lesson.dropoffLng === null) &&
+      lesson.dropoffAddress.trim()
+    ) {
+      if (
+        lesson.dropoffAddress.trim() === lesson.pickupAddress.trim() &&
+        lesson.pickupLat !== null &&
+        lesson.pickupLng !== null
+      ) {
+        lesson.dropoffLat = lesson.pickupLat;
+        lesson.dropoffLng = lesson.pickupLng;
+      } else {
+        const coords = await geocodeFreeformAddressServer(lesson.dropoffAddress, mode);
+        if (coords) {
+          lesson.dropoffLat = coords.lat;
+          lesson.dropoffLng = coords.lng;
+        }
+      }
+    }
+  }
+}
 
 function putCachedPair(key: string, entry: RoadMatrixEntry): void {
   const keys = Object.keys(matrixCache);

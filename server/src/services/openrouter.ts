@@ -27,7 +27,11 @@ import {
 } from './distance.js';
 import { generateLocalHeuristicPlan } from './localOptimizer.js';
 import { buildRepairPrompt, buildSchedulingPrompts } from './promptBuilder.js';
-import { collectPlannableCoordinates, fetchOsrmDistanceMatrix } from './routing.js';
+import {
+  collectPlannableCoordinates,
+  fetchOsrmDistanceMatrix,
+  fillMissingLessonCoordinates,
+} from './routing.js';
 import { getAiRuntimeConfig } from './settings.js';
 import { validateSchedulePlan } from './validator.js';
 import { resolveRequiredVehicle } from './vehicles.js';
@@ -546,6 +550,10 @@ export async function generateAiSchedulePlan(params: {
       routingSource: routingResult.source,
       routingWarning: routingResult.warning,
     });
+    await fillMissingLessonCoordinates(
+      fallback.lessons,
+      params.workRules.routingSettings.geocodingMode,
+    );
     await logAiPlanningRun({
       instructorId: params.instructorId,
       model: usedModel,
@@ -608,6 +616,10 @@ export async function generateAiSchedulePlan(params: {
           });
           const errors = issues.filter((i) => i.severity === 'error');
           if (errors.length === 0) {
+            await fillMissingLessonCoordinates(
+              hydrated,
+              params.workRules.routingSettings.geocodingMode,
+            );
             const result: AiPlanProposal = {
               summary: deanonymizeText(parsedRaw.summary || 'KI-Plan erstellt.', session),
               lessons: hydrated,
@@ -699,6 +711,10 @@ export async function generateAiSchedulePlan(params: {
       routingWarning: err instanceof Error ? err.message : routingResult.warning,
     });
     fallback.anonymizedPreview = anonymizedPreview;
+    await fillMissingLessonCoordinates(
+      fallback.lessons,
+      params.workRules.routingSettings.geocodingMode,
+    );
 
     await logAiPlanningRun({
       instructorId: params.instructorId,

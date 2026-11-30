@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Building2, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { geocodeAddressOsm } from '../../services/routing';
+import {
+  geocodeAddressOsm,
+  resolveFormCoordsOnSave,
+} from '../../services/routing';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { BranchDto } from '../../types/api';
@@ -83,13 +86,29 @@ export const BranchesView: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     try {
+      const resolvedCoords = await resolveFormCoordsOnSave({
+        address: { street, postalCode, city },
+        latText: lat,
+        lngText: lng,
+        previous: editing
+          ? {
+              street: editing.street,
+              postalCode: editing.postalCode,
+              city: editing.city,
+              lat: editing.lat,
+              lng: editing.lng,
+            }
+          : null,
+        mode: workspace.workRules.routingSettings.geocodingMode,
+      });
+
       const payload = {
         name: name.trim(),
         street: street.trim(),
         postalCode: postalCode.trim(),
         city: city.trim(),
-        lat: lat.trim() ? Number(lat) : null,
-        lng: lng.trim() ? Number(lng) : null,
+        lat: resolvedCoords.lat,
+        lng: resolvedCoords.lng,
         color,
         isDefaultStart,
         isDefaultEnd: isDefaultStart,

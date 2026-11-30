@@ -185,21 +185,45 @@ export async function fetchOsrmRouteSegment(
   }
 }
 
-export async function geocodeAddressOsm(
-  address: { street: string; postalCode: string; city: string },
-  mode: RoutingSettings['geocodingMode'] = 'address',
-): Promise<GeocodeResult | null> {
-  const cityPart = [address.postalCode.trim(), address.city.trim()]
-    .filter(Boolean)
-    .join(' ');
-  const parts =
-    mode === 'postal_only'
-      ? [cityPart, 'Deutschland']
-      : [address.street.trim(), cityPart, 'Deutschland'];
+const GEOCODE_CACHE_LIMIT = 500;
+const GEOCODE_MISS_TTL_MS = 10 * 60 * 1000;
+const geocodeCache = new Map<
+  string,
+  { value: GeocodeResult | null; cachedAt: number }
+>();
 
-  const query = parts.filter(Boolean).join(', ');
-  if (!query || query === 'Deutschland') return null;
+export function clearFrontendGeocodeCache(): void {
+  geocodeCache.clear();
+}
 
+function getCachedGeocode(
+  key: string,
+): { hit: true; value: GeocodeResult | null } | { hit: false } {
+  const entry = geocodeCache.get(key);
+  if (!entry) return { hit: false };
+  if (entry.value === null && Date.now() - entry.cachedAt > GEOCODE_MISS_TTL_MS) {
+    geocodeCache.delete(key);
+    return { hit: false };
+  }
+  return { hit: true, value: entry.value };
+}
+
+function setCachedGeocode(key: string, value: GeocodeResult | null): void {
+  if (geocodeCache.size >= GEOCODE_CACHE_LIMIT) {
+    const oldest = geocodeCache.keys().next().value;
+    if (oldest !== undefined) geocodeCache.delete(oldest);
+  }
+  geocodeCache.set(key, { value, cachedAt: Date.now() });
+}
+
+function stripHouseNumber(street: string): string {
+  return street
+    .trim()
+    .replace(/\s+\d+(?:[\s\-\/]*\d*[a-zA-Z]?)\s*$/u, '')
+    .trim();
+}
+
+async function queryOsmGeocoders(query: string): Promise<GeocodeResult | null> {
   const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1`;
   const photonRes = await fetchOsmJson(photonUrl);
   if (photonRes.ok) {
@@ -269,4 +293,159 @@ export async function geocodeAddressOsm(
     }
   }
   return null;
+}
+
+export async function geocodeAddressOsm(
+  address: { street: string; postalCode: string; city: string },
+  mode: RoutingSettings['geocodingMode'] = 'address',
+): Promise<GeocodeResult | null> {
+  const street = address.street.trim();
+  const postalCode = address.postalCode.trim();
+  const city = address.city.trim();
+  const cityPart = [postalCode, city].filter(Boolean).join(' ');
+
+  const cacheKey = `${mode}:${street.toLowerCase()}|${postalCode.toLowerCase()}|${city.toLowerCase()}`;
+  const cached = getCachedGeocode(cacheKey);
+  if (cached.hit) return cached.value;
+
+  const queries: string[] = [];
+  if (mode === 'postal_only') {
+    const q = [cityPart, 'Deutschland'].filter(Boolean).join(', ');
+    if (q && q !== 'Deutschland') queries.push(q);
+  } else {
+    const full = [street, cityPart, 'Deutschland'].filter(Boolean).join(', ');
+    if (full && full !== 'Deutschland') queries.push(full);
+    const streetNoNum = stripHouseNumber(street);
+    if (streetNoNum && streetNoNum !== street) {
+      const fallbackQ = [streetNoNum, cityPart, 'Deutschland']
+        .filter(Boolean)
+        .join(', ');
+      if (fallbackQ && fallbackQ !== full) queries.push(fallbackQ);
+    }
+  }
+
+  if (queries.length === 0) {
+    setCachedGeocode(cacheKey, null);
+    return null;
+  }
+
+  let result: GeocodeResult | null = null;
+  for (const query of queries) {
+    result = await queryOsmGeocoders(query);
+    if (result) break;
+  }
+
+  setCachedGeocode(cacheKey, result);
+  return result;
+}
+
+export async function geocodeFreeformAddressOsm(
+  addressText: string,
+  mode: RoutingSettings['geocodingMode'] = 'address',
+): Promise<GeocodeResult | null> {
+  const clean = addressText.trim();
+  if (!clean) return null;
+
+  if (mode === 'postal_only') {
+    const plzMatch = clean.match(/\b(\d{5})\b\s*([^,]*)/);
+    if (plzMatch) {
+      return geocodeAddressOsm(
+        { street: '', postalCode: plzMatch[1], city: (plzMatch[2] ?? '').trim() },
+        'postal_only',
+      );
+    }
+    const commaParts = clean
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (commaParts.length > 1) {
+      return geocodeAddressOsm(
+        { street: '', postalCode: '', city: commaParts[commaParts.length - 1] },
+        'postal_only',
+      );
+    }
+    return null;
+  }
+
+  const structuredMatch = clean.match(/^([^,]+),\s*(\d{5})\s+(.+)$/);
+  if (structuredMatch) {
+    return geocodeAddressOsm(
+      {
+        street: structuredMatch[1].trim(),
+        postalCode: structuredMatch[2].trim(),
+        city: structuredMatch[3].trim(),
+      },
+      'address',
+    );
+  }
+
+  const cacheKey = `free:${clean.toLowerCase()}`;
+  const cached = getCachedGeocode(cacheKey);
+  if (cached.hit) return cached.value;
+
+  const hasCountry = /\b(deutschland|germany)\b/i.test(clean);
+  const query = hasCountry ? clean : `${clean}, Deutschland`;
+  const result = await queryOsmGeocoders(query);
+  setCachedGeocode(cacheKey, result);
+  return result;
+}
+
+export async function resolveFormCoordsOnSave(params: {
+  address: { street: string; postalCode: string; city: string };
+  latText: string;
+  lngText: string;
+  previous?: {
+    street: string;
+    postalCode: string;
+    city: string;
+    lat: number | null;
+    lng: number | null;
+  } | null;
+  mode: RoutingSettings['geocodingMode'];
+}): Promise<{ lat: number | null; lng: number | null }> {
+  const street = params.address.street.trim();
+  const postalCode = params.address.postalCode.trim();
+  const city = params.address.city.trim();
+
+  const parsedLat = params.latText.trim() ? Number(params.latText) : null;
+  const parsedLng = params.lngText.trim() ? Number(params.lngText) : null;
+  const currentLat =
+    parsedLat !== null && Number.isFinite(parsedLat) ? parsedLat : null;
+  const currentLng =
+    parsedLng !== null && Number.isFinite(parsedLng) ? parsedLng : null;
+
+  const hasAddress = Boolean(street || postalCode || city);
+  const addressChanged = Boolean(
+    params.previous &&
+      (params.previous.street.trim() !== street ||
+        params.previous.postalCode.trim() !== postalCode ||
+        params.previous.city.trim() !== city),
+  );
+  const coordsUnchanged = Boolean(
+    params.previous &&
+      currentLat === params.previous.lat &&
+      currentLng === params.previous.lng,
+  );
+
+  if (
+    hasAddress &&
+    (currentLat === null || currentLng === null || (addressChanged && coordsUnchanged))
+  ) {
+    try {
+      const geo = await geocodeAddressOsm(
+        { street, postalCode, city },
+        params.mode,
+      );
+      if (geo) {
+        return { lat: geo.lat, lng: geo.lng };
+      }
+      if (addressChanged && coordsUnchanged) {
+        return { lat: null, lng: null };
+      }
+    } catch {
+      // Non-blocking fallback: backend also attempts geocoding on save
+    }
+  }
+
+  return { lat: currentLat, lng: currentLng };
 }

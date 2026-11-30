@@ -226,10 +226,13 @@ export const apiUpdateBranch = (
   id: string,
   payload: Omit<BranchDto, 'id' | 'instructorId'>,
 ) =>
-  apiRequest<{ branches: BranchDto[] }>(`/api/instructor/branches/${id}`, {
-    method: 'PUT',
-    body: payload,
-  });
+  apiRequest<{ branches: BranchDto[]; lessons?: PlannedRideDto[] }>(
+    `/api/instructor/branches/${id}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
 
 export const apiDeleteBranch = (id: string) =>
   apiRequest<{ branches: BranchDto[] }>(`/api/instructor/branches/${id}`, {
@@ -315,9 +318,23 @@ export const apiCreateStudent = (payload: UpsertStudentPayload) =>
   });
 
 export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
-  apiRequest<{ students: StudentDto[] }>(`/api/instructor/students/${id}`, {
-    method: 'PUT',
-    body: payload,
+  apiRequest<{ students: StudentDto[]; lessons?: PlannedRideDto[] }>(
+    `/api/instructor/students/${id}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiGeocodeMissingCoordinates = () =>
+  apiRequest<{
+    updatedBranches: number;
+    updatedStudents: number;
+    branches: BranchDto[];
+    students: StudentDto[];
+    lessons: PlannedRideDto[];
+  }>('/api/instructor/geocode-missing', {
+    method: 'POST',
   });
 
 export const apiDeleteStudent = (id: string) =>

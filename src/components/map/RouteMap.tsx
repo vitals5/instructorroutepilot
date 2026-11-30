@@ -1,14 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Loader2, Map as MapIcon, Navigation } from 'lucide-react';
+import { AlertTriangle, Loader2, Map as MapIcon, Navigation } from 'lucide-react';
 import { timeToMinutes } from '../../domain/dateUtils';
-import { coordKey, fetchOsrmRouteSegment, type LatLng } from '../../services/routing';
+import {
+  coordKey,
+  fetchOsrmRouteSegment,
+  geocodeFreeformAddressOsm,
+  type LatLng,
+} from '../../services/routing';
 import type {
   BranchDto,
   PlannedRideDto,
   RoutingSettings,
   StudentDto,
 } from '../../types/api';
+import {
+  buildMapStopData,
+  type MapStopGroup,
+  normalizeAddressKey,
+} from './mapHelpers';
 
 interface RouteMapProps {
   date: string;
@@ -16,6 +26,7 @@ interface RouteMapProps {
   branches: BranchDto[];
   students: StudentDto[];
   routingSettings: RoutingSettings;
+  proposedLessonIds?: string[];
   showAllStudents?: boolean;
   heightClass?: string;
   onSelectLesson?: (lesson: PlannedRideDto) => void;
@@ -30,23 +41,92 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function resolveCoords(
-  lat: number | null,
-  lng: number | null,
-  fallbackType: PlannedRideDto['pickupType'],
-  student: StudentDto | undefined,
-  branch: BranchDto | undefined,
-): LatLng | null {
-  if (typeof lat === 'number' && typeof lng === 'number') {
-    return { lat, lng };
-  }
-  if (fallbackType === 'home' && student && student.homeLat !== null && student.homeLng !== null) {
-    return { lat: student.homeLat, lng: student.homeLng };
-  }
-  if (fallbackType === 'branch' && branch && branch.lat !== null && branch.lng !== null) {
-    return { lat: branch.lat, lng: branch.lng };
-  }
-  return null;
+function buildStopPopupElement(
+  group: MapStopGroup,
+  hasProposalMode: boolean,
+  onSelectLesson: ((lesson: PlannedRideDto) => void) | undefined,
+): HTMLElement {
+  const root = document.createElement('div');
+  root.style.fontSize = '12px';
+  root.style.minWidth = '210px';
+  root.style.maxWidth = '290px';
+
+  group.items.forEach((item, i) => {
+    const row = document.createElement('div');
+    if (i < group.items.length - 1) {
+      row.style.borderBottom = '1px solid #e2e8f0';
+      row.style.paddingBottom = '6px';
+      row.style.marginBottom = '6px';
+    }
+
+    const header = document.createElement('div');
+    header.style.display = 'flex';
+    header.style.alignItems = 'center';
+    header.style.justifyContent = 'space-between';
+    header.style.gap = '6px';
+
+    const title = document.createElement('strong');
+    title.textContent = `#${item.index} ${item.lesson.startTime}–${item.lesson.endTime} · ${item.studentName}`;
+    header.appendChild(title);
+
+    if (hasProposalMode) {
+      const badge = document.createElement('span');
+      badge.textContent = item.isProposed ? 'KI-Vorschlag' : 'Bestand';
+      badge.style.fontSize = '10px';
+      badge.style.fontWeight = '700';
+      badge.style.padding = '1px 5px';
+      badge.style.borderRadius = '9999px';
+      badge.style.whiteSpace = 'nowrap';
+      badge.style.background = item.isProposed ? '#ccfbf1' : '#e2e8f0';
+      badge.style.color = item.isProposed ? '#115e59' : '#334155';
+      header.appendChild(badge);
+    }
+    row.appendChild(header);
+
+    const vehLine = document.createElement('div');
+    vehLine.style.marginTop = '2px';
+    vehLine.appendChild(document.createTextNode('Fahrzeug: '));
+    const vehCode = document.createElement('strong');
+    vehCode.textContent = item.lesson.vehicleCode;
+    vehLine.appendChild(vehCode);
+    vehLine.appendChild(
+      document.createTextNode(
+        ` (${item.lesson.transmission === 'manual' ? 'Schalter' : 'Automatik'})`,
+      ),
+    );
+    row.appendChild(vehLine);
+
+    const routeLine = document.createElement('div');
+    routeLine.style.color = '#475569';
+    routeLine.textContent = `${item.lesson.pickupLabel} → ${item.lesson.dropoffLabel}${
+      item.usedDropoffAsMarker ? ' (Marker am Zielort)' : ''
+    }`;
+    row.appendChild(routeLine);
+
+    if (group.items.length > 1 && onSelectLesson) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Termin öffnen';
+      btn.style.marginTop = '4px';
+      btn.style.fontSize = '11px';
+      btn.style.fontWeight = '600';
+      btn.style.color = '#0f766e';
+      btn.style.background = '#f0fdfa';
+      btn.style.border = '1px solid #99f6e4';
+      btn.style.borderRadius = '6px';
+      btn.style.padding = '2px 8px';
+      btn.style.cursor = 'pointer';
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onSelectLesson(item.lesson);
+      });
+      row.appendChild(btn);
+    }
+
+    root.appendChild(row);
+  });
+
+  return root;
 }
 
 export const RouteMap: React.FC<RouteMapProps> = ({
@@ -55,6 +135,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   branches,
   students,
   routingSettings,
+  proposedLessonIds,
   showAllStudents = false,
   heightClass = 'h-80',
   onSelectLesson,
@@ -67,6 +148,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
 
   const [isLoadingRoutes, setIsLoadingRoutes] = useState(false);
   const [routeSource, setRouteSource] = useState<'osrm' | 'straight' | 'none'>('none');
+  const [isGeocoding, setIsGeocoding] = useState(false);
+  const [resolvedGeoCoords, setResolvedGeoCoords] = useState<Record<string, LatLng>>({});
+  const attemptedGeoKeysRef = useRef<Set<string>>(new Set());
 
   const dayLessons = useMemo(
     () =>
@@ -76,6 +160,56 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)),
     [lessons, date],
   );
+
+  const stopData = useMemo(
+    () =>
+      buildMapStopData({
+        dayLessons,
+        branches,
+        students,
+        geocodedMap: resolvedGeoCoords,
+        proposedLessonIds,
+      }),
+    [dayLessons, branches, students, resolvedGeoCoords, proposedLessonIds],
+  );
+
+  // On-the-fly geocoding fallback for any stop/branch missing stored coordinates
+  useEffect(() => {
+    const mode = routingSettings.geocodingMode;
+    const pending = stopData.missingAddressesToGeocode.filter((addr) => {
+      const attemptKey = `${mode}:${normalizeAddressKey(addr)}`;
+      return !attemptedGeoKeysRef.current.has(attemptKey);
+    });
+
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+    setIsGeocoding(true);
+
+    void (async () => {
+      const additions: Record<string, LatLng> = {};
+      for (const addr of pending) {
+        if (cancelled) break;
+        const normKey = normalizeAddressKey(addr);
+        attemptedGeoKeysRef.current.add(`${mode}:${normKey}`);
+        const res = await geocodeFreeformAddressOsm(addr, mode);
+        if (res && !cancelled) {
+          additions[normKey] = { lat: res.lat, lng: res.lng };
+        }
+      }
+
+      if (!cancelled) {
+        if (Object.keys(additions).length > 0) {
+          setResolvedGeoCoords((prev) => ({ ...prev, ...additions }));
+        }
+        setIsGeocoding(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [stopData.missingAddressesToGeocode, routingSettings.geocodingMode]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -115,38 +249,12 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     let cancelled = false;
     group.clearLayers();
     const boundsPoints: L.LatLngExpression[] = [];
-    const seenPins = new Map<string, number>();
-
-    const offsetIfDup = (pt: LatLng): [number, number] => {
-      const k = coordKey(pt);
-      const c = seenPins.get(k) ?? 0;
-      seenPins.set(k, c + 1);
-      if (c === 0) return [pt.lat, pt.lng];
-      const angle = c * 1.4;
-      return [pt.lat + Math.sin(angle) * 0.00045, pt.lng + Math.cos(angle) * 0.00045];
-    };
-
-    for (const branch of branches) {
-      if (!branch.isActive || branch.lat === null || branch.lng === null) continue;
-      const pos = offsetIfDup({ lat: branch.lat, lng: branch.lng });
-      boundsPoints.push(pos);
-      const icon = L.divIcon({
-        className: 'irp-map-branch',
-        html: `<div style="width:26px;height:26px;border-radius:8px;background:${escapeHtml(branch.color)};border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;">F</div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-      });
-      L.marker(pos, { icon })
-        .bindPopup(
-          `<div style="font-size:12px"><strong>${escapeHtml(branch.name)}</strong><br/>${escapeHtml(branch.street)}, ${escapeHtml(branch.postalCode)} ${escapeHtml(branch.city)}</div>`,
-        )
-        .addTo(group);
-    }
+    const coveredPinKeys = new Set<string>();
 
     if (showAllStudents) {
       for (const s of students) {
         if (!s.isActive || s.studentStatus !== 'active' || s.homeLat === null || s.homeLng === null) continue;
-        const pos = offsetIfDup({ lat: s.homeLat, lng: s.homeLng });
+        const pos: [number, number] = [s.homeLat, s.homeLng];
         boundsPoints.push(pos);
         const icon = L.divIcon({
           className: 'irp-map-stu',
@@ -154,33 +262,102 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           iconSize: [20, 20],
           iconAnchor: [10, 10],
         });
-        L.marker(pos, { icon })
+        L.marker(pos, { icon, zIndexOffset: 100 })
           .bindPopup(`<div style="font-size:12px"><strong>${escapeHtml(s.fullName)}</strong><br/>Klasse ${escapeHtml(s.licenseClass)}</div>`)
           .addTo(group);
       }
     }
 
-    dayLessons.forEach((l, idx) => {
-      const stu = students.find((s) => s.id === l.studentId);
-      const br = l.branchId ? branches.find((b) => b.id === l.branchId) : undefined;
-      const pCoords = resolveCoords(l.pickupLat, l.pickupLng, l.pickupType, stu, br);
-      if (pCoords) {
-        const pos = offsetIfDup(pCoords);
-        boundsPoints.push(pos);
-        const badgeColor = l.transmission === 'manual' ? '#0f766e' : '#2563eb';
-        const icon = L.divIcon({
-          className: 'irp-map-stop',
-          html: `<div style="width:24px;height:24px;border-radius:9999px;background:${badgeColor};border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;">${idx + 1}</div>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        });
-        const marker = L.marker(pos, { icon }).bindPopup(
-          `<div style="font-size:12px"><strong>#${idx + 1} ${escapeHtml(l.startTime)}–${escapeHtml(l.endTime)} · ${escapeHtml(stu?.fullName ?? 'Schüler')}</strong><br/>Fahrzeug: <strong>${escapeHtml(l.vehicleCode)}</strong> (${l.transmission === 'manual' ? 'Schalter' : 'Automatik'})<br/>Abholung: ${escapeHtml(l.pickupLabel)}<br/>Ziel: ${escapeHtml(l.dropoffLabel)}</div>`,
-        );
-        marker.on('click', () => onSelectRef.current?.(l));
-        marker.addTo(group);
+    for (const branch of branches) {
+      if (!branch.isActive || branch.lat === null || branch.lng === null) continue;
+      const pos: [number, number] = [branch.lat, branch.lng];
+      coveredPinKeys.add(coordKey({ lat: branch.lat, lng: branch.lng }));
+      boundsPoints.push(pos);
+      const icon = L.divIcon({
+        className: 'irp-map-branch',
+        html: `<div style="width:26px;height:26px;border-radius:8px;background:${escapeHtml(branch.color)};border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;">F</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      });
+      L.marker(pos, { icon, zIndexOffset: 250 })
+        .bindPopup(
+          `<div style="font-size:12px"><strong>${escapeHtml(branch.name)}</strong><br/>${escapeHtml(branch.street)}, ${escapeHtml(branch.postalCode)} ${escapeHtml(branch.city)}</div>`,
+        )
+        .addTo(group);
+    }
+
+    const hasProposalMode = Boolean(proposedLessonIds && proposedLessonIds.length > 0);
+
+    for (const stopGroup of stopData.groups) {
+      const pos: [number, number] = [stopGroup.coords.lat, stopGroup.coords.lng];
+      coveredPinKeys.add(stopGroup.key);
+      boundsPoints.push(pos);
+
+      const pillWidth =
+        stopGroup.items.length === 1
+          ? 26
+          : Math.max(32, stopGroup.label.length * 7 + 14);
+      const bgStyle =
+        stopGroup.transmissionMode === 'mixed'
+          ? 'linear-gradient(135deg, #0f766e 50%, #2563eb 50%)'
+          : stopGroup.transmissionMode === 'manual'
+            ? '#0f766e'
+            : '#2563eb';
+      const borderColor =
+        hasProposalMode && !stopGroup.hasProposed ? '#0f172a' : '#ffffff';
+      const boxShadow =
+        hasProposalMode && stopGroup.hasProposed
+          ? '0 0 0 2px rgba(20,184,166,0.55), 0 2px 6px rgba(15,23,42,.35)'
+          : '0 2px 6px rgba(15,23,42,.35)';
+      const anchorY = stopGroup.overlapsBranch ? 34 : 13;
+
+      const icon = L.divIcon({
+        className: 'irp-map-stop',
+        html: `<div style="min-width:${pillWidth}px;height:26px;padding:0 6px;border-radius:9999px;background:${bgStyle};border:2px solid ${borderColor};box-shadow:${boxShadow};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap;">${escapeHtml(stopGroup.label)}</div>`,
+        iconSize: [pillWidth, 26],
+        iconAnchor: [Math.round(pillWidth / 2), anchorY],
+      });
+
+      const popupEl = buildStopPopupElement(
+        stopGroup,
+        hasProposalMode,
+        onSelectRef.current,
+      );
+      const marker = L.marker(pos, { icon, zIndexOffset: 600 }).bindPopup(popupEl);
+      if (stopGroup.items.length === 1) {
+        marker.on('click', () => onSelectRef.current?.(stopGroup.items[0].lesson));
       }
-    });
+      marker.addTo(group);
+    }
+
+    const addedDropoffDots = new Set<string>();
+    for (const item of stopData.localizedItems) {
+      if (!item.dropoffCoords) continue;
+      boundsPoints.push([item.dropoffCoords.lat, item.dropoffCoords.lng]);
+      const dk = coordKey(item.dropoffCoords);
+      if (
+        dk !== coordKey(item.pickupCoords) &&
+        !coveredPinKeys.has(dk) &&
+        !addedDropoffDots.has(dk)
+      ) {
+        addedDropoffDots.add(dk);
+        const dotColor = item.lesson.transmission === 'manual' ? '#0f766e' : '#2563eb';
+        const dotIcon = L.divIcon({
+          className: 'irp-map-dropoff',
+          html: `<div style="width:10px;height:10px;border-radius:9999px;background:${dotColor};border:2px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.4);"></div>`,
+          iconSize: [10, 10],
+          iconAnchor: [5, 5],
+        });
+        L.marker([item.dropoffCoords.lat, item.dropoffCoords.lng], {
+          icon: dotIcon,
+          zIndexOffset: 400,
+        })
+          .bindPopup(
+            `<div style="font-size:12px"><strong>Zielort #${item.index}</strong><br/>${escapeHtml(item.lesson.dropoffLabel)}</div>`,
+          )
+          .addTo(group);
+      }
+    }
 
     if (boundsPoints.length === 1) {
       map.setView(boundsPoints[0], 13);
@@ -195,22 +372,32 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       to: LatLng;
     }> = [];
 
-    const defBranch = branches.find((b) => b.isDefaultStart && b.isActive) ?? branches.find((b) => b.isActive);
+    const defBranch =
+      branches.find((b) => b.isDefaultStart && b.isActive) ??
+      branches.find((b) => b.isActive);
     let prevLoc: LatLng | null =
       defBranch && defBranch.lat !== null && defBranch.lng !== null
         ? { lat: defBranch.lat, lng: defBranch.lng }
         : null;
 
-    for (const l of dayLessons) {
-      const stu = students.find((s) => s.id === l.studentId);
-      const br = l.branchId ? branches.find((b) => b.id === l.branchId) : undefined;
-      const pCoords = resolveCoords(l.pickupLat, l.pickupLng, l.pickupType, stu, br);
-      const dCoords = resolveCoords(l.dropoffLat, l.dropoffLng, l.dropoffType, stu, br);
+    for (const item of stopData.localizedItems) {
+      const pCoords = item.pickupCoords;
+      const dCoords = item.dropoffCoords;
       if (prevLoc && pCoords) {
-        segments.push({ kind: 'deadhead', transmission: l.transmission, from: prevLoc, to: pCoords });
+        segments.push({
+          kind: 'deadhead',
+          transmission: item.lesson.transmission,
+          from: prevLoc,
+          to: pCoords,
+        });
       }
       if (pCoords && dCoords) {
-        segments.push({ kind: 'lesson', transmission: l.transmission, from: pCoords, to: dCoords });
+        segments.push({
+          kind: 'lesson',
+          transmission: item.lesson.transmission,
+          from: pCoords,
+          to: dCoords,
+        });
       }
       prevLoc = dCoords ?? pCoords ?? prevLoc;
     }
@@ -248,7 +435,11 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [branches, students, dayLessons, routingSettings, showAllStudents]);
+  }, [branches, students, stopData, routingSettings, showAllStudents, proposedLessonIds]);
+
+  const hasProposalMode = Boolean(proposedLessonIds && proposedLessonIds.length > 0);
+  const allLocalized =
+    dayLessons.length > 0 && stopData.localizedItems.length === dayLessons.length;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -267,8 +458,37 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           <span className="inline-flex items-center gap-1">
             <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
           </span>
+          {hasProposalMode && (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-slate-400 ring-2 ring-teal-400" />{' '}
+                KI-Vorschlag
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-slate-600 ring-2 ring-slate-900" />{' '}
+                Bestand
+              </span>
+            </>
+          )}
         </div>
-        <div className="flex items-center gap-2 text-slate-500">
+        <div className="flex flex-wrap items-center gap-2 text-slate-500">
+          {dayLessons.length > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                allLocalized
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-800'
+              }`}
+            >
+              {stopData.localizedItems.length}/{dayLessons.length} Fahrten auf Karte
+            </span>
+          )}
+          {isGeocoding && (
+            <span className="inline-flex items-center gap-1 text-teal-700">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Ermittle Adressen…
+            </span>
+          )}
           {isLoadingRoutes && (
             <span className="inline-flex items-center gap-1 text-teal-700">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -282,6 +502,28 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           )}
         </div>
       </div>
+
+      {!isGeocoding && stopData.unmappedLessons.length > 0 && (
+        <div className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+          <div>
+            <span className="font-semibold">
+              {stopData.unmappedLessons.length}{' '}
+              {stopData.unmappedLessons.length === 1 ? 'Fahrt' : 'Fahrten'} ohne
+              lokalisierbare GPS-Koordinaten:
+            </span>{' '}
+            {stopData.unmappedLessons
+              .map(
+                (u) =>
+                  `#${u.index} ${u.lesson.startTime}–${u.lesson.endTime} ${u.studentName}${
+                    u.address ? ` (${u.address})` : ' (keine Adresse)'
+                  }`,
+              )
+              .join(' · ')}
+          </div>
+        </div>
+      )}
+
       <div ref={containerRef} className={`w-full ${heightClass}`} />
     </div>
   );
