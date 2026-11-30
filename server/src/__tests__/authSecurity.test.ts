@@ -396,7 +396,13 @@ vi.mock('../db.js', () => {
 
 import { createApp } from '../app.js';
 import { hashPassword, signJwt, verifyJwt } from '../services/crypto.js';
-import { resetAllRateLimitStoresForTest } from '../services/rateLimit.js';
+import {
+  checkAuthIpRateLimit,
+  pruneRateLimitStores,
+  recordEmailFailure,
+  recordIpLoginFailure,
+  resetAllRateLimitStoresForTest,
+} from '../services/rateLimit.js';
 import { setTurnstileVerifierForTest } from '../services/turnstile.js';
 
 describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
@@ -844,5 +850,18 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
     expect(joinedLogs).toContain('192.0.2.0');
 
     await app.close();
+  });
+
+  it('prunes active rate-limit and lockout entries without infinite loop when snapshot-iterating BoundedMap', () => {
+    const now = Date.now();
+    checkAuthIpRateLimit('203.0.113.10', 'auth', now);
+    checkAuthIpRateLimit('203.0.113.11', 'refresh', now - 10_000);
+    recordIpLoginFailure('203.0.113.10', now);
+    recordEmailFailure('active-fail@example.de', now);
+
+    // Must complete synchronously without hanging or throwing when entries stay fresh
+    pruneRateLimitStores(now + 5 * 60 * 1000);
+    // Expired prune after 2 hours must evict stale entries cleanly
+    pruneRateLimitStores(now + 2 * 60 * 60 * 1000);
   });
 });

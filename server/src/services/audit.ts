@@ -13,7 +13,13 @@ export type SecurityAuditEventType =
   | 'REFRESH_REPLAY_DETECTED'
   | 'LOGOUT'
   | 'REGISTER_SUCCESS'
-  | 'CAPTCHA_CHALLENGE';
+  | 'CAPTCHA_CHALLENGE'
+  | 'BACKUP_CREATED'
+  | 'BACKUP_RESTORED'
+  | 'BACKUP_DELETED'
+  | 'BACKUP_VERIFIED'
+  | 'BACKUP_CONFIG_UPDATED'
+  | 'BREAK_GLASS_ADMIN_RESET';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

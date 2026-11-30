@@ -70,19 +70,18 @@ const ipRateStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const ipLoginFailureStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const emailFailureStore = new BoundedMap<string, EmailLockoutEntry>(MAX_STORE_ENTRIES);
 
-const cleanupInterval = setInterval(() => {
-  const now = Date.now();
-  for (const [k, list] of ipRateStore.entries()) {
+export function pruneRateLimitStores(now = Date.now()): void {
+  for (const [k, list] of Array.from(ipRateStore.entries())) {
     const fresh = list.filter((ts) => ts > now - ONE_HOUR_MS);
     if (fresh.length === 0) ipRateStore.delete(k);
-    else ipRateStore.set(k, fresh);
+    else if (fresh.length !== list.length) ipRateStore.set(k, fresh);
   }
-  for (const [k, list] of ipLoginFailureStore.entries()) {
+  for (const [k, list] of Array.from(ipLoginFailureStore.entries())) {
     const fresh = list.filter((ts) => ts > now - EMAIL_FAIL_WINDOW_MS);
     if (fresh.length === 0) ipLoginFailureStore.delete(k);
-    else ipLoginFailureStore.set(k, fresh);
+    else if (fresh.length !== list.length) ipLoginFailureStore.set(k, fresh);
   }
-  for (const [k, entry] of emailFailureStore.entries()) {
+  for (const [k, entry] of Array.from(emailFailureStore.entries())) {
     const expiredFail = now - entry.lastFailedAt > EMAIL_FAIL_WINDOW_MS;
     const expiredLock = !entry.lockedUntil || entry.lockedUntil <= now;
     const expiredEscalation =
@@ -91,6 +90,10 @@ const cleanupInterval = setInterval(() => {
       emailFailureStore.delete(k);
     }
   }
+}
+
+const cleanupInterval = setInterval(() => {
+  pruneRateLimitStores();
 }, 5 * 60 * 1000);
 cleanupInterval.unref();
 

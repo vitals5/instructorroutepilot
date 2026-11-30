@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { closePool, runMigrations } from './db.js';
+import { startBackupScheduler } from './services/backupScheduler.js';
 import { bootstrapSystemSettingsAndAdmin } from './services/settings.js';
 
 async function main(): Promise<void> {
@@ -14,10 +15,12 @@ async function main(): Promise<void> {
   }
 
   const app = await createApp();
+  const scheduler = startBackupScheduler();
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || '0.0.0.0';
 
   const shutdown = async () => {
+    scheduler.stop();
     await app.close().catch(() => undefined);
     await closePool().catch(() => undefined);
     process.exit(0);

@@ -429,6 +429,94 @@ export interface StudentPortalLesson {
   status: LessonStatus;
 }
 
+export type BackupTrigger = 'manual' | 'scheduled' | 'pre_restore' | 'upload' | 'cli';
+export type BackupFormat = 'pg_custom' | 'sql' | 'sql_gz';
+export type SchemaCompatibilityStatus =
+  | 'compatible'
+  | 'older_will_migrate'
+  | 'newer_incompatible'
+  | 'unknown';
+
+export interface BackupSchemaCompatibility {
+  status: SchemaCompatibilityStatus;
+  pendingMigrations: string[];
+  unknownMigrations: string[];
+}
+
+export interface BackupItemDto {
+  id: string;
+  filename: string;
+  createdAt: string;
+  trigger: BackupTrigger;
+  format: BackupFormat;
+  appVersion: string;
+  schemaMigrations: string[];
+  latestMigration: string | null;
+  sizeBytes: number;
+  sha256: string;
+  note: string | null;
+  lastVerifiedAt: string | null;
+  lastVerifiedOk: boolean | null;
+  lastVerifiedSummary: string | null;
+  schemaCompatibility: BackupSchemaCompatibility;
+}
+
+export interface BackupConfigDto {
+  enabled: boolean;
+  intervalHours: number;
+  retentionCount: number;
+  lastScheduledBackupAt: string | null;
+  lastScheduledError: string | null;
+  nextScheduledBackupAt: string | null;
+}
+
+export interface DiskSpaceInfoDto {
+  path: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  usedPercent: number;
+  backupsTotalBytes: number;
+  backupsCount: number;
+  warningLevel: 'ok' | 'warning' | 'critical';
+  warningMessage: string | null;
+}
+
+export interface MaintenanceStateDto {
+  active: boolean;
+  operation: 'restore' | 'test_restore' | null;
+  reason: string;
+  startedAt: string | null;
+}
+
+export interface AdminBackupsOverviewDto {
+  config: BackupConfigDto;
+  backups: BackupItemDto[];
+  disk: DiskSpaceInfoDto;
+  maintenance: MaintenanceStateDto;
+  currentAppVersion: string;
+  currentMigrations: string[];
+  currentLatestMigration: string | null;
+}
+
+export interface BackupVerifyResultDto {
+  ok: boolean;
+  sha256Valid: boolean;
+  tocEntries: number | null;
+  testRestoreOk: boolean;
+  summary: string;
+  verifiedAt: string;
+  backup: BackupItemDto;
+}
+
+export interface BackupRestoreResultDto {
+  ok: boolean;
+  restoredBackupId: string;
+  preRestoreSnapshot: Omit<BackupItemDto, 'schemaCompatibility'>;
+  appliedMigrations: string[];
+  message: string;
+}
+
 export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';

@@ -40,7 +40,10 @@ services:
       POSTGRES_PORT: "5432"
       HOST: "0.0.0.0"
       PORT: "3000"
+      BACKUP_DIR: "/backups"
       NODE_OPTIONS: "--max-old-space-size=256"
+    volumes:
+      - ./backups:/backups
     depends_on:
       db:
         condition: service_healthy
@@ -48,13 +51,7 @@ services:
       - "127.0.0.1:${API_PORT:-3000}:3000"
     mem_limit: 256m
     healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-        ]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
       interval: 15s
       timeout: 5s
       retries: 5

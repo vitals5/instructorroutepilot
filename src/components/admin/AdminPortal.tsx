@@ -6,6 +6,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  HardDrive,
   KeyRound,
   LogOut,
   Plus,
@@ -41,12 +42,13 @@ import type {
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
+import { AdminBackupTab } from './AdminBackupTab';
 
 export const AdminPortal: React.FC = () => {
   const { user, logout } = useAuth();
   const { pushToast } = useToast();
 
-  const [tab, setTab] = useState<'ai' | 'users' | 'stats'>('ai');
+  const [tab, setTab] = useState<'ai' | 'users' | 'backups' | 'stats'>('ai');
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<AdminSettingsDto | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -319,6 +321,18 @@ export const AdminPortal: React.FC = () => {
           >
             <Users className="h-4 w-4" />
             <span>Fahrlehrer &amp; Schüler ({users.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('backups')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+              tab === 'backups'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <HardDrive className="h-4 w-4" />
+            <span>Backup &amp; Restore</span>
           </button>
           <button
             type="button"
@@ -636,6 +650,8 @@ export const AdminPortal: React.FC = () => {
             </div>
           </section>
         )}
+
+        {tab === 'backups' && <AdminBackupTab onDataRestored={loadAll} />}
 
         {tab === 'stats' && (
           <div className="space-y-6">

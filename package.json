@@ -1,6 +1,6 @@
 {
   "name": "instructorroutepilot",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "InstructorRoutePilot — Cloud-Fahrtenplanungs-App für Fahrlehrer & Fahrschüler mit Fahrzeug-/Getriebelogik",
   "main": "dist-electron/main.js",

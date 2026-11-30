@@ -3,9 +3,13 @@ import helmet from '@fastify/helmet';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { checkDatabaseHealth } from './db.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerAdminBackupRoutes } from './routes/adminBackups.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerStudentRoutes } from './routes/student.js';
+import { getMaintenanceState } from './services/maintenance.js';
+
+export const APP_VERSION = '1.4.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -66,6 +70,12 @@ export async function createApp(): Promise<FastifyInstance> {
     },
   );
 
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: 50 * 1024 * 1024 },
+    (_req, body, done) => done(null, body),
+  );
+
   const allowedOrigins = getAllowedCorsOrigins();
 
   await app.register(cors, {
@@ -93,25 +103,70 @@ export async function createApp(): Promise<FastifyInstance> {
       callback(err, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    exposedHeaders: ['Retry-After'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Backup-Filename',
+      'X-Backup-Sha256',
+      'X-Confirm-Restore',
+      'X-Backup-Note',
+      'X-Allow-Schema-Mismatch',
+    ],
+    exposedHeaders: [
+      'Retry-After',
+      'Content-Disposition',
+      'X-Backup-Sha256',
+      'X-Backup-App-Version',
+      'X-Backup-Latest-Migration',
+    ],
     credentials: false,
   });
 
+  app.addHook('onRequest', async (request, reply) => {
+    const maintenance = getMaintenanceState();
+    if (!maintenance.active) return;
+
+    if (request.method === 'OPTIONS') return;
+    const path = (request.url || '').split('?')[0];
+    if (
+      request.method === 'GET' &&
+      (path === '/health' ||
+        path === '/api/admin/backups' ||
+        path === '/api/admin/backups/status')
+    ) {
+      return;
+    }
+
+    return reply
+      .code(503)
+      .header('Retry-After', '10')
+      .send({
+        error: 'MAINTENANCE_MODE',
+        message:
+          'Wartungsmodus aktiv: Datenbank-Wiederherstellung läuft. Bitte in wenigen Sekunden erneut versuchen.',
+        maintenance,
+      });
+  });
+
   app.get('/health', async (_request, reply) => {
+    const maintenance = getMaintenanceState();
     const dbOk = await checkDatabaseHealth();
+    const ok = dbOk || maintenance.active;
     const payload = {
-      ok: dbOk,
+      ok,
       service: 'instructorroutepilot-api',
-      version: '1.3.0',
-      db: dbOk ? 'connected' : 'disconnected',
+      version: APP_VERSION,
+      db: dbOk ? 'connected' : maintenance.active ? 'maintenance' : 'disconnected',
+      maintenance: maintenance.active,
+      maintenanceReason: maintenance.active ? maintenance.reason : null,
       timestamp: new Date().toISOString(),
     };
-    return reply.code(dbOk ? 200 : 503).send(payload);
+    return reply.code(ok ? 200 : 503).send(payload);
   });
 
   await registerAuthRoutes(app);
   await registerAdminRoutes(app);
+  await registerAdminBackupRoutes(app);
   await registerInstructorRoutes(app);
   await registerStudentRoutes(app);
 

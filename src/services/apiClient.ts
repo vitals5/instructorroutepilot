@@ -1,4 +1,5 @@
 import type {
+  AdminBackupsOverviewDto,
   AdminSettingsDto,
   AdminStatsDto,
   AdminUserRow,
@@ -6,8 +7,13 @@ import type {
   AiPlanningOptions,
   AuthUser,
   AvailabilitySlotDto,
+  BackupConfigDto,
+  BackupItemDto,
+  BackupRestoreResultDto,
+  BackupVerifyResultDto,
   BlockedPeriodDto,
   BranchDto,
+  DiskSpaceInfoDto,
   InstructorProfileDto,
   InstructorWorkspaceDto,
   OpenRouterModelInfo,
@@ -67,6 +73,8 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   INVITE_INVALID: 'Einladungslink ist ungültig oder abgelaufen.',
   REFRESH_TOKEN_REUSED: 'Sitzung aus Sicherheitsgründen beendet. Bitte neu anmelden.',
   REFRESH_TOKEN_EXPIRED: 'Sitzung abgelaufen. Bitte neu anmelden.',
+  MAINTENANCE_MODE:
+    'Wartungsmodus aktiv: Datenbank-Wiederherstellung läuft. Bitte in wenigen Sekunden erneut versuchen.',
 };
 
 let onUnauthorizedCallback: (() => void) | null = null;
@@ -165,6 +173,7 @@ async function apiRequest<T>(
     method?: string;
     body?: unknown;
     auth?: boolean;
+    timeoutMs?: number;
     _retried?: boolean;
   } = {},
 ): Promise<T> {
@@ -187,7 +196,7 @@ async function apiRequest<T>(
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: AbortSignal.timeout(65_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 65_000),
     });
   } catch (err) {
     throw new ApiError(
@@ -392,6 +401,191 @@ export const apiAdminDeleteUser = (id: string) =>
 
 export const apiGetAdminStats = () =>
   apiRequest<AdminStatsDto>('/api/admin/stats');
+
+// --- Admin Backup & Restore ---
+export const apiGetAdminBackups = () =>
+  apiRequest<AdminBackupsOverviewDto>('/api/admin/backups');
+
+export const apiUpdateAdminBackupConfig = (payload: {
+  enabled: boolean;
+  intervalHours: number;
+  retentionCount: number;
+}) =>
+  apiRequest<{ config: BackupConfigDto }>('/api/admin/backups/config', {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiCreateAdminBackup = (note?: string) =>
+  apiRequest<{ backup: BackupItemDto; backups: BackupItemDto[]; disk: DiskSpaceInfoDto }>(
+    '/api/admin/backups',
+    {
+      method: 'POST',
+      body: note?.trim() ? { note: note.trim() } : {},
+      timeoutMs: 180_000,
+    },
+  );
+
+export const apiVerifyAdminBackup = (id: string) =>
+  apiRequest<BackupVerifyResultDto>(`/api/admin/backups/${encodeURIComponent(id)}/verify`, {
+    method: 'POST',
+    timeoutMs: 180_000,
+  });
+
+export const apiRestoreAdminBackup = (
+  id: string,
+  payload: { confirmText: string; allowSchemaMismatch?: boolean },
+) =>
+  apiRequest<BackupRestoreResultDto>(
+    `/api/admin/backups/${encodeURIComponent(id)}/restore`,
+    {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 180_000,
+    },
+  );
+
+export const apiDeleteAdminBackup = (id: string) =>
+  apiRequest<{ ok: boolean; backups: BackupItemDto[]; disk: DiskSpaceInfoDto }>(
+    `/api/admin/backups/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+function parseFilenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const match = header.match(/filename="?([^";\n]+)"?/i);
+  return match?.[1]?.trim() || fallback;
+}
+
+async function fetchWithAuthRetry(
+  path: string,
+  init: RequestInit,
+  _retried = false,
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getStoredAuthToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers,
+      signal: AbortSignal.timeout(180_000),
+    });
+  } catch (err) {
+    throw new ApiError(
+      err instanceof Error ? `Server nicht erreichbar: ${err.message}` : 'Netzwerkfehler.',
+      0,
+    );
+  }
+
+  if (res.status === 401 && !_retried) {
+    const nextToken = await refreshAuthSession();
+    if (nextToken) {
+      return fetchWithAuthRetry(path, init, true);
+    }
+    clearStoredAuthTokens();
+    onUnauthorizedCallback?.();
+  }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let msg = `Anfrage fehlgeschlagen (HTTP ${res.status})`;
+    try {
+      const parsed = JSON.parse(errText) as { error?: string; message?: string };
+      if (parsed.message) msg = parsed.message;
+      else if (parsed.error && ERROR_CODE_LABELS[parsed.error]) {
+        msg = ERROR_CODE_LABELS[parsed.error];
+      } else if (parsed.error) msg = parsed.error;
+    } catch {
+      // Keep default HTTP message
+    }
+    throw new ApiError(msg, res.status);
+  }
+
+  return res;
+}
+
+async function triggerBackupBinaryDownload(
+  path: string,
+  method: 'GET' | 'POST',
+  body?: unknown,
+): Promise<{ filename: string; sha256: string | null; sizeBytes: number }> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetchWithAuthRetry(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const blob = await res.blob();
+  const filename = parseFilenameFromDisposition(
+    res.headers.get('Content-Disposition'),
+    'instructorroutepilot-backup.dump',
+  );
+  const sha256 = res.headers.get('X-Backup-Sha256');
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+  return { filename, sha256, sizeBytes: blob.size };
+}
+
+export const apiDownloadNowAdminBackup = (note?: string) =>
+  triggerBackupBinaryDownload(
+    '/api/admin/backups/download-now',
+    'POST',
+    note?.trim() ? { note: note.trim() } : {},
+  );
+
+export const apiDownloadAdminBackup = (id: string) =>
+  triggerBackupBinaryDownload(`/api/admin/backups/${encodeURIComponent(id)}/download`, 'GET');
+
+export const apiUploadRestoreAdminBackup = async (
+  file: File,
+  options: {
+    confirmText: string;
+    expectedSha256?: string;
+    note?: string;
+    allowSchemaMismatch?: boolean;
+  },
+): Promise<BackupRestoreResultDto> => {
+  const arrayBuffer = await file.arrayBuffer();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/octet-stream',
+    'X-Backup-Filename': file.name,
+    'X-Confirm-Restore': options.confirmText.trim(),
+  };
+  if (options.expectedSha256?.trim()) {
+    headers['X-Backup-Sha256'] = options.expectedSha256.trim();
+  }
+  if (options.note?.trim()) {
+    headers['X-Backup-Note'] = options.note.trim();
+  }
+  if (options.allowSchemaMismatch) {
+    headers['X-Allow-Schema-Mismatch'] = 'true';
+  }
+
+  const res = await fetchWithAuthRetry('/api/admin/backups/upload-restore', {
+    method: 'POST',
+    headers,
+    body: arrayBuffer,
+  });
+
+  return (await res.json()) as BackupRestoreResultDto;
+};
 
 // --- Instructor ---
 export const apiGetInstructorWorkspace = () =>
