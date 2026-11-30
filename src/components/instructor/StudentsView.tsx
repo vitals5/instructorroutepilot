@@ -42,6 +42,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 
 const DAY_NAMES = [
   { num: 1, label: 'Mo' },
@@ -398,6 +399,7 @@ export const StudentsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ContextHelpLink category="students" />
           {missingGpsStudents.length > 0 && (
             <button
               type="button"

@@ -3,6 +3,8 @@ import { RefreshCw } from 'lucide-react';
 import { AdminPortal } from './components/admin/AdminPortal';
 import { AuthView } from './components/auth/AuthView';
 import { ToastContainer } from './components/common/ToastContainer';
+import { HelpManualView } from './components/help/HelpManualView';
+import { HelpQuickDrawer } from './components/help/HelpQuickDrawer';
 import { AiPlannerView } from './components/instructor/AiPlannerView';
 import { BranchesView } from './components/instructor/BranchesView';
 import { CalendarView } from './components/instructor/CalendarView';
@@ -14,13 +16,21 @@ import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { StudentPortalView } from './components/student/StudentPortalView';
 import { useAuth } from './store/AuthContext';
+import { HelpProvider } from './store/HelpContext';
 import { InstructorProvider, useInstructor } from './store/InstructorContext';
 import { useToast } from './store/ToastContext';
 import type { PlannedRideDto } from './types/api';
 
 const InstructorShell: React.FC = () => {
-  const { workspace, isLoading, loadError, reloadWorkspace, activeTab, selectedDate } =
-    useInstructor();
+  const {
+    workspace,
+    isLoading,
+    loadError,
+    reloadWorkspace,
+    activeTab,
+    setActiveTab,
+    selectedDate,
+  } = useInstructor();
   const { pushToast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lessonModalState, setLessonModalState] = useState<{
@@ -74,44 +84,57 @@ const InstructorShell: React.FC = () => {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
-      <Sidebar
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
+    <HelpProvider
+      currentRole="instructor"
+      onNavigate={(deepLink) => {
+        if (deepLink.role === 'instructor') {
+          setActiveTab(deepLink.tab);
+        }
+      }}
+      onOpenFullManual={() => setActiveTab('help')}
+    >
+      <div className="print-overflow-visible flex h-screen overflow-hidden bg-slate-50">
+        <Sidebar
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Header
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onQuickNewLesson={() =>
-            openLessonModal(null, { date: selectedDate, startTime: '09:00' })
+        <div className="print-overflow-visible flex min-w-0 flex-1 flex-col overflow-hidden">
+          <Header
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onQuickNewLesson={() =>
+              openLessonModal(null, { date: selectedDate, startTime: '09:00' })
+            }
+          />
+
+          <main className="print-overflow-visible flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="mx-auto max-w-7xl">
+              {activeTab === 'calendar' && (
+                <CalendarView onOpenLessonModal={openLessonModal} />
+              )}
+              {activeTab === 'planner' && <AiPlannerView />}
+              {activeTab === 'students' && <StudentsView />}
+              {activeTab === 'branches' && <BranchesView />}
+              {activeTab === 'rules' && <ScheduleRulesView />}
+              {activeTab === 'settings' && <SettingsView />}
+              {activeTab === 'help' && <HelpManualView />}
+            </div>
+          </main>
+        </div>
+
+        <LessonModal
+          isOpen={lessonModalState.isOpen}
+          initialLesson={lessonModalState.lesson}
+          prefillDate={lessonModalState.prefillDate}
+          prefillStartTime={lessonModalState.prefillStartTime}
+          onClose={() =>
+            setLessonModalState((prev) => ({ ...prev, isOpen: false }))
           }
         />
 
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="mx-auto max-w-7xl">
-            {activeTab === 'calendar' && (
-              <CalendarView onOpenLessonModal={openLessonModal} />
-            )}
-            {activeTab === 'planner' && <AiPlannerView />}
-            {activeTab === 'students' && <StudentsView />}
-            {activeTab === 'branches' && <BranchesView />}
-            {activeTab === 'rules' && <ScheduleRulesView />}
-            {activeTab === 'settings' && <SettingsView />}
-          </div>
-        </main>
+        <HelpQuickDrawer />
       </div>
-
-      <LessonModal
-        isOpen={lessonModalState.isOpen}
-        initialLesson={lessonModalState.lesson}
-        prefillDate={lessonModalState.prefillDate}
-        prefillStartTime={lessonModalState.prefillStartTime}
-        onClose={() =>
-          setLessonModalState((prev) => ({ ...prev, isOpen: false }))
-        }
-      />
-    </div>
+    </HelpProvider>
   );
 };
 

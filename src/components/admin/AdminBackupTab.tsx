@@ -38,6 +38,7 @@ import type {
 } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 
 interface AdminBackupTabProps {
   onDataRestored?: () => Promise<void> | void;
@@ -359,15 +360,18 @@ export const AdminBackupTab: React.FC<AdminBackupTabProps> = ({ onDataRestored }
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadBackups()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ContextHelpLink category="security-backup" />
+            <button
+              type="button"
+              onClick={() => void loadBackups()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Aktualisieren</span>
+            </button>
+          </div>
         </div>
 
         {disk && (

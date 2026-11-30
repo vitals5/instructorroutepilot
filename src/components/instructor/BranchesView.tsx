@@ -11,6 +11,7 @@ import type { BranchDto } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 
 const COLOR_PRESETS = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
 
@@ -127,14 +128,17 @@ export const BranchesView: React.FC = () => {
         <p className="text-sm text-slate-600">
           Verwalten Sie alle Fahrschul-Filialen als Start-/Endpunkte und Sammelorte.
         </p>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Neue Filiale</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ContextHelpLink category="locations-map" />
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Neue Filiale</span>
+          </button>
+        </div>
       </div>
 
       {workspace.branches.length === 0 ? (

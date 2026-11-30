@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  BookOpen,
   Bot,
   CheckCircle2,
   Cpu,
   Eye,
   EyeOff,
   HardDrive,
+  HelpCircle,
   KeyRound,
   LogOut,
   Plus,
@@ -31,6 +33,7 @@ import {
   apiUpdateAdminSettings,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
+import { HelpProvider, useHelp } from '../../store/HelpContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AdminSettingsDto,
@@ -42,13 +45,41 @@ import type {
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
+import { ContextHelpLink } from '../help/ContextHelpLink';
+import { HelpManualView } from '../help/HelpManualView';
+import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
 import { AdminBackupTab } from './AdminBackupTab';
 
-export const AdminPortal: React.FC = () => {
-  const { user, logout } = useAuth();
-  const { pushToast } = useToast();
+type AdminPortalTab = 'ai' | 'users' | 'backups' | 'stats' | 'help';
 
-  const [tab, setTab] = useState<'ai' | 'users' | 'backups' | 'stats'>('ai');
+export const AdminPortal: React.FC = () => {
+  const [tab, setTab] = useState<AdminPortalTab>('ai');
+
+  return (
+    <HelpProvider
+      currentRole="admin"
+      onNavigate={(deepLink) => {
+        if (deepLink.role === 'admin') {
+          setTab(deepLink.tab);
+        }
+      }}
+      onOpenFullManual={() => setTab('help')}
+    >
+      <AdminPortalInner tab={tab} setTab={setTab} />
+      <HelpQuickDrawer />
+    </HelpProvider>
+  );
+};
+
+interface AdminPortalInnerProps {
+  tab: AdminPortalTab;
+  setTab: (tab: AdminPortalTab) => void;
+}
+
+const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
+  const { user, logout } = useAuth();
+  const { openQuickHelp } = useHelp();
+  const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<AdminSettingsDto | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -258,7 +289,7 @@ export const AdminPortal: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+      <header className="no-print border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
@@ -275,7 +306,19 @@ export const AdminPortal: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openQuickHelp()}
+              title="Handbuch & Schnellsuche öffnen (Strg+K)"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-teal-700" />
+              <span>Handbuch</span>
+              <kbd className="hidden rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] font-medium text-slate-500 sm:inline">
+                Strg+K
+              </kbd>
+            </button>
             <button
               type="button"
               onClick={() => void loadAll()}
@@ -297,7 +340,7 @@ export const AdminPortal: React.FC = () => {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-        <div className="flex flex-wrap gap-2">
+        <div className="no-print flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setTab('ai')}
@@ -346,6 +389,18 @@ export const AdminPortal: React.FC = () => {
             <Activity className="h-4 w-4" />
             <span>Metriken &amp; Passwort</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('help')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+              tab === 'help'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>Hilfe &amp; Handbuch</span>
+          </button>
         </div>
 
         {tab === 'ai' && (
@@ -363,17 +418,23 @@ export const AdminPortal: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  settings?.hasApiKey
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
-              >
-                {settings?.hasApiKey
-                  ? `Key hinterlegt (${settings.apiKeyMasked})`
-                  : 'Kein API-Key gesetzt'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <ContextHelpLink
+                  category="admin-portal"
+                  entryId="admin-openrouter-config"
+                />
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    settings?.hasApiKey
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {settings?.hasApiKey
+                    ? `Key hinterlegt (${settings.apiKeyMasked})`
+                    : 'Kein API-Key gesetzt'}
+                </span>
+              </div>
             </div>
 
             <form onSubmit={(e) => void handleSaveAiSettings(e)} className="mt-5 space-y-4">
@@ -503,14 +564,20 @@ export const AdminPortal: React.FC = () => {
                   Konten vollständig löschen.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Neuen Fahrlehrer / Admin anlegen</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <ContextHelpLink
+                  category="admin-portal"
+                  entryId="admin-user-management"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Neuen Fahrlehrer / Admin anlegen</span>
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2.5">
@@ -696,6 +763,8 @@ export const AdminPortal: React.FC = () => {
             <ChangePasswordCard />
           </div>
         )}
+
+        {tab === 'help' && <HelpManualView />}
       </main>
 
       <Modal

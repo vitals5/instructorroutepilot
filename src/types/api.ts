@@ -30,7 +30,8 @@ export type ActiveInstructorTab =
   | 'students'
   | 'branches'
   | 'rules'
-  | 'settings';
+  | 'settings'
+  | 'help';
 
 export type GermanState =
   | 'BW'

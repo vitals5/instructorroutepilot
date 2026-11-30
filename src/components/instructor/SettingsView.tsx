@@ -18,6 +18,7 @@ import { exportTextToFile, isElectronEnvironment } from '../../services/routing'
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 
 export const SettingsView: React.FC = () => {
   const { workspace, updateWorkRules } = useInstructor();
@@ -66,17 +67,20 @@ export const SettingsView: React.FC = () => {
       <ChangePasswordCard />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <FileSpreadsheet className="h-5 w-5 text-teal-700" />
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Kalender- &amp; Daten-Exporte
-            </h2>
-            <p className="text-xs text-slate-500">
-              Fahrstunden inklusive Fahrzeug- und Getriebeangabe als CSV, iCal (.ics), JSON
-              oder Druckansicht ausgeben.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="h-5 w-5 text-teal-700" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Kalender- &amp; Daten-Exporte
+              </h2>
+              <p className="text-xs text-slate-500">
+                Fahrstunden inklusive Fahrzeug- und Getriebeangabe als CSV, iCal (.ics), JSON
+                oder Druckansicht ausgeben.
+              </p>
+            </div>
           </div>
+          <ContextHelpLink category="security-backup" />
         </div>
         <div className="mt-4 flex flex-wrap gap-2.5">
           <button

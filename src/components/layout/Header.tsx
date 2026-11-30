@@ -1,9 +1,10 @@
 import React from 'react';
-import { Download, Menu, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { Download, HelpCircle, Menu, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { formatDateDe, getIsoWeekNumber } from '../../domain/dateUtils';
 import { APP_VERSION_INFO } from '../../domain/version';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { isElectronEnvironment } from '../../services/routing';
+import { useHelp } from '../../store/HelpContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { ActiveInstructorTab } from '../../types/api';
@@ -38,6 +39,10 @@ const TAB_TITLES: Record<ActiveInstructorTab, { title: string; subtitle: string 
     title: 'Einstellungen, Exporte & App',
     subtitle: 'Passwort, CSV-/iCal-/JSON-Export, OSRM-Karten und PWA-Installation',
   },
+  help: {
+    title: 'Hilfe & Benutzerhandbuch',
+    subtitle: 'Durchsuchbare Dokumentation, Schritt-für-Schritt-Anleitungen & PDF-Druck',
+  },
 };
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,6 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
   onQuickNewLesson,
 }) => {
   const { activeTab, setActiveTab, selectedDate } = useInstructor();
+  const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
   const isDesktop = isElectronEnvironment();
@@ -111,6 +117,19 @@ export const Header: React.FC<HeaderProps> = ({
         <span className="hidden rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 md:inline-flex">
           KW {getIsoWeekNumber(selectedDate)} · {formatDateDe(selectedDate)}
         </span>
+
+        <button
+          type="button"
+          onClick={() => openQuickHelp()}
+          title="Handbuch & Schnellsuche öffnen (Strg+K)"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:text-sm"
+        >
+          <HelpCircle className="h-4 w-4 text-teal-700" />
+          <span>Handbuch</span>
+          <kbd className="hidden rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] font-medium text-slate-500 xl:inline">
+            Strg+K
+          </kbd>
+        </button>
 
         {activeTab !== 'planner' && (
           <button

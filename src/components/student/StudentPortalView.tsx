@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   Clock3,
   Download,
+  HelpCircle,
   Loader2,
   LogOut,
   MapPin,
@@ -34,6 +36,7 @@ import {
   apiUpdateStudentLessonStatus,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
+import { HelpProvider, useHelp } from '../../store/HelpContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilitySlotDto,
@@ -45,6 +48,9 @@ import { BrandLogo } from '../common/BrandLogo';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
+import { ContextHelpLink } from '../help/ContextHelpLink';
+import { HelpManualView } from '../help/HelpManualView';
+import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
 
 const DAY_OPTIONS = [
   { num: 1, label: 'Montag' },
@@ -56,12 +62,37 @@ const DAY_OPTIONS = [
   { num: 7, label: 'Sonntag' },
 ];
 
+type StudentPortalTab = 'lessons' | 'availability' | 'profile' | 'help';
+
 export const StudentPortalView: React.FC = () => {
+  const [tab, setTab] = useState<StudentPortalTab>('lessons');
+
+  return (
+    <HelpProvider
+      currentRole="student"
+      onNavigate={(deepLink) => {
+        if (deepLink.role === 'student') {
+          setTab(deepLink.tab);
+        }
+      }}
+      onOpenFullManual={() => setTab('help')}
+    >
+      <StudentPortalInner tab={tab} setTab={setTab} />
+      <HelpQuickDrawer />
+    </HelpProvider>
+  );
+};
+
+interface StudentPortalInnerProps {
+  tab: StudentPortalTab;
+  setTab: (tab: StudentPortalTab) => void;
+}
+
+const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) => {
   const { logout } = useAuth();
+  const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
-
-  const [tab, setTab] = useState<'lessons' | 'availability' | 'profile'>('lessons');
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<StudentPortalProfile | null>(null);
   const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
@@ -174,7 +205,7 @@ export const StudentPortalView: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+      <header className="no-print border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BrandLogo className="h-10 w-10 rounded-xl" />
@@ -194,7 +225,7 @@ export const StudentPortalView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {pwa.hasUpdate ? (
               <button
                 type="button"
@@ -220,6 +251,15 @@ export const StudentPortalView: React.FC = () => {
             )}
             <button
               type="button"
+              onClick={() => openQuickHelp()}
+              title="Hilfe & Handbuch öffnen (Strg+K)"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-teal-700" />
+              <span>Hilfe</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void loadData()}
               className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
               title="Aktualisieren"
@@ -239,8 +279,8 @@ export const StudentPortalView: React.FC = () => {
       </header>
 
       <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
-        {profile && (
-          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        {profile && tab !== 'help' && (
+          <div className="no-print space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 text-xs text-slate-600">
                 <div className="font-semibold text-slate-900">
@@ -249,11 +289,14 @@ export const StudentPortalView: React.FC = () => {
                 </div>
                 <div>{profile.nextLessonVehicle.reason}</div>
               </div>
-              <VehicleBadge
-                code={profile.nextLessonVehicle.vehicleCode}
-                secondaryCode={profile.nextLessonVehicle.secondaryVehicleCode}
-                transmission={profile.nextLessonVehicle.transmission}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <ContextHelpLink category="student-portal" />
+                <VehicleBadge
+                  code={profile.nextLessonVehicle.vehicleCode}
+                  secondaryCode={profile.nextLessonVehicle.secondaryVehicleCode}
+                  transmission={profile.nextLessonVehicle.transmission}
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px]">
@@ -284,7 +327,7 @@ export const StudentPortalView: React.FC = () => {
           </div>
         )}
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="no-print grid grid-cols-2 gap-2 sm:grid-cols-4">
           <button
             type="button"
             onClick={() => setTab('lessons')}
@@ -320,6 +363,18 @@ export const StudentPortalView: React.FC = () => {
           >
             <User className="h-4 w-4" />
             <span>Profil</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('help')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
+              tab === 'help'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>Handbuch</span>
           </button>
         </div>
 
@@ -749,6 +804,8 @@ export const StudentPortalView: React.FC = () => {
             <ChangePasswordCard />
           </div>
         )}
+
+        {tab === 'help' && <HelpManualView />}
       </main>
 
       <ConfirmDialog

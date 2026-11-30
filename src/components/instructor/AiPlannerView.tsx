@@ -28,6 +28,7 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { PlannedRideDto, RideCategory } from '../../types/api';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
 
 export const AiPlannerView: React.FC = () => {
@@ -191,9 +192,12 @@ export const AiPlannerView: React.FC = () => {
               EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#).
             </p>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-            <ShieldCheck className="h-3.5 w-3.5" /> EU-Proxy aktiv
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <ContextHelpLink category="ai-planner" />
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+              <ShieldCheck className="h-3.5 w-3.5" /> EU-Proxy aktiv
+            </span>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">

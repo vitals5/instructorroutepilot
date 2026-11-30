@@ -37,6 +37,7 @@ import type {
 } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
   if (vt === 'car_automatic') return ['B78', 'B197'];
@@ -327,18 +328,21 @@ export const ScheduleRulesView: React.FC = () => {
               </p>
             </div>
           </div>
-          {hasInstructorHome && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                hasInstructorCoords
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-amber-50 text-amber-800'
-              }`}
-            >
-              <MapPin className="h-3 w-3" />
-              {hasInstructorCoords ? 'GPS ermittelt' : 'GPS ausstehend'}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <ContextHelpLink category="vehicles-classes" />
+            {hasInstructorHome && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                  hasInstructorCoords
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                <MapPin className="h-3 w-3" />
+                {hasInstructorCoords ? 'GPS ermittelt' : 'GPS ausstehend'}
+              </span>
+            )}
+          </div>
         </div>
 
         <form

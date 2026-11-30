@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookOpen,
   Building2,
   CalendarDays,
   CarFront,
@@ -88,6 +89,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       id: 'settings',
       label: 'Einstellungen & Export',
       icon: <Settings className="h-4 w-4" />,
+    },
+    {
+      id: 'help',
+      label: 'Hilfe & Handbuch',
+      icon: <BookOpen className="h-4 w-4" />,
     },
   ];
 

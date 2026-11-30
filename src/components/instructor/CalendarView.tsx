@@ -38,6 +38,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
+import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
 
 interface CalendarViewProps {
@@ -157,29 +158,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-          {(
-            [
-              { id: 'day', label: 'Tag & Kette' },
-              { id: 'week', label: 'Woche' },
-              { id: 'month', label: 'Monat' },
-              { id: 'map', label: 'Karte' },
-            ] as const
-          ).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setViewMode(m.id)}
-              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition-colors ${
-                viewMode === m.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {m.id === 'map' && <MapIcon className="h-3.5 w-3.5" />}
-              <span>{m.label}</span>
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <ContextHelpLink category="calendar" />
+          <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            {(
+              [
+                { id: 'day', label: 'Tag & Kette' },
+                { id: 'week', label: 'Woche' },
+                { id: 'month', label: 'Monat' },
+                { id: 'map', label: 'Karte' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setViewMode(m.id)}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition-colors ${
+                  viewMode === m.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {m.id === 'map' && <MapIcon className="h-3.5 w-3.5" />}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
