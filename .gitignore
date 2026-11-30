@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+server/dist/
+server/node_modules/
+.env
+.env.*
+!.env.example
+*.log
+postgres-data/
+.DS_Store

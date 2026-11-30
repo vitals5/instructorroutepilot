@@ -1,0 +1,69 @@
+import cors from '@fastify/cors';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { checkDatabaseHealth } from './db.js';
+import { registerAdminRoutes } from './routes/admin.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerInstructorRoutes } from './routes/instructor.js';
+import { registerStudentRoutes } from './routes/student.js';
+
+function getAllowedCorsOrigins(): Set<string> {
+  const defaults = [
+    'https://instructorroutepilot.vs-net.uk',
+    'http://instructorroutepilot.vs-net.uk',
+    'https://vitals5.github.io',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'http://127.0.0.1:4173',
+  ];
+  const extra = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return new Set([...defaults, ...extra]);
+}
+
+export async function createApp(): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 2 * 1024 * 1024,
+  });
+
+  const allowedOrigins = getAllowedCorsOrigins();
+
+  await app.register(cors, {
+    origin: (origin, callback) => {
+      if (!origin || origin === 'null' || origin.startsWith('file://')) {
+        callback(null, true);
+        return;
+      }
+      if (allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error('Origin nicht erlaubt'), false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: false,
+  });
+
+  app.get('/health', async (_request, reply) => {
+    const dbOk = await checkDatabaseHealth();
+    const payload = {
+      ok: dbOk,
+      service: 'instructorroutepilot-api',
+      version: '1.0.0',
+      db: dbOk ? 'connected' : 'disconnected',
+      timestamp: new Date().toISOString(),
+    };
+    return reply.code(dbOk ? 200 : 503).send(payload);
+  });
+
+  await registerAuthRoutes(app);
+  await registerAdminRoutes(app);
+  await registerInstructorRoutes(app);
+  await registerStudentRoutes(app);
+
+  return app;
+}

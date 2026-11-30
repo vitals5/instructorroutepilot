@@ -1,0 +1,36 @@
+import { createApp } from './app.js';
+import { closePool, runMigrations } from './db.js';
+import { bootstrapSystemSettingsAndAdmin } from './services/settings.js';
+
+async function main(): Promise<void> {
+  const applied = await runMigrations();
+  if (applied.length > 0) {
+    console.log(`[migrations] applied: ${applied.join(', ')}`);
+  }
+
+  const bootstrapRes = await bootstrapSystemSettingsAndAdmin();
+  if (bootstrapRes.createdAdminEmail) {
+    console.log(`[bootstrap] initial admin ensured: ${bootstrapRes.createdAdminEmail}`);
+  }
+
+  const app = await createApp();
+  const port = Number(process.env.PORT || 3000);
+  const host = process.env.HOST || '0.0.0.0';
+
+  const shutdown = async () => {
+    await app.close().catch(() => undefined);
+    await closePool().catch(() => undefined);
+    process.exit(0);
+  };
+
+  process.on('SIGTERM', () => void shutdown());
+  process.on('SIGINT', () => void shutdown());
+
+  await app.listen({ port, host });
+  console.log(`[server] InstructorRoutePilot API listening on ${host}:${port}`);
+}
+
+main().catch((err) => {
+  console.error('[server] fatal startup error:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});

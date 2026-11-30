@@ -1,0 +1,264 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { getPool, withTransaction } from '../db.js';
+import { requireRole } from '../middleware/auth.js';
+import { normalizePgTime } from '../services/dateUtils.js';
+import { resolveRequiredVehicle } from '../services/vehicles.js';
+import {
+  loadInstructorVehicles,
+  loadInstructorWorkRules,
+} from '../services/workspace.js';
+import type { AvailabilitySlotDto, LicenseClass, TransmissionType } from '../types.js';
+
+const studentAvailabilityUpdateSchema = z.object({
+  availabilities: z
+    .array(
+      z.object({
+        dayOfWeek: z.number().int().min(1).max(7).nullable().optional(),
+        specificDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        pickupOverrideAddress: z.string().max(250).nullable().optional(),
+        isExclusion: z.boolean().default(false),
+        note: z.string().max(200).nullable().optional(),
+      }),
+    )
+    .max(60),
+});
+
+export async function registerStudentRoutes(app: FastifyInstance): Promise<void> {
+  const studentGuard = requireRole('student');
+
+  app.get('/api/student/me', { preHandler: studentGuard }, async (request, reply) => {
+    const studentId = request.authUser!.id;
+    const res = await getPool().query<{
+      id: string;
+      email: string | null;
+      full_name: string;
+      phone: string | null;
+      instructor_id: string | null;
+      instructor_name: string | null;
+      home_street: string | null;
+      home_postal_code: string | null;
+      home_city: string | null;
+      default_branch_id: string | null;
+      branch_name: string | null;
+      branch_street: string | null;
+      branch_postal_code: string | null;
+      branch_city: string | null;
+      license_class: LicenseClass;
+      completed_lessons_count: number;
+      vehicle_override_id: string | null;
+      transmission_override: TransmissionType | null;
+      desired_lessons_per_week: number;
+      lesson_duration_min: number;
+      student_status: string;
+    }>(
+      `SELECT
+         u.id, u.email, u.full_name, u.phone, u.instructor_id,
+         inst.full_name AS instructor_name,
+         u.home_street, u.home_postal_code, u.home_city,
+         u.default_branch_id,
+         b.name AS branch_name, b.street AS branch_street, b.postal_code AS branch_postal_code, b.city AS branch_city,
+         u.license_class, u.completed_lessons_count,
+         u.vehicle_override_id, u.transmission_override,
+         u.desired_lessons_per_week, u.lesson_duration_min, u.student_status
+       FROM users u
+       LEFT JOIN users inst ON inst.id = u.instructor_id
+       LEFT JOIN branches b ON b.id = u.default_branch_id
+       WHERE u.id = $1 AND u.role = 'student'`,
+      [studentId],
+    );
+
+    const row = res.rows[0];
+    if (!row || !row.instructor_id) {
+      return reply.code(404).send({ error: 'Fahrschülerprofil nicht gefunden.' });
+    }
+
+    const [vehicles, rules] = await Promise.all([
+      loadInstructorVehicles(row.instructor_id),
+      loadInstructorWorkRules(row.instructor_id),
+    ]);
+
+    const nextLessonVehicle = resolveRequiredVehicle({
+      student: {
+        licenseClass: row.license_class,
+        completedLessonsCount: row.completed_lessons_count,
+        vehicleOverrideId: row.vehicle_override_id,
+        transmissionOverride: row.transmission_override,
+      },
+      vehicles,
+      rules,
+    });
+
+    return {
+      profile: {
+        id: row.id,
+        email: row.email,
+        fullName: row.full_name,
+        phone: row.phone,
+        instructorName: row.instructor_name ?? 'Fahrlehrer',
+        homeAddress: {
+          street: row.home_street ?? '',
+          postalCode: row.home_postal_code ?? '',
+          city: row.home_city ?? '',
+        },
+        defaultBranch: row.default_branch_id
+          ? {
+              id: row.default_branch_id,
+              name: row.branch_name ?? '',
+              street: row.branch_street ?? '',
+              postalCode: row.branch_postal_code ?? '',
+              city: row.branch_city ?? '',
+            }
+          : null,
+        licenseClass: row.license_class,
+        completedLessonsCount: row.completed_lessons_count,
+        desiredLessonsPerWeek: row.desired_lessons_per_week,
+        lessonDurationMin: row.lesson_duration_min,
+        studentStatus: row.student_status,
+        nextLessonVehicle,
+        b197Rule: {
+          manualFromLesson: rules.b197ManualFromLesson,
+          manualLessonCount: rules.b197ManualLessonCount,
+        },
+      },
+    };
+  });
+
+  app.get('/api/student/lessons', { preHandler: studentGuard }, async (request) => {
+    const studentId = request.authUser!.id;
+    const res = await getPool().query<{
+      id: string;
+      lesson_date: string;
+      start_time: string;
+      end_time: string;
+      duration_min: number;
+      transmission: TransmissionType;
+      vehicle_code: string | null;
+      vehicle_label: string | null;
+      branch_name: string | null;
+      pickup_label: string;
+      pickup_address: string;
+      dropoff_label: string;
+      dropoff_address: string;
+      status: string;
+    }>(
+      `SELECT
+         pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
+         pr.transmission,
+         v.code AS vehicle_code, v.label AS vehicle_label,
+         b.name AS branch_name,
+         pr.pickup_label, pr.pickup_address,
+         pr.dropoff_label, pr.dropoff_address,
+         pr.status
+       FROM planned_rides pr
+       LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+       LEFT JOIN branches b ON b.id = pr.branch_id
+       WHERE pr.student_id = $1 AND pr.status <> 'cancelled'
+       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+      [studentId],
+    );
+
+    return {
+      lessons: res.rows.map((r) => ({
+        id: r.id,
+        date: String(r.lesson_date).slice(0, 10),
+        startTime: normalizePgTime(r.start_time),
+        endTime: normalizePgTime(r.end_time),
+        durationMin: r.duration_min,
+        transmission: r.transmission,
+        vehicleCode:
+          r.vehicle_code ?? (r.transmission === 'manual' ? 'RMB 828' : 'RMB 833'),
+        vehicleLabel:
+          r.vehicle_label ?? (r.transmission === 'manual' ? 'Schalter' : 'Automatik'),
+        branchName: r.branch_name,
+        pickupLabel: r.pickup_label,
+        pickupAddress: r.pickup_address,
+        dropoffLabel: r.dropoff_label,
+        dropoffAddress: r.dropoff_address,
+        status: r.status,
+      })),
+    };
+  });
+
+  const loadOwnAvailabilities = async (studentId: string): Promise<AvailabilitySlotDto[]> => {
+    const res = await getPool().query<{
+      id: string;
+      student_id: string;
+      day_of_week: number | null;
+      specific_date: string | null;
+      start_time: string;
+      end_time: string;
+      pickup_override_address: string | null;
+      is_exclusion: boolean;
+      note: string | null;
+    }>(
+      'SELECT * FROM student_availabilities WHERE student_id = $1 ORDER BY specific_date ASC NULLS LAST, day_of_week ASC NULLS LAST, start_time ASC',
+      [studentId],
+    );
+
+    return res.rows.map((a) => ({
+      id: a.id,
+      studentId: a.student_id,
+      dayOfWeek: a.day_of_week,
+      specificDate: a.specific_date ? String(a.specific_date).slice(0, 10) : null,
+      startTime: normalizePgTime(String(a.start_time)),
+      endTime: normalizePgTime(String(a.end_time)),
+      pickupOverrideAddress: a.pickup_override_address,
+      isExclusion: a.is_exclusion,
+      note: a.note,
+    }));
+  };
+
+  app.get('/api/student/availabilities', { preHandler: studentGuard }, async (request) => {
+    return { availabilities: await loadOwnAvailabilities(request.authUser!.id) };
+  });
+
+  app.put('/api/student/availabilities', { preHandler: studentGuard }, async (request, reply) => {
+    const parsed = studentAvailabilityUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Ungültige Zeitfensterdaten.' });
+    }
+    const studentId = request.authUser!.id;
+
+    for (const av of parsed.data.availabilities) {
+      if (av.endTime <= av.startTime) {
+        return reply.code(400).send({
+          error: `Endzeit (${av.endTime}) muss nach Startzeit (${av.startTime}) liegen.`,
+        });
+      }
+      if (!av.specificDate && !av.dayOfWeek) {
+        return reply.code(400).send({
+          error: 'Bitte Wochentag oder konkretes Datum angeben.',
+        });
+      }
+    }
+
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [
+        studentId,
+      ]);
+      for (const av of parsed.data.availabilities) {
+        await client.query(
+          `INSERT INTO student_availabilities (
+             student_id, day_of_week, specific_date, start_time, end_time,
+             pickup_override_address, is_exclusion, note
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [
+            studentId,
+            av.specificDate ? null : av.dayOfWeek ?? null,
+            av.specificDate ?? null,
+            av.startTime,
+            av.endTime,
+            av.pickupOverrideAddress?.trim() || null,
+            av.isExclusion,
+            av.note?.trim() || null,
+          ],
+        );
+      }
+    });
+
+    return reply.send({ availabilities: await loadOwnAvailabilities(studentId) });
+  });
+}

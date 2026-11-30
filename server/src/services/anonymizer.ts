@@ -1,0 +1,679 @@
+import type {
+  BranchDto,
+  LicenseClass,
+  PlannedRideDto,
+  StudentDto,
+  TransmissionType,
+  VehicleDto,
+  WorkRulesDto,
+} from '../types.js';
+import {
+  branchToLocation,
+  estimateLocationTravel,
+  type LocationDescriptor,
+  type RoadMatrix,
+  studentHomeToLocation,
+} from './distance.js';
+
+export interface AnonymizedBranchEntry {
+  anonId: string;
+  realId: string;
+  realName: string;
+}
+
+export interface AnonymizedVehicleEntry {
+  anonId: string;
+  realId: string;
+  realCode: string;
+  transmission: TransmissionType;
+}
+
+export interface AnonymizedStudentEntry {
+  anonId: string;
+  realId: string;
+  realName: string;
+  licenseClass: LicenseClass;
+  branchAnonId: string;
+  clusterBranchAnonId: string;
+}
+
+export interface AnonymizedCustomLocation {
+  anonId: string;
+  key: string;
+  realLabel: string;
+  realAddress: string;
+  postalCode?: string;
+}
+
+export interface AnonymizationSession {
+  students: AnonymizedStudentEntry[];
+  branches: AnonymizedBranchEntry[];
+  vehicles: AnonymizedVehicleEntry[];
+  customLocations: AnonymizedCustomLocation[];
+  studentByRealId: Record<string, AnonymizedStudentEntry>;
+  studentByAnonId: Record<string, AnonymizedStudentEntry>;
+  branchByRealId: Record<string, AnonymizedBranchEntry>;
+  branchByAnonId: Record<string, AnonymizedBranchEntry>;
+  vehicleByRealId: Record<string, AnonymizedVehicleEntry>;
+  vehicleByAnonId: Record<string, AnonymizedVehicleEntry>;
+  customByKey: Record<string, AnonymizedCustomLocation>;
+  customByAnonId: Record<string, AnonymizedCustomLocation>;
+  startAnonLabel: string;
+  startLocationId: string;
+}
+
+export interface CreateAnonymizationSessionInput {
+  branches: BranchDto[];
+  vehicles: VehicleDto[];
+  students: StudentDto[];
+  selectedStudentIds?: string[];
+  lockedLessons: PlannedRideDto[];
+  workRules: WorkRulesDto;
+  rangeStart: string;
+  rangeEnd: string;
+  roadMatrix?: RoadMatrix;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function makeCustomLocationKey(label: string, address: string): string {
+  return `${label.trim().toLowerCase()}|${address.trim().toLowerCase()}`;
+}
+
+export function createAnonymizationSession(
+  input: CreateAnonymizationSessionInput,
+): AnonymizationSession {
+  const activeAnchors = input.lockedLessons.filter(
+    (l) => l.status !== 'cancelled' && l.date >= input.rangeStart && l.date <= input.rangeEnd,
+  );
+
+  const eligibleStudents = input.students.filter(
+    (s) =>
+      s.isActive &&
+      s.studentStatus === 'active' &&
+      (!input.selectedStudentIds || input.selectedStudentIds.includes(s.id)),
+  );
+
+  const includedStudents: StudentDto[] = [...eligibleStudents];
+  for (const anchor of activeAnchors) {
+    if (!includedStudents.some((s) => s.id === anchor.studentId)) {
+      const found = input.students.find((s) => s.id === anchor.studentId);
+      if (found) includedStudents.push(found);
+    }
+  }
+
+  const neededBranchIds = new Set<string>();
+  for (const b of input.branches) {
+    if (b.isActive) neededBranchIds.add(b.id);
+  }
+  for (const s of includedStudents) {
+    if (s.defaultBranchId) neededBranchIds.add(s.defaultBranchId);
+  }
+  for (const l of activeAnchors) {
+    if (l.branchId) neededBranchIds.add(l.branchId);
+  }
+
+  const includedBranches = input.branches.filter((b) => neededBranchIds.has(b.id));
+  const branches: AnonymizedBranchEntry[] = [];
+  const branchByRealId: Record<string, AnonymizedBranchEntry> = {};
+  const branchByAnonId: Record<string, AnonymizedBranchEntry> = {};
+
+  includedBranches.forEach((b, idx) => {
+    const entry: AnonymizedBranchEntry = {
+      anonId: `F${idx + 1}`,
+      realId: b.id,
+      realName: b.name,
+    };
+    branches.push(entry);
+    branchByRealId[b.id] = entry;
+    branchByAnonId[entry.anonId] = entry;
+  });
+
+  const activeVehicles = input.vehicles.filter((v) => v.isActive);
+  const includedVehicles = activeVehicles.length > 0 ? activeVehicles : input.vehicles;
+  const vehicles: AnonymizedVehicleEntry[] = [];
+  const vehicleByRealId: Record<string, AnonymizedVehicleEntry> = {};
+  const vehicleByAnonId: Record<string, AnonymizedVehicleEntry> = {};
+
+  includedVehicles.forEach((v, idx) => {
+    const entry: AnonymizedVehicleEntry = {
+      anonId: `V${idx + 1}`,
+      realId: v.id,
+      realCode: v.code,
+      transmission: v.transmission,
+    };
+    vehicles.push(entry);
+    vehicleByRealId[v.id] = entry;
+    vehicleByAnonId[entry.anonId] = entry;
+  });
+
+  const clusterPool =
+    includedBranches.filter((b) => b.isActive).length > 0
+      ? includedBranches.filter((b) => b.isActive)
+      : includedBranches;
+
+  const students: AnonymizedStudentEntry[] = [];
+  const studentByRealId: Record<string, AnonymizedStudentEntry> = {};
+  const studentByAnonId: Record<string, AnonymizedStudentEntry> = {};
+
+  includedStudents.forEach((s, idx) => {
+    const anonId = `S${idx + 1}`;
+    const branchAnonId =
+      (s.defaultBranchId && branchByRealId[s.defaultBranchId]?.anonId) ||
+      branches[0]?.anonId ||
+      'F1';
+
+    let clusterBranchAnonId = branchAnonId;
+    if (clusterPool.length > 0) {
+      const sLoc = studentHomeToLocation(s);
+      let bestBranch = clusterPool[0];
+      let bestMin = Number.POSITIVE_INFINITY;
+      for (const b of clusterPool) {
+        const est = estimateLocationTravel(sLoc, branchToLocation(b), input.roadMatrix);
+        if (est.minutes < bestMin) {
+          bestMin = est.minutes;
+          bestBranch = b;
+        }
+      }
+      clusterBranchAnonId = branchByRealId[bestBranch.id]?.anonId ?? branchAnonId;
+    }
+
+    const entry: AnonymizedStudentEntry = {
+      anonId,
+      realId: s.id,
+      realName: s.fullName,
+      licenseClass: s.licenseClass,
+      branchAnonId,
+      clusterBranchAnonId,
+    };
+    students.push(entry);
+    studentByRealId[s.id] = entry;
+    studentByAnonId[anonId] = entry;
+  });
+
+  const customLocations: AnonymizedCustomLocation[] = [];
+  const customByKey: Record<string, AnonymizedCustomLocation> = {};
+  const customByAnonId: Record<string, AnonymizedCustomLocation> = {};
+
+  const registerCustom = (label: string, address: string) => {
+    const key = makeCustomLocationKey(label, address);
+    if (!key || key === '|') return;
+    if (customByKey[key]) return;
+    const anonId = `X${customLocations.length + 1}`;
+    const postalMatch = address.match(/\b(\d{5})\b/);
+    const entry: AnonymizedCustomLocation = {
+      anonId,
+      key,
+      realLabel: label.trim() || `Sonderort ${anonId}`,
+      realAddress: address.trim(),
+      postalCode: postalMatch?.[1],
+    };
+    customLocations.push(entry);
+    customByKey[key] = entry;
+    customByAnonId[anonId] = entry;
+  };
+
+  for (const anchor of activeAnchors) {
+    if (anchor.pickupType === 'custom' || anchor.pickupType === 'handoff') {
+      registerCustom(anchor.pickupLabel, anchor.pickupAddress);
+    }
+    if (anchor.dropoffType === 'custom' || anchor.dropoffType === 'handoff') {
+      registerCustom(anchor.dropoffLabel, anchor.dropoffAddress);
+    }
+  }
+
+  for (const s of includedStudents) {
+    for (const avail of s.availabilities) {
+      if (avail.pickupOverrideAddress?.trim()) {
+        registerCustom(`Abholort ${avail.id}`, avail.pickupOverrideAddress.trim());
+      }
+    }
+  }
+
+  const defaultBranch =
+    includedBranches.find((b) => b.isDefaultStart) ?? includedBranches[0];
+  const startAnonBranch = defaultBranch ? branchByRealId[defaultBranch.id] : undefined;
+
+  return {
+    students,
+    branches,
+    vehicles,
+    customLocations,
+    studentByRealId,
+    studentByAnonId,
+    branchByRealId,
+    branchByAnonId,
+    vehicleByRealId,
+    vehicleByAnonId,
+    customByKey,
+    customByAnonId,
+    startAnonLabel: startAnonBranch ? `Filiale ${startAnonBranch.anonId}` : 'START',
+    startLocationId: startAnonBranch ? startAnonBranch.anonId : 'START',
+  };
+}
+
+function customToLocation(custom: AnonymizedCustomLocation): LocationDescriptor {
+  return {
+    label: custom.anonId,
+    addressText: custom.realAddress,
+    postalCode: custom.postalCode,
+  };
+}
+
+export function buildAnonymizedDistanceMatrix(
+  session: AnonymizationSession,
+  branches: BranchDto[],
+  students: StudentDto[],
+  roadMatrix?: RoadMatrix,
+): string {
+  if (session.students.length === 0) {
+    return 'Keine aktiven Fahrschüler ausgewählt.';
+  }
+
+  const branchLocByAnon = new Map<string, LocationDescriptor>();
+  for (const bEntry of session.branches) {
+    const realBranch = branches.find((b) => b.id === bEntry.realId);
+    if (realBranch) {
+      branchLocByAnon.set(bEntry.anonId, branchToLocation(realBranch));
+    }
+  }
+
+  const studentLocByAnon = new Map<string, LocationDescriptor>();
+  for (const sEntry of session.students) {
+    const realStudent = students.find((s) => s.id === sEntry.realId);
+    if (realStudent) {
+      studentLocByAnon.set(sEntry.anonId, studentHomeToLocation(realStudent));
+    }
+  }
+
+  const lines: string[] = [];
+
+  if (session.branches.length > 1) {
+    for (const fromB of session.branches) {
+      const fromLoc = branchLocByAnon.get(fromB.anonId);
+      if (!fromLoc) continue;
+      const others = session.branches
+        .filter((b) => b.anonId !== fromB.anonId)
+        .map((toB) => {
+          const toLoc = branchLocByAnon.get(toB.anonId);
+          if (!toLoc) return null;
+          const est = estimateLocationTravel(fromLoc, toLoc, roadMatrix);
+          return `${toB.anonId}: ~${est.minutes}m/${est.km}km`;
+        })
+        .filter(Boolean)
+        .join(', ');
+      if (others) {
+        lines.push(`- Filiale ${fromB.anonId} -> andere Filialen: ${others}`);
+      }
+    }
+  }
+
+  for (const sEntry of session.students) {
+    const sLoc = studentLocByAnon.get(sEntry.anonId);
+    if (!sLoc) continue;
+
+    const branchDists = session.branches
+      .map((bEntry) => {
+        const bLoc = branchLocByAnon.get(bEntry.anonId);
+        if (!bLoc) return null;
+        return {
+          anonId: bEntry.anonId,
+          est: estimateLocationTravel(sLoc, bLoc, roadMatrix),
+        };
+      })
+      .filter((x): x is { anonId: string; est: ReturnType<typeof estimateLocationTravel> } =>
+        Boolean(x),
+      )
+      .sort((a, b) => a.est.minutes - b.est.minutes)
+      .map((item) => `${item.anonId}: ~${item.est.minutes}m/${item.est.km}km`)
+      .join(', ');
+
+    const peerDists = session.students
+      .filter((other) => other.anonId !== sEntry.anonId)
+      .map((other) => {
+        const oLoc = studentLocByAnon.get(other.anonId);
+        if (!oLoc) return null;
+        return {
+          anonId: other.anonId,
+          est: estimateLocationTravel(sLoc, oLoc, roadMatrix),
+        };
+      })
+      .filter((x): x is { anonId: string; est: ReturnType<typeof estimateLocationTravel> } =>
+        Boolean(x),
+      )
+      .sort((a, b) => a.est.minutes - b.est.minutes)
+      .slice(0, 5)
+      .map((item) => `${item.anonId}: ~${item.est.minutes}m/${item.est.km}km`)
+      .join(', ');
+
+    const customDists = session.customLocations
+      .map((c) => {
+        const est = estimateLocationTravel(sLoc, customToLocation(c), roadMatrix);
+        return `${c.anonId}: ~${est.minutes}m/${est.km}km`;
+      })
+      .join(', ');
+
+    lines.push(
+      `- Wohnort ${sEntry.anonId} (Cluster ${sEntry.clusterBranchAnonId}): Filialen [${
+        branchDists || 'k.A.'
+      }]; nächste Schüler [${peerDists || 'keine'}]${
+        customDists ? `; Sonderorte [${customDists}]` : ''
+      }`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
+export function sanitizeFreeTextForAi(
+  text: string,
+  session: AnonymizationSession,
+  students: StudentDto[],
+  branches: BranchDto[],
+  vehicles: VehicleDto[] = [],
+): string {
+  if (!text.trim()) return text;
+
+  const replacements: Array<{ needle: string; replacement: string; wordBound: boolean }> = [];
+
+  const tokenOwners = new Map<string, Set<string>>();
+  for (const s of students) {
+    for (const part of s.fullName.split(/\s+/)) {
+      const cleaned = part.trim();
+      if (cleaned.length >= 3) {
+        const key = cleaned.toLowerCase();
+        const set = tokenOwners.get(key) ?? new Set<string>();
+        set.add(s.id);
+        tokenOwners.set(key, set);
+      }
+    }
+  }
+
+  for (const s of students) {
+    const mappedAnon = session.studentByRealId[s.id]?.anonId ?? 'Schüler';
+    if (s.fullName.trim()) {
+      replacements.push({
+        needle: s.fullName.trim(),
+        replacement: mappedAnon,
+        wordBound: true,
+      });
+    }
+    replacements.push({ needle: s.id, replacement: mappedAnon, wordBound: true });
+
+    for (const part of s.fullName.split(/\s+/)) {
+      const cleaned = part.trim();
+      if (cleaned.length >= 3) {
+        const owners = tokenOwners.get(cleaned.toLowerCase());
+        replacements.push({
+          needle: cleaned,
+          replacement: owners && owners.size === 1 ? mappedAnon : '[Schüler]',
+          wordBound: true,
+        });
+      }
+    }
+
+    if (s.homeStreet.trim().length >= 3) {
+      replacements.push({ needle: s.homeStreet.trim(), replacement: '[Adresse]', wordBound: false });
+    }
+    if (s.homePostalCode.trim().length >= 4) {
+      replacements.push({ needle: s.homePostalCode.trim(), replacement: '[PLZ]', wordBound: true });
+    }
+    if (s.homeCity.trim().length >= 3) {
+      replacements.push({ needle: s.homeCity.trim(), replacement: '[Ort]', wordBound: true });
+    }
+    if (s.phone?.trim()) {
+      replacements.push({ needle: s.phone.trim(), replacement: '[Telefon]', wordBound: false });
+    }
+    if (s.email?.trim()) {
+      replacements.push({ needle: s.email.trim(), replacement: '[E-Mail]', wordBound: false });
+    }
+    for (const avail of s.availabilities) {
+      if (avail.pickupOverrideAddress?.trim() && avail.pickupOverrideAddress.trim().length >= 4) {
+        replacements.push({
+          needle: avail.pickupOverrideAddress.trim(),
+          replacement: '[Abholort]',
+          wordBound: false,
+        });
+      }
+    }
+  }
+
+  for (const b of branches) {
+    const mappedAnon = session.branchByRealId[b.id]?.anonId ?? 'F1';
+    if (b.name.trim()) {
+      replacements.push({
+        needle: b.name.trim(),
+        replacement: `Filiale ${mappedAnon}`,
+        wordBound: true,
+      });
+      const baseBranch = b.name.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+      if (baseBranch.length >= 4 && baseBranch !== b.name.trim()) {
+        replacements.push({
+          needle: baseBranch,
+          replacement: `Filiale ${mappedAnon}`,
+          wordBound: true,
+        });
+      }
+    }
+    replacements.push({ needle: b.id, replacement: mappedAnon, wordBound: true });
+    if (b.street.trim().length >= 3) {
+      replacements.push({ needle: b.street.trim(), replacement: '[Filialadresse]', wordBound: false });
+    }
+    if (b.postalCode.trim().length >= 4) {
+      replacements.push({ needle: b.postalCode.trim(), replacement: '[PLZ]', wordBound: true });
+    }
+    if (b.city.trim().length >= 3) {
+      replacements.push({ needle: b.city.trim(), replacement: '[Ort]', wordBound: true });
+    }
+  }
+
+  for (const v of vehicles) {
+    const mappedAnon = session.vehicleByRealId[v.id]?.anonId ?? 'V1';
+    if (v.code.trim()) {
+      replacements.push({
+        needle: v.code.trim(),
+        replacement: mappedAnon,
+        wordBound: true,
+      });
+    }
+    if (v.label.trim()) {
+      replacements.push({
+        needle: v.label.trim(),
+        replacement: mappedAnon,
+        wordBound: false,
+      });
+    }
+  }
+
+  for (const custom of session.customLocations) {
+    if (custom.realLabel.trim().length >= 3) {
+      replacements.push({
+        needle: custom.realLabel.trim(),
+        replacement: `Sonderort ${custom.anonId}`,
+        wordBound: false,
+      });
+    }
+    if (custom.realAddress.trim().length >= 4) {
+      replacements.push({
+        needle: custom.realAddress.trim(),
+        replacement: `Sonderort ${custom.anonId}`,
+        wordBound: false,
+      });
+    }
+  }
+
+  const seen = new Set<string>();
+  const unique = replacements
+    .filter((item) => {
+      const k = item.needle.toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .sort((a, b) => b.needle.length - a.needle.length);
+
+  let out = text;
+  for (const { needle, replacement, wordBound } of unique) {
+    const escaped = escapeRegExp(needle);
+    const pattern = wordBound
+      ? new RegExp(`(?<![A-Za-zÀ-ÿ0-9_])${escaped}(?![A-Za-zÀ-ÿ0-9_])`, 'gi')
+      : new RegExp(escaped, 'gi');
+    out = out.replace(pattern, replacement);
+  }
+
+  out = out.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[E-Mail]');
+  out = out.replace(/(?:\+?\d[\d\s\-/()]{6,}\d)/g, '[Telefon]');
+
+  return out;
+}
+
+export function resolveRealStudentId(
+  rawId: string,
+  session: AnonymizationSession,
+): string {
+  const upper = rawId.trim().toUpperCase();
+  return session.studentByAnonId[upper]?.realId ?? rawId.trim();
+}
+
+export function resolveRealBranchId(
+  rawId: string | undefined,
+  session: AnonymizationSession,
+): string | undefined {
+  if (!rawId) return undefined;
+  const upper = rawId.trim().toUpperCase();
+  return session.branchByAnonId[upper]?.realId ?? rawId.trim();
+}
+
+export function resolveRealVehicleFromAnon(
+  rawId: string | undefined,
+  session: AnonymizationSession,
+): AnonymizedVehicleEntry | undefined {
+  if (!rawId) return undefined;
+  const upper = rawId.trim().toUpperCase();
+  return session.vehicleByAnonId[upper];
+}
+
+export function deanonymizeText(
+  text: string,
+  session: AnonymizationSession,
+): string {
+  if (!text) return text;
+
+  const pairs: Array<{ token: string; replacement: string }> = [];
+
+  for (const s of session.students) {
+    pairs.push({ token: `Wohnort ${s.anonId}`, replacement: `Wohnort ${s.realName}` });
+    pairs.push({ token: `Schüler ${s.anonId}`, replacement: s.realName });
+    pairs.push({ token: `Schueler ${s.anonId}`, replacement: s.realName });
+    pairs.push({ token: s.anonId, replacement: s.realName });
+  }
+
+  for (const b of session.branches) {
+    pairs.push({ token: `Filiale ${b.anonId}`, replacement: b.realName });
+    pairs.push({ token: b.anonId, replacement: b.realName });
+  }
+
+  for (const v of session.vehicles) {
+    pairs.push({ token: `Fahrzeug ${v.anonId}`, replacement: v.realCode });
+    pairs.push({ token: v.anonId, replacement: v.realCode });
+  }
+
+  for (const c of session.customLocations) {
+    pairs.push({ token: `Sonderort ${c.anonId}`, replacement: c.realLabel });
+    pairs.push({ token: c.anonId, replacement: c.realLabel });
+  }
+
+  pairs.sort((a, b) => b.token.length - a.token.length);
+
+  let out = text;
+  for (const { token, replacement } of pairs) {
+    const escaped = escapeRegExp(token);
+    const re = new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, 'gi');
+    out = out.replace(re, replacement);
+  }
+  return out;
+}
+
+export function findLeakedStudentPii(
+  text: string,
+  students: StudentDto[],
+  branches: BranchDto[],
+  vehicles: VehicleDto[] = [],
+): string[] {
+  const leaks: string[] = [];
+  const lower = text.toLowerCase();
+
+  for (const s of students) {
+    if (s.fullName.trim() && lower.includes(s.fullName.trim().toLowerCase())) {
+      leaks.push(`student.name:${s.fullName}`);
+    }
+    for (const part of s.fullName.split(/\s+/)) {
+      const p = part.trim();
+      if (p.length >= 3) {
+        const re = new RegExp(
+          `(?<![A-Za-zÀ-ÿ0-9_])${escapeRegExp(p)}(?![A-Za-zÀ-ÿ0-9_])`,
+          'i',
+        );
+        if (re.test(text)) leaks.push(`student.namePart:${p}`);
+      }
+    }
+    if (s.homeStreet.trim().length >= 4 && lower.includes(s.homeStreet.trim().toLowerCase())) {
+      leaks.push(`student.street:${s.homeStreet}`);
+    }
+    if (s.homePostalCode.trim()) {
+      const re = new RegExp(`\\b${escapeRegExp(s.homePostalCode.trim())}\\b`);
+      if (re.test(text)) leaks.push(`student.postalCode:${s.homePostalCode}`);
+    }
+    if (s.homeCity.trim().length >= 3) {
+      const re = new RegExp(
+        `(?<![A-Za-zÀ-ÿ0-9_])${escapeRegExp(s.homeCity.trim())}(?![A-Za-zÀ-ÿ0-9_])`,
+        'i',
+      );
+      if (re.test(text)) leaks.push(`student.city:${s.homeCity}`);
+    }
+    if (s.phone?.trim() && lower.includes(s.phone.trim().toLowerCase())) {
+      leaks.push(`student.phone:${s.phone}`);
+    }
+    if (s.email?.trim() && lower.includes(s.email.trim().toLowerCase())) {
+      leaks.push(`student.email:${s.email}`);
+    }
+    if (s.notes?.trim() && s.notes.trim().length >= 5 && lower.includes(s.notes.trim().toLowerCase())) {
+      leaks.push(`student.notes:${s.notes}`);
+    }
+    for (const avail of s.availabilities) {
+      if (
+        avail.pickupOverrideAddress?.trim() &&
+        avail.pickupOverrideAddress.trim().length >= 4 &&
+        lower.includes(avail.pickupOverrideAddress.trim().toLowerCase())
+      ) {
+        leaks.push(`student.pickupOverride:${avail.pickupOverrideAddress}`);
+      }
+      if (
+        avail.note?.trim() &&
+        avail.note.trim().length >= 4 &&
+        lower.includes(avail.note.trim().toLowerCase())
+      ) {
+        leaks.push(`student.availNote:${avail.note}`);
+      }
+    }
+  }
+
+  for (const b of branches) {
+    if (b.name.trim() && lower.includes(b.name.trim().toLowerCase())) {
+      leaks.push(`branch.name:${b.name}`);
+    }
+    if (b.street.trim().length >= 4 && lower.includes(b.street.trim().toLowerCase())) {
+      leaks.push(`branch.street:${b.street}`);
+    }
+  }
+
+  for (const v of vehicles) {
+    if (v.code.trim() && lower.includes(v.code.trim().toLowerCase())) {
+      leaks.push(`vehicle.code:${v.code}`);
+    }
+  }
+
+  return Array.from(new Set(leaks));
+}

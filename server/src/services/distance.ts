@@ -1,0 +1,168 @@
+import type { BranchDto, StudentDto } from '../types.js';
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface RoadMatrixEntry {
+  minutes: number;
+  km: number;
+}
+
+export type RoadMatrix = Record<string, RoadMatrixEntry>;
+
+export interface TravelEstimate {
+  minutes: number;
+  km: number;
+  method: 'osrm' | 'coordinates' | 'postal' | 'fallback';
+}
+
+export interface LocationDescriptor {
+  label: string;
+  addressText: string;
+  postalCode?: string;
+  city?: string;
+  street?: string;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export function coordKey(point: LatLng): string {
+  return `${point.lat.toFixed(4)},${point.lng.toFixed(4)}`;
+}
+
+export function coordPairKey(from: LatLng, to: LatLng): string {
+  return `${coordKey(from)}->${coordKey(to)}`;
+}
+
+function toRad(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+export function haversineKm(
+  a: LatLng,
+  b: LatLng,
+): { straightKm: number; roadKm: number; minutes: number } {
+  const R = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  const straightKm = 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  const roadKm = Math.round(straightKm * 1.28 * 10) / 10;
+  const minutes =
+    straightKm < 0.08 ? 0 : Math.max(4, Math.round((roadKm / 30) * 60 + 2));
+  return { straightKm, roadKm, minutes };
+}
+
+function normalizeText(value: string | undefined): string {
+  return (value ?? '')
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function extractPostalCode(text: string): string {
+  const match = text.match(/\b(\d{5})\b/);
+  return match ? match[1] : '';
+}
+
+export function formatAddress(addr: {
+  street: string;
+  postalCode: string;
+  city: string;
+}): string {
+  const line2 = [addr.postalCode.trim(), addr.city.trim()].filter(Boolean).join(' ');
+  return [addr.street.trim(), line2].filter(Boolean).join(', ');
+}
+
+export function estimateLocationTravel(
+  from: LocationDescriptor,
+  to: LocationDescriptor,
+  roadMatrix?: RoadMatrix,
+): TravelEstimate {
+  if (
+    typeof from.lat === 'number' &&
+    typeof from.lng === 'number' &&
+    typeof to.lat === 'number' &&
+    typeof to.lng === 'number'
+  ) {
+    const fromPt = { lat: from.lat, lng: from.lng };
+    const toPt = { lat: to.lat, lng: to.lng };
+    if (coordKey(fromPt) === coordKey(toPt)) {
+      return { minutes: 0, km: 0, method: roadMatrix ? 'osrm' : 'coordinates' };
+    }
+    if (roadMatrix) {
+      const entry = roadMatrix[coordPairKey(fromPt, toPt)];
+      if (entry) {
+        return { minutes: entry.minutes, km: entry.km, method: 'osrm' };
+      }
+    }
+    const res = haversineKm(fromPt, toPt);
+    return { minutes: res.minutes, km: res.roadKm, method: 'coordinates' };
+  }
+
+  const normFromAddr = normalizeText(from.addressText);
+  const normToAddr = normalizeText(to.addressText);
+  if (normFromAddr && normFromAddr === normToAddr) {
+    return { minutes: 0, km: 0, method: 'postal' };
+  }
+
+  const plzA = from.postalCode || extractPostalCode(from.addressText);
+  const plzB = to.postalCode || extractPostalCode(to.addressText);
+
+  if (plzA && plzB) {
+    if (plzA === plzB) return { minutes: 6, km: 2.2, method: 'postal' };
+    if (plzA.slice(0, 4) === plzB.slice(0, 4)) {
+      return { minutes: 11, km: 4.8, method: 'postal' };
+    }
+    if (plzA.slice(0, 3) === plzB.slice(0, 3)) {
+      return { minutes: 16, km: 7.5, method: 'postal' };
+    }
+    return { minutes: 24, km: 13.5, method: 'postal' };
+  }
+
+  const cityA = normalizeText(from.city);
+  const cityB = normalizeText(to.city);
+  if (cityA && cityB && cityA === cityB) {
+    return { minutes: 12, km: 5.0, method: 'fallback' };
+  }
+
+  return { minutes: 22, km: 12.0, method: 'fallback' };
+}
+
+export function branchToLocation(branch: BranchDto): LocationDescriptor {
+  return {
+    label: branch.name,
+    addressText: formatAddress({
+      street: branch.street,
+      postalCode: branch.postalCode,
+      city: branch.city,
+    }),
+    postalCode: branch.postalCode,
+    city: branch.city,
+    street: branch.street,
+    lat: branch.lat,
+    lng: branch.lng,
+  };
+}
+
+export function studentHomeToLocation(student: StudentDto): LocationDescriptor {
+  return {
+    label: `Wohnort ${student.fullName}`,
+    addressText: formatAddress({
+      street: student.homeStreet,
+      postalCode: student.homePostalCode,
+      city: student.homeCity,
+    }),
+    postalCode: student.homePostalCode,
+    city: student.homeCity,
+    street: student.homeStreet,
+    lat: student.homeLat,
+    lng: student.homeLng,
+  };
+}
