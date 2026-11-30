@@ -120,6 +120,8 @@ export interface WorkRulesDto {
   b197ManualFromLesson: number;
   b197ManualLessonCount: number | null;
   routingSettings: RoutingSettings;
+  inactiveStudentRetentionMonths?: number | null;
+  autoDeleteInactiveStudents?: boolean;
 }
 
 export interface BlockedPeriodDto {

@@ -23,8 +23,10 @@ import {
   type StudentInviteInfo,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
+import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
 import { BrandLogo } from '../common/BrandLogo';
+import { LegalFooter } from '../legal/LegalFooter';
 
 const processedVerifyTokens = new Set<string>();
 
@@ -63,8 +65,13 @@ declare global {
 
 export const AuthView: React.FC = () => {
   const { login, registerInstructor, acceptStudentInvite } = useAuth();
+  const { consent, grantExternalSecurityConsent, openLegalDocument } = useLegal();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
+
+  const [acceptTermsAndPrivacy, setAcceptTermsAndPrivacy] = useState(false);
+  const [acceptDpaAvv, setAcceptDpaAvv] = useState(false);
+  const [acceptStudentNotice, setAcceptStudentNotice] = useState(false);
 
   const [mode, setMode] = useState<'login' | 'register' | 'verify'>('login');
   const [email, setEmail] = useState('');
@@ -194,7 +201,7 @@ export const AuthView: React.FC = () => {
   }, [resendCooldownSec]);
 
   useEffect(() => {
-    if (!turnstileSiteKey || mode !== 'login') return;
+    if (!turnstileSiteKey || mode !== 'login' || !consent.externalSecurity) return;
     let cancelled = false;
 
     const mountWidget = () => {
@@ -235,7 +242,7 @@ export const AuthView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [turnstileSiteKey, mode]);
+  }, [turnstileSiteKey, mode, consent.externalSecurity]);
 
   const clearInviteFromUrl = () => {
     setInviteToken(null);
@@ -262,13 +269,24 @@ export const AuthView: React.FC = () => {
           setSubmitting(false);
           return;
         }
+        if (!acceptTermsAndPrivacy || !acceptDpaAvv) {
+          setErrorMsg(
+            'Bitte bestätigen Sie die AGB, Datenschutzerklärung und den Auftragsverarbeitungsvertrag (AVV).',
+          );
+          setSubmitting(false);
+          return;
+        }
         const res = await registerInstructor({
           email: email.trim(),
           password,
           fullName: fullName.trim(),
+          acceptTermsAndPrivacy: true,
+          acceptDpaAvv: true,
         });
         setPassword('');
         setVerifyCode('');
+        setAcceptTermsAndPrivacy(false);
+        setAcceptDpaAvv(false);
         setSuccessMsg(res.message);
         setMode('verify');
         pushToast('info', 'Bitte bestätigen Sie nun Ihre E-Mail-Adresse.');
@@ -356,12 +374,17 @@ export const AuthView: React.FC = () => {
       setErrorMsg('Die beiden Passwörter stimmen nicht überein.');
       return;
     }
+    if (!acceptStudentNotice) {
+      setErrorMsg('Bitte bestätigen Sie den Datenschutzhinweis.');
+      return;
+    }
     setSubmitting(true);
     try {
       const loggedUser = await acceptStudentInvite({
         token: inviteToken,
         email: inviteEmail.trim() || undefined,
         password: invitePassword,
+        acceptStudentNotice: true,
       });
       if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
         window.history.replaceState({}, '', window.location.pathname);
@@ -550,6 +573,35 @@ export const AuthView: React.FC = () => {
                   />
                 </div>
 
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  <p className="leading-relaxed">
+                    <strong>Datenschutzhinweis (Art. 13/14 DSGVO):</strong> Verantwortliche Stelle
+                    für Ihre Ausbildungsplanung ist{' '}
+                    <strong>{inviteInfo.instructorName || 'Ihr Fahrlehrer / Ihre Fahrschule'}</strong>.
+                    InstructorRoutePilot verarbeitet Ihre Daten im Auftrag Ihres Fahrlehrers
+                    ausschließlich zur Termin- und Routenplanung auf EU-Servern.
+                  </p>
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={acceptStudentNotice}
+                      onChange={(e) => setAcceptStudentNotice(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>
+                      Ich habe die{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('privacy')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        Datenschutzerklärung
+                      </button>{' '}
+                      und den Hinweis zur Datenverarbeitung zur Kenntnis genommen.
+                    </span>
+                  </label>
+                </div>
+
                 {errorMsg && (
                   <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
                     {errorMsg}
@@ -687,10 +739,79 @@ export const AuthView: React.FC = () => {
                 </div>
               )}
 
-              {mode === 'login' && turnstileSiteKey && (
-                <div className="flex justify-center rounded-xl border border-slate-200 bg-slate-50 p-2">
-                  <div ref={turnstileBoxRef} />
+              {mode === 'register' && (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={acceptTermsAndPrivacy}
+                      onChange={(e) => setAcceptTermsAndPrivacy(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>
+                      Ich akzeptiere die{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('terms')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        AGB &amp; Nutzungsbedingungen
+                      </button>{' '}
+                      und habe die{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('privacy')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        Datenschutzerklärung
+                      </button>{' '}
+                      zur Kenntnis genommen. *
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={acceptDpaAvv}
+                      onChange={(e) => setAcceptDpaAvv(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>
+                      Ich schließe als Verantwortlicher den{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('dpa_avv')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO)
+                      </button>{' '}
+                      verbindlich mit dem Plattform-Betreiber ab. *
+                    </span>
+                  </label>
                 </div>
+              )}
+
+              {mode === 'login' && turnstileSiteKey && (
+                consent.externalSecurity ? (
+                  <div className="flex justify-center rounded-xl border border-slate-200 bg-slate-50 p-2">
+                    <div ref={turnstileBoxRef} />
+                  </div>
+                ) : (
+                  <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <p className="font-semibold">Sicherheitsprüfung erforderlich (Turnstile)</p>
+                    <p className="leading-relaxed text-amber-800">
+                      Zum Schutz vor automatisierten Anmeldeversuchen wird Cloudflare Turnstile
+                      benötigt. Ohne Einwilligung wird das externe Widget nicht geladen.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={grantExternalSecurityConsent}
+                      className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+                    >
+                      Sicherheitsprüfung (Cloudflare Turnstile) laden
+                    </button>
+                  </div>
+                )
               )}
 
               {errorMsg && (
@@ -822,6 +943,9 @@ export const AuthView: React.FC = () => {
             {APP_VERSION_INFO.label}
           </span>
         </div>
+      </div>
+      <div className="w-full max-w-2xl">
+        <LegalFooter compact />
       </div>
     </div>
   );

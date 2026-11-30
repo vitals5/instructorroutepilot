@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldOff,
   Trash2,
   UserCheck,
   Users,
@@ -59,6 +60,7 @@ export const StudentsView: React.FC = () => {
     workspace,
     createStudent,
     updateStudent,
+    anonymizeStudent,
     deleteStudent,
     geocodeMissingCoordinates,
   } = useInstructor();
@@ -68,6 +70,7 @@ export const StudentsView: React.FC = () => {
   const [classFilter, setClassFilter] = useState<'all' | LicenseClass>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<StudentDto | null>(null);
+  const [anonymizeTarget, setAnonymizeTarget] = useState<StudentDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StudentDto | null>(null);
   const [saving, setSaving] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
@@ -591,6 +594,15 @@ export const StudentsView: React.FC = () => {
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     <span>Bearbeiten</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnonymizeTarget(stu)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50"
+                    title="Personenbezogene Daten (Name, E-Mail, Adresse, Telefon, Zeiten) unwiderruflich entfernen; Stundenstatistik bleibt anonym erhalten"
+                  >
+                    <ShieldOff className="h-3.5 w-3.5" />
+                    <span>Anonymisieren</span>
                   </button>
                   <button
                     type="button"
@@ -1232,6 +1244,28 @@ export const StudentsView: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(anonymizeTarget)}
+        title="Fahrschüler nach DSGVO anonymisieren?"
+        message={`Für „${anonymizeTarget?.fullName ?? ''}“ werden Name, E-Mail, Telefonnummer, Wohnadresse, Notizen, Portalzugang und Zeitfenster unwiderruflich entfernt. Geplante/abgeschlossene Termine bleiben anonymisiert für Ihre Ausbildungs- und Fahrzeugstatistik erhalten.`}
+        confirmLabel="Unwiderruflich anonymisieren"
+        destructive
+        onConfirm={async () => {
+          if (!anonymizeTarget) return;
+          try {
+            await anonymizeStudent(anonymizeTarget.id);
+            pushToast('info', 'Fahrschüler nach DSGVO anonymisiert.');
+            setAnonymizeTarget(null);
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Fehler beim Anonymisieren.',
+            );
+          }
+        }}
+        onCancel={() => setAnonymizeTarget(null)}
+      />
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}

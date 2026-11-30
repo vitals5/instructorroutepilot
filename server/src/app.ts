@@ -6,6 +6,7 @@ import { registerAdminRoutes } from './routes/admin.js';
 import { registerAdminBackupRoutes } from './routes/adminBackups.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
+import { registerLegalRoutes } from './routes/legal.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
@@ -165,6 +166,7 @@ export async function createApp(): Promise<FastifyInstance> {
   });
 
   await registerAuthRoutes(app);
+  await registerLegalRoutes(app);
   await registerAdminRoutes(app);
   await registerAdminBackupRoutes(app);
   await registerInstructorRoutes(app);

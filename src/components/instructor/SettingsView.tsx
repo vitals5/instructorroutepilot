@@ -1,11 +1,16 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Cookie,
   Download,
+  FileCheck2,
   FileSpreadsheet,
   Map as MapIcon,
   Printer,
   RefreshCw,
+  ShieldAlert,
   Smartphone,
+  Trash2,
+  UserX,
 } from 'lucide-react';
 import { todayIso } from '../../domain/dateUtils';
 import {
@@ -14,17 +19,64 @@ import {
   exportWorkspaceJson,
 } from '../../domain/exporters';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
+import {
+  apiDeleteInstructorAccount,
+  apiGetInactiveStudentRetention,
+  apiGetInstructorDataExport,
+  apiRunInactiveStudentCleanup,
+} from '../../services/apiClient';
 import { exportTextToFile, isElectronEnvironment } from '../../services/routing';
+import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
+import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
+import type { InactiveStudentRetentionOverview } from '../../types/api';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { Modal } from '../common/Modal';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 
 export const SettingsView: React.FC = () => {
-  const { workspace, updateWorkRules } = useInstructor();
+  const { workspace, updateWorkRules, reloadWorkspace } = useInstructor();
+  const { logout } = useAuth();
+  const { myConsents, openLegalDocument, openConsentSettings } = useLegal();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
   const isElectron = isElectronEnvironment();
+
+  const [exportingGdpr, setExportingGdpr] = useState(false);
+  const [retentionMonthsDraft, setRetentionMonthsDraft] = useState<string>('');
+  const [autoDeleteDraft, setAutoDeleteDraft] = useState(false);
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [retentionOverview, setRetentionOverview] =
+    useState<InactiveStudentRetentionOverview | null>(null);
+  const [cleanupConfirmOpen, setCleanupConfirmOpen] = useState(false);
+  const [runningCleanup, setRunningCleanup] = useState(false);
+
+  const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  const loadRetentionOverview = useCallback(async () => {
+    try {
+      const overview = await apiGetInactiveStudentRetention();
+      setRetentionOverview(overview);
+    } catch {
+      // ignore background overview load errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!workspace) return;
+    setRetentionMonthsDraft(
+      workspace.workRules.inactiveStudentRetentionMonths != null
+        ? String(workspace.workRules.inactiveStudentRetentionMonths)
+        : '',
+    );
+    setAutoDeleteDraft(Boolean(workspace.workRules.autoDeleteInactiveStudents));
+    void loadRetentionOverview();
+  }, [workspace, loadRetentionOverview]);
 
   if (!workspace) return null;
 
@@ -223,6 +275,343 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
       </section>
+
+      {/* Datenschutz, AVV (Art. 28 DSGVO), Aufbewahrung & Konto */}
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Datenschutz, AVV (Art. 28 DSGVO) &amp; Kontorechte
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Personalisierter Auftragsverarbeitungsvertrag, Art.-20-Datenexport, Löschfristen für
+              ehemalige Fahrschüler und vollständige Kontolöschung.
+            </p>
+          </div>
+          <ContextHelpLink category="security-backup" entryId="legal-privacy-gdpr" />
+        </div>
+
+        {/* AVV & Datenschutz-Einstellungen */}
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <FileCheck2 className="h-4 w-4 text-teal-700" />
+                <span>Mein AVV (Art. 28 DSGVO)</span>
+              </div>
+              {myConsents?.consents.find((c) => c.consentType === 'dpa_avv') ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                  Bestätigt (v
+                  {myConsents.consents.find((c) => c.consentType === 'dpa_avv')?.documentVersion})
+                </span>
+              ) : (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  Ausstehend
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              Personalisierte Ausfertigung mit Ihren Kontodaten, Zeitstempel der Bestätigung, TOMs
+              und allen Unterauftragsverarbeitern — jederzeit druck- oder als PDF speicherbar.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => openLegalDocument('personalized_dpa')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                AVV öffnen / als PDF drucken
+              </button>
+              <button
+                type="button"
+                onClick={openConsentSettings}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Cookie className="h-3.5 w-3.5" />
+                Cookie-Einstellungen
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Download className="h-4 w-4 text-teal-700" />
+              <span>DSGVO-Datenexport (Art. 20)</span>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              Laden Sie alle zu Ihrem Fahrlehrer-Konto gespeicherten Daten inkl. Profildaten,
+              Einwilligungsprotokollen, Filialen, Fahrzeugen, Fahrschülern und Fahrten als JSON-Datei
+              herunter.
+            </p>
+            <button
+              type="button"
+              disabled={exportingGdpr}
+              onClick={async () => {
+                setExportingGdpr(true);
+                try {
+                  const data = await apiGetInstructorDataExport();
+                  await exportTextToFile(
+                    `instructorroutepilot-dsgvo-export-${todayIso()}.json`,
+                    JSON.stringify(data, null, 2),
+                    'application/json;charset=utf-8',
+                  );
+                  pushToast('success', 'DSGVO-Datenexport (JSON) erstellt.');
+                } catch (err) {
+                  pushToast(
+                    'error',
+                    err instanceof Error ? err.message : 'Datenexport fehlgeschlagen.',
+                  );
+                } finally {
+                  setExportingGdpr(false);
+                }
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-teal-700 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exportingGdpr ? 'Exportiere…' : 'Alle Kontodaten exportieren (JSON)'}
+            </button>
+          </div>
+        </div>
+
+        {/* Aufbewahrungsfrist für abgeschlossene / pausierte Fahrschüler */}
+        <div className="rounded-xl border border-slate-200 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <UserX className="h-4 w-4 text-slate-600" />
+                Aufbewahrungsfrist &amp; Löschung inaktiver Fahrschüler
+              </h4>
+              <p className="mt-1 text-xs text-slate-500">
+                Konfigurieren Sie, nach wie vielen Monaten ohne Änderung Schüler mit Status
+                „Abgeschlossen“ oder „Pausiert“ bereinigt werden dürfen (Speicherbegrenzung, Art. 5
+                Abs. 1 lit. e DSGVO).
+              </p>
+            </div>
+            {retentionOverview && (
+              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                {retentionOverview.inactiveStudents.length} inaktive ·{' '}
+                {retentionOverview.inactiveStudents.filter((s) => s.eligibleForDeletion).length}{' '}
+                überfällig
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Aufbewahrungsfrist
+              </label>
+              <select
+                value={retentionMonthsDraft}
+                onChange={(e) => setRetentionMonthsDraft(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+              >
+                <option value="">Keine automatische Frist (manuell verwalten)</option>
+                <option value="6">Nach 6 Monaten</option>
+                <option value="12">Nach 12 Monaten</option>
+                <option value="24">Nach 24 Monaten</option>
+                <option value="36">Nach 36 Monaten</option>
+              </select>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 pb-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                disabled={!retentionMonthsDraft}
+                checked={Boolean(retentionMonthsDraft) && autoDeleteDraft}
+                onChange={(e) => setAutoDeleteDraft(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-600 disabled:opacity-40"
+              />
+              <span>Automatisch durch täglichen Bereinigungsdienst löschen</span>
+            </label>
+
+            <button
+              type="button"
+              disabled={savingRetention}
+              onClick={async () => {
+                setSavingRetention(true);
+                try {
+                  const { instructorId: _ignored, ...rest } = workspace.workRules;
+                  await updateWorkRules({
+                    ...rest,
+                    inactiveStudentRetentionMonths: retentionMonthsDraft
+                      ? Number(retentionMonthsDraft)
+                      : null,
+                    autoDeleteInactiveStudents: Boolean(retentionMonthsDraft) && autoDeleteDraft,
+                  });
+                  await loadRetentionOverview();
+                  pushToast('success', 'Aufbewahrungsregel gespeichert.');
+                } catch (err) {
+                  pushToast(
+                    'error',
+                    err instanceof Error ? err.message : 'Speichern fehlgeschlagen.',
+                  );
+                } finally {
+                  setSavingRetention(false);
+                }
+              }}
+              className="rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {savingRetention ? 'Speichere…' : 'Frist speichern'}
+            </button>
+
+            <button
+              type="button"
+              disabled={!workspace.workRules.inactiveStudentRetentionMonths || runningCleanup}
+              onClick={() => setCleanupConfirmOpen(true)}
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              Überfällige Schüler jetzt bereinigen
+            </button>
+          </div>
+        </div>
+
+        {/* Gefahrenzone: Konto selbst löschen */}
+        <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-sm font-bold text-rose-900">
+                <ShieldAlert className="h-4 w-4 text-rose-700" />
+                Fahrlehrer-Konto unwiderruflich löschen (Art. 17 DSGVO)
+              </h4>
+              <p className="mt-1 text-xs text-rose-800">
+                Löscht Ihr Konto inklusive aller Filialen, Fahrzeuge, Fahrschüler und Fahrten
+                vollständig und kaskadierend aus der Datenbank.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDeletePassword('');
+                setDeleteConfirmText('');
+                setDeleteAccountModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Konto endgültig löschen…
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <ConfirmDialog
+        isOpen={cleanupConfirmOpen}
+        title="Überfällige inaktive Fahrschüler löschen?"
+        message={`Es werden alle Fahrschüler mit Status „Abgeschlossen“ oder „Pausiert“ gelöscht, deren letzte Änderung länger als ${
+          workspace.workRules.inactiveStudentRetentionMonths ?? 0
+        } Monate zurückliegt (${
+          retentionOverview?.inactiveStudents.filter((s) => s.eligibleForDeletion).length ?? 0
+        } aktuell betroffen).`}
+        confirmLabel="Jetzt bereinigen"
+        destructive
+        onConfirm={async () => {
+          setRunningCleanup(true);
+          try {
+            const res = await apiRunInactiveStudentCleanup();
+            setCleanupConfirmOpen(false);
+            await reloadWorkspace();
+            await loadRetentionOverview();
+            pushToast(
+              'info',
+              `${res.deletedCount} abgelaufene(r) Fahrschüler-Datensatz/-sätze gelöscht.`,
+            );
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Bereinigung fehlgeschlagen.',
+            );
+          } finally {
+            setRunningCleanup(false);
+          }
+        }}
+        onCancel={() => setCleanupConfirmOpen(false)}
+      />
+
+      <Modal
+        isOpen={deleteAccountModalOpen}
+        title="Fahrlehrer-Konto unwiderruflich löschen"
+        subtitle="Diese Aktion kann nicht rückgängig gemacht werden."
+        onClose={() => setDeleteAccountModalOpen(false)}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (deleteConfirmText.trim().toUpperCase() !== 'KONTO LÖSCHEN') {
+              pushToast('error', 'Bitte exakt „KONTO LÖSCHEN“ zur Bestätigung eingeben.');
+              return;
+            }
+            setDeletingAccount(true);
+            try {
+              const res = await apiDeleteInstructorAccount(deletePassword, deleteConfirmText);
+              pushToast('info', res.message);
+              setDeleteAccountModalOpen(false);
+              logout();
+            } catch (err) {
+              pushToast(
+                'error',
+                err instanceof Error ? err.message : 'Kontolöschung fehlgeschlagen.',
+              );
+            } finally {
+              setDeletingAccount(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
+            Alle Ihre Filialen, Fahrzeuge, gesperrte Tage, Fahrschüler-Zugänge und geplanten
+            Fahrstunden werden endgültig gelöscht. Erstellen Sie bei Bedarf vorher oben einen
+            DSGVO-JSON-Export.
+          </p>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Aktuelles Passwort *
+            </label>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Zur Bestätigung eingeben: <code>KONTO LÖSCHEN</code> *
+            </label>
+            <input
+              type="text"
+              required
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="KONTO LÖSCHEN"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setDeleteAccountModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={deletingAccount}
+              className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+            >
+              {deletingAccount ? 'Lösche Konto…' : 'Endgültig löschen'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

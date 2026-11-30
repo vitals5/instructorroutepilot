@@ -21,6 +21,7 @@ import {
   verifyPassword,
 } from '../services/crypto.js';
 import { validateEmailDomainPolicy } from '../services/emailPolicy.js';
+import { getAllLegalDocuments, recordUserConsents } from '../services/legal.js';
 import {
   formatSmtpError,
   sendDuplicateRegistrationNoticeEmail,
@@ -58,6 +59,10 @@ const registerSchema = z.object({
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
   fullName: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120).optional(),
   full_name: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120).optional(),
+  acceptTermsAndPrivacy: z.boolean().optional(),
+  accept_terms_and_privacy: z.boolean().optional(),
+  acceptDpaAvv: z.boolean().optional(),
+  accept_dpa_avv: z.boolean().optional(),
 });
 
 const verifyEmailSchema = z.union([
@@ -100,6 +105,8 @@ const acceptInviteSchema = z.object({
   token: z.string().min(20).max(512),
   email: z.string().email('Bitte eine gültige E-Mail-Adresse eingeben.').optional(),
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+  acceptStudentNotice: z.boolean().optional(),
+  accept_student_notice: z.boolean().optional(),
 });
 
 interface AuthUserRow {
@@ -232,6 +239,20 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    const acceptTermsAndPrivacy =
+      parsed.data.acceptTermsAndPrivacy === true ||
+      parsed.data.accept_terms_and_privacy === true;
+    const acceptDpaAvv =
+      parsed.data.acceptDpaAvv === true ||
+      parsed.data.accept_dpa_avv === true;
+    if (!acceptTermsAndPrivacy || !acceptDpaAvv) {
+      return reply.code(400).send({
+        error: 'CONSENT_REQUIRED',
+        message:
+          'Bitte akzeptieren Sie die AGB / Datenschutzerklärung sowie den Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO).',
+      });
+    }
+
     const policy = validatePasswordPolicy(parsed.data.password, { email, fullName });
     if (!policy.valid) {
       return reply.code(400).send({
@@ -279,6 +300,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const existing = existingRes.rows[0];
 
     if (!existing) {
+      const legalInfo = await getAllLegalDocuments();
+      const versionMap = new Map(legalInfo.documents.map((d) => [d.docType, d.version]));
+
       const created = await withTransaction(async (client) => {
         const insertRes = await client.query<AuthUserRow>(
           `INSERT INTO users (
@@ -291,6 +315,16 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         );
         const user = formatAuthUser(insertRes.rows[0]);
         await seedInstructorDefaults(client, user.id);
+        await recordUserConsents(
+          client,
+          user.id,
+          [
+            { consentType: 'terms', documentVersion: versionMap.get('terms') || '1.0' },
+            { consentType: 'privacy', documentVersion: versionMap.get('privacy') || '1.0' },
+            { consentType: 'dpa_avv', documentVersion: versionMap.get('dpa_avv') || '1.0' },
+          ],
+          clientIp,
+        );
         const challenge = await issueVerificationChallenge(
           client,
           user.id,
@@ -1370,11 +1404,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const res = await getPool().query<{
       full_name: string;
       email: string | null;
+      instructor_name: string | null;
       expires_at: Date | string;
     }>(
-      `SELECT u.full_name, u.email, si.expires_at
+      `SELECT u.full_name, u.email, inst.full_name AS instructor_name, si.expires_at
        FROM student_invites si
        JOIN users u ON u.id = si.student_id
+       LEFT JOIN users inst ON inst.id = u.instructor_id
        WHERE si.token_hash = $1
          AND si.used_at IS NULL
          AND si.expires_at > NOW()
@@ -1391,10 +1427,15 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const row = res.rows[0];
+    const legal = await getAllLegalDocuments();
+    const privacyVer =
+      legal.documents.find((d) => d.docType === 'privacy')?.version || '1.0';
     return reply.send({
       valid: true,
       studentName: row.full_name,
       email: row.email ?? '',
+      instructorName: row.instructor_name ?? null,
+      privacyVersion: privacyVer,
       expiresAt:
         row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
     });
@@ -1425,8 +1466,22 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    const acceptStudentNotice =
+      parsed.data.acceptStudentNotice === true ||
+      parsed.data.accept_student_notice === true;
+    if (!acceptStudentNotice) {
+      return reply.code(400).send({
+        error: 'CONSENT_REQUIRED',
+        message:
+          'Bitte bestätigen Sie den Datenschutzhinweis, um Ihren Schüler-Zugang zu aktivieren.',
+      });
+    }
+
     const cleanToken = parsed.data.token.trim();
     const tokenHash = hashOpaqueToken(cleanToken);
+    const legalDocs = await getAllLegalDocuments();
+    const privacyVer =
+      legalDocs.documents.find((d) => d.docType === 'privacy')?.version || '1.0';
 
     const outcome = await withTransaction(async (client) => {
       const invRes = await client.query<{
@@ -1543,6 +1598,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
          SET revoked_at = COALESCE(revoked_at, NOW())
          WHERE user_id = $1`,
         [row.student_id],
+      );
+
+      await recordUserConsents(
+        client,
+        row.student_id,
+        [{ consentType: 'student_notice', documentVersion: privacyVer }],
+        clientIp,
       );
 
       const user = formatAuthUser(updUser.rows[0]);

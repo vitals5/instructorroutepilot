@@ -143,6 +143,13 @@ export function hashEmailForAudit(email: string): string {
     .slice(0, 24);
 }
 
+export function hashIpForConsent(ip: string): string {
+  return createHmac('sha256', getJwtSecret())
+    .update(`consent-ip:${ip.trim() || 'unknown'}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
 function toBase64Url(input: Buffer | string): string {
   const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
   return buf.toString('base64url');

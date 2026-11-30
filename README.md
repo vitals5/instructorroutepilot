@@ -143,7 +143,8 @@ flowchart LR
 | **Sitzungsverwaltung** | Kurzlebige Access-JWTs (Standard `15 Min.`) + **14-Tage rotierende Refresh-Tokens** mit Token-Family-Widerruf bei Replay (`REFRESH_TOKEN_REUSED`). |
 | **Double-Opt-In (Fahrlehrer)** | Pflicht-Verifizierung vor Login (`HTTP 403 EMAIL_NOT_VERIFIED`); Einmal-Link (`/#/verify-email?token=...`) & 6-stelliger Code nur als **SHA-256-Hash** gespeichert; max. 5 Code-Fehlversuche; max. 3 Registrierungen/Std. (5/Tag) pro IP; 60s Resend-Cooldown; automatische Löschung unbestätigter Konten nach **48 Stunden**. |
 | **Anti-Enumeration** | Konstantzeit-Argon2id-Prüfung auch bei unbekannten E-Mails beim Login; einheitliches `HTTP 202` bei Doppel-Registrierungen (inkl. Sicherheits-Infomail an aktive Kontoinhaber) und Resend-Anfragen. |
-| **Schüler-Einladungen** | Fahrschüler registrieren sich nicht offen, sondern ausschließlich über signierte Einmal-Tokens (`POST /api/auth/invite/accept`). |
+| **Schüler-Einladungen** | Fahrschüler registrieren sich nicht offen, sondern ausschließlich über signierte Einmal-Tokens (`POST /api/auth/invite/accept`) nach Bestätigung des DSGVO-Hinweises. |
+| **Recht, TDDDG & AVV (Art. 28)** | Opt-In-Banner mit gleichwertigen Schaltflächen blockiert OpenStreetMap/OSRM & Cloudflare Turnstile vor Zustimmung; versionierte Einwilligungsprotokolle (`user_consents`, IP als HMAC-Hash) inkl. personalisiertem AVV mit PDF-Druck; Art.-20-Datenexport (JSON), Schüler-Anonymisierung, konfigurierbare Aufbewahrungsfristen & kaskadierende Kontolöschung. |
 | **HTTP- & Log-Hygiene** | `@fastify/helmet` (`CSP`, `X-Frame-Options: DENY`, `HSTS`, `no-referrer`), strikte CORS-Whitelist; Audit-Logs (`security_audit_logs`) speichern E-Mails ausschließlich als HMAC-Hash und anonymisieren IP-Adressen (`x.y.z.0`). |
 
 ---
@@ -179,20 +180,22 @@ instructorroutepilot/
 │   │   ├── 003_fleet_special_rides_darkness.sql
 │   │   ├── 004_vehicle_private_use.sql
 │   │   ├── 005_auth_security.sql
-│   │   └── 006_instructor_email_verification.sql
+│   │   ├── 006_instructor_email_verification.sql
+│   │   └── 007_legal_consents_gdpr.sql
 │   └── src/
 │       ├── cli/breakGlassAdmin.ts
 │       ├── middleware/auth.ts
-│       ├── routes/               # auth.ts, admin.ts, adminBackups.ts, instructor.ts, student.ts
-│       ├── services/             # anonymizer, audit, backups, crypto, darkness, emailPolicy, mailer, openrouter, ...
+│       ├── routes/               # auth.ts, admin.ts, adminBackups.ts, instructor.ts, legal.ts, student.ts
+│       ├── services/             # anonymizer, audit, backups, crypto, darkness, emailPolicy, legal, mailer, openrouter, ...
 │       └── __tests__/            # Server Unit- & Integrationstests
 └── src/
-    ├── components/               # admin/, auth/, common/, help/, instructor/, layout/, map/, student/
+    ├── components/               # admin/, auth/, common/, help/, instructor/, layout/, legal/, map/, student/
     ├── domain/                   # dateUtils, exporters, holidays, trainingRules, version
     ├── help/                     # manualTypes.ts, manualEntries.ts, helpSearch.ts
     ├── hooks/                    # usePwaInstall.ts
+    ├── legal/                    # consentStorage.ts, defaultLegalFallback.ts
     ├── services/                 # apiClient.ts, pwa.ts, routing.ts
-    ├── store/                    # AuthContext.tsx, HelpContext.tsx, InstructorContext.tsx, ToastContext.tsx
+    ├── store/                    # AuthContext.tsx, HelpContext.tsx, InstructorContext.tsx, LegalContext.tsx, ToastContext.tsx
     └── __tests__/                # Frontend Unit-Tests
 ```
 
@@ -276,7 +279,8 @@ instructorroutepilot/
 | `SMTP_USER` / `SMTP_PASSWORD` | — | Optionale SMTP-Zugangsdaten als `.env`-Fallback. |
 | `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | `InstructorRoutePilot` / `noreply@vs-net.uk` | Absendername und -E-Mail für den `.env`-Fallback. |
 | `EMAIL_VERIFICATION_TTL_MINUTES` | `60` | Gültigkeit neuer Verifizierungs-Tokens/-Codes (`5`–`10080` Minuten) als Fallback. |
-| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Optionales Cloudflare Turnstile für adaptive Login-Challenges nach Fehlversuchen. |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Optionales Cloudflare Turnstile für adaptive Login-Challenges nach Fehlversuchen (Opt-In im Consent-Banner). |
+| `LEGAL_OPERATOR_*` | *(Defaults / Admin-UI)* | Optionale Initialwerte für Betreiberdaten nach § 5 DDG (`NAME`, `COMPANY`, `STREET`, `POSTAL_CODE`, `CITY`, `COUNTRY`, `EMAIL`, `PHONE`, `VAT_ID`, `RESPONSIBLE_PERSON`, `SUPERVISORY_AUTHORITY`), überschreibbar im Admin-Tab *„Recht & DSGVO“*. |
 | `BACKUP_DIR` | `/backups` | Zielverzeichnis für Server-Backups (im Container `chmod 700`). |
 
 ---
@@ -337,8 +341,9 @@ Alle Betriebsskripte liegen unter `deploy/scripts/` (auf dem VPS nach `/opt/inst
 | **System** | `GET /health` | Öffentlich |
 | **Auth & Onboarding** | `POST /api/auth/register-instructor` (`/register`), `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/invite/:token`, `POST /api/auth/invite/accept` | Öffentlich (Rate-Limited) |
 | **Konto** | `GET /api/auth/me`, `POST /api/auth/change-password` | Bearer JWT |
-| **Fahrlehrer** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/ai/plan` | Rolle `instructor` |
-| **Fahrschüler** | `GET /api/student/me`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities` | Rolle `student` |
+| **Fahrlehrer** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/students/:id/anonymize`, `GET /api/instructor/data-export`, `GET/POST /api/instructor/retention/*`, `DELETE /api/instructor/account`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/ai/plan` | Rolle `instructor` |
+| **Fahrschüler** | `GET /api/student/me`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities`, `GET /api/student/data-export` | Rolle `student` |
+| **Recht & Einwilligungen** | `GET /api/legal/documents`, `GET /api/legal/documents/:docType` (öffentlich); `GET /api/legal/my-consents`, `POST /api/legal/consents/accept` (Bearer JWT); `GET /api/admin/legal`, `PUT /api/admin/legal/operator`, `PUT /api/admin/legal/documents/:docType` (Rolle `admin`) | Öffentlich / JWT / `admin` |
 | **Admin** | `GET/PUT /api/admin/settings`, `GET /api/admin/openrouter/models`, `POST /api/admin/openrouter/test`, `GET/PUT /api/admin/smtp`, `POST /api/admin/smtp/test`, `POST /api/admin/cleanup/unverified`, `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/:id`, `GET /api/admin/stats` | Rolle `admin` |
 | **Admin-Backups** | `GET /api/admin/backups`, `GET /api/admin/backups/status`, `PUT /api/admin/backups/config`, `POST /api/admin/backups`, `POST /api/admin/backups/download-now`, `GET /api/admin/backups/:id/download`, `POST /api/admin/backups/:id/verify`, `POST /api/admin/backups/:id/restore`, `POST /api/admin/backups/upload-restore`, `DELETE /api/admin/backups/:id` | Rolle `admin` |
 

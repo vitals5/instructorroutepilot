@@ -8,7 +8,9 @@ import {
   hashOpaqueToken,
   hashPassword,
   INVITE_TOKEN_TTL_DAYS,
+  verifyPassword,
 } from '../services/crypto.js';
+import { getUserConsentsAndStatus } from '../services/legal.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
@@ -161,6 +163,8 @@ const workRulesSchema = z.object({
     osrmBaseUrl: z.string().url(),
     geocodingMode: z.enum(['address', 'postal_only']),
   }),
+  inactiveStudentRetentionMonths: z.number().int().min(1).max(120).nullable().optional(),
+  autoDeleteInactiveStudents: z.boolean().optional(),
 });
 
 const blockedPeriodSchema = z.object({
@@ -660,8 +664,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       `INSERT INTO work_rules (
          instructor_id, active_days, day_schedules, start_time, end_time,
          buffer_minutes, vehicle_switch_buffer_minutes, default_lesson_duration_min,
-         federal_state, b197_manual_from_lesson, b197_manual_lesson_count, routing_settings
-       ) VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+         federal_state, b197_manual_from_lesson, b197_manual_lesson_count, routing_settings,
+         inactive_student_retention_months, auto_delete_inactive_students
+       ) VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)
        ON CONFLICT (instructor_id) DO UPDATE SET
          active_days = EXCLUDED.active_days,
          day_schedules = EXCLUDED.day_schedules,
@@ -673,7 +678,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
          federal_state = EXCLUDED.federal_state,
          b197_manual_from_lesson = EXCLUDED.b197_manual_from_lesson,
          b197_manual_lesson_count = EXCLUDED.b197_manual_lesson_count,
-         routing_settings = EXCLUDED.routing_settings`,
+         routing_settings = EXCLUDED.routing_settings,
+         inactive_student_retention_months = EXCLUDED.inactive_student_retention_months,
+         auto_delete_inactive_students = EXCLUDED.auto_delete_inactive_students`,
       [
         instructorId,
         d.activeDays,
@@ -687,6 +694,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         d.b197ManualFromLesson,
         d.b197ManualLessonCount,
         JSON.stringify(d.routingSettings),
+        d.inactiveStudentRetentionMonths ?? null,
+        Boolean(d.autoDeleteInactiveStudents),
       ],
     );
 
@@ -1731,5 +1740,312 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     });
 
     return reply.send(proposal);
+  });
+
+  // ── DSGVO: Datenexport, Anonymisierung, Aufbewahrungsfristen & Kontolöschung ──
+  app.get('/api/instructor/data-export', { preHandler: instructorGuard }, async (request, reply) => {
+    const instructorId = request.authUser!.id;
+    const pool = getPool();
+
+    const userRes = await pool.query<{
+      id: string;
+      email: string;
+      full_name: string;
+      role: 'instructor';
+      home_street: string | null;
+      home_postal_code: string | null;
+      home_city: string | null;
+      home_lat: number | null;
+      home_lng: number | null;
+      email_verified: boolean;
+      email_verified_at: Date | string | null;
+      created_at: Date | string;
+      updated_at: Date | string;
+    }>(
+      `SELECT id, email, full_name, role, home_street, home_postal_code, home_city,
+              home_lat, home_lng, email_verified, email_verified_at, created_at, updated_at
+       FROM users WHERE id = $1 AND role = 'instructor'`,
+      [instructorId],
+    );
+
+    const userRow = userRes.rows[0];
+    if (!userRow) {
+      return reply.code(404).send({ error: 'Fahrlehrer-Konto nicht gefunden.' });
+    }
+
+    const [workspace, consentStatus] = await Promise.all([
+      loadInstructorWorkspace(instructorId, pool),
+      getUserConsentsAndStatus(
+        instructorId,
+        'instructor',
+        { fullName: userRow.full_name, email: userRow.email },
+        pool,
+      ),
+    ]);
+
+    await recordSecurityAuditEvent({
+      eventType: 'GDPR_DATA_EXPORTED',
+      userId: instructorId,
+      email: userRow.email,
+      ip: extractClientIp(request),
+      details: {
+        role: 'instructor',
+        studentCount: workspace.students.length,
+        lessonCount: workspace.lessons.length,
+      },
+    });
+
+    return reply.send({
+      formatVersion: '1.0',
+      exportedAt: new Date().toISOString(),
+      account: {
+        id: userRow.id,
+        email: userRow.email,
+        fullName: userRow.full_name,
+        role: userRow.role,
+        homeStreet: userRow.home_street ?? '',
+        homePostalCode: userRow.home_postal_code ?? '',
+        homeCity: userRow.home_city ?? '',
+        homeLat: userRow.home_lat ?? null,
+        homeLng: userRow.home_lng ?? null,
+        emailVerified: userRow.email_verified,
+        emailVerifiedAt: userRow.email_verified_at
+          ? new Date(userRow.email_verified_at).toISOString()
+          : null,
+        createdAt: new Date(userRow.created_at).toISOString(),
+        updatedAt: new Date(userRow.updated_at).toISOString(),
+      },
+      consents: consentStatus.consents,
+      currentLegalVersions: consentStatus.currentVersions,
+      workspace,
+    });
+  });
+
+  app.post(
+    '/api/instructor/students/:id/anonymize',
+    { preHandler: instructorGuard },
+    async (request, reply) => {
+      const id = (request.params as { id: string }).id;
+      if (!z.string().uuid().safeParse(id).success) {
+        return reply.code(400).send({ error: 'Ungültige Fahrschüler-ID.' });
+      }
+      const instructorId = request.authUser!.id;
+
+      const anonymized = await withTransaction(async (client) => {
+        const exists = await client.query<{ id: string }>(
+          "SELECT id FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
+          [id, instructorId],
+        );
+        if ((exists.rowCount ?? 0) === 0) {
+          return false;
+        }
+
+        const anonLabel = `Anonymisierter Fahrschüler #${id.slice(0, 6)}`;
+        const anonCode = `ANON-${id.slice(0, 4).toUpperCase()}`;
+
+        await client.query(
+          `UPDATE users
+              SET full_name = $1,
+                  short_code = $2,
+                  email = NULL,
+                  password_hash = NULL,
+                  phone = NULL,
+                  home_street = NULL,
+                  home_postal_code = NULL,
+                  home_city = NULL,
+                  home_lat = NULL,
+                  home_lng = NULL,
+                  notes = NULL,
+                  student_status = 'completed',
+                  is_active = FALSE,
+                  updated_at = NOW()
+            WHERE id = $3 AND instructor_id = $4 AND role = 'student'`,
+          [anonLabel, anonCode, id, instructorId],
+        );
+
+        await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
+        await client.query('DELETE FROM refresh_tokens WHERE user_id = $1', [id]);
+        await client.query('DELETE FROM student_invites WHERE student_id = $1', [id]);
+
+        await client.query(
+          `UPDATE planned_rides
+              SET pickup_label = CASE WHEN pickup_type = 'branch' THEN pickup_label ELSE 'Anonymisiert' END,
+                  pickup_address = CASE WHEN pickup_type = 'branch' THEN pickup_address ELSE '' END,
+                  pickup_lat = CASE WHEN pickup_type = 'branch' THEN pickup_lat ELSE NULL END,
+                  pickup_lng = CASE WHEN pickup_type = 'branch' THEN pickup_lng ELSE NULL END,
+                  dropoff_label = CASE WHEN dropoff_type = 'branch' THEN dropoff_label ELSE 'Anonymisiert' END,
+                  dropoff_address = CASE WHEN dropoff_type = 'branch' THEN dropoff_address ELSE '' END,
+                  dropoff_lat = CASE WHEN dropoff_type = 'branch' THEN dropoff_lat ELSE NULL END,
+                  dropoff_lng = CASE WHEN dropoff_type = 'branch' THEN dropoff_lng ELSE NULL END,
+                  ai_note = NULL,
+                  updated_at = NOW()
+            WHERE student_id = $1 AND instructor_id = $2`,
+          [id, instructorId],
+        );
+
+        return true;
+      });
+
+      if (!anonymized) {
+        return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+      }
+
+      await recordSecurityAuditEvent({
+        eventType: 'STUDENT_ANONYMIZED',
+        userId: instructorId,
+        email: request.authUser!.email,
+        ip: extractClientIp(request),
+        details: { studentId: id },
+      });
+
+      return reply.send({
+        ok: true,
+        students: await loadInstructorStudents(instructorId),
+        lessons: await loadInstructorLessons(instructorId),
+      });
+    },
+  );
+
+  app.get(
+    '/api/instructor/retention/inactive-students',
+    { preHandler: instructorGuard },
+    async (request) => {
+      const instructorId = request.authUser!.id;
+      const rules = await loadInstructorWorkRules(instructorId);
+      const retentionMonths = rules.inactiveStudentRetentionMonths ?? null;
+      const cutoffIso =
+        retentionMonths != null
+          ? new Date(Date.now() - retentionMonths * 30 * 24 * 60 * 60 * 1000).toISOString()
+          : null;
+
+      const res = await getPool().query<{
+        id: string;
+        full_name: string;
+        student_status: 'paused' | 'completed';
+        updated_at: Date | string;
+        eligible: boolean;
+      }>(
+        `SELECT id,
+                full_name,
+                student_status,
+                updated_at,
+                CASE
+                  WHEN $2::int IS NOT NULL AND updated_at < NOW() - ($2 * INTERVAL '1 month') THEN TRUE
+                  ELSE FALSE
+                END AS eligible
+           FROM users
+          WHERE instructor_id = $1
+            AND role = 'student'
+            AND student_status IN ('completed', 'paused')
+          ORDER BY updated_at ASC`,
+        [instructorId, retentionMonths],
+      );
+
+      return {
+        retentionMonths,
+        autoDeleteInactiveStudents: Boolean(rules.autoDeleteInactiveStudents),
+        cutoffEstimateIso: cutoffIso,
+        inactiveStudents: res.rows.map((r) => ({
+          id: r.id,
+          fullName: r.full_name,
+          studentStatus: r.student_status,
+          updatedAt: new Date(r.updated_at).toISOString(),
+          eligibleForDeletion: r.eligible,
+        })),
+      };
+    },
+  );
+
+  app.post(
+    '/api/instructor/retention/cleanup',
+    { preHandler: instructorGuard },
+    async (request, reply) => {
+      const instructorId = request.authUser!.id;
+      const rules = await loadInstructorWorkRules(instructorId);
+      const retentionMonths = rules.inactiveStudentRetentionMonths ?? null;
+      if (retentionMonths == null) {
+        return reply.code(400).send({
+          error:
+            'Bitte zuerst eine Aufbewahrungsfrist in Monaten in den Arbeitsregeln speichern.',
+        });
+      }
+
+      const deleted = await getPool().query<{ id: string }>(
+        `DELETE FROM users
+          WHERE instructor_id = $1
+            AND role = 'student'
+            AND student_status IN ('completed', 'paused')
+            AND updated_at < NOW() - ($2 * INTERVAL '1 month')
+          RETURNING id`,
+        [instructorId, retentionMonths],
+      );
+      const deletedCount = deleted.rowCount ?? deleted.rows.length;
+
+      if (deletedCount > 0) {
+        await recordSecurityAuditEvent({
+          eventType: 'INACTIVE_STUDENTS_CLEANED',
+          userId: instructorId,
+          email: request.authUser!.email,
+          ip: extractClientIp(request),
+          details: { deletedStudents: deletedCount, retentionMonths, trigger: 'manual' },
+        });
+      }
+
+      return reply.send({
+        deletedCount,
+        students: await loadInstructorStudents(instructorId),
+        lessons: await loadInstructorLessons(instructorId),
+      });
+    },
+  );
+
+  app.delete('/api/instructor/account', { preHandler: instructorGuard }, async (request, reply) => {
+    const deleteAccountSchema = z.object({
+      password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+      confirmText: z.string().trim().optional(),
+    });
+    const parsed = deleteAccountSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Bitte Passwort zur Bestätigung eingeben.' });
+    }
+    if (
+      parsed.data.confirmText &&
+      parsed.data.confirmText.toUpperCase() !== 'KONTO LÖSCHEN' &&
+      parsed.data.confirmText.toUpperCase() !== 'DELETE'
+    ) {
+      return reply
+        .code(400)
+        .send({ error: 'Bestätigungstext stimmt nicht überein (erwartet: KONTO LÖSCHEN).' });
+    }
+
+    const instructorId = request.authUser!.id;
+    const pool = getPool();
+    const userRes = await pool.query<{ id: string; email: string; password_hash: string | null }>(
+      "SELECT id, email, password_hash FROM users WHERE id = $1 AND role = 'instructor'",
+      [instructorId],
+    );
+    const row = userRes.rows[0];
+    if (!row || !row.password_hash) {
+      return reply.code(404).send({ error: 'Fahrlehrer-Konto nicht gefunden.' });
+    }
+
+    const validPassword = await verifyPassword(parsed.data.password, row.password_hash);
+    if (!validPassword) {
+      return reply.code(401).send({ error: 'Das eingegebene Passwort ist nicht korrekt.' });
+    }
+
+    await pool.query("DELETE FROM users WHERE id = $1 AND role = 'instructor'", [instructorId]);
+
+    await recordSecurityAuditEvent({
+      eventType: 'ACCOUNT_SELF_DELETED',
+      email: row.email,
+      ip: extractClientIp(request),
+      details: { deletedInstructorId: instructorId, role: 'instructor' },
+    });
+
+    return reply.send({
+      ok: true,
+      message: 'Ihr Fahrlehrer-Konto und alle zugehörigen Daten wurden unwiderruflich gelöscht.',
+    });
   });
 }

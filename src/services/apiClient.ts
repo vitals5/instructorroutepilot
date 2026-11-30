@@ -1,5 +1,6 @@
 import type {
   AdminBackupsOverviewDto,
+  AdminLegalOverviewDto,
   AdminSettingsDto,
   AdminSmtpSettingsDto,
   AdminSmtpTestResultDto,
@@ -16,8 +17,13 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DiskSpaceInfoDto,
+  InactiveStudentRetentionOverview,
   InstructorProfileDto,
   InstructorWorkspaceDto,
+  LegalDocType,
+  LegalDocumentDto,
+  LegalOperatorConfigDto,
+  MyConsentsResponseDto,
   OpenRouterModelInfo,
   PlannedRideDto,
   RegisterInstructorResponseDto,
@@ -90,6 +96,8 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     'Die E-Mail-Zustellung (SMTP) ist aktuell nicht im Admin-Bereich konfiguriert.',
   SMTP_DELIVERY_FAILED: 'Die Bestätigungs-E-Mail konnte nicht versendet werden.',
   WEAK_PASSWORD: 'Das Passwort entspricht nicht den Sicherheitsanforderungen.',
+  CONSENT_REQUIRED:
+    'Bitte bestätigen Sie alle erforderlichen rechtlichen Hinweise (Datenschutz, AGB und ggf. AVV).',
   INVITE_INVALID: 'Einladungslink ist ungültig oder abgelaufen.',
   REFRESH_TOKEN_REUSED: 'Sitzung aus Sicherheitsgründen beendet. Bitte neu anmelden.',
   REFRESH_TOKEN_EXPIRED: 'Sitzung abgelaufen. Bitte neu anmelden.',
@@ -306,6 +314,8 @@ export const apiRegisterInstructor = (payload: {
   email: string;
   password: string;
   fullName: string;
+  acceptTermsAndPrivacy: boolean;
+  acceptDpaAvv: boolean;
 }) =>
   apiRequest<RegisterInstructorResponseDto>('/api/auth/register-instructor', {
     method: 'POST',
@@ -364,6 +374,8 @@ export interface StudentInviteInfo {
   studentName: string;
   email: string;
   expiresAt: string;
+  instructorName?: string | null;
+  privacyVersion?: string;
 }
 
 export const apiGetStudentInvite = (token: string) =>
@@ -375,6 +387,7 @@ export const apiAcceptStudentInvite = (payload: {
   token: string;
   email?: string;
   password: string;
+  acceptStudentNotice: boolean;
 }) =>
   apiRequest<AuthSessionResponse>('/api/auth/invite/accept', {
     method: 'POST',
@@ -939,4 +952,72 @@ export const apiSaveStudentAvailabilities = (availabilities: AvailabilitySlotDto
   apiRequest<{ availabilities: AvailabilitySlotDto[] }>('/api/student/availabilities', {
     method: 'PUT',
     body: { availabilities },
+  });
+
+// --- Rechtstexte, Einwilligungen (DSGVO / TDDDG / AVV) & Betroffenenrechte ---
+export const apiGetLegalDocuments = () =>
+  apiRequest<AdminLegalOverviewDto>('/api/legal/documents', { auth: false });
+
+export const apiGetLegalDocument = (docType: LegalDocType) =>
+  apiRequest<{ operator: LegalOperatorConfigDto; document: LegalDocumentDto }>(
+    `/api/legal/documents/${docType}`,
+    { auth: false },
+  );
+
+export const apiGetMyConsents = () =>
+  apiRequest<MyConsentsResponseDto>('/api/legal/my-consents');
+
+export const apiAcceptConsents = (payload: {
+  acceptTermsAndPrivacy?: boolean;
+  acceptDpaAvv?: boolean;
+  acceptStudentNotice?: boolean;
+}) =>
+  apiRequest<MyConsentsResponseDto>('/api/legal/consents/accept', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiGetAdminLegalOverview = () =>
+  apiRequest<AdminLegalOverviewDto>('/api/admin/legal');
+
+export const apiUpdateLegalOperatorConfig = (payload: Partial<LegalOperatorConfigDto>) =>
+  apiRequest<AdminLegalOverviewDto>('/api/admin/legal/operator', {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiUpdateLegalDocument = (
+  docType: LegalDocType,
+  payload: { version: string; contentMarkdown?: string; resetToDefault?: boolean },
+) =>
+  apiRequest<AdminLegalOverviewDto>(`/api/admin/legal/documents/${docType}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiGetInstructorDataExport = () =>
+  apiRequest<Record<string, unknown>>('/api/instructor/data-export');
+
+export const apiGetStudentDataExport = () =>
+  apiRequest<Record<string, unknown>>('/api/student/data-export');
+
+export const apiAnonymizeStudent = (studentId: string) =>
+  apiRequest<{ ok: boolean; students: StudentDto[]; lessons: PlannedRideDto[] }>(
+    `/api/instructor/students/${encodeURIComponent(studentId)}/anonymize`,
+    { method: 'POST' },
+  );
+
+export const apiGetInactiveStudentRetention = () =>
+  apiRequest<InactiveStudentRetentionOverview>('/api/instructor/retention/inactive-students');
+
+export const apiRunInactiveStudentCleanup = () =>
+  apiRequest<{ deletedCount: number; students: StudentDto[]; lessons: PlannedRideDto[] }>(
+    '/api/instructor/retention/cleanup',
+    { method: 'POST' },
+  );
+
+export const apiDeleteInstructorAccount = (password: string, confirmText: string) =>
+  apiRequest<{ ok: boolean; message: string }>('/api/instructor/account', {
+    method: 'DELETE',
+    body: { password, confirmText },
   });

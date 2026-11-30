@@ -312,7 +312,12 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     return { rows: [], rowCount: 1 };
   }
 
-  if (sql.startsWith('SELECT u.full_name, u.email, si.expires_at FROM student_invites si JOIN users u')) {
+  if (
+    sql.startsWith(
+      'SELECT u.full_name, u.email, inst.full_name AS instructor_name, si.expires_at FROM student_invites si',
+    ) ||
+    sql.startsWith('SELECT u.full_name, u.email, si.expires_at FROM student_invites si JOIN users u')
+  ) {
     const hash = String(params[0]);
     const inv = memDb.studentInvites.find((i) => i.token_hash === hash);
     if (!inv || inv.used_at !== null || inv.expires_at.getTime() <= Date.now()) {
@@ -322,8 +327,18 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
       (u) => u.id === inv.student_id && u.role === 'student' && u.is_active,
     );
     if (!stu) return { rows: [], rowCount: 0 };
+    const inst = stu.instructor_id
+      ? memDb.users.find((u) => u.id === stu.instructor_id)
+      : undefined;
     return {
-      rows: [{ full_name: stu.full_name, email: stu.email, expires_at: inv.expires_at }],
+      rows: [
+        {
+          full_name: stu.full_name,
+          email: stu.email,
+          instructor_name: inst?.full_name ?? null,
+          expires_at: inv.expires_at,
+        },
+      ],
       rowCount: 1,
     };
   }
@@ -371,6 +386,19 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
       details: JSON.parse(String(params[4] ?? '{}')),
       created_at: new Date(),
     });
+    return { rows: [], rowCount: 1 };
+  }
+
+  // Legal documents / settings / consents (v1.5.0)
+  if (sql.startsWith('SELECT value_text, updated_at FROM system_settings WHERE key = $1')) {
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('SELECT doc_type, version, content_markdown, updated_at FROM legal_documents')) {
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('INSERT INTO user_consents')) {
     return { rows: [], rowCount: 1 };
   }
 
@@ -778,6 +806,7 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
         token: inviteToken,
         email: 'lena.schuelerin@example.de',
         password: studentPass,
+        acceptStudentNotice: true,
       },
     });
     expect(acceptInvite.statusCode).toBe(200);
@@ -793,6 +822,7 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
         token: inviteToken,
         email: 'lena.schuelerin@example.de',
         password: 'AnotherPassword!2026',
+        acceptStudentNotice: true,
       },
     });
     expect(replayInvite.statusCode).toBe(400);

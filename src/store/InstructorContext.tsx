@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { todayIso } from '../domain/dateUtils';
 import {
+  apiAnonymizeStudent,
   apiBatchCreateLessons,
   apiCreateBlockedPeriod,
   apiCreateBranch,
@@ -64,6 +65,7 @@ interface InstructorContextValue {
   deleteBlockedPeriod: (id: string) => Promise<void>;
   createStudent: (payload: UpsertStudentPayload) => Promise<void>;
   updateStudent: (id: string, payload: UpsertStudentPayload) => Promise<void>;
+  anonymizeStudent: (id: string) => Promise<void>;
   deleteStudent: (id: string) => Promise<void>;
   geocodeMissingCoordinates: () => Promise<{
     updatedBranches: number;
@@ -239,6 +241,13 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
+  const anonymizeStudent = useCallback(async (id: string) => {
+    const res = await apiAnonymizeStudent(id);
+    setWorkspace((prev) =>
+      prev ? { ...prev, students: res.students, lessons: res.lessons } : prev,
+    );
+  }, []);
+
   const deleteStudent = useCallback(async (id: string) => {
     const res = await apiDeleteStudent(id);
     setWorkspace((prev) =>
@@ -365,6 +374,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         deleteBlockedPeriod,
         createStudent,
         updateStudent,
+        anonymizeStudent,
         deleteStudent,
         geocodeMissingCoordinates,
         createLesson,

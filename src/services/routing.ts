@@ -1,3 +1,4 @@
+import { hasExternalMapsConsent } from '../legal/consentStorage';
 import type { RoutingSettings } from '../types/api';
 import { isStandaloneDisplayMode } from './pwa';
 
@@ -99,6 +100,9 @@ const routeCache: Record<string, RouteSegmentResult> = {};
 async function fetchOsmJson(
   url: string,
 ): Promise<{ ok: boolean; status: number; bodyText: string }> {
+  if (typeof window !== 'undefined' && !hasExternalMapsConsent()) {
+    return { ok: false, status: 451, bodyText: '' };
+  }
   if (isElectronEnvironment() && window.irpElectron?.fetchOsmJson) {
     return window.irpElectron.fetchOsmJson(url);
   }
@@ -143,7 +147,9 @@ export async function fetchOsrmRouteSegment(
 
   const pk = coordPairKey(from, to);
   if (routeCache[pk]) return routeCache[pk];
-  if (!settings.enableExternalRouting) return straightFallback();
+  if (!settings.enableExternalRouting || (typeof window !== 'undefined' && !hasExternalMapsConsent())) {
+    return straightFallback();
+  }
 
   const baseUrl = settings.osrmBaseUrl.trim().replace(/\/+$/, '');
   const url = `${baseUrl}/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;

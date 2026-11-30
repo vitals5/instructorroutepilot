@@ -62,6 +62,8 @@ export async function loadInstructorWorkRules(
     b197_manual_from_lesson: number;
     b197_manual_lesson_count: number | null;
     routing_settings: RoutingSettings | null;
+    inactive_student_retention_months?: number | null;
+    auto_delete_inactive_students?: boolean | null;
   }>('SELECT * FROM work_rules WHERE instructor_id = $1', [instructorId]);
 
   const row = res.rows[0];
@@ -79,6 +81,8 @@ export async function loadInstructorWorkRules(
       b197ManualFromLesson: 5,
       b197ManualLessonCount: 10,
       routingSettings: DEFAULT_ROUTING,
+      inactiveStudentRetentionMonths: null,
+      autoDeleteInactiveStudents: false,
     };
   }
 
@@ -95,6 +99,8 @@ export async function loadInstructorWorkRules(
     b197ManualFromLesson: row.b197_manual_from_lesson,
     b197ManualLessonCount: row.b197_manual_lesson_count,
     routingSettings: row.routing_settings ?? DEFAULT_ROUTING,
+    inactiveStudentRetentionMonths: row.inactive_student_retention_months ?? null,
+    autoDeleteInactiveStudents: Boolean(row.auto_delete_inactive_students),
   };
 }
 

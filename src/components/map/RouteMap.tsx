@@ -12,6 +12,7 @@ import {
   Navigation,
   Pencil,
   Play,
+  Shield,
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
@@ -22,6 +23,7 @@ import {
   geocodeFreeformAddressOsm,
   type LatLng,
 } from '../../services/routing';
+import { useLegal } from '../../store/LegalContext';
 import type {
   BranchDto,
   InstructorProfileDto,
@@ -181,6 +183,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const onSelectRef = useRef(onSelectLesson);
   onSelectRef.current = onSelectLesson;
+  const { consent, grantExternalMapsConsent, openConsentSettings, openLegalDocument } =
+    useLegal();
 
   const [isLoadingRoutes, setIsLoadingRoutes] = useState(false);
   const [routeSource, setRouteSource] = useState<'osrm' | 'straight' | 'none'>('none');
@@ -240,6 +244,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
 
   // On-the-fly geocoding fallback for any stop/branch missing stored coordinates
   useEffect(() => {
+    if (!consent.externalMaps) return;
     const mode = routingSettings.geocodingMode;
     const pending = stopData.missingAddressesToGeocode.filter((addr) => {
       const attemptKey = `${mode}:${normalizeAddressKey(addr)}`;
@@ -274,9 +279,10 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [stopData.missingAddressesToGeocode, routingSettings.geocodingMode]);
+  }, [stopData.missingAddressesToGeocode, routingSettings.geocodingMode, consent.externalMaps]);
 
   useEffect(() => {
+    if (!consent.externalMaps) return;
     const el = containerRef.current;
     if (!el || mapRef.current) return;
 
@@ -304,9 +310,10 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       mapRef.current = null;
       layerGroupRef.current = null;
     };
-  }, []);
+  }, [consent.externalMaps]);
 
   useEffect(() => {
+    if (!consent.externalMaps) return;
     const map = mapRef.current;
     const group = layerGroupRef.current;
     if (!map || !group) return;
@@ -581,6 +588,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     showAllStudents,
     proposedLessonIds,
     activeSimLessonId,
+    consent.externalMaps,
   ]);
 
   const showHomeLegend =
@@ -725,7 +733,50 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       )}
 
       <div className="relative z-0 isolate">
-        <div ref={containerRef} className={`w-full ${heightClass}`} />
+        {consent.externalMaps ? (
+          <div ref={containerRef} className={`w-full ${heightClass}`} />
+        ) : (
+          <div
+            className={`flex w-full flex-col items-center justify-center gap-3 bg-slate-50 px-6 py-8 text-center ${heightClass}`}
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
+              <Shield className="h-5 w-5" />
+            </div>
+            <div className="max-w-md space-y-1">
+              <h4 className="text-sm font-bold text-slate-900">
+                Interaktive OpenStreetMap-Karte &amp; OSRM-Routing pausiert
+              </h4>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Zum Schutz Ihrer Privatsphäre (TDDDG / DSGVO) werden externe Kartenkacheln und
+                Routenberechnungen erst nach Ihrer Einwilligung geladen. Bei Aktivierung wird Ihre
+                IP-Adresse an OpenStreetMap- bzw. OSRM-Server übermittelt.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={grantExternalMapsConsent}
+                className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+              >
+                Karten &amp; OSRM-Routing aktivieren
+              </button>
+              <button
+                type="button"
+                onClick={openConsentSettings}
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cookie-Einstellungen
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalDocument('privacy')}
+                className="rounded-xl px-2.5 py-2 text-xs font-medium text-teal-700 underline hover:text-teal-900"
+              >
+                Datenschutzerklärung
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {dayLessons.length > 0 && (

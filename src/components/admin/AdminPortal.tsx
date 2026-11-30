@@ -50,10 +50,12 @@ import { Modal } from '../common/Modal';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { HelpManualView } from '../help/HelpManualView';
 import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
+import { LegalFooter } from '../legal/LegalFooter';
 import { AdminBackupTab } from './AdminBackupTab';
+import { AdminLegalTab } from './AdminLegalTab';
 import { AdminSmtpTab } from './AdminSmtpTab';
 
-type AdminPortalTab = 'ai' | 'smtp' | 'users' | 'backups' | 'stats' | 'help';
+type AdminPortalTab = 'ai' | 'smtp' | 'users' | 'backups' | 'stats' | 'legal' | 'help';
 
 export const AdminPortal: React.FC = () => {
   const [tab, setTab] = useState<AdminPortalTab>('ai');
@@ -429,6 +431,18 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
           >
             <Activity className="h-4 w-4" />
             <span>Metriken &amp; Passwort</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('legal')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+              tab === 'legal'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>Recht &amp; DSGVO</span>
           </button>
           <button
             type="button"
@@ -839,8 +853,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
           </div>
         )}
 
+        {tab === 'legal' && <AdminLegalTab />}
+
         {tab === 'help' && <HelpManualView />}
       </main>
+
+      <LegalFooter />
 
       <Modal
         isOpen={createModalOpen}

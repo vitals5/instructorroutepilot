@@ -15,9 +15,14 @@ import { StudentsView } from './components/instructor/StudentsView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { StudentPortalView } from './components/student/StudentPortalView';
+import { ConsentBanner } from './components/legal/ConsentBanner';
+import { LegalDocumentModal } from './components/legal/LegalDocumentModal';
+import { LegalFooter } from './components/legal/LegalFooter';
+import { ReConsentModal } from './components/legal/ReConsentModal';
 import { useAuth } from './store/AuthContext';
 import { HelpProvider } from './store/HelpContext';
 import { InstructorProvider, useInstructor } from './store/InstructorContext';
+import { LegalProvider } from './store/LegalContext';
 import { useToast } from './store/ToastContext';
 import type { PlannedRideDto } from './types/api';
 
@@ -118,6 +123,9 @@ const InstructorShell: React.FC = () => {
               {activeTab === 'rules' && <ScheduleRulesView />}
               {activeTab === 'settings' && <SettingsView />}
               {activeTab === 'help' && <HelpManualView />}
+              <div className="mt-8">
+                <LegalFooter compact />
+              </div>
             </div>
           </main>
         </div>
@@ -138,7 +146,7 @@ const InstructorShell: React.FC = () => {
   );
 };
 
-export default function App() {
+const AppContent: React.FC = () => {
   const { user, isAuthReady } = useAuth();
 
   if (!isAuthReady) {
@@ -151,15 +159,28 @@ export default function App() {
 
   return (
     <>
-      {!user && <AuthView />}
-      {user?.role === 'admin' && <AdminPortal />}
-      {user?.role === 'student' && <StudentPortalView />}
-      {user?.role === 'instructor' && (
-        <InstructorProvider>
-          <InstructorShell />
-        </InstructorProvider>
-      )}
+      <div className="app-shell-print-hide">
+        {!user && <AuthView />}
+        {user?.role === 'admin' && <AdminPortal />}
+        {user?.role === 'student' && <StudentPortalView />}
+        {user?.role === 'instructor' && (
+          <InstructorProvider>
+            <InstructorShell />
+          </InstructorProvider>
+        )}
+      </div>
+      <ReConsentModal />
+      <ConsentBanner />
+      <LegalDocumentModal />
       <ToastContainer />
     </>
+  );
+};
+
+export default function App() {
+  return (
+    <LegalProvider>
+      <AppContent />
+    </LegalProvider>
   );
 }

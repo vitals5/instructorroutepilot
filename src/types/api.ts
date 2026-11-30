@@ -128,6 +128,8 @@ export interface WorkRulesDto {
   b197ManualFromLesson: number;
   b197ManualLessonCount: number | null;
   routingSettings: RoutingSettings;
+  inactiveStudentRetentionMonths?: number | null;
+  autoDeleteInactiveStudents?: boolean;
 }
 
 export interface BlockedPeriodDto {
@@ -580,4 +582,75 @@ export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';
   text: string;
+}
+
+export type LegalDocType = 'imprint' | 'privacy' | 'terms' | 'dpa_avv';
+export type ConsentType = 'terms' | 'privacy' | 'dpa_avv' | 'student_notice';
+
+export interface LegalOperatorConfigDto {
+  name: string;
+  company: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  country: string;
+  email: string;
+  phone: string;
+  vatId: string;
+  responsiblePerson: string;
+  supervisoryAuthority: string;
+  updatedAt: string | null;
+}
+
+export interface LegalDocumentDto {
+  docType: LegalDocType;
+  title: string;
+  version: string;
+  contentMarkdown: string;
+  updatedAt: string | null;
+  isCustomized: boolean;
+}
+
+export interface AdminLegalOverviewDto {
+  operator: LegalOperatorConfigDto;
+  documents: LegalDocumentDto[];
+}
+
+export interface UserConsentDto {
+  id: string;
+  userId: string;
+  consentType: ConsentType;
+  documentVersion: string;
+  acceptedAt: string;
+  ipHash: string | null;
+}
+
+export interface PendingConsentItem {
+  consentType: ConsentType;
+  docType: LegalDocType;
+  title: string;
+  requiredVersion: string;
+  acceptedVersion: string | null;
+}
+
+export interface MyConsentsResponseDto {
+  consents: UserConsentDto[];
+  currentVersions: Record<LegalDocType, string>;
+  pendingConsents: PendingConsentItem[];
+  personalizedDpa: string | null;
+}
+
+export interface InactiveStudentRetentionItem {
+  id: string;
+  fullName: string;
+  studentStatus: 'paused' | 'completed';
+  updatedAt: string;
+  eligibleForDeletion: boolean;
+}
+
+export interface InactiveStudentRetentionOverview {
+  retentionMonths: number | null;
+  autoDeleteInactiveStudents: boolean;
+  cutoffEstimateIso: string | null;
+  inactiveStudents: InactiveStudentRetentionItem[];
 }

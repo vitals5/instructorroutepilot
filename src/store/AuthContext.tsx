@@ -24,11 +24,14 @@ interface AuthContextValue {
     email: string;
     password: string;
     fullName: string;
+    acceptTermsAndPrivacy: boolean;
+    acceptDpaAvv: boolean;
   }) => Promise<RegisterInstructorResponseDto>;
   acceptStudentInvite: (payload: {
     token: string;
     email?: string;
     password: string;
+    acceptStudentNotice: boolean;
   }) => Promise<AuthUser>;
   logout: () => void;
   refreshMe: () => Promise<void>;
@@ -104,6 +107,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: string;
       password: string;
       fullName: string;
+      acceptTermsAndPrivacy: boolean;
+      acceptDpaAvv: boolean;
     }): Promise<RegisterInstructorResponseDto> => {
       return apiRegisterInstructor(payload);
     },
@@ -111,7 +116,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const acceptStudentInvite = useCallback(
-    async (payload: { token: string; email?: string; password: string }): Promise<AuthUser> => {
+    async (payload: {
+      token: string;
+      email?: string;
+      password: string;
+      acceptStudentNotice: boolean;
+    }): Promise<AuthUser> => {
       const res = await apiAcceptStudentInvite(payload);
       return persistSession(res);
     },

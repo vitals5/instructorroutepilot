@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { sanitizeLegacyCustomLabel } from '../services/anonymizer.js';
+import { recordSecurityAuditEvent } from '../services/audit.js';
 import { normalizePgTime } from '../services/dateUtils.js';
+import { getUserConsentsAndStatus } from '../services/legal.js';
+import { extractClientIp } from '../services/rateLimit.js';
 import {
   getBerlinTodayIso,
   resolveStudentStatusChange,
@@ -398,5 +401,100 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     });
 
     return reply.send({ availabilities: await loadOwnAvailabilities(studentId) });
+  });
+
+  app.get('/api/student/data-export', { preHandler: studentGuard }, async (request, reply) => {
+    const studentId = request.authUser!.id;
+    const pool = getPool();
+
+    const res = await pool.query<{
+      id: string;
+      email: string | null;
+      full_name: string;
+      short_code: string | null;
+      phone: string | null;
+      home_street: string | null;
+      home_postal_code: string | null;
+      home_city: string | null;
+      home_lat: number | null;
+      home_lng: number | null;
+      license_class: string;
+      completed_lessons_count: number;
+      completed_regular_units: number | null;
+      completed_overland_units: number | null;
+      completed_highway_units: number | null;
+      completed_night_units: number | null;
+      student_status: string;
+      created_at: Date | string;
+      updated_at: Date | string;
+      instructor_name: string | null;
+    }>(
+      `SELECT u.id, u.email, u.full_name, u.short_code, u.phone,
+              u.home_street, u.home_postal_code, u.home_city, u.home_lat, u.home_lng,
+              u.license_class, u.completed_lessons_count,
+              u.completed_regular_units, u.completed_overland_units,
+              u.completed_highway_units, u.completed_night_units,
+              u.student_status, u.created_at, u.updated_at,
+              inst.full_name AS instructor_name
+         FROM users u
+         LEFT JOIN users inst ON inst.id = u.instructor_id
+        WHERE u.id = $1 AND u.role = 'student'`,
+      [studentId],
+    );
+
+    const row = res.rows[0];
+    if (!row) {
+      return reply.code(404).send({ error: 'Fahrschüler-Konto nicht gefunden.' });
+    }
+
+    const [availabilities, lessons, consentStatus] = await Promise.all([
+      loadOwnAvailabilities(studentId),
+      loadStudentLessons(studentId),
+      getUserConsentsAndStatus(
+        studentId,
+        'student',
+        { fullName: row.full_name, email: row.email ?? '' },
+        pool,
+      ),
+    ]);
+
+    await recordSecurityAuditEvent({
+      eventType: 'GDPR_DATA_EXPORTED',
+      userId: studentId,
+      email: row.email ?? undefined,
+      ip: extractClientIp(request),
+      details: { role: 'student', lessonCount: lessons.length },
+    });
+
+    return reply.send({
+      formatVersion: '1.0',
+      exportedAt: new Date().toISOString(),
+      profile: {
+        id: row.id,
+        email: row.email,
+        fullName: row.full_name,
+        shortCode: row.short_code,
+        phone: row.phone,
+        homeStreet: row.home_street ?? '',
+        homePostalCode: row.home_postal_code ?? '',
+        homeCity: row.home_city ?? '',
+        homeLat: row.home_lat ?? null,
+        homeLng: row.home_lng ?? null,
+        licenseClass: row.license_class,
+        completedLessonsCount: row.completed_lessons_count,
+        completedRegularUnits: row.completed_regular_units ?? 0,
+        completedOverlandUnits: row.completed_overland_units ?? 0,
+        completedHighwayUnits: row.completed_highway_units ?? 0,
+        completedNightUnits: row.completed_night_units ?? 0,
+        studentStatus: row.student_status,
+        instructorName: row.instructor_name,
+        createdAt: new Date(row.created_at).toISOString(),
+        updatedAt: new Date(row.updated_at).toISOString(),
+      },
+      availabilities,
+      lessons,
+      consents: consentStatus.consents,
+      currentLegalVersions: consentStatus.currentVersions,
+    });
   });
 }

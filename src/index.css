@@ -63,4 +63,31 @@
     box-shadow: none !important;
     border: none !important;
   }
+
+  body.legal-modal-open .app-shell-print-hide {
+    display: none !important;
+  }
+
+  body.legal-modal-open .print-legal-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.legal-modal-open .print-legal-card {
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.legal-modal-open .print-legal-body {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
 }

@@ -367,6 +367,17 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   }
 
   if (
+    sql.startsWith('SELECT value_text, updated_at FROM system_settings WHERE key = $1') ||
+    sql.startsWith('SELECT doc_type, version, content_markdown, updated_at FROM legal_documents')
+  ) {
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('INSERT INTO user_consents')) {
+    return { rows: [], rowCount: 1 };
+  }
+
+  if (
     sql.startsWith('INSERT INTO branches') ||
     sql.startsWith('INSERT INTO vehicles') ||
     sql.startsWith('INSERT INTO work_rules')
@@ -567,6 +578,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         full_name: 'Max Mustermann',
         email: 'Max.Mustermann@Fahrschule.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     expect(regRes.statusCode).toBe(202);
@@ -624,6 +637,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Erika Muster',
         email: 'erika@fahrschule.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     const rawToken1 = sentEmails[0].payload.meta!.verificationToken!;
@@ -671,6 +686,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Karl Code',
         email: 'karl@fahrschule.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     const oldTokenKarl = sentEmails[1].payload.meta!.verificationToken!;
@@ -753,6 +770,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Abgelaufen Tester',
         email: 'expired@fahrschule.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     const expToken = sentEmails[3].payload.meta!.verificationToken!;
@@ -791,6 +810,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Bot Trash',
         email: 'bot@mailinator.com',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     expect(dispRes.statusCode).toBe(400);
@@ -826,6 +847,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Fake Attempt',
         email: 'existing@fahrschule-aktiv.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     const freshReg = await app.inject({
@@ -836,6 +859,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Neu Lehrer',
         email: 'neu@fahrschule-aktiv.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
 
@@ -856,6 +881,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Fremd Domain',
         email: 'user@andere-domain.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     expect(notWhitelisted.statusCode).toBe(400);
@@ -872,6 +899,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
           fullName: `Trainer ${i}`,
           email: `rate${i}@fahrschule-test.de`,
           password: validPass,
+          acceptTermsAndPrivacy: true,
+          acceptDpaAvv: true,
         },
       });
       expect(r.statusCode).toBe(202);
@@ -884,6 +913,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Trainer 4',
         email: 'rate4@fahrschule-test.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     expect(r4.statusCode).toBe(429);
@@ -1013,6 +1044,8 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         fullName: 'Hygiene Trainer',
         email: 'hygiene@fahrschule.de',
         password: validPass,
+        acceptTermsAndPrivacy: true,
+        acceptDpaAvv: true,
       },
     });
     const tok = sentEmails[0].payload.meta!.verificationToken!;
