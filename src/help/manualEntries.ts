@@ -1271,7 +1271,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'student-portal-cancel-profile',
-    title: 'Schüler-Portal: Fahrstunde absagen & eigenes Passwort ändern',
+    title: 'Schüler-Portal: Fahrstunde absagen, Passwort, Datenexport & Kontolöschung',
     roles: ['student'],
     category: 'student-portal',
     keywords: [
@@ -1282,13 +1282,19 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Passwort',
       'Adresse',
       'Abmelden',
+      'Datenexport',
+      'JSON',
+      'Kontolöschung',
+      'DSGVO',
+      'AGB',
     ],
     summary:
-      'Sollte dir ein wichtiger Termin dazwischenkommen, kannst du eine kommende Fahrstunde rechtzeitig direkt im Portal absagen oder dein Passwort ändern.',
+      'Im Schüler-Portal kannst du kommende Fahrstunden absagen, dein Passwort ändern sowie gemäß DSGVO/AGB deine Daten exportieren oder dein Konto selbst löschen.',
     steps: [
       'Öffne im Tab „Fahrstunden“ die betroffene Stunde und klicke auf „Absagen“ (mit Sicherheitsabfrage).',
       'Dein Fahrlehrer sieht die Absage sofort in seinem Kalender und kann die Lücke neu vergeben.',
       'Im Tab „Profil“ prüfst du deine hinterlegte Abholadresse und kannst jederzeit dein persönliches Passwort ändern.',
+      'Ebenfalls im Tab „Profil“ lädst du deinen persönlichen DSGVO-Datenexport (JSON, Art. 20 DSGVO) herunter oder kannst dein Schüler-Konto nach Passwort- und Bestätigungseingabe unwiderruflich löschen (§ 6 Abs. 2 AGB / Art. 17 DSGVO).',
     ],
     tip: 'Bitte beachte die Absagefristen deiner Fahrschule und melde kurzfristige Ausfälle am besten zusätzlich telefonisch.',
     deepLink: {
@@ -1317,15 +1323,17 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Datenexport',
       'Kontolöschung',
       'Aufbewahrungsfrist',
+      'Platzhalter',
+      'STRATO',
     ],
     summary:
-      'InstructorRoutePilot setzt DSGVO- und TDDDG-Vorgaben technisch um: Einwilligung vor externen Diensten (Karten/Turnstile), personalisierter AVV, JSON-Datenexport, Schüler-Anonymisierung, Löschfristen und kaskadierende Kontolöschung.',
+      'InstructorRoutePilot setzt DSGVO- und TDDDG-Vorgaben technisch um: Einwilligung vor externen Diensten (Karten/Turnstile), personalisierter AVV, JSON-Datenexport, Schüler-Anonymisierung, Löschfristen und Kontolöschung für Fahrlehrer sowie Fahrschüler.',
     steps: [
       'Über die Fußzeile (Footer) sind Impressum, Datenschutzerklärung, AGB, AVV und Cookie-/Speicher-Einstellungen jederzeit mit einem Klick erreichbar.',
       'Optionale Drittanbieter (OpenStreetMap/OSRM-Routing und Cloudflare Turnstile) werden erst nach aktiver Einwilligung geladen; ohne Einwilligung rechnet die App per Luftlinie.',
       'Fahrlehrer öffnen unter „Einstellungen“ ihren personalisierten AVV (inkl. PDF-Druck), laden einen vollständigen DSGVO-JSON-Export herunter, konfigurieren Aufbewahrungsfristen für inaktive Schüler oder löschen ihr Konto kaskadierend.',
       'Einzelne Fahrschüler lassen sich in der Schülerverwaltung gezielt anonymisieren (Stundenstatistik bleibt anonym erhalten) oder vollständig löschen.',
-      'Fahrschüler laden ihre gespeicherten Daten im Schüler-Portal unter „Profil“ als JSON-Datei (Art. 20 DSGVO) herunter.',
+      'Fahrschüler bestätigen bei Einladungs-Aktivierung AGB & Datenschutzhinweise (§ 3 Abs. 2 AGB), laden im Tab „Profil“ ihre Daten als JSON (Art. 20 DSGVO) herunter oder löschen ihr Konto selbst (Art. 17 DSGVO / § 6 Abs. 2 AGB).',
     ],
     tip: 'Bei Änderungen an AGB, Datenschutzerklärung oder AVV werden Fahrlehrer beim nächsten Login automatisch zur Bestätigung der neuen Version aufgefordert.',
     deepLink: {
@@ -1336,7 +1344,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'admin-legal-config',
-    title: 'Betreiberdaten (§ 5 DDG) & Rechtstexte im Admin-Portal pflegen',
+    title: 'Betreiberdaten (§ 5 DDG) & Rechtstexte mit Platzhaltern im Admin-Portal pflegen',
     roles: ['admin'],
     category: 'admin-portal',
     keywords: [
@@ -1349,15 +1357,19 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Datenschutzerklärung',
       'VVT',
       'Art. 30',
+      'Platzhalter',
+      'BETREIBER_NAME',
+      'STRATO',
     ],
     summary:
-      'Administratoren pflegen im Tab „Recht & DSGVO“ zentrale Anbieterdaten (§ 5 DDG) sowie versionierte Markdown-Texte für Impressum, Datenschutz, AGB und AVV.',
+      'Administratoren pflegen im Tab „Recht & DSGVO“ zentrale Anbieterdaten (§ 5 DDG) sowie versionierte Markdown-Texte für Impressum, Datenschutz, AGB und AVV mit dynamischen Platzhaltern.',
     steps: [
-      'Öffne im Admin-Portal den Tab „Recht & DSGVO“ und vervollständige Name, ladungsfähige Anschrift, Kontakt-E-Mail und ggf. USt-IdNr.',
-      'Passe bei Bedarf Impressum, Datenschutzerklärung, AGB oder AVV im Markdown-Editor an und prüfe die Darstellung über die Vorschau.',
+      'Öffne im Admin-Portal den Tab „Recht & DSGVO“ und vervollständige Name, ladungsfähige Anschrift, Ort (auch Gerichtsstand), Kontakt-E-Mail und ggf. USt-IdNr.',
+      'Nutze in AGB, AVV, Impressum oder Datenschutz bei Bedarf die dynamischen Platzhalter wie {{BETREIBER_NAME}}, {{BETREIBER_STRASSE}}, {{BETREIBER_PLZ}}, {{BETREIBER_ORT}} oder {{BETREIBER_EMAIL}} — sowohl Standard- als auch angepasste Texte übernehmen geänderte Betreiberdaten automatisch.',
+      'Prüfe die formatierte Darstellung inkl. aufgelöster Platzhalter über die Markdown-Vorschau oder setze bearbeitete Texte per „Auf Standardtext zurücksetzen“ auf die aktuelle Vorlage zurück.',
       'Erhöhe bei wesentlichen Änderungen von AGB, Datenschutz oder AVV die Versionsnummer (z. B. von 1.0 auf 1.1), damit aktive Fahrlehrer automatisch erneut zustimmen.',
     ],
-    tip: 'Vor dem kommerziellen Start zusätzlich AVVs mit Hetzner, Cloudflare, OpenRouter und SMTP-Anbieter abschließen sowie die Rechtstexte juristisch prüfen lassen.',
+    tip: 'Vor dem kommerziellen Start zusätzlich AVVs/DPAs mit Hetzner, Cloudflare, OpenRouter und STRATO AG (SMTP) archivieren, ein VVT (Art. 30 DSGVO) führen und die Rechtstexte juristisch prüfen lassen.',
     deepLink: {
       role: 'admin',
       tab: 'legal',

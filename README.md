@@ -111,7 +111,8 @@ flowchart LR
 - Übersicht über alle kommenden und vergangenen Fahrstunden inklusive geplantem Fahrzeug (`Schalter`/`Automatik`/Kombination) und Kategorie.
 - Fortschrittsanzeige für allgemeine Stunden, Sonderfahrten (Ist/Soll) und aktuellen B197-Status.
 - Selbstständige Pflege der eigenen wöchentlichen Zeitfenster und Ausschlusszeiten.
-- Rechtzeitige Terminabsage (mit Rückmeldung im Fahrlehrer-Kalender), Profilansicht, Passwortwechsel und integrierte Hilfe.
+- Rechtzeitige Terminabsage (mit Rückmeldung im Fahrlehrer-Kalender), Profilansicht, Passwortwechsel, **DSGVO-Datenexport (JSON, Art. 20)**, **unwiderrufliche Kontolöschung (§ 6 Abs. 2 AGB / Art. 17 DSGVO)** und integrierte Hilfe.
+- Aktivierung über persönliche Einmal-Einladungslinks nach ausdrücklicher Bestätigung von **AGB & Nutzungsbedingungen** sowie **Datenschutzerklärung** (§ 3 Abs. 2 AGB).
 
 ### Admin-Zentrale
 
@@ -127,6 +128,10 @@ flowchart LR
   - **Isolierter Test-Restore (Verify)** zur risikofreien Prüfung von Sicherungen in einer temporären Datenbank.
   - Wiederherstellung von Server-Snapshots oder hochgeladenen `.dump`/`.sql`/`.sql.gz`-Dateien (bis 50 MB) mit automatischem **Pre-Restore-Schutzbackup** und **Wartungs-/Schreibschutzmodus**.
   - Überwachung des freien VPS-Speicherplatzes (`ok` / `warning` / `critical`) und integrierte Copy-Paste-CLI-Befehle (**Break-Glass**).
+- **Recht & DSGVO (`AdminLegalTab`):**
+  - Zentrale Pflege der Betreiber- und Impressumsdaten (§ 5 DDG, inkl. Kontakt-E-Mail, Anschrift, Telefon, USt-IdNr. und Aufsichtsbehörde).
+  - Markdown-Editor mit Vorschau, Versionierung (inkl. Re-Consent-Trigger für Fahrlehrer), Standard-Reset und dynamischen Betreiber-Platzhaltern (`{{BETREIBER_NAME}}`, `{{BETREIBER_STRASSE}}`, `{{BETREIBER_PLZ}}`, `{{BETREIBER_ORT}}`, `{{BETREIBER_EMAIL}}` u. a.) für Impressum, Datenschutzerklärung, AGB (§ 1–§ 7) und AVV (§ 1–§ 8).
+  - Integrierte Compliance-Checkliste zu Unterauftragsverarbeitern (**Hetzner Online GmbH**, **Cloudflare, Inc.**, **OpenRouter**, **STRATO AG** als SMTP-Anbieter) und **VVT (Art. 30 DSGVO)**.
 - **System-Metriken & Admin-Passwort:** Nutzungsstatistiken (Konten, Fahrten, KI-Läufe & Tokenverbrauch) und Passwortänderung.
 
 ---
@@ -143,8 +148,8 @@ flowchart LR
 | **Sitzungsverwaltung** | Kurzlebige Access-JWTs (Standard `15 Min.`) + **14-Tage rotierende Refresh-Tokens** mit Token-Family-Widerruf bei Replay (`REFRESH_TOKEN_REUSED`). |
 | **Double-Opt-In (Fahrlehrer)** | Pflicht-Verifizierung vor Login (`HTTP 403 EMAIL_NOT_VERIFIED`); Einmal-Link (`/#/verify-email?token=...`) & 6-stelliger Code nur als **SHA-256-Hash** gespeichert; max. 5 Code-Fehlversuche; max. 3 Registrierungen/Std. (5/Tag) pro IP; 60s Resend-Cooldown; automatische Löschung unbestätigter Konten nach **48 Stunden**. |
 | **Anti-Enumeration** | Konstantzeit-Argon2id-Prüfung auch bei unbekannten E-Mails beim Login; einheitliches `HTTP 202` bei Doppel-Registrierungen (inkl. Sicherheits-Infomail an aktive Kontoinhaber) und Resend-Anfragen. |
-| **Schüler-Einladungen** | Fahrschüler registrieren sich nicht offen, sondern ausschließlich über signierte Einmal-Tokens (`POST /api/auth/invite/accept`) nach Bestätigung des DSGVO-Hinweises. |
-| **Recht, TDDDG & AVV (Art. 28)** | Opt-In-Banner mit gleichwertigen Schaltflächen blockiert OpenStreetMap/OSRM & Cloudflare Turnstile vor Zustimmung; versionierte Einwilligungsprotokolle (`user_consents`, IP als HMAC-Hash) inkl. personalisiertem AVV mit PDF-Druck; Art.-20-Datenexport (JSON), Schüler-Anonymisierung, konfigurierbare Aufbewahrungsfristen & kaskadierende Kontolöschung. |
+| **Schüler-Einladungen** | Fahrschüler registrieren sich nicht offen, sondern ausschließlich über signierte Einmal-Tokens (`POST /api/auth/invite/accept`) nach Bestätigung von AGB & Datenschutzhinweis (`terms` + `student_notice`). |
+| **Recht, TDDDG & AVV (Art. 28)** | Opt-In-Banner mit gleichwertigen Schaltflächen blockiert OpenStreetMap/OSRM & Cloudflare Turnstile vor Zustimmung; dynamische Betreiber-Platzhalter (`{{BETREIBER_*}}`) in AGB/AVV/Rechtstexten; **STRATO AG (Deutschland)** als SMTP-Unterauftragsverarbeiter; versionierte Einwilligungsprotokolle (`user_consents`, IP als HMAC-Hash) inkl. personalisiertem AVV mit PDF-Druck; Art.-20-Datenexport (JSON), Schüler-Anonymisierung, konfigurierbare Aufbewahrungsfristen & Kontolöschung für Fahrlehrer und Fahrschüler. |
 | **HTTP- & Log-Hygiene** | `@fastify/helmet` (`CSP`, `X-Frame-Options: DENY`, `HSTS`, `no-referrer`), strikte CORS-Whitelist; Audit-Logs (`security_audit_logs`) speichern E-Mails ausschließlich als HMAC-Hash und anonymisieren IP-Adressen (`x.y.z.0`). |
 
 ---
@@ -342,7 +347,7 @@ Alle Betriebsskripte liegen unter `deploy/scripts/` (auf dem VPS nach `/opt/inst
 | **Auth & Onboarding** | `POST /api/auth/register-instructor` (`/register`), `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/invite/:token`, `POST /api/auth/invite/accept` | Öffentlich (Rate-Limited) |
 | **Konto** | `GET /api/auth/me`, `POST /api/auth/change-password` | Bearer JWT |
 | **Fahrlehrer** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/students/:id/anonymize`, `GET /api/instructor/data-export`, `GET/POST /api/instructor/retention/*`, `DELETE /api/instructor/account`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/ai/plan` | Rolle `instructor` |
-| **Fahrschüler** | `GET /api/student/me`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities`, `GET /api/student/data-export` | Rolle `student` |
+| **Fahrschüler** | `GET /api/student/me`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities`, `GET /api/student/data-export`, `DELETE /api/student/account` | Rolle `student` |
 | **Recht & Einwilligungen** | `GET /api/legal/documents`, `GET /api/legal/documents/:docType` (öffentlich); `GET /api/legal/my-consents`, `POST /api/legal/consents/accept` (Bearer JWT); `GET /api/admin/legal`, `PUT /api/admin/legal/operator`, `PUT /api/admin/legal/documents/:docType` (Rolle `admin`) | Öffentlich / JWT / `admin` |
 | **Admin** | `GET/PUT /api/admin/settings`, `GET /api/admin/openrouter/models`, `POST /api/admin/openrouter/test`, `GET/PUT /api/admin/smtp`, `POST /api/admin/smtp/test`, `POST /api/admin/cleanup/unverified`, `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/:id`, `GET /api/admin/stats` | Rolle `admin` |
 | **Admin-Backups** | `GET /api/admin/backups`, `GET /api/admin/backups/status`, `PUT /api/admin/backups/config`, `POST /api/admin/backups`, `POST /api/admin/backups/download-now`, `GET /api/admin/backups/:id/download`, `POST /api/admin/backups/:id/verify`, `POST /api/admin/backups/:id/restore`, `POST /api/admin/backups/upload-restore`, `DELETE /api/admin/backups/:id` | Rolle `admin` |
