@@ -226,8 +226,9 @@ export function createAnonymizationSession(
 
   for (const s of includedStudents) {
     for (const avail of s.availabilities) {
-      if (avail.pickupOverrideAddress?.trim()) {
-        registerCustom(`Abholort ${avail.id}`, avail.pickupOverrideAddress.trim());
+      const overrideAddr = avail.pickupOverrideAddress?.trim();
+      if (overrideAddr) {
+        registerCustom(overrideAddr, overrideAddr);
       }
     }
   }
@@ -594,6 +595,37 @@ export function deanonymizeText(
     out = out.replace(re, replacement);
   }
   return out;
+}
+
+const LEGACY_CUSTOM_UUID_TEST_RE =
+  /Abholort\s+[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const LEGACY_CUSTOM_UUID_REPLACE_RE =
+  /Abholort\s+[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+export function sanitizeLegacyCustomLabel(
+  label: string,
+  fallbackAddress: string,
+): string {
+  const cleanAddr = fallbackAddress.trim();
+  if (cleanAddr && LEGACY_CUSTOM_UUID_TEST_RE.test(label)) {
+    return cleanAddr;
+  }
+  return label;
+}
+
+export function sanitizeLegacyCustomNote(
+  note: string | null,
+  pickupAddress: string,
+  dropoffAddress: string,
+): string | null {
+  if (!note || !LEGACY_CUSTOM_UUID_TEST_RE.test(note)) {
+    return note;
+  }
+  const replacement = pickupAddress.trim() || dropoffAddress.trim();
+  if (!replacement) {
+    return note;
+  }
+  return note.replace(LEGACY_CUSTOM_UUID_REPLACE_RE, replacement);
 }
 
 export function findLeakedStudentPii(

@@ -237,4 +237,51 @@ describe('RouteMap stop grouping & missing-coordinate resolution', () => {
     expect(result.groups[0]?.transmissionMode).toBe('mixed');
     expect(result.groups[0]?.overlapsBranch).toBe(true);
   });
+
+  it('supports hiding individual rides while preserving permanent day stop indices', () => {
+    const thomasGeo = { lat: 48.878035, lng: 12.569653 };
+    const result = buildMapStopData({
+      dayLessons: [existingJulia, propThomas1, propThomas2, propJulia2],
+      branches: BRANCHES,
+      students: [julia, thomasMissing],
+      geocodedMap: {
+        [normalizeAddressKey('Ob. Bachstraße 14, 94315 Straubing')]: thomasGeo,
+      },
+      proposedLessonIds: proposedIds,
+      hiddenLessonIds: [propThomas1.id],
+    });
+
+    expect(result.localizedItems).toHaveLength(4);
+    expect(result.visibleLocalizedItems).toHaveLength(3);
+    expect(result.visibleLocalizedItems.map((i) => i.index)).toEqual([1, 3, 4]);
+    expect(result.groups.map((g) => g.label).sort()).toEqual(['1, 4', '3']);
+    const hiddenLegend = result.allLegendItems.find(
+      (l) => l.lesson.id === propThomas1.id,
+    );
+    expect(hiddenLegend?.isVisible).toBe(false);
+  });
+
+  it('simulates a single ride with its true deadhead origin from the previous ride', () => {
+    const thomasGeo = { lat: 48.878035, lng: 12.569653 };
+    const juliaGeo = { lat: 48.889127, lng: 12.637804 };
+    const result = buildMapStopData({
+      dayLessons: [existingJulia, propThomas1, propThomas2, propJulia2],
+      branches: BRANCHES,
+      students: [julia, thomasMissing],
+      geocodedMap: {
+        [normalizeAddressKey('Ob. Bachstraße 14, 94315 Straubing')]: thomasGeo,
+      },
+      proposedLessonIds: proposedIds,
+      simulatedLessonId: propThomas1.id, // #2 follows #1 (Julia)
+    });
+
+    expect(result.visibleLocalizedItems).toHaveLength(1);
+    expect(result.groups).toHaveLength(1);
+    expect(result.groups[0]?.label).toBe('2');
+    expect(result.activeSimulationItem?.index).toBe(2);
+    // Ride #2 deadhead starts from ride #1 dropoff (Julia's home), NOT the branch
+    expect(result.activeSimulationItem?.deadheadFromCoords).toEqual(juliaGeo);
+    expect(result.allLegendItems.filter((i) => i.isVisible)).toHaveLength(1);
+    expect(result.allLegendItems.find((i) => i.index === 2)?.isSimulated).toBe(true);
+  });
 });

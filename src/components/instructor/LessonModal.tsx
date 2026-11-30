@@ -119,11 +119,15 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         endTime,
         pickupType,
         pickupLabel:
-          pickupType === 'custom' ? 'Abweichender Abholort' : '',
+          pickupType === 'custom'
+            ? pickupAddress.trim() || 'Abweichender Abholort'
+            : '',
         pickupAddress: pickupType === 'custom' ? pickupAddress : '',
         dropoffType,
         dropoffLabel:
-          dropoffType === 'custom' ? 'Abweichender Zielort' : '',
+          dropoffType === 'custom'
+            ? dropoffAddress.trim() || 'Abweichender Zielort'
+            : '',
         dropoffAddress: dropoffType === 'custom' ? dropoffAddress : '',
         status,
         aiNote: aiNote.trim() || null,

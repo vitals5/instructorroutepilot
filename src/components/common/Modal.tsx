@@ -33,7 +33,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
+      className="no-print fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
       onClick={onClose}
     >
       <div

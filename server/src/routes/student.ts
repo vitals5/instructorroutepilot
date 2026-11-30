@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
+import { sanitizeLegacyCustomLabel } from '../services/anonymizer.js';
 import { normalizePgTime } from '../services/dateUtils.js';
 import {
   getBerlinTodayIso,
@@ -181,9 +182,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       vehicleLabel:
         r.vehicle_label ?? (r.transmission === 'manual' ? 'Schalter' : 'Automatik'),
       branchName: r.branch_name,
-      pickupLabel: r.pickup_label,
+      pickupLabel: sanitizeLegacyCustomLabel(r.pickup_label, r.pickup_address),
       pickupAddress: r.pickup_address,
-      dropoffLabel: r.dropoff_label,
+      dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),
       dropoffAddress: r.dropoff_address,
       status: r.status,
     }));

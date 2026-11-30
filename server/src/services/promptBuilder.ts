@@ -222,9 +222,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON ohne zusätzlichen Text:
                 : a.dayOfWeek
                   ? WEEKDAY_LABELS_LONG[NUM_TO_WEEKDAY[a.dayOfWeek] ?? 'mon']
                   : 'Flexibel';
-              const customOverride = a.pickupOverrideAddress?.trim()
+              const overrideAddr = a.pickupOverrideAddress?.trim();
+              const customOverride = overrideAddr
                 ? session.customByKey[
-                    makeCustomLocationKey(`Abholort ${a.id}`, a.pickupOverrideAddress.trim())
+                    makeCustomLocationKey(overrideAddr, overrideAddr)
                   ]?.anonId
                 : undefined;
               return `${when} ${a.startTime}-${a.endTime}${

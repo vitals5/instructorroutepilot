@@ -247,7 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     <>
       <aside className="no-print hidden w-64 shrink-0 lg:block">{content}</aside>
       {mobileOpen && (
-        <div className="no-print fixed inset-0 z-40 flex lg:hidden">
+        <div className="no-print fixed inset-0 z-[1050] flex lg:hidden">
           <div className="fixed inset-0 bg-slate-900/40" onClick={onCloseMobile} />
           <div className="relative z-10 h-full w-72 max-w-[85vw]">{content}</div>
         </div>

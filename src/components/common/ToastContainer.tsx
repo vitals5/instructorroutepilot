@@ -7,7 +7,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="no-print fixed right-4 bottom-4 z-[60] flex w-full max-w-sm flex-col gap-2">
+    <div className="no-print fixed right-4 bottom-4 z-[1200] flex w-full max-w-sm flex-col gap-2">
       {toasts.map((t) => {
         const tone =
           t.type === 'success'

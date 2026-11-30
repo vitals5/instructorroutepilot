@@ -4,6 +4,8 @@ import {
   findLeakedStudentPii,
   resolveRealStudentId,
   resolveRealVehicleFromAnon,
+  sanitizeLegacyCustomLabel,
+  sanitizeLegacyCustomNote,
 } from '../services/anonymizer.js';
 import { buildSchedulingPrompts } from '../services/promptBuilder.js';
 import type { BranchDto, StudentDto, VehicleDto, WorkRulesDto } from '../types.js';
@@ -151,5 +153,27 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     expect(
       deanonymizeText('Fahrt für S1 mit Fahrzeug V1 ab Filiale F1', built.session),
     ).toBe('Fahrt für Emma Brandt mit RMB 828 ab Filiale Sendling');
+    expect(deanonymizeText('Abholung an Sonderort X1', built.session)).toBe(
+      'Abholung an Gießereistraße 4, 80636 München',
+    );
+  });
+
+  it('replaces legacy Abholort UUID tokens in labels and AI notes with the plain address', () => {
+    const legacyToken = 'Abholort e7ced42f-979d-4e7f-ad12-8ccb67c55bcb';
+    expect(
+      sanitizeLegacyCustomLabel(legacyToken, 'Weiherbachstr 38, 94327 Bogen'),
+    ).toBe('Weiherbachstr 38, 94327 Bogen');
+    expect(
+      sanitizeLegacyCustomLabel('Wohnort Julia', 'Weiherbachstr 38, 94327 Bogen'),
+    ).toBe('Wohnort Julia');
+
+    const cleanedNote = sanitizeLegacyCustomNote(
+      `Freitagsvorgabe Abholung ${legacyToken}; Leerfahrt zu ${legacyToken} eingeplant.`,
+      'Weiherbachstr 38, 94327 Bogen',
+      'Lenaustraße 11, 94315 Straubing',
+    );
+    expect(cleanedNote).toBe(
+      'Freitagsvorgabe Abholung Weiherbachstr 38, 94327 Bogen; Leerfahrt zu Weiherbachstr 38, 94327 Bogen eingeplant.',
+    );
   });
 });

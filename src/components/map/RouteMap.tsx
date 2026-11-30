@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { AlertTriangle, Loader2, Map as MapIcon, Navigation } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Layers,
+  Loader2,
+  Map as MapIcon,
+  Navigation,
+  Pencil,
+  Play,
+} from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
 import {
@@ -45,7 +57,7 @@ function escapeHtml(raw: string): string {
 function buildStopPopupElement(
   group: MapStopGroup,
   hasProposalMode: boolean,
-  onSelectLesson: ((lesson: PlannedRideDto) => void) | undefined,
+  onOpenLesson: ((lesson: PlannedRideDto) => void) | undefined,
 ): HTMLElement {
   const root = document.createElement('div');
   root.style.fontSize = '12px';
@@ -104,7 +116,7 @@ function buildStopPopupElement(
     }`;
     row.appendChild(routeLine);
 
-    if (group.items.length > 1 && onSelectLesson) {
+    if (group.items.length > 1 && onOpenLesson) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = 'Termin öffnen';
@@ -119,7 +131,7 @@ function buildStopPopupElement(
       btn.style.cursor = 'pointer';
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        onSelectLesson(item.lesson);
+        onOpenLesson(item.lesson);
       });
       row.appendChild(btn);
     }
@@ -151,7 +163,14 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   const [routeSource, setRouteSource] = useState<'osrm' | 'straight' | 'none'>('none');
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [resolvedGeoCoords, setResolvedGeoCoords] = useState<Record<string, LatLng>>({});
+  const [hiddenLessonIds, setHiddenLessonIds] = useState<string[]>([]);
+  const [simulatedLessonId, setSimulatedLessonId] = useState<string | null>(null);
   const attemptedGeoKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setHiddenLessonIds([]);
+    setSimulatedLessonId(null);
+  }, [date]);
 
   const dayLessons = useMemo(
     () =>
@@ -162,6 +181,14 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     [lessons, date],
   );
 
+  const activeSimLessonId = useMemo(
+    () =>
+      simulatedLessonId && dayLessons.some((l) => l.id === simulatedLessonId)
+        ? simulatedLessonId
+        : null,
+    [dayLessons, simulatedLessonId],
+  );
+
   const stopData = useMemo(
     () =>
       buildMapStopData({
@@ -170,8 +197,18 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         students,
         geocodedMap: resolvedGeoCoords,
         proposedLessonIds,
+        hiddenLessonIds,
+        simulatedLessonId: activeSimLessonId,
       }),
-    [dayLessons, branches, students, resolvedGeoCoords, proposedLessonIds],
+    [
+      dayLessons,
+      branches,
+      students,
+      resolvedGeoCoords,
+      proposedLessonIds,
+      hiddenLessonIds,
+      activeSimLessonId,
+    ],
   );
 
   // On-the-fly geocoding fallback for any stop/branch missing stored coordinates
@@ -251,10 +288,18 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     group.clearLayers();
     const boundsPoints: L.LatLngExpression[] = [];
     const coveredPinKeys = new Set<string>();
+    const isSimulating = activeSimLessonId !== null;
 
-    if (showAllStudents) {
+    if (showAllStudents && !isSimulating) {
       for (const s of students) {
-        if (!s.isActive || s.studentStatus !== 'active' || s.homeLat === null || s.homeLng === null) continue;
+        if (
+          !s.isActive ||
+          s.studentStatus !== 'active' ||
+          s.homeLat === null ||
+          s.homeLng === null
+        ) {
+          continue;
+        }
         const pos: [number, number] = [s.homeLat, s.homeLng];
         boundsPoints.push(pos);
         const icon = L.divIcon({
@@ -264,7 +309,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           iconAnchor: [10, 10],
         });
         L.marker(pos, { icon, zIndexOffset: 100 })
-          .bindPopup(`<div style="font-size:12px"><strong>${escapeHtml(s.fullName)}</strong><br/>Klasse ${escapeHtml(s.licenseClass)}</div>`)
+          .bindPopup(
+            `<div style="font-size:12px"><strong>${escapeHtml(s.fullName)}</strong><br/>Klasse ${escapeHtml(s.licenseClass)}</div>`,
+          )
           .addTo(group);
       }
     }
@@ -273,7 +320,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       if (!branch.isActive || branch.lat === null || branch.lng === null) continue;
       const pos: [number, number] = [branch.lat, branch.lng];
       coveredPinKeys.add(coordKey({ lat: branch.lat, lng: branch.lng }));
-      boundsPoints.push(pos);
+      if (!isSimulating || stopData.visibleLocalizedItems.length === 0) {
+        boundsPoints.push(pos);
+      }
       const icon = L.divIcon({
         className: 'irp-map-branch',
         html: `<div style="width:26px;height:26px;border-radius:8px;background:${escapeHtml(branch.color)};border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;">F</div>`,
@@ -288,6 +337,10 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     }
 
     const hasProposalMode = Boolean(proposedLessonIds && proposedLessonIds.length > 0);
+    const openLessonSafely = (lesson: PlannedRideDto) => {
+      mapRef.current?.closePopup();
+      onSelectRef.current?.(lesson);
+    };
 
     for (const stopGroup of stopData.groups) {
       const pos: [number, number] = [stopGroup.coords.lat, stopGroup.coords.lng];
@@ -322,48 +375,86 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       const popupEl = buildStopPopupElement(
         stopGroup,
         hasProposalMode,
-        onSelectRef.current,
+        onSelectRef.current ? openLessonSafely : undefined,
       );
       const marker = L.marker(pos, { icon, zIndexOffset: 600 }).bindPopup(popupEl);
       if (stopGroup.items.length === 1) {
-        marker.on('click', () => onSelectRef.current?.(stopGroup.items[0].lesson));
+        marker.on('click', () => openLessonSafely(stopGroup.items[0].lesson));
       }
       marker.addTo(group);
     }
 
     const addedDropoffDots = new Set<string>();
-    for (const item of stopData.localizedItems) {
-      if (!item.dropoffCoords) continue;
-      boundsPoints.push([item.dropoffCoords.lat, item.dropoffCoords.lng]);
-      const dk = coordKey(item.dropoffCoords);
-      if (
-        dk !== coordKey(item.pickupCoords) &&
-        !coveredPinKeys.has(dk) &&
-        !addedDropoffDots.has(dk)
-      ) {
-        addedDropoffDots.add(dk);
-        const dotColor = item.lesson.transmission === 'manual' ? '#0f766e' : '#2563eb';
-        const dotIcon = L.divIcon({
-          className: 'irp-map-dropoff',
-          html: `<div style="width:10px;height:10px;border-radius:9999px;background:${dotColor};border:2px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.4);"></div>`,
-          iconSize: [10, 10],
-          iconAnchor: [5, 5],
-        });
-        L.marker([item.dropoffCoords.lat, item.dropoffCoords.lng], {
-          icon: dotIcon,
-          zIndexOffset: 400,
-        })
-          .bindPopup(
-            `<div style="font-size:12px"><strong>Zielort #${item.index}</strong><br/>${escapeHtml(item.lesson.dropoffLabel)}</div>`,
-          )
-          .addTo(group);
+    const addedStartDots = new Set<string>();
+
+    for (const item of stopData.visibleLocalizedItems) {
+      if (item.dropoffCoords) {
+        boundsPoints.push([item.dropoffCoords.lat, item.dropoffCoords.lng]);
+        const dk = coordKey(item.dropoffCoords);
+        if (
+          dk !== coordKey(item.pickupCoords) &&
+          !coveredPinKeys.has(dk) &&
+          !addedDropoffDots.has(dk)
+        ) {
+          addedDropoffDots.add(dk);
+          const dotColor =
+            item.lesson.transmission === 'manual' ? '#0f766e' : '#2563eb';
+          const dotIcon = L.divIcon({
+            className: 'irp-map-dropoff',
+            html: `<div style="width:10px;height:10px;border-radius:9999px;background:${dotColor};border:2px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.4);"></div>`,
+            iconSize: [10, 10],
+            iconAnchor: [5, 5],
+          });
+          L.marker([item.dropoffCoords.lat, item.dropoffCoords.lng], {
+            icon: dotIcon,
+            zIndexOffset: 400,
+          })
+            .bindPopup(
+              `<div style="font-size:12px"><strong>Zielort #${item.index}</strong><br/>${escapeHtml(item.lesson.dropoffLabel)}</div>`,
+            )
+            .addTo(group);
+        }
+      }
+
+      if (item.deadheadFromCoords) {
+        const sk = coordKey(item.deadheadFromCoords);
+        if (isSimulating) {
+          boundsPoints.push([
+            item.deadheadFromCoords.lat,
+            item.deadheadFromCoords.lng,
+          ]);
+        }
+        if (
+          !coveredPinKeys.has(sk) &&
+          !addedStartDots.has(sk) &&
+          (isSimulating || stopData.visibleLocalizedItems.length < stopData.localizedItems.length)
+        ) {
+          addedStartDots.add(sk);
+          const startIcon = L.divIcon({
+            className: 'irp-map-start',
+            html: `<div style="height:22px;padding:0 7px;border-radius:9999px;background:#f59e0b;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.3);color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap;">Start</div>`,
+            iconSize: [42, 22],
+            iconAnchor: [21, 11],
+          });
+          L.marker([item.deadheadFromCoords.lat, item.deadheadFromCoords.lng], {
+            icon: startIcon,
+            zIndexOffset: 500,
+          })
+            .bindPopup(
+              `<div style="font-size:12px"><strong>Anfahrt ab:</strong><br/>${escapeHtml(item.deadheadFromLabel)}</div>`,
+            )
+            .addTo(group);
+        }
       }
     }
 
     if (boundsPoints.length === 1) {
       map.setView(boundsPoints[0], 13);
     } else if (boundsPoints.length > 1) {
-      map.fitBounds(L.latLngBounds(boundsPoints), { padding: [36, 36], maxZoom: 14 });
+      map.fitBounds(L.latLngBounds(boundsPoints), {
+        padding: [36, 36],
+        maxZoom: 14,
+      });
     }
 
     const segments: Array<{
@@ -373,22 +464,14 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       to: LatLng;
     }> = [];
 
-    const defBranch =
-      branches.find((b) => b.isDefaultStart && b.isActive) ??
-      branches.find((b) => b.isActive);
-    let prevLoc: LatLng | null =
-      defBranch && defBranch.lat !== null && defBranch.lng !== null
-        ? { lat: defBranch.lat, lng: defBranch.lng }
-        : null;
-
-    for (const item of stopData.localizedItems) {
+    for (const item of stopData.visibleLocalizedItems) {
       const pCoords = item.pickupCoords;
       const dCoords = item.dropoffCoords;
-      if (prevLoc && pCoords) {
+      if (item.deadheadFromCoords && pCoords) {
         segments.push({
           kind: 'deadhead',
           transmission: item.lesson.transmission,
-          from: prevLoc,
+          from: item.deadheadFromCoords,
           to: pCoords,
         });
       }
@@ -400,7 +483,6 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           to: dCoords,
         });
       }
-      prevLoc = dCoords ?? pCoords ?? prevLoc;
     }
 
     if (segments.length === 0) {
@@ -436,11 +518,50 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [branches, students, stopData, routingSettings, showAllStudents, proposedLessonIds]);
+  }, [
+    branches,
+    students,
+    stopData,
+    routingSettings,
+    showAllStudents,
+    proposedLessonIds,
+    activeSimLessonId,
+  ]);
 
   const hasProposalMode = Boolean(proposedLessonIds && proposedLessonIds.length > 0);
   const allLocalized =
     dayLessons.length > 0 && stopData.localizedItems.length === dayLessons.length;
+  const simIndex = activeSimLessonId
+    ? dayLessons.findIndex((l) => l.id === activeSimLessonId)
+    : -1;
+  const visibleLocalizedCount = stopData.visibleLocalizedItems.length;
+  const hiddenSet = new Set(hiddenLessonIds);
+
+  const toggleLessonVisibility = (lessonId: string) => {
+    setSimulatedLessonId(null);
+    setHiddenLessonIds((prev) =>
+      prev.includes(lessonId)
+        ? prev.filter((id) => id !== lessonId)
+        : [...prev, lessonId],
+    );
+  };
+
+  const stepSimulation = (dir: -1 | 1) => {
+    if (dayLessons.length === 0) return;
+    if (simIndex === -1) {
+      setSimulatedLessonId(dayLessons[0].id);
+      return;
+    }
+    const nextIdx = simIndex + dir;
+    if (nextIdx >= 0 && nextIdx < dayLessons.length) {
+      setSimulatedLessonId(dayLessons[nextIdx].id);
+    }
+  };
+
+  const activeSimLegend =
+    activeSimLessonId !== null
+      ? stopData.allLegendItems.find((i) => i.lesson.id === activeSimLessonId) ?? null
+      : null;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -525,7 +646,228 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         </div>
       )}
 
-      <div ref={containerRef} className={`w-full ${heightClass}`} />
+      <div className="relative z-0 isolate">
+        <div ref={containerRef} className={`w-full ${heightClass}`} />
+      </div>
+
+      {dayLessons.length > 0 && (
+        <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeSimLessonId === null ? (
+                <button
+                  type="button"
+                  onClick={() => setSimulatedLessonId(dayLessons[0].id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Tag simulieren</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSimulatedLessonId(null)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>Alle anzeigen</span>
+                </button>
+              )}
+
+              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+                <button
+                  type="button"
+                  disabled={simIndex === 0}
+                  onClick={() => stepSimulation(-1)}
+                  title="Vorherige Fahrt"
+                  className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Zurück</span>
+                </button>
+                <span className="px-2 font-mono text-[11px] font-semibold text-slate-700">
+                  {activeSimLessonId !== null
+                    ? `Fahrt ${simIndex + 1} / ${dayLessons.length}`
+                    : `Sichtbar: ${visibleLocalizedCount} / ${stopData.localizedItems.length}`}
+                </span>
+                <button
+                  type="button"
+                  disabled={simIndex === dayLessons.length - 1}
+                  onClick={() => stepSimulation(1)}
+                  title="Nächste Fahrt"
+                  className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                >
+                  <span className="hidden sm:inline">Weiter</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {activeSimLessonId === null && (
+              <div className="flex items-center gap-1.5 text-xs">
+                {hiddenLessonIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHiddenLessonIds([])}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    Alle ein
+                  </button>
+                )}
+                {dayLessons.some((l) => !hiddenSet.has(l.id)) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHiddenLessonIds(dayLessons.map((l) => l.id))
+                    }
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    Alle aus
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {activeSimLegend && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs text-slate-800">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2 font-semibold">
+                  <span
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold text-white ${
+                      activeSimLegend.lesson.transmission === 'manual'
+                        ? 'bg-teal-700'
+                        : 'bg-blue-600'
+                    }`}
+                  >
+                    {activeSimLegend.index}
+                  </span>
+                  <span className="font-mono">
+                    {activeSimLegend.lesson.startTime}–{activeSimLegend.lesson.endTime}
+                  </span>
+                  <span>{activeSimLegend.studentName}</span>
+                  <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                    {activeSimLegend.lesson.vehicleCode} (
+                    {activeSimLegend.lesson.transmission === 'manual'
+                      ? 'Schalter'
+                      : 'Automatik'}
+                    )
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Anfahrt ab: <strong>{activeSimLegend.deadheadFromLabel}</strong> (~
+                  {activeSimLegend.lesson.estimatedDeadheadMin} Min.) ·{' '}
+                  {activeSimLegend.lesson.pickupLabel} →{' '}
+                  {activeSimLegend.lesson.dropoffLabel}
+                  {!activeSimLegend.isLocalized && (
+                    <span className="ml-1 font-semibold text-amber-800">
+                      · Keine GPS-Koordinaten
+                    </span>
+                  )}
+                </div>
+              </div>
+              {onSelectLesson && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    mapRef.current?.closePopup();
+                    onSelectLesson(activeSimLegend.lesson);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                >
+                  <Pencil className="h-3 w-3" />
+                  <span>Termin bearbeiten</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {stopData.allLegendItems.map((item) => {
+              const badgeColor =
+                item.lesson.transmission === 'manual'
+                  ? 'bg-teal-700'
+                  : 'bg-blue-600';
+              return (
+                <div
+                  key={item.lesson.id}
+                  className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition-colors ${
+                    item.isSimulated
+                      ? 'border-teal-500 bg-teal-50/80 ring-1 ring-teal-300'
+                      : item.isVisible
+                        ? 'border-slate-200 bg-white hover:border-teal-300'
+                        : 'border-slate-200 bg-slate-100/80 opacity-60'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label="Fahrt ein-/ausblenden"
+                    title={
+                      item.isVisible
+                        ? 'Fahrt auf Karte ausblenden'
+                        : 'Fahrt auf Karte einblenden'
+                    }
+                    onClick={() => toggleLessonVisibility(item.lesson.id)}
+                    className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    {item.isVisible ? (
+                      <Eye className="h-3.5 w-3.5 text-teal-700" />
+                    ) : (
+                      <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSimulatedLessonId((cur) =>
+                        cur === item.lesson.id ? null : item.lesson.id,
+                      )
+                    }
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    title="Fahrt einzeln mit Leerfahrt simulieren"
+                  >
+                    <span
+                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold text-white ${badgeColor}`}
+                    >
+                      {item.index}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-bold text-slate-900">
+                          {item.lesson.startTime}–{item.lesson.endTime}
+                        </span>
+                        <span className="truncate font-semibold text-slate-800">
+                          {item.studentName}
+                        </span>
+                        {hasProposalMode && (
+                          <span
+                            className={`rounded px-1 py-0.2 text-[10px] font-semibold ${
+                              item.isProposed
+                                ? 'bg-teal-100 text-teal-800'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {item.isProposed ? 'KI' : 'Bestand'}
+                          </span>
+                        )}
+                        {!item.isLocalized && (
+                          <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                            Ohne GPS
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500">
+                        {item.lesson.pickupLabel} → {item.lesson.dropoffLabel}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

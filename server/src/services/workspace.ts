@@ -17,6 +17,10 @@ import type {
   WeekdayKey,
   WorkRulesDto,
 } from '../types.js';
+import {
+  sanitizeLegacyCustomLabel,
+  sanitizeLegacyCustomNote,
+} from './anonymizer.js';
 import { normalizePgTime } from './dateUtils.js';
 import { resolveRequiredVehicle } from './vehicles.js';
 
@@ -353,19 +357,19 @@ export async function loadInstructorLessons(
       endTime: normalizePgTime(r.end_time),
       durationMin: r.duration_min,
       pickupType: r.pickup_type,
-      pickupLabel: r.pickup_label,
+      pickupLabel: sanitizeLegacyCustomLabel(r.pickup_label, r.pickup_address),
       pickupAddress: r.pickup_address,
       pickupLat: r.pickup_lat,
       pickupLng: r.pickup_lng,
       dropoffType: r.dropoff_type,
-      dropoffLabel: r.dropoff_label,
+      dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),
       dropoffAddress: r.dropoff_address,
       dropoffLat: r.dropoff_lat,
       dropoffLng: r.dropoff_lng,
       estimatedDeadheadMin: r.estimated_deadhead_min,
       estimatedDeadheadKm: r.estimated_deadhead_km,
       status: r.status,
-      aiNote: r.ai_note,
+      aiNote: sanitizeLegacyCustomNote(r.ai_note, r.pickup_address, r.dropoff_address),
       source: r.source,
     };
   });

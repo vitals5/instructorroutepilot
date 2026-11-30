@@ -15,6 +15,8 @@ export interface MapStopItem {
   pickupCoords: LatLng;
   dropoffCoords: LatLng | null;
   usedDropoffAsMarker: boolean;
+  deadheadFromCoords: LatLng | null;
+  deadheadFromLabel: string;
 }
 
 export interface MapStopGroup {
@@ -28,6 +30,17 @@ export interface MapStopGroup {
   overlapsBranch: boolean;
 }
 
+export interface MapLegendItem {
+  index: number;
+  lesson: PlannedRideDto;
+  studentName: string;
+  isProposed: boolean;
+  isLocalized: boolean;
+  isVisible: boolean;
+  isSimulated: boolean;
+  deadheadFromLabel: string;
+}
+
 export interface UnmappedLessonInfo {
   index: number;
   lesson: PlannedRideDto;
@@ -39,6 +52,9 @@ export interface MapStopDataResult {
   sortedDayLessons: PlannedRideDto[];
   groups: MapStopGroup[];
   localizedItems: MapStopItem[];
+  visibleLocalizedItems: MapStopItem[];
+  allLegendItems: MapLegendItem[];
+  activeSimulationItem: MapStopItem | null;
   unmappedLessons: UnmappedLessonInfo[];
   missingAddressesToGeocode: string[];
 }
@@ -112,14 +128,23 @@ export function buildMapStopData(params: {
   students: StudentDto[];
   geocodedMap?: Record<string, LatLng>;
   proposedLessonIds?: string[];
+  hiddenLessonIds?: Iterable<string>;
+  simulatedLessonId?: string | null;
 }): MapStopDataResult {
   const geocodedMap = params.geocodedMap ?? {};
   const proposedSet = new Set(params.proposedLessonIds ?? []);
+  const hiddenSet = new Set(params.hiddenLessonIds ?? []);
 
   const sortedDayLessons = params.dayLessons
     .filter((l) => l.status !== 'cancelled')
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+  const activeSimulationId =
+    params.simulatedLessonId &&
+    sortedDayLessons.some((l) => l.id === params.simulatedLessonId)
+      ? params.simulatedLessonId
+      : null;
 
   const activeBranchKeys = new Set(
     params.branches
@@ -127,10 +152,19 @@ export function buildMapStopData(params: {
       .map((b) => coordKey({ lat: b.lat!, lng: b.lng! })),
   );
 
+  const defBranch =
+    params.branches.find((b) => b.isDefaultStart && b.isActive) ??
+    params.branches.find((b) => b.isActive);
+  let prevLoc: LatLng | null =
+    defBranch && defBranch.lat !== null && defBranch.lng !== null
+      ? { lat: defBranch.lat, lng: defBranch.lng }
+      : null;
+  let prevLabel = defBranch?.name || 'Startpunkt';
+
   const missingAddrMap = new Map<string, string>();
   const localizedItems: MapStopItem[] = [];
+  const allLegendItems: MapLegendItem[] = [];
   const unmappedLessons: UnmappedLessonInfo[] = [];
-  const groupMap = new Map<string, MapStopItem[]>();
 
   sortedDayLessons.forEach((lesson, idx) => {
     const index = idx + 1;
@@ -139,6 +173,8 @@ export function buildMapStopData(params: {
       ? params.branches.find((b) => b.id === lesson.branchId)
       : undefined;
     const studentName = student?.fullName ?? 'Fahrschüler';
+    const isProposed = proposedSet.has(lesson.id);
+    const isSimulated = activeSimulationId === lesson.id;
 
     const pCoords = resolveEndpointCoords(
       lesson.pickupLat,
@@ -181,13 +217,26 @@ export function buildMapStopData(params: {
       if (!missingAddrMap.has(k)) missingAddrMap.set(k, dropoffAddr);
     }
 
+    const deadheadOriginCoords = prevLoc;
+    const deadheadOriginLabel = prevLabel;
     const markerCoords = pCoords ?? dCoords;
+
     if (!markerCoords) {
       unmappedLessons.push({
         index,
         lesson,
         studentName,
         address: pickupAddr || dropoffAddr,
+      });
+      allLegendItems.push({
+        index,
+        lesson,
+        studentName,
+        isProposed,
+        isLocalized: false,
+        isVisible: false,
+        isSimulated,
+        deadheadFromLabel: deadheadOriginLabel,
       });
       return;
     }
@@ -196,18 +245,49 @@ export function buildMapStopData(params: {
       index,
       lesson,
       studentName,
-      isProposed: proposedSet.has(lesson.id),
+      isProposed,
       pickupCoords: markerCoords,
       dropoffCoords: dCoords,
       usedDropoffAsMarker: !pCoords && Boolean(dCoords),
+      deadheadFromCoords: deadheadOriginCoords,
+      deadheadFromLabel: deadheadOriginLabel,
     };
     localizedItems.push(item);
 
-    const k = coordKey(markerCoords);
+    const isVisible = activeSimulationId
+      ? isSimulated
+      : !hiddenSet.has(lesson.id);
+
+    allLegendItems.push({
+      index,
+      lesson,
+      studentName,
+      isProposed,
+      isLocalized: true,
+      isVisible,
+      isSimulated,
+      deadheadFromLabel: deadheadOriginLabel,
+    });
+
+    prevLoc = dCoords ?? markerCoords;
+    prevLabel =
+      lesson.dropoffLabel?.trim() ||
+      (lesson.dropoffType === 'home'
+        ? `Wohnort ${studentName}`
+        : branch?.name || studentName);
+  });
+
+  const visibleLocalizedItems = activeSimulationId
+    ? localizedItems.filter((i) => i.lesson.id === activeSimulationId)
+    : localizedItems.filter((i) => !hiddenSet.has(i.lesson.id));
+
+  const groupMap = new Map<string, MapStopItem[]>();
+  for (const item of visibleLocalizedItems) {
+    const k = coordKey(item.pickupCoords);
     const arr = groupMap.get(k) ?? [];
     arr.push(item);
     groupMap.set(k, arr);
-  });
+  }
 
   const groups: MapStopGroup[] = [];
   for (const [key, items] of groupMap.entries()) {
@@ -232,10 +312,17 @@ export function buildMapStopData(params: {
     });
   }
 
+  const activeSimulationItem = activeSimulationId
+    ? localizedItems.find((i) => i.lesson.id === activeSimulationId) ?? null
+    : null;
+
   return {
     sortedDayLessons,
     groups,
     localizedItems,
+    visibleLocalizedItems,
+    allLegendItems,
+    activeSimulationItem,
     unmappedLessons,
     missingAddressesToGeocode: Array.from(missingAddrMap.values()),
   };
