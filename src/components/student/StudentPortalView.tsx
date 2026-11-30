@@ -13,6 +13,10 @@ import {
   User,
 } from 'lucide-react';
 import {
+  formatSingleLineAddress,
+  SINGLE_LINE_ADDRESS_PLACEHOLDER,
+} from '../../domain/address';
+import {
   formatDateDe,
   formatWeekdayShortDe,
   todayIso,
@@ -501,7 +505,7 @@ export const StudentPortalView: React.FC = () => {
                                 pickupOverrideAddress: e.target.value || null,
                               })
                             }
-                            placeholder="z. B. Straße, PLZ Ort"
+                            placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
                             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                           />
                         </div>
@@ -549,19 +553,17 @@ export const StudentPortalView: React.FC = () => {
                 <div className="rounded-xl bg-slate-50 p-3">
                   <dt className="text-slate-500">Hinterlegte Wohnadresse</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900">
-                    {[
-                      profile.homeAddress.street,
-                      `${profile.homeAddress.postalCode} ${profile.homeAddress.city}`.trim(),
-                    ]
-                      .filter(Boolean)
-                      .join(', ') || 'Keine Adresse hinterlegt'}
+                    {formatSingleLineAddress(profile.homeAddress) ||
+                      'Keine Adresse hinterlegt'}
                   </dd>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3">
                   <dt className="text-slate-500">Stammfiliale</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900">
                     {profile.defaultBranch
-                      ? `${profile.defaultBranch.name} (${profile.defaultBranch.street}, ${profile.defaultBranch.postalCode} ${profile.defaultBranch.city})`
+                      ? `${profile.defaultBranch.name} (${formatSingleLineAddress(
+                          profile.defaultBranch,
+                        )})`
                       : 'Keine Stammfiliale'}
                   </dd>
                 </div>

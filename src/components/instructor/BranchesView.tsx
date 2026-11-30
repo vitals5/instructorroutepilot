@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Building2, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
+  formatSingleLineAddress,
+  parseSingleLineAddress,
+} from '../../domain/address';
+import {
   geocodeAddressOsm,
   resolveFormCoordsOnSave,
 } from '../../services/routing';
@@ -24,9 +28,7 @@ export const BranchesView: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
-  const [street, setStreet] = useState('');
-  const [postalCode, setPostalCode] = useState('');
-  const [city, setCity] = useState('');
+  const [address, setAddress] = useState('');
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [color, setColor] = useState('#0f766e');
@@ -38,9 +40,7 @@ export const BranchesView: React.FC = () => {
   const openCreate = () => {
     setEditing(null);
     setName('');
-    setStreet('');
-    setPostalCode('');
-    setCity('');
+    setAddress('');
     setLat('');
     setLng('');
     setColor(COLOR_PRESETS[workspace.branches.length % COLOR_PRESETS.length]);
@@ -52,9 +52,13 @@ export const BranchesView: React.FC = () => {
   const openEdit = (b: BranchDto) => {
     setEditing(b);
     setName(b.name);
-    setStreet(b.street);
-    setPostalCode(b.postalCode);
-    setCity(b.city);
+    setAddress(
+      formatSingleLineAddress({
+        street: b.street,
+        postalCode: b.postalCode,
+        city: b.city,
+      }),
+    );
     setLat(b.lat !== null ? String(b.lat) : '');
     setLng(b.lng !== null ? String(b.lng) : '');
     setColor(b.color);
@@ -66,8 +70,9 @@ export const BranchesView: React.FC = () => {
   const handleGeocode = async () => {
     setGeocoding(true);
     try {
+      const parsedAddr = parseSingleLineAddress(address);
       const res = await geocodeAddressOsm(
-        { street, postalCode, city },
+        parsedAddr,
         workspace.workRules.routingSettings.geocodingMode,
       );
       if (!res) {
@@ -86,8 +91,9 @@ export const BranchesView: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     try {
+      const parsedAddr = parseSingleLineAddress(address);
       const resolvedCoords = await resolveFormCoordsOnSave({
-        address: { street, postalCode, city },
+        address: parsedAddr,
         latText: lat,
         lngText: lng,
         previous: editing
@@ -104,9 +110,9 @@ export const BranchesView: React.FC = () => {
 
       const payload = {
         name: name.trim(),
-        street: street.trim(),
-        postalCode: postalCode.trim(),
-        city: city.trim(),
+        street: parsedAddr.street,
+        postalCode: parsedAddr.postalCode,
+        city: parsedAddr.city,
         lat: resolvedCoords.lat,
         lng: resolvedCoords.lng,
         color,
@@ -206,7 +212,11 @@ export const BranchesView: React.FC = () => {
                 <div className="mt-3 flex items-start gap-1.5 text-xs text-slate-600">
                   <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                   <span>
-                    {branch.street}, {branch.postalCode} {branch.city}
+                    {formatSingleLineAddress({
+                      street: branch.street,
+                      postalCode: branch.postalCode,
+                      city: branch.city,
+                    })}
                   </span>
                 </div>
                 <div className="mt-1.5 font-mono text-[11px] text-slate-400">
@@ -261,33 +271,14 @@ export const BranchesView: React.FC = () => {
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Straße &amp; Hausnummer *
+                Adresse *
               </label>
               <input
                 type="text"
                 required
-                value={street}
-                onChange={(e) => setStreet(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">PLZ *</label>
-              <input
-                type="text"
-                required
-                value={postalCode}
-                onChange={(e) => setPostalCode(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Ort *</label>
-              <input
-                type="text"
-                required
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
+                placeholder="Straße Hausnummer, PLZ Ort (z. B. Theresienplatz 1, 94315 Straubing)"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>

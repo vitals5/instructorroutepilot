@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { hashPassword } from '../services/crypto.js';
-import { formatAddress } from '../services/distance.js';
+import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
 import {
   ensureMissingCoordinatesForInstructor,
   geocodeAddressServer,
+  geocodeFreeformAddressServer,
 } from '../services/routing.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
@@ -20,18 +21,27 @@ import {
   loadInstructorWorkspace,
 } from '../services/workspace.js';
 
-const branchSchema = z.object({
-  name: z.string().min(1).max(120),
-  street: z.string().min(1).max(200),
-  postalCode: z.string().min(3).max(20),
-  city: z.string().min(1).max(120),
-  lat: z.number().finite().nullable().optional(),
-  lng: z.number().finite().nullable().optional(),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0f766e'),
-  isDefaultStart: z.boolean().default(false),
-  isDefaultEnd: z.boolean().default(false),
-  isActive: z.boolean().default(true),
-});
+const branchSchema = z
+  .object({
+    name: z.string().min(1).max(120),
+    address: z.string().max(300).optional(),
+    street: z.string().max(200).default(''),
+    postalCode: z.string().max(20).default(''),
+    city: z.string().max(120).default(''),
+    lat: z.number().finite().nullable().optional(),
+    lng: z.number().finite().nullable().optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0f766e'),
+    isDefaultStart: z.boolean().default(false),
+    isDefaultEnd: z.boolean().default(false),
+    isActive: z.boolean().default(true),
+  })
+  .refine(
+    (d) =>
+      Boolean(
+        d.address?.trim() || d.street.trim() || d.postalCode.trim() || d.city.trim(),
+      ),
+    { message: 'Bitte eine Adresse für die Filiale angeben.' },
+  );
 
 const vehicleSchema = z.object({
   code: z.string().min(1).max(40),
@@ -97,6 +107,7 @@ const studentSchema = z.object({
   phone: z.string().max(50).nullable().optional(),
   email: z.union([z.string().email(), z.literal(''), z.null()]).optional(),
   password: z.string().min(8).max(128).optional(),
+  homeAddress: z.string().max(300).optional(),
   homeStreet: z.string().max(200).default(''),
   homePostalCode: z.string().max(20).default(''),
   homeCity: z.string().max(120).default(''),
@@ -147,6 +158,25 @@ const aiPlanRequestSchema = z.object({
   customInstruction: z.string().max(1200).optional(),
 });
 
+function normalizeIncomingAddress(raw: {
+  address?: string;
+  street: string;
+  postalCode: string;
+  city: string;
+}): { street: string; postalCode: string; city: string } {
+  if (raw.address?.trim()) {
+    return parseSingleLineAddress(raw.address);
+  }
+  if (!raw.postalCode.trim() && !raw.city.trim() && raw.street.trim()) {
+    return parseSingleLineAddress(raw.street);
+  }
+  return {
+    street: raw.street.trim(),
+    postalCode: raw.postalCode.trim(),
+    city: raw.city.trim(),
+  };
+}
+
 async function resolveCoordsOnSave(params: {
   instructorId: string;
   address: { street: string; postalCode: string; city: string };
@@ -159,7 +189,6 @@ async function resolveCoordsOnSave(params: {
     lat: number | null;
     lng: number | null;
   };
-  requireCityOrPostal?: boolean;
 }): Promise<{ lat: number | null; lng: number | null; addressChanged: boolean }> {
   const street = params.address.street.trim();
   const postalCode = params.address.postalCode.trim();
@@ -177,9 +206,7 @@ async function resolveCoordsOnSave(params: {
       (params.incomingLng ?? null) === (params.existing.lng ?? null),
   );
 
-  const hasAddress = params.requireCityOrPostal
-    ? Boolean(postalCode || city)
-    : Boolean(street || postalCode || city);
+  const hasAddress = Boolean(street || postalCode || city);
   const needsLookup =
     params.incomingLat == null ||
     params.incomingLng == null ||
@@ -221,12 +248,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const d = parsed.data;
+    const normAddr = normalizeIncomingAddress({
+      address: d.address,
+      street: d.street,
+      postalCode: d.postalCode,
+      city: d.city,
+    });
     const resolved = await resolveCoordsOnSave({
       instructorId,
-      address: { street: d.street, postalCode: d.postalCode, city: d.city },
+      address: normAddr,
       incomingLat: d.lat,
       incomingLng: d.lng,
-      requireCityOrPostal: true,
     });
 
     await withTransaction(async (client) => {
@@ -244,9 +276,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         [
           instructorId,
           d.name.trim(),
-          d.street.trim(),
-          d.postalCode.trim(),
-          d.city.trim(),
+          normAddr.street,
+          normAddr.postalCode,
+          normAddr.city,
           resolved.lat,
           resolved.lng,
           d.color,
@@ -267,6 +299,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const d = parsed.data;
+    const normAddr = normalizeIncomingAddress({
+      address: d.address,
+      street: d.street,
+      postalCode: d.postalCode,
+      city: d.city,
+    });
 
     const existingRes = await getPool().query<{
       street: string;
@@ -284,7 +322,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const prev = existingRes.rows[0];
     const resolved = await resolveCoordsOnSave({
       instructorId,
-      address: { street: d.street, postalCode: d.postalCode, city: d.city },
+      address: normAddr,
       incomingLat: d.lat,
       incomingLng: d.lng,
       existing: {
@@ -294,7 +332,6 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         lat: prev.lat,
         lng: prev.lng,
       },
-      requireCityOrPostal: true,
     });
 
     await withTransaction(async (client) => {
@@ -311,9 +348,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
          WHERE id=$11 AND instructor_id=$12`,
         [
           d.name.trim(),
-          d.street.trim(),
-          d.postalCode.trim(),
-          d.city.trim(),
+          normAddr.street,
+          normAddr.postalCode,
+          normAddr.city,
           resolved.lat,
           resolved.lng,
           d.color,
@@ -544,13 +581,16 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
+    const normAddr = normalizeIncomingAddress({
+      address: d.homeAddress,
+      street: d.homeStreet,
+      postalCode: d.homePostalCode,
+      city: d.homeCity,
+    });
+
     const resolved = await resolveCoordsOnSave({
       instructorId,
-      address: {
-        street: d.homeStreet,
-        postalCode: d.homePostalCode,
-        city: d.homeCity,
-      },
+      address: normAddr,
       incomingLat: d.homeLat,
       incomingLng: d.homeLng,
     });
@@ -577,9 +617,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.shortCode?.trim() || null,
           d.phone?.trim() || null,
           instructorId,
-          d.homeStreet.trim(),
-          d.homePostalCode.trim(),
-          d.homeCity.trim(),
+          normAddr.street,
+          normAddr.postalCode,
+          normAddr.city,
           resolved.lat,
           resolved.lng,
           d.defaultBranchId ?? null,
@@ -659,13 +699,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
     }
     const cur = curRes.rows[0];
+    const normAddr = normalizeIncomingAddress({
+      address: d.homeAddress,
+      street: d.homeStreet,
+      postalCode: d.homePostalCode,
+      city: d.homeCity,
+    });
     const resolved = await resolveCoordsOnSave({
       instructorId,
-      address: {
-        street: d.homeStreet,
-        postalCode: d.homePostalCode,
-        city: d.homeCity,
-      },
+      address: normAddr,
       incomingLat: d.homeLat,
       incomingLng: d.homeLng,
       existing: {
@@ -714,9 +756,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.fullName.trim(),
           d.shortCode?.trim() || null,
           d.phone?.trim() || null,
-          d.homeStreet.trim(),
-          d.homePostalCode.trim(),
-          d.homeCity.trim(),
+          normAddr.street,
+          normAddr.postalCode,
+          normAddr.city,
           resolved.lat,
           resolved.lng,
           d.defaultBranchId ?? null,
@@ -835,14 +877,83 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       ? formatAddress({ street: branch.street, postalCode: branch.postalCode, city: branch.city })
       : '';
 
-    const pickupLabel =
-      d.pickupLabel || (d.pickupType === 'branch' && branch ? branch.name : `Wohnort ${student.fullName}`);
-    const pickupAddress =
-      d.pickupAddress || (d.pickupType === 'branch' ? branchAddressStr : homeAddressStr);
-    const dropoffLabel =
-      d.dropoffLabel || (d.dropoffType === 'branch' && branch ? branch.name : `Wohnort ${student.fullName}`);
-    const dropoffAddress =
-      d.dropoffAddress || (d.dropoffType === 'branch' ? branchAddressStr : homeAddressStr);
+    const resolveEndpoint = async (
+      type: z.infer<typeof lessonSchema>['pickupType'],
+      rawLabel: string,
+      rawAddress: string,
+      rawLat: number | null | undefined,
+      rawLng: number | null | undefined,
+      customFallbackLabel: string,
+    ): Promise<{
+      label: string;
+      address: string;
+      lat: number | null;
+      lng: number | null;
+    }> => {
+      const isCustom = type === 'custom' || type === 'handoff';
+      const address =
+        rawAddress.trim() ||
+        (isCustom ? '' : type === 'branch' ? branchAddressStr : homeAddressStr);
+      const label =
+        rawLabel.trim() ||
+        (type === 'branch' && branch
+          ? branch.name
+          : isCustom
+            ? address || customFallbackLabel
+            : `Wohnort ${student.fullName}`);
+
+      let lat: number | null = rawLat ?? null;
+      let lng: number | null = rawLng ?? null;
+      if (lat === null || lng === null) {
+        if (type === 'branch') {
+          lat = branch?.lat ?? null;
+          lng = branch?.lng ?? null;
+        } else if (type === 'home') {
+          lat = student.homeLat ?? null;
+          lng = student.homeLng ?? null;
+        } else if (address) {
+          const geo = await geocodeFreeformAddressServer(
+            address,
+            workRules.routingSettings.geocodingMode,
+          );
+          lat = geo?.lat ?? null;
+          lng = geo?.lng ?? null;
+        }
+      }
+      return { label, address, lat, lng };
+    };
+
+    const pickup = await resolveEndpoint(
+      d.pickupType,
+      d.pickupLabel,
+      d.pickupAddress,
+      d.pickupLat,
+      d.pickupLng,
+      'Abweichender Abholort',
+    );
+    const dropoffSameCustom =
+      (d.dropoffType === 'custom' || d.dropoffType === 'handoff') &&
+      d.dropoffAddress.trim() &&
+      d.dropoffAddress.trim() === pickup.address &&
+      d.dropoffLat == null &&
+      d.dropoffLng == null &&
+      pickup.lat !== null &&
+      pickup.lng !== null;
+    const dropoff = dropoffSameCustom
+      ? {
+          label: d.dropoffLabel.trim() || pickup.address || 'Abweichender Zielort',
+          address: pickup.address,
+          lat: pickup.lat,
+          lng: pickup.lng,
+        }
+      : await resolveEndpoint(
+          d.dropoffType,
+          d.dropoffLabel,
+          d.dropoffAddress,
+          d.dropoffLat,
+          d.dropoffLng,
+          'Abweichender Zielort',
+        );
 
     return {
       student,
@@ -850,14 +961,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       vehicleId: resolvedVeh.vehicleId,
       transmission: resolvedVeh.transmission,
       durationMin,
-      pickupLabel,
-      pickupAddress,
-      pickupLat: d.pickupLat ?? (d.pickupType === 'branch' ? branch?.lat ?? null : student.homeLat),
-      pickupLng: d.pickupLng ?? (d.pickupType === 'branch' ? branch?.lng ?? null : student.homeLng),
-      dropoffLabel,
-      dropoffAddress,
-      dropoffLat: d.dropoffLat ?? (d.dropoffType === 'branch' ? branch?.lat ?? null : student.homeLat),
-      dropoffLng: d.dropoffLng ?? (d.dropoffType === 'branch' ? branch?.lng ?? null : student.homeLng),
+      pickupLabel: pickup.label,
+      pickupAddress: pickup.address,
+      pickupLat: pickup.lat,
+      pickupLng: pickup.lng,
+      dropoffLabel: dropoff.label,
+      dropoffAddress: dropoff.address,
+      dropoffLat: dropoff.lat,
+      dropoffLng: dropoff.lng,
     };
   };
 

@@ -11,6 +11,10 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import {
+  formatSingleLineAddress,
+  parseSingleLineAddress,
+} from '../../domain/address';
 import { todayIso } from '../../domain/dateUtils';
 import {
   geocodeAddressOsm,
@@ -65,9 +69,7 @@ export const StudentsView: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [homeStreet, setHomeStreet] = useState('');
-  const [homePostalCode, setHomePostalCode] = useState('');
-  const [homeCity, setHomeCity] = useState('');
+  const [homeAddress, setHomeAddress] = useState('');
   const [homeLat, setHomeLat] = useState('');
   const [homeLng, setHomeLng] = useState('');
   const [defaultBranchId, setDefaultBranchId] = useState('');
@@ -89,6 +91,7 @@ export const StudentsView: React.FC = () => {
       if (!q) return true;
       return (
         s.fullName.toLowerCase().includes(q) ||
+        s.homeStreet.toLowerCase().includes(q) ||
         s.homeCity.toLowerCase().includes(q) ||
         s.homePostalCode.includes(q) ||
         (s.email ?? '').toLowerCase().includes(q)
@@ -140,9 +143,7 @@ export const StudentsView: React.FC = () => {
     setPhone('');
     setEmail('');
     setPassword('');
-    setHomeStreet('');
-    setHomePostalCode('');
-    setHomeCity('');
+    setHomeAddress('');
     setHomeLat('');
     setHomeLng('');
     setDefaultBranchId(workspace.branches[0]?.id ?? '');
@@ -175,9 +176,13 @@ export const StudentsView: React.FC = () => {
     setPhone(s.phone ?? '');
     setEmail(s.email ?? '');
     setPassword('');
-    setHomeStreet(s.homeStreet);
-    setHomePostalCode(s.homePostalCode);
-    setHomeCity(s.homeCity);
+    setHomeAddress(
+      formatSingleLineAddress({
+        street: s.homeStreet,
+        postalCode: s.homePostalCode,
+        city: s.homeCity,
+      }),
+    );
     setHomeLat(s.homeLat !== null ? String(s.homeLat) : '');
     setHomeLng(s.homeLng !== null ? String(s.homeLng) : '');
     setDefaultBranchId(s.defaultBranchId ?? '');
@@ -205,8 +210,9 @@ export const StudentsView: React.FC = () => {
   const handleGeocode = async () => {
     setGeocoding(true);
     try {
+      const parsedAddr = parseSingleLineAddress(homeAddress);
       const res = await geocodeAddressOsm(
-        { street: homeStreet, postalCode: homePostalCode, city: homeCity },
+        parsedAddr,
         workspace.workRules.routingSettings.geocodingMode,
       );
       if (!res) {
@@ -232,12 +238,9 @@ export const StudentsView: React.FC = () => {
     }
     setSaving(true);
     try {
+      const parsedAddr = parseSingleLineAddress(homeAddress);
       const resolvedCoords = await resolveFormCoordsOnSave({
-        address: {
-          street: homeStreet,
-          postalCode: homePostalCode,
-          city: homeCity,
-        },
+        address: parsedAddr,
         latText: homeLat,
         lngText: homeLng,
         previous: editing
@@ -258,9 +261,9 @@ export const StudentsView: React.FC = () => {
         phone: phone.trim() || null,
         email: email.trim() || null,
         password: password || undefined,
-        homeStreet: homeStreet.trim(),
-        homePostalCode: homePostalCode.trim(),
-        homeCity: homeCity.trim(),
+        homeStreet: parsedAddr.street,
+        homePostalCode: parsedAddr.postalCode,
+        homeCity: parsedAddr.city,
         homeLat: resolvedCoords.lat,
         homeLng: resolvedCoords.lng,
         defaultBranchId: defaultBranchId || null,
@@ -303,7 +306,7 @@ export const StudentsView: React.FC = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Schüler, PLZ, Ort suchen…"
+              placeholder="Schüler oder Adresse suchen…"
               className="rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -412,9 +415,11 @@ export const StudentsView: React.FC = () => {
                     <div className="flex items-start gap-1.5">
                       <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                       <span>
-                        {[stu.homeStreet, `${stu.homePostalCode} ${stu.homeCity}`.trim()]
-                          .filter(Boolean)
-                          .join(', ') || 'Keine Adresse hinterlegt'}
+                        {formatSingleLineAddress({
+                          street: stu.homeStreet,
+                          postalCode: stu.homePostalCode,
+                          city: stu.homeCity,
+                        }) || 'Keine Adresse hinterlegt'}
                       </span>
                     </div>
                     {stu.homeLat !== null && stu.homeLng !== null ? (
@@ -638,27 +643,13 @@ export const StudentsView: React.FC = () => {
                 <span>{geocoding ? 'Suche…' : 'Koordinaten über OSM ermitteln'}</span>
               </button>
             </div>
-            <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="mt-2.5">
               <input
                 type="text"
-                placeholder="Straße & Hausnummer"
-                value={homeStreet}
-                onChange={(e) => setHomeStreet(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm sm:col-span-3"
-              />
-              <input
-                type="text"
-                placeholder="PLZ"
-                value={homePostalCode}
-                onChange={(e) => setHomePostalCode(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Ort"
-                value={homeCity}
-                onChange={(e) => setHomeCity(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm sm:col-span-2"
+                placeholder="Straße Hausnummer, PLZ Ort (z. B. Ob. Bachstraße 14, 94315 Straubing)"
+                value={homeAddress}
+                onChange={(e) => setHomeAddress(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               />
             </div>
             <div className="mt-2 font-mono text-[11px] text-slate-500">
@@ -781,7 +772,7 @@ export const StudentsView: React.FC = () => {
             {availabilities.map((av, idx) => (
               <div
                 key={idx}
-                className={`grid grid-cols-1 gap-2 rounded-xl border p-2.5 sm:grid-cols-5 ${
+                className={`grid grid-cols-1 gap-2 rounded-xl border p-2.5 sm:grid-cols-12 ${
                   av.isExclusion ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-white'
                 }`}
               >
@@ -796,7 +787,7 @@ export const StudentsView: React.FC = () => {
                         ),
                       )
                     }
-                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
                   />
                 ) : (
                   <select
@@ -810,7 +801,7 @@ export const StudentsView: React.FC = () => {
                         ),
                       )
                     }
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs sm:col-span-2"
                   >
                     {DAY_NAMES.map((d) => (
                       <option key={d.num} value={d.num}>
@@ -827,7 +818,7 @@ export const StudentsView: React.FC = () => {
                       prev.map((x, i) => (i === idx ? { ...x, startTime: e.target.value } : x)),
                     )
                   }
-                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
                 />
                 <input
                   type="time"
@@ -837,11 +828,15 @@ export const StudentsView: React.FC = () => {
                       prev.map((x, i) => (i === idx ? { ...x, endTime: e.target.value } : x)),
                     )
                   }
-                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
                 />
                 <input
                   type="text"
-                  placeholder={av.isExclusion ? 'Sperrzeit' : 'Abweich. Abholort'}
+                  placeholder={
+                    av.isExclusion
+                      ? 'Sperrzeit'
+                      : 'Abweich. Abholort (Straße Nr., PLZ Ort)'
+                  }
                   disabled={av.isExclusion}
                   value={av.pickupOverrideAddress ?? ''}
                   onChange={(e) =>
@@ -851,14 +846,14 @@ export const StudentsView: React.FC = () => {
                       ),
                     )
                   }
-                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:bg-slate-100"
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:bg-slate-100 sm:col-span-5"
                 />
                 <button
                   type="button"
                   onClick={() =>
                     setAvailabilities((prev) => prev.filter((_, i) => i !== idx))
                   }
-                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-600 hover:bg-rose-50 sm:col-span-1"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

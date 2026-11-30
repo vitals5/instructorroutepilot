@@ -231,7 +231,7 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     .filter(
       (b) =>
         (b.lat === null || b.lng === null) &&
-        Boolean(b.postalCode.trim() || b.city.trim()),
+        Boolean(b.street.trim() || b.postalCode.trim() || b.city.trim()),
     );
 
   for (const branch of missingBranches) {

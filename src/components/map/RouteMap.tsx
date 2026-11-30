@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { AlertTriangle, Loader2, Map as MapIcon, Navigation } from 'lucide-react';
+import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
 import {
   coordKey,
@@ -281,7 +282,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       });
       L.marker(pos, { icon, zIndexOffset: 250 })
         .bindPopup(
-          `<div style="font-size:12px"><strong>${escapeHtml(branch.name)}</strong><br/>${escapeHtml(branch.street)}, ${escapeHtml(branch.postalCode)} ${escapeHtml(branch.city)}</div>`,
+          `<div style="font-size:12px"><strong>${escapeHtml(branch.name)}</strong><br/>${escapeHtml(formatSingleLineAddress(branch))}</div>`,
         )
         .addTo(group);
     }

@@ -1,3 +1,4 @@
+import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
 import { coordKey, type LatLng } from '../../services/routing';
 import type {
@@ -46,13 +47,6 @@ export function normalizeAddressKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function joinAddress(parts: { street: string; postalCode: string; city: string }): string {
-  const cityLine = [parts.postalCode.trim(), parts.city.trim()]
-    .filter(Boolean)
-    .join(' ');
-  return [parts.street.trim(), cityLine].filter(Boolean).join(', ');
-}
-
 export function getFallbackAddressForEndpoint(
   type: PlannedRideDto['pickupType'],
   explicitAddress: string,
@@ -63,14 +57,14 @@ export function getFallbackAddressForEndpoint(
     return explicitAddress.trim();
   }
   if (type === 'home' && student) {
-    return joinAddress({
+    return formatSingleLineAddress({
       street: student.homeStreet,
       postalCode: student.homePostalCode,
       city: student.homeCity,
     });
   }
   if (type === 'branch' && branch) {
-    return joinAddress({
+    return formatSingleLineAddress({
       street: branch.street,
       postalCode: branch.postalCode,
       city: branch.city,

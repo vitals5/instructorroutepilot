@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { SINGLE_LINE_ADDRESS_PLACEHOLDER } from '../../domain/address';
 import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -287,7 +288,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             {pickupType === 'custom' && (
               <input
                 type="text"
-                placeholder="Abholadresse"
+                placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
                 value={pickupAddress}
                 onChange={(e) => setPickupAddress(e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
@@ -309,7 +310,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             {dropoffType === 'custom' && (
               <input
                 type="text"
-                placeholder="Zieladresse"
+                placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
                 value={dropoffAddress}
                 onChange={(e) => setDropoffAddress(e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
