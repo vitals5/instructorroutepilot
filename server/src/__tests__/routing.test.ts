@@ -3,6 +3,7 @@ import {
   clearGeocodeCacheForTests,
   collectPlannableCoordinates,
   geocodeAddressServer,
+  resolveAvailabilityOverrideCoords,
 } from '../services/routing.js';
 import type { BranchDto, StudentDto } from '../types.js';
 
@@ -202,6 +203,37 @@ describe('Server OSM geocoding & coordinate collection', () => {
     expect(pts).toEqual([
       { lat: 48.881, lng: 12.575 },
       { lat: 48.878035, lng: 12.569653 },
+    ]);
+  });
+
+  it('resolves GPS coordinates for newly entered pickup override addresses on save and reuses unchanged ones', async () => {
+    const geocodedCalls: string[] = [];
+    const mockGeocoder = async (addr: string) => {
+      geocodedCalls.push(addr);
+      if (addr.includes('Bogen')) return { lat: 48.912, lng: 12.689 };
+      return null;
+    };
+
+    const result = await resolveAvailabilityOverrideCoords(
+      [
+        { pickupOverrideAddress: 'Weiherbachstr 38, 94327 Bogen', isExclusion: false },
+        { pickupOverrideAddress: 'Weiherbachstr 38, 94327 Bogen', isExclusion: false },
+        { pickupOverrideAddress: 'Alte Adresse 1, 94315 Straubing', isExclusion: false },
+        { pickupOverrideAddress: 'Ignorieren 99', isExclusion: true },
+        { pickupOverrideAddress: null, isExclusion: false },
+      ],
+      [{ address: 'alte adresse 1, 94315 straubing', lat: 48.881, lng: 12.575 }],
+      'address',
+      mockGeocoder,
+    );
+
+    expect(geocodedCalls).toEqual(['Weiherbachstr 38, 94327 Bogen']);
+    expect(result).toEqual([
+      { lat: 48.912, lng: 12.689 },
+      { lat: 48.912, lng: 12.689 },
+      { lat: 48.881, lng: 12.575 },
+      { lat: null, lng: null },
+      { lat: null, lng: null },
     ]);
   });
 });

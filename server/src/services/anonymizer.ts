@@ -44,6 +44,8 @@ export interface AnonymizedCustomLocation {
   realLabel: string;
   realAddress: string;
   postalCode?: string;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface AnonymizedLockedRideEntry {
@@ -211,10 +213,25 @@ export function createAnonymizationSession(
   const customByKey: Record<string, AnonymizedCustomLocation> = {};
   const customByAnonId: Record<string, AnonymizedCustomLocation> = {};
 
-  const registerCustom = (label: string, address: string) => {
+  const registerCustom = (
+    label: string,
+    address: string,
+    lat?: number | null,
+    lng?: number | null,
+  ) => {
     const key = makeCustomLocationKey(label, address);
     if (!key || key === '|') return;
-    if (customByKey[key]) return;
+    if (customByKey[key]) {
+      if (
+        (customByKey[key].lat == null || customByKey[key].lng == null) &&
+        typeof lat === 'number' &&
+        typeof lng === 'number'
+      ) {
+        customByKey[key].lat = lat;
+        customByKey[key].lng = lng;
+      }
+      return;
+    }
     const anonId = `X${customLocations.length + 1}`;
     const postalMatch = address.match(/\b(\d{5})\b/);
     const entry: AnonymizedCustomLocation = {
@@ -223,6 +240,8 @@ export function createAnonymizationSession(
       realLabel: label.trim() || `Sonderort ${anonId}`,
       realAddress: address.trim(),
       postalCode: postalMatch?.[1],
+      lat: typeof lat === 'number' ? lat : null,
+      lng: typeof lng === 'number' ? lng : null,
     };
     customLocations.push(entry);
     customByKey[key] = entry;
@@ -231,10 +250,15 @@ export function createAnonymizationSession(
 
   for (const anchor of activeAnchors) {
     if (anchor.pickupType === 'custom' || anchor.pickupType === 'handoff') {
-      registerCustom(anchor.pickupLabel, anchor.pickupAddress);
+      registerCustom(anchor.pickupLabel, anchor.pickupAddress, anchor.pickupLat, anchor.pickupLng);
     }
     if (anchor.dropoffType === 'custom' || anchor.dropoffType === 'handoff') {
-      registerCustom(anchor.dropoffLabel, anchor.dropoffAddress);
+      registerCustom(
+        anchor.dropoffLabel,
+        anchor.dropoffAddress,
+        anchor.dropoffLat,
+        anchor.dropoffLng,
+      );
     }
   }
 
@@ -242,7 +266,12 @@ export function createAnonymizationSession(
     for (const avail of s.availabilities) {
       const overrideAddr = avail.pickupOverrideAddress?.trim();
       if (overrideAddr) {
-        registerCustom(overrideAddr, overrideAddr);
+        registerCustom(
+          overrideAddr,
+          overrideAddr,
+          avail.pickupOverrideLat ?? null,
+          avail.pickupOverrideLng ?? null,
+        );
       }
     }
   }
@@ -301,6 +330,8 @@ function customToLocation(custom: AnonymizedCustomLocation): LocationDescriptor 
     label: custom.anonId,
     addressText: custom.realAddress,
     postalCode: custom.postalCode,
+    lat: custom.lat ?? null,
+    lng: custom.lng ?? null,
   };
 }
 

@@ -12,6 +12,7 @@ import {
   MapPin,
   Plus,
   RotateCcw,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import {
@@ -45,11 +46,13 @@ interface CalendarViewProps {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal }) => {
-  const { workspace, selectedDate, setSelectedDate, updateLessonStatus } = useInstructor();
+  const { workspace, selectedDate, setSelectedDate, updateLessonStatus, deleteLesson } =
+    useInstructor();
   const { pushToast } = useToast();
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'map'>('day');
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PlannedRideDto | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PlannedRideDto | null>(null);
 
   if (!workspace) return null;
 
@@ -371,6 +374,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                           <XCircle className="h-3.5 w-3.5" />
                           <span>Termin absagen</span>
                         </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setDeleteTarget(lesson)}
+                          title="Termin endgültig löschen"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Löschen</span>
+                        </button>
                       </div>
                     </div>
                   </React.Fragment>
@@ -410,22 +424,37 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               </span>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleStatusChange(lesson, 'confirmed');
-                            }}
-                            className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
-                          >
-                            {isBusy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <RotateCcw className="h-3.5 w-3.5" />
-                            )}
-                            <span>Wieder bestätigen</span>
-                          </button>
+                          <div className="no-print flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleStatusChange(lesson, 'confirmed');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              )}
+                              <span>Wieder bestätigen</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(lesson);
+                              }}
+                              title="Termin endgültig löschen"
+                              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Löschen</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -605,6 +634,36 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
           await handleStatusChange(target, 'cancelled');
         }}
         onCancel={() => setCancelTarget(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title="Termin endgültig löschen?"
+        message={
+          deleteTarget
+            ? `Möchten Sie die Fahrstunde am ${formatDateDe(deleteTarget.date)} (${deleteTarget.startTime}–${deleteTarget.endTime}) wirklich endgültig löschen? Der Termin wird vollständig entfernt.`
+            : ''
+        }
+        confirmLabel="Endgültig löschen"
+        destructive
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          setBusyLessonId(target.id);
+          try {
+            await deleteLesson(target.id);
+            pushToast('info', 'Termin endgültig gelöscht.');
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Löschen fehlgeschlagen.',
+            );
+          } finally {
+            setBusyLessonId((cur) => (cur === target.id ? null : cur));
+          }
+        }}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

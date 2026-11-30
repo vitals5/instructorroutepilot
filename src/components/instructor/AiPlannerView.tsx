@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Bug,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Loader2,
   ShieldCheck,
   Sparkles,
@@ -39,7 +41,9 @@ export const AiPlannerView: React.FC = () => {
   const [generating, setGenerating] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [showPrivacyPreview, setShowPrivacyPreview] = useState(false);
-  const [promptPreviewMode, setPromptPreviewMode] = useState<'user' | 'system'>('user');
+  const [promptPreviewMode, setPromptPreviewMode] = useState<'response' | 'user' | 'system'>(
+    'response',
+  );
   const [mapDate, setMapDate] = useState('');
   const [includeExistingOnMap, setIncludeExistingOnMap] = useState(true);
 
@@ -452,7 +456,7 @@ export const AiPlannerView: React.FC = () => {
             </div>
           )}
 
-          {/* DSGVO Preview */}
+          {/* DSGVO Preview & KI-Debug */}
           <div className="rounded-xl border border-slate-200 bg-slate-50">
             <button
               type="button"
@@ -460,8 +464,8 @@ export const AiPlannerView: React.FC = () => {
               className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-slate-700"
             >
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                DSGVO-Pseudonymisierungs-Vorschau (an OpenRouter gesendete Daten prüfen)
+                <Bug className="h-4 w-4 text-teal-700" />
+                DSGVO-Vorschau &amp; KI-Debug (KI-Response &amp; Prompts prüfen)
               </span>
               {showPrivacyPreview ? (
                 <ChevronUp className="h-4 w-4" />
@@ -469,58 +473,172 @@ export const AiPlannerView: React.FC = () => {
                 <ChevronDown className="h-4 w-4" />
               )}
             </button>
-            {showPrivacyPreview && (
-              <div className="space-y-2 border-t border-slate-200 p-3.5 text-[11px] text-slate-600">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">
-                    {stagedProposal.anonymizedPreview.studentMappings.map((m) => (
-                      <span key={m.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
-                        <strong>{m.anonId}</strong> = {m.realName} ({m.licenseClass})
-                      </span>
-                    ))}
-                    {stagedProposal.anonymizedPreview.branchMappings.map((b) => (
-                      <span key={b.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
-                        <strong>{b.anonId}</strong> = {b.realName}
-                      </span>
-                    ))}
-                    {stagedProposal.anonymizedPreview.vehicleMappings.map((v) => (
-                      <span key={v.code} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
-                        <strong>{v.code}</strong> ({v.transmission})
-                      </span>
-                    ))}
+            {showPrivacyPreview && (() => {
+              const dbg = stagedProposal.debugInfo;
+              const currentText =
+                promptPreviewMode === 'system'
+                  ? stagedProposal.anonymizedPreview.systemPrompt
+                  : promptPreviewMode === 'user'
+                    ? stagedProposal.anonymizedPreview.userPrompt
+                    : dbg?.rawResponse ?? 'Keine KI-Rohantwort verfügbar.';
+
+              const totalAnonStudents = stagedProposal.anonymizedPreview.studentMappings.length;
+              const coveredStudentIds = new Set<string>([
+                ...stagedProposal.lessons.map((l) => l.studentId),
+                ...stagedProposal.unscheduled.map((u) => u.studentId),
+              ]);
+              const plannedDatesCount = uniqueProposedDates.length;
+
+              return (
+                <div className="space-y-2.5 border-t border-slate-200 p-3.5 text-[11px] text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      {stagedProposal.anonymizedPreview.studentMappings.map((m) => (
+                        <span key={m.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                          <strong>{m.anonId}</strong> = {m.realName} ({m.licenseClass})
+                        </span>
+                      ))}
+                      {stagedProposal.anonymizedPreview.branchMappings.map((b) => (
+                        <span key={b.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                          <strong>{b.anonId}</strong> = {b.realName}
+                        </span>
+                      ))}
+                      {stagedProposal.anonymizedPreview.vehicleMappings.map((v) => (
+                        <span key={v.code} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                          <strong>{v.code}</strong> ({v.transmission})
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setPromptPreviewMode('response')}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            promptPreviewMode === 'response'
+                              ? 'bg-teal-700 text-white'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          KI-Response (Debug)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPromptPreviewMode('user')}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            promptPreviewMode === 'user'
+                              ? 'bg-teal-700 text-white'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          User-Prompt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPromptPreviewMode('system')}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            promptPreviewMode === 'system'
+                              ? 'bg-teal-700 text-white'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          System-Prompt
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            ?.writeText(currentText)
+                            .then(() => pushToast('success', 'In Zwischenablage kopiert.'))
+                            .catch(() => pushToast('warning', 'Kopieren nicht möglich.'));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Kopieren</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => setPromptPreviewMode('user')}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        promptPreviewMode === 'user'
-                          ? 'bg-teal-700 text-white'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      User-Prompt
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPromptPreviewMode('system')}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        promptPreviewMode === 'system'
-                          ? 'bg-teal-700 text-white'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      System-Prompt
-                    </button>
-                  </div>
+
+                  {promptPreviewMode === 'response' && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${
+                            stagedProposal.usedFallback
+                              ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                              : 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                          }`}
+                        >
+                          {stagedProposal.usedFallback ? 'Fallback aktiv' : 'KI erfolgreich'}
+                        </span>
+                        {dbg && (
+                          <>
+                            <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
+                              Versuche: {dbg.attempts}
+                            </span>
+                            <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
+                              Dauer: {(dbg.durationMs / 1000).toFixed(2)}s
+                            </span>
+                            {(dbg.promptTokens !== undefined || dbg.completionTokens !== undefined) && (
+                              <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
+                                Tokens: {dbg.promptTokens ?? '?'} In / {dbg.completionTokens ?? '?'} Out
+                              </span>
+                            )}
+                            {dbg.finishReason && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 font-mono ring-1 ${
+                                  dbg.finishReason === 'length'
+                                    ? 'bg-rose-50 font-bold text-rose-700 ring-rose-200'
+                                    : 'bg-white text-slate-700 ring-slate-200'
+                                }`}
+                              >
+                                finish_reason: {dbg.finishReason}
+                              </span>
+                            )}
+                          </>
+                        )}
+                        <span className="rounded-full bg-white px-2 py-0.5 font-medium ring-1 ring-slate-200">
+                          Abdeckung: {plannedDatesCount} Tag(e) ·{' '}
+                          {Math.min(coveredStudentIds.size, totalAnonStudents)}/{totalAnonStudents} Schüler berücksichtigt
+                        </span>
+                      </div>
+
+                      {dbg?.fallbackReason && (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                          <div className="font-semibold">
+                            Fallback-Ursache: {dbg.fallbackReason}
+                          </div>
+                          {dbg.validationErrors && dbg.validationErrors.length > 0 && (
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                              {dbg.validationErrors.map((errLine, idx) => (
+                                <li key={idx}>{errLine}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <pre className="max-h-80 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] text-slate-100">
+                    {currentText}
+                  </pre>
+
+                  {promptPreviewMode === 'response' && dbg?.repairedFromRawResponse && (
+                    <details className="rounded-lg border border-slate-200 bg-white p-2.5">
+                      <summary className="cursor-pointer font-semibold text-slate-700">
+                        Ersten KI-Entwurf vor automatischer Reparatur anzeigen
+                      </summary>
+                      <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] text-slate-100">
+                        {dbg.repairedFromRawResponse}
+                      </pre>
+                    </details>
+                  )}
                 </div>
-                <pre className="max-h-72 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] text-slate-100">
-                  {promptPreviewMode === 'system'
-                    ? stagedProposal.anonymizedPreview.systemPrompt
-                    : stagedProposal.anonymizedPreview.userPrompt}
-                </pre>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">

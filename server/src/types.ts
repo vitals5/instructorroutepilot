@@ -105,6 +105,8 @@ export interface AvailabilitySlotDto {
   startTime: string;
   endTime: string;
   pickupOverrideAddress: string | null;
+  pickupOverrideLat?: number | null;
+  pickupOverrideLng?: number | null;
   isExclusion: boolean;
   note: string | null;
 }
@@ -197,6 +199,18 @@ export interface AiUnscheduledItem {
   reason: string;
 }
 
+export interface AiPlanDebugInfo {
+  rawResponse: string;
+  repairedFromRawResponse?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  durationMs: number;
+  attempts: number;
+  finishReason?: string;
+  fallbackReason?: string;
+  validationErrors?: string[];
+}
+
 export interface AiPlanProposal {
   summary: string;
   summaryDetails?: {
@@ -216,6 +230,7 @@ export interface AiPlanProposal {
     branchMappings: Array<{ anonId: string; realName: string }>;
     vehicleMappings: Array<{ anonId: string; code: string; transmission: TransmissionType }>;
   };
+  debugInfo?: AiPlanDebugInfo;
   routingSource: 'osrm' | 'heuristic';
   routingWarning?: string;
 }

@@ -134,7 +134,12 @@ export async function geocodeAddressServer(
   const queries: string[] = [];
   if (mode === 'postal_only') {
     const q = [cityPart, 'Deutschland'].filter(Boolean).join(', ');
-    if (q && q !== 'Deutschland') queries.push(q);
+    if (q && q !== 'Deutschland') {
+      queries.push(q);
+    } else if (street) {
+      // Single town/place name entered without PLZ or comma
+      queries.push(`${street}, Deutschland`);
+    }
   } else {
     const full = [street, cityPart, 'Deutschland'].filter(Boolean).join(', ');
     if (full && full !== 'Deutschland') queries.push(full);
@@ -211,6 +216,64 @@ export async function geocodeFreeformAddressServer(
   const result = await lookupOsmQuery(query);
   setCachedGeocode(cacheKey, result);
   return result;
+}
+
+export interface OverrideCoordsResult {
+  lat: number | null;
+  lng: number | null;
+}
+
+/**
+ * Determines GPS coordinates for every non-empty `pickupOverrideAddress` of the given
+ * availability slots. Re-uses previously stored coordinates when the address is unchanged,
+ * and geocodes each new unique address only once.
+ */
+export async function resolveAvailabilityOverrideCoords(
+  slots: Array<{ pickupOverrideAddress?: string | null; isExclusion?: boolean }>,
+  previous: Array<{ address: string | null; lat: number | null; lng: number | null }>,
+  mode: RoutingSettings['geocodingMode'],
+  geocoder: (
+    addressText: string,
+    mode: RoutingSettings['geocodingMode'],
+  ) => Promise<LatLng | null> = geocodeFreeformAddressServer,
+): Promise<OverrideCoordsResult[]> {
+  const known = new Map<string, LatLng>();
+  for (const p of previous) {
+    const key = p.address?.trim().toLowerCase();
+    if (key && typeof p.lat === 'number' && typeof p.lng === 'number') {
+      known.set(key, { lat: p.lat, lng: p.lng });
+    }
+  }
+
+  const lookedUp = new Map<string, LatLng | null>();
+  const results: OverrideCoordsResult[] = [];
+
+  for (const slot of slots) {
+    const addr = slot.pickupOverrideAddress?.trim();
+    if (!addr || slot.isExclusion) {
+      results.push({ lat: null, lng: null });
+      continue;
+    }
+    const key = addr.toLowerCase();
+    const reuse = known.get(key);
+    if (reuse) {
+      results.push({ lat: reuse.lat, lng: reuse.lng });
+      continue;
+    }
+    if (!lookedUp.has(key)) {
+      let coords: LatLng | null = null;
+      try {
+        coords = await geocoder(addr, mode);
+      } catch {
+        coords = null;
+      }
+      lookedUp.set(key, coords);
+    }
+    const found = lookedUp.get(key) ?? null;
+    results.push({ lat: found?.lat ?? null, lng: found?.lng ?? null });
+  }
+
+  return results;
 }
 
 export async function ensureMissingCoordinatesForInstructor(params: {
@@ -311,6 +374,33 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     updatedStudents += 1;
   }
 
+  for (const student of params.students) {
+    for (const avail of student.availabilities) {
+      if (remaining <= 0) break;
+      if (
+        avail.isExclusion ||
+        !avail.pickupOverrideAddress?.trim() ||
+        (avail.pickupOverrideLat != null && avail.pickupOverrideLng != null)
+      ) {
+        continue;
+      }
+      remaining -= 1;
+      const coords = await geocodeFreeformAddressServer(
+        avail.pickupOverrideAddress.trim(),
+        params.geocodingMode,
+      );
+      if (!coords || !avail.id) continue;
+      await pool.query(
+        `UPDATE student_availabilities
+         SET pickup_override_lat = $1, pickup_override_lng = $2
+         WHERE id = $3 AND student_id = $4`,
+        [coords.lat, coords.lng, avail.id, student.id],
+      );
+      avail.pickupOverrideLat = coords.lat;
+      avail.pickupOverrideLng = coords.lng;
+    }
+  }
+
   return { updatedBranches, updatedStudents };
 }
 
@@ -385,6 +475,11 @@ export function collectPlannableCoordinates(
   for (const s of students) {
     if (s.studentStatus === 'active' && s.isActive) {
       pushPoint(s.homeLat, s.homeLng);
+      for (const avail of s.availabilities) {
+        if (!avail.isExclusion && avail.pickupOverrideAddress?.trim()) {
+          pushPoint(avail.pickupOverrideLat ?? null, avail.pickupOverrideLng ?? null);
+        }
+      }
     }
   }
   return points;

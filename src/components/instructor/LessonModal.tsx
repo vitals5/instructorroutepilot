@@ -43,9 +43,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [status, setStatus] = useState<LessonStatus>('confirmed');
   const [aiNote, setAiNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !workspace) return;
+    setConfirmDelete(false);
     if (initialLesson) {
       setStudentId(initialLesson.studentId);
       setBranchId(initialLesson.branchId ?? '');
@@ -350,14 +352,34 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           {initialLesson ? (
-            <button
-              type="button"
-              onClick={() => void handleDelete()}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Löschen</span>
-            </button>
+            confirmDelete ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-rose-700">Wirklich löschen?</span>
+                <button
+                  type="button"
+                  onClick={() => void handleDelete()}
+                  className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                >
+                  Ja, endgültig löschen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Abbrechen
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Endgültig löschen</span>
+              </button>
+            )
           ) : (
             <span />
           )}

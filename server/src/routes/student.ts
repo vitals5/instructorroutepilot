@@ -9,6 +9,7 @@ import {
   resolveStudentStatusChange,
   STUDENT_ACTION_STATUSES,
 } from '../services/lessonStatus.js';
+import { resolveAvailabilityOverrideCoords } from '../services/routing.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
   loadInstructorVehicles,
@@ -251,6 +252,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       start_time: string;
       end_time: string;
       pickup_override_address: string | null;
+      pickup_override_lat: number | null;
+      pickup_override_lng: number | null;
       is_exclusion: boolean;
       note: string | null;
     }>(
@@ -266,6 +269,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       startTime: normalizePgTime(String(a.start_time)),
       endTime: normalizePgTime(String(a.end_time)),
       pickupOverrideAddress: a.pickup_override_address,
+      pickupOverrideLat: a.pickup_override_lat ?? null,
+      pickupOverrideLng: a.pickup_override_lng ?? null,
       isExclusion: a.is_exclusion,
       note: a.note,
     }));
@@ -295,16 +300,44 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       }
     }
 
+    const prevCoordsRes = await getPool().query<{
+      pickup_override_address: string | null;
+      pickup_override_lat: number | null;
+      pickup_override_lng: number | null;
+    }>(
+      'SELECT pickup_override_address, pickup_override_lat, pickup_override_lng FROM student_availabilities WHERE student_id = $1',
+      [studentId],
+    );
+    let geocodingMode: 'address' | 'postal_only' = 'address';
+    if (request.authUser!.instructorId) {
+      try {
+        const rules = await loadInstructorWorkRules(request.authUser!.instructorId);
+        geocodingMode = rules.routingSettings.geocodingMode;
+      } catch {
+        // keep default
+      }
+    }
+    const overrideCoords = await resolveAvailabilityOverrideCoords(
+      parsed.data.availabilities,
+      prevCoordsRes.rows.map((r) => ({
+        address: r.pickup_override_address,
+        lat: r.pickup_override_lat,
+        lng: r.pickup_override_lng,
+      })),
+      geocodingMode,
+    );
+
     await withTransaction(async (client) => {
       await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [
         studentId,
       ]);
-      for (const av of parsed.data.availabilities) {
+      for (const [idx, av] of parsed.data.availabilities.entries()) {
         await client.query(
           `INSERT INTO student_availabilities (
              student_id, day_of_week, specific_date, start_time, end_time,
-             pickup_override_address, is_exclusion, note
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+             pickup_override_address, is_exclusion, note,
+             pickup_override_lat, pickup_override_lng
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [
             studentId,
             av.specificDate ? null : av.dayOfWeek ?? null,
@@ -314,6 +347,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
             av.pickupOverrideAddress?.trim() || null,
             av.isExclusion,
             av.note?.trim() || null,
+            overrideCoords[idx]?.lat ?? null,
+            overrideCoords[idx]?.lng ?? null,
           ],
         );
       }

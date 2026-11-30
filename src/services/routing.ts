@@ -311,7 +311,11 @@ export async function geocodeAddressOsm(
   const queries: string[] = [];
   if (mode === 'postal_only') {
     const q = [cityPart, 'Deutschland'].filter(Boolean).join(', ');
-    if (q && q !== 'Deutschland') queries.push(q);
+    if (q && q !== 'Deutschland') {
+      queries.push(q);
+    } else if (street) {
+      queries.push(`${street}, Deutschland`);
+    }
   } else {
     const full = [street, cityPart, 'Deutschland'].filter(Boolean).join(', ');
     if (full && full !== 'Deutschland') queries.push(full);

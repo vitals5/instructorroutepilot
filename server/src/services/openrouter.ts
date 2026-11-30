@@ -22,6 +22,7 @@ import {
   resolveRealLockedRideId,
   resolveRealStudentId,
   resolveVehicleFromCodeOrAnon,
+  sanitizeFreeTextForAi,
 } from './anonymizer.js';
 import { getIsoWeekNumber, getWeekdayNumber, timeToMinutes } from './dateUtils.js';
 import {
@@ -335,12 +336,12 @@ export async function testOpenRouterConnection(override?: {
   }
 }
 
-function findMatchingPickupOverrideAddress(
+function findMatchingPickupOverride(
   student: StudentDto,
   date: string,
   startMin: number,
   endMin: number,
-): string | null {
+): { address: string; lat: number | null; lng: number | null } | null {
   const weekdayNum = getWeekdayNumber(date);
   const candidates = student.availabilities.filter(
     (a) =>
@@ -351,7 +352,14 @@ function findMatchingPickupOverrideAddress(
   const exactFit = candidates.find(
     (a) => startMin >= timeToMinutes(a.startTime) && endMin <= timeToMinutes(a.endTime),
   );
-  return (exactFit ?? candidates[0])?.pickupOverrideAddress?.trim() || null;
+  const match = exactFit ?? candidates[0];
+  const address = match?.pickupOverrideAddress?.trim();
+  if (!address) return null;
+  return {
+    address,
+    lat: match.pickupOverrideLat ?? null,
+    lng: match.pickupOverrideLng ?? null,
+  };
 }
 
 function hydrateAiLessons(params: {
@@ -535,8 +543,8 @@ function hydrateAiLessons(params: {
         return {
           label: custom.realLabel,
           address: custom.realAddress,
-          lat: null,
-          lng: null,
+          lat: custom.lat ?? null,
+          lng: custom.lng ?? null,
         };
       }
 
@@ -574,18 +582,18 @@ function hydrateAiLessons(params: {
       }
 
       if (type === 'custom' && isPickup && student) {
-        const overrideAddr = findMatchingPickupOverrideAddress(
+        const override = findMatchingPickupOverride(
           student,
           raw.date,
           startMin,
           endMin,
         );
-        if (overrideAddr) {
+        if (override) {
           return {
-            label: overrideAddr,
-            address: overrideAddr,
-            lat: null,
-            lng: null,
+            label: override.address,
+            address: override.address,
+            lat: override.lat,
+            lng: override.lng,
           };
         }
       }
@@ -975,6 +983,18 @@ export function parseAndHydrateAiResponse(params: {
   };
 }
 
+function formatDebugRawResponse(rawText: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return '';
+  try {
+    const obj = extractJsonFromText(trimmed);
+    const pretty = JSON.stringify(obj, null, 2);
+    return pretty.slice(0, 60_000);
+  } catch {
+    return trimmed.slice(0, 60_000);
+  }
+}
+
 async function callOpenRouterJson(
   apiKey: string,
   model: string,
@@ -983,6 +1003,7 @@ async function callOpenRouterJson(
   content: string;
   promptTokens?: number;
   completionTokens?: number;
+  finishReason?: string;
 }> {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -1009,10 +1030,11 @@ async function callOpenRouterJson(
     );
   }
   const parsed = JSON.parse(bodyText) as {
-    choices?: Array<{ message?: { content?: unknown } }>;
+    choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
-  const content = parsed.choices?.[0]?.message?.content;
+  const firstChoice = parsed.choices?.[0];
+  const content = firstChoice?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
     throw new OpenRouterError('OpenRouter hat eine leere Antwort zurückgegeben.');
   }
@@ -1020,6 +1042,8 @@ async function callOpenRouterJson(
     content,
     promptTokens: parsed.usage?.prompt_tokens,
     completionTokens: parsed.usage?.completion_tokens,
+    finishReason:
+      typeof firstChoice?.finish_reason === 'string' ? firstChoice.finish_reason : undefined,
   };
 }
 
@@ -1142,6 +1166,13 @@ export async function generateAiSchedulePlan(params: {
       routingSource: routingResult.source,
       routingWarning: routingResult.warning,
     });
+    fallback.anonymizedPreview = anonymizedPreview;
+    fallback.debugInfo = {
+      rawResponse: 'Kein externer KI-Aufruf (kein OpenRouter API-Key hinterlegt).',
+      durationMs: Date.now() - startedAt,
+      attempts: 0,
+      fallbackReason: 'Kein OpenRouter API-Key hinterlegt',
+    };
     await fillMissingLessonCoordinates(
       fallback.lessons,
       params.workRules.routingSettings.geocodingMode,
@@ -1161,17 +1192,25 @@ export async function generateAiSchedulePlan(params: {
 
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
+  let firstRawResponse = '';
+  let latestRawResponse = '';
+  let latestFinishReason: string | undefined;
+  let attemptsDone = 0;
+  let parseIssues: ValidationIssue[] = [];
 
   try {
     const first = await callOpenRouterJson(runtime.apiKey, usedModel, [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ]);
+    attemptsDone = 1;
+    firstRawResponse = first.content;
+    latestRawResponse = first.content;
+    latestFinishReason = first.finishReason;
     totalPromptTokens += first.promptTokens ?? 0;
     totalCompletionTokens += first.completionTokens ?? 0;
 
     let rawContent = first.content;
-    let parseIssues: ValidationIssue[] = [];
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const outcome = parseAndHydrateAiResponse({
@@ -1198,6 +1237,7 @@ export async function generateAiSchedulePlan(params: {
             outcome.lessons,
             params.workRules.routingSettings.geocodingMode,
           );
+          const durationMs = Date.now() - startedAt;
           const result: AiPlanProposal = {
             summary: outcome.summary,
             summaryDetails: outcome.summaryDetails,
@@ -1207,6 +1247,18 @@ export async function generateAiSchedulePlan(params: {
             usedModel,
             usedFallback: false,
             anonymizedPreview,
+            debugInfo: {
+              rawResponse: formatDebugRawResponse(rawContent),
+              repairedFromRawResponse:
+                attempt > 0 && firstRawResponse
+                  ? formatDebugRawResponse(firstRawResponse)
+                  : undefined,
+              promptTokens: totalPromptTokens || undefined,
+              completionTokens: totalCompletionTokens || undefined,
+              durationMs,
+              attempts: attemptsDone,
+              finishReason: latestFinishReason,
+            },
             routingSource: routingResult.source,
             routingWarning: routingResult.warning,
           };
@@ -1219,7 +1271,7 @@ export async function generateAiSchedulePlan(params: {
             lessonsProposed: outcome.lessons.length,
             promptTokens: totalPromptTokens || undefined,
             completionTokens: totalCompletionTokens || undefined,
-            durationMs: Date.now() - startedAt,
+            durationMs,
             status: 'success',
           });
           return result;
@@ -1242,9 +1294,12 @@ export async function generateAiSchedulePlan(params: {
           { role: 'assistant', content: rawContent },
           { role: 'user', content: repairPrompt },
         ]);
+        attemptsDone = 2;
         totalPromptTokens += repaired.promptTokens ?? 0;
         totalCompletionTokens += repaired.completionTokens ?? 0;
         rawContent = repaired.content;
+        latestRawResponse = repaired.content;
+        latestFinishReason = repaired.finishReason ?? latestFinishReason;
       }
     }
 
@@ -1252,6 +1307,26 @@ export async function generateAiSchedulePlan(params: {
       `KI-Antwort konnte nach Korrektur nicht konfliktfrei übernommen werden (${parseIssues[0]?.code ?? 'VALIDATION'})`,
     );
   } catch (err) {
+    const durationMs = Date.now() - startedAt;
+    const rawErrMsg = err instanceof Error ? err.message : 'Unbekannter KI-Fehler';
+    const sanitizedFallbackReason = sanitizeFreeTextForAi(
+      rawErrMsg,
+      session,
+      params.students,
+      params.branches,
+      params.vehicles,
+    );
+    const sanitizedValidationErrors = parseIssues.map((i) => {
+      const msg = sanitizeFreeTextForAi(
+        i.message,
+        session,
+        params.students,
+        params.branches,
+        params.vehicles,
+      );
+      return `[${i.code}${i.date ? ` · ${i.date}` : ''}] ${msg}`;
+    });
+
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
       rangeStart: params.rangeStart,
@@ -1267,9 +1342,26 @@ export async function generateAiSchedulePlan(params: {
       session,
       usedModel: `${usedModel} (Fallback)`,
       routingSource: routingResult.source,
-      routingWarning: err instanceof Error ? err.message : routingResult.warning,
+      routingWarning: rawErrMsg,
     });
     fallback.anonymizedPreview = anonymizedPreview;
+    fallback.debugInfo = {
+      rawResponse: latestRawResponse
+        ? formatDebugRawResponse(latestRawResponse)
+        : `Keine KI-Antwort erhalten (${sanitizedFallbackReason}).`,
+      repairedFromRawResponse:
+        attemptsDone > 1 && firstRawResponse
+          ? formatDebugRawResponse(firstRawResponse)
+          : undefined,
+      promptTokens: totalPromptTokens || undefined,
+      completionTokens: totalCompletionTokens || undefined,
+      durationMs,
+      attempts: attemptsDone,
+      finishReason: latestFinishReason,
+      fallbackReason: sanitizedFallbackReason,
+      validationErrors:
+        sanitizedValidationErrors.length > 0 ? sanitizedValidationErrors : undefined,
+    };
     await fillMissingLessonCoordinates(
       fallback.lessons,
       params.workRules.routingSettings.geocodingMode,
@@ -1283,9 +1375,9 @@ export async function generateAiSchedulePlan(params: {
       lessonsProposed: fallback.lessons.length,
       promptTokens: totalPromptTokens || undefined,
       completionTokens: totalCompletionTokens || undefined,
-      durationMs: Date.now() - startedAt,
+      durationMs,
       status: 'fallback',
-      errorMessage: err instanceof Error ? err.message : 'Unbekannter KI-Fehler',
+      errorMessage: rawErrMsg,
     });
 
     return fallback;

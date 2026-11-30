@@ -234,6 +234,8 @@ export async function loadInstructorStudents(
       start_time: string;
       end_time: string;
       pickup_override_address: string | null;
+      pickup_override_lat: number | null;
+      pickup_override_lng: number | null;
       is_exclusion: boolean;
       note: string | null;
     }>(
@@ -250,6 +252,8 @@ export async function loadInstructorStudents(
         startTime: normalizePgTime(String(a.start_time)),
         endTime: normalizePgTime(String(a.end_time)),
         pickupOverrideAddress: a.pickup_override_address,
+        pickupOverrideLat: a.pickup_override_lat ?? null,
+        pickupOverrideLng: a.pickup_override_lng ?? null,
         isExclusion: a.is_exclusion,
         note: a.note,
       };

@@ -10,6 +10,7 @@ import {
   ensureMissingCoordinatesForInstructor,
   geocodeAddressServer,
   geocodeFreeformAddressServer,
+  resolveAvailabilityOverrideCoords,
 } from '../services/routing.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
@@ -596,6 +597,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       incomingLng: d.homeLng,
     });
 
+    const createRules = await loadInstructorWorkRules(instructorId);
+    const createOverrideCoords = await resolveAvailabilityOverrideCoords(
+      d.availabilities ?? [],
+      [],
+      createRules.routingSettings.geocodingMode,
+    );
+
     await withTransaction(async (client) => {
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
@@ -637,12 +645,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       );
       const studentId = ins.rows[0].id;
       if (d.availabilities && d.availabilities.length > 0) {
-        for (const av of d.availabilities) {
+        for (const [idx, av] of d.availabilities.entries()) {
           await client.query(
             `INSERT INTO student_availabilities (
                student_id, day_of_week, specific_date, start_time, end_time,
-               pickup_override_address, is_exclusion, note
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+               pickup_override_address, is_exclusion, note,
+               pickup_override_lat, pickup_override_lng
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
             [
               studentId,
               av.specificDate ? null : av.dayOfWeek ?? null,
@@ -652,6 +661,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               av.pickupOverrideAddress?.trim() || null,
               av.isExclusion,
               av.note?.trim() || null,
+              createOverrideCoords[idx]?.lat ?? null,
+              createOverrideCoords[idx]?.lng ?? null,
             ],
           );
         }
@@ -726,6 +737,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         ? cur.password_hash
         : null;
 
+    let updateOverrideCoords: Array<{ lat: number | null; lng: number | null }> = [];
+    if (d.availabilities) {
+      const prevAvRes = await getPool().query<{
+        pickup_override_address: string | null;
+        pickup_override_lat: number | null;
+        pickup_override_lng: number | null;
+      }>(
+        'SELECT pickup_override_address, pickup_override_lat, pickup_override_lng FROM student_availabilities WHERE student_id = $1',
+        [id],
+      );
+      const updateRules = await loadInstructorWorkRules(instructorId);
+      updateOverrideCoords = await resolveAvailabilityOverrideCoords(
+        d.availabilities,
+        prevAvRes.rows.map((r) => ({
+          address: r.pickup_override_address,
+          lat: r.pickup_override_lat,
+          lng: r.pickup_override_lng,
+        })),
+        updateRules.routingSettings.geocodingMode,
+      );
+    }
+
     await withTransaction(async (client) => {
       await client.query(
         `UPDATE users SET
@@ -794,12 +827,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
       if (d.availabilities) {
         await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
-        for (const av of d.availabilities) {
+        for (const [idx, av] of d.availabilities.entries()) {
           await client.query(
             `INSERT INTO student_availabilities (
                student_id, day_of_week, specific_date, start_time, end_time,
-               pickup_override_address, is_exclusion, note
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+               pickup_override_address, is_exclusion, note,
+               pickup_override_lat, pickup_override_lng
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
             [
               id,
               av.specificDate ? null : av.dayOfWeek ?? null,
@@ -809,6 +843,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               av.pickupOverrideAddress?.trim() || null,
               av.isExclusion,
               av.note?.trim() || null,
+              updateOverrideCoords[idx]?.lat ?? null,
+              updateOverrideCoords[idx]?.lng ?? null,
             ],
           );
         }

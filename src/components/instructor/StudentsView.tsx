@@ -70,6 +70,7 @@ export const StudentsView: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [homeAddress, setHomeAddress] = useState('');
+  const [initialHomeAddress, setInitialHomeAddress] = useState('');
   const [homeLat, setHomeLat] = useState('');
   const [homeLng, setHomeLng] = useState('');
   const [defaultBranchId, setDefaultBranchId] = useState('');
@@ -144,6 +145,7 @@ export const StudentsView: React.FC = () => {
     setEmail('');
     setPassword('');
     setHomeAddress('');
+    setInitialHomeAddress('');
     setHomeLat('');
     setHomeLng('');
     setDefaultBranchId(workspace.branches[0]?.id ?? '');
@@ -176,13 +178,13 @@ export const StudentsView: React.FC = () => {
     setPhone(s.phone ?? '');
     setEmail(s.email ?? '');
     setPassword('');
-    setHomeAddress(
-      formatSingleLineAddress({
-        street: s.homeStreet,
-        postalCode: s.homePostalCode,
-        city: s.homeCity,
-      }),
-    );
+    const formattedHome = formatSingleLineAddress({
+      street: s.homeStreet,
+      postalCode: s.homePostalCode,
+      city: s.homeCity,
+    });
+    setHomeAddress(formattedHome);
+    setInitialHomeAddress(formattedHome);
     setHomeLat(s.homeLat !== null ? String(s.homeLat) : '');
     setHomeLng(s.homeLng !== null ? String(s.homeLng) : '');
     setDefaultBranchId(s.defaultBranchId ?? '');
@@ -653,12 +655,16 @@ export const StudentsView: React.FC = () => {
               />
             </div>
             <div className="mt-2 font-mono text-[11px] text-slate-500">
-              {homeLat.trim() &&
-              homeLng.trim() &&
-              Number.isFinite(Number(homeLat)) &&
-              Number.isFinite(Number(homeLng))
-                ? `GPS: ${Number(homeLat).toFixed(4)}, ${Number(homeLng).toFixed(4)}`
-                : 'GPS-Koordinaten werden beim Speichern automatisch ermittelt.'}
+              {!homeAddress.trim()
+                ? 'Optional: Bei Eingabe einer Adresse/eines Orts werden die GPS-Koordinaten beim Speichern automatisch bestimmt.'
+                : editing && homeAddress.trim() !== initialHomeAddress.trim()
+                  ? 'Adresse geändert — GPS-Koordinaten werden beim Speichern automatisch neu bestimmt.'
+                  : homeLat.trim() &&
+                      homeLng.trim() &&
+                      Number.isFinite(Number(homeLat)) &&
+                      Number.isFinite(Number(homeLng))
+                    ? `GPS: ${Number(homeLat).toFixed(4)}, ${Number(homeLng).toFixed(4)}`
+                    : 'GPS-Koordinaten werden beim Speichern automatisch bestimmt.'}
             </div>
           </div>
 
@@ -830,24 +836,40 @@ export const StudentsView: React.FC = () => {
                   }
                   className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
                 />
-                <input
-                  type="text"
-                  placeholder={
-                    av.isExclusion
-                      ? 'Sperrzeit'
-                      : 'Abweich. Abholort (Straße Nr., PLZ Ort)'
-                  }
-                  disabled={av.isExclusion}
-                  value={av.pickupOverrideAddress ?? ''}
-                  onChange={(e) =>
-                    setAvailabilities((prev) =>
-                      prev.map((x, i) =>
-                        i === idx ? { ...x, pickupOverrideAddress: e.target.value || null } : x,
-                      ),
-                    )
-                  }
-                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:bg-slate-100 sm:col-span-5"
-                />
+                <div className="flex flex-col gap-1 sm:col-span-5">
+                  <input
+                    type="text"
+                    placeholder={
+                      av.isExclusion
+                        ? 'Sperrzeit'
+                        : 'Abweich. Abholort (Straße Nr., PLZ Ort)'
+                    }
+                    disabled={av.isExclusion}
+                    value={av.pickupOverrideAddress ?? ''}
+                    onChange={(e) =>
+                      setAvailabilities((prev) =>
+                        prev.map((x, i) =>
+                          i === idx
+                            ? {
+                                ...x,
+                                pickupOverrideAddress: e.target.value || null,
+                                pickupOverrideLat: null,
+                                pickupOverrideLng: null,
+                              }
+                            : x,
+                        ),
+                      )
+                    }
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:bg-slate-100"
+                  />
+                  {!av.isExclusion && av.pickupOverrideAddress?.trim() && (
+                    <span className="font-mono text-[10px] text-slate-500">
+                      {av.pickupOverrideLat != null && av.pickupOverrideLng != null
+                        ? `GPS aktiv (${av.pickupOverrideLat.toFixed(4)}, ${av.pickupOverrideLng.toFixed(4)})`
+                        : 'GPS wird beim Speichern automatisch bestimmt'}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() =>

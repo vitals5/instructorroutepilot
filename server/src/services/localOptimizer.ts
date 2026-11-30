@@ -89,6 +89,8 @@ function getStudentPickupOverride(
   return {
     label: `Abholort ${student.fullName}`,
     addressText: match.pickupOverrideAddress.trim(),
+    lat: match.pickupOverrideLat ?? null,
+    lng: match.pickupOverrideLng ?? null,
   };
 }
 

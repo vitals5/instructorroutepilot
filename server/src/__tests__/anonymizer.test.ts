@@ -230,4 +230,36 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
       'Freitagsvorgabe Abholung Weiherbachstr 38, 94327 Bogen; Leerfahrt zu Weiherbachstr 38, 94327 Bogen eingeplant.',
     );
   });
+
+  it('excludes cancelled rides from locked anchors and preserves override coordinates on custom locations', () => {
+    const cancelledRide: PlannedRideDto = {
+      ...LOCKED_RIDES[0],
+      id: 'cancelled-ride-1',
+      status: 'cancelled',
+    };
+    const stuWithCoords: StudentDto = {
+      ...STUDENTS[0],
+      availabilities: [
+        {
+          ...STUDENTS[0].availabilities[0],
+          pickupOverrideLat: 48.149,
+          pickupOverrideLng: 11.552,
+        },
+      ],
+    };
+    const built = buildSchedulingPrompts({
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [stuWithCoords],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [cancelledRide],
+    });
+    expect(built.session.lockedRides).toEqual([]);
+    expect(built.userPrompt).not.toContain('LOCKED_1');
+    expect(built.session.customByAnonId['X1']?.lat).toBe(48.149);
+    expect(built.session.customByAnonId['X1']?.lng).toBe(11.552);
+  });
 });

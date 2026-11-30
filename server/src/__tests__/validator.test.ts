@@ -483,4 +483,41 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
     });
     expect(validCombinedIssues).toEqual([]);
   });
+
+  it('ignores cancelled rides completely so they never block overlapping slots, buffers, or B197 progression', () => {
+    const cancelledManualAtSameSlot = makeRide({
+      id: 'cancelled-1',
+      studentId: 'stu-b',
+      vehicleId: 'veh-manual',
+      transmission: 'manual',
+      vehicleCode: 'RMB 828',
+      startTime: '09:00',
+      endTime: '09:45',
+      status: 'cancelled',
+      source: 'manual',
+    });
+
+    const newAutoAtExactSameTime = makeRide({
+      id: 'new-b78',
+      studentId: 'stu-b78',
+      vehicleId: 'veh-auto',
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      startTime: '09:00',
+      endTime: '09:45',
+      status: 'draft',
+      source: 'ai',
+    });
+
+    const issues = validateSchedulePlan([newAutoAtExactSameTime], [cancelledManualAtSameSlot], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: STUDENTS,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(issues).toEqual([]);
+  });
 });
