@@ -74,7 +74,7 @@ export async function createApp(): Promise<FastifyInstance> {
     const payload = {
       ok: dbOk,
       service: 'instructorroutepilot-api',
-      version: '1.0.7',
+      version: '1.1.0',
       db: dbOk ? 'connected' : 'disconnected',
       timestamp: new Date().toISOString(),
     };

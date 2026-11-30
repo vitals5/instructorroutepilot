@@ -5,6 +5,7 @@ import type {
   StudentDto,
   TransmissionType,
   VehicleDto,
+  VehicleType,
   WorkRulesDto,
 } from '../types.js';
 import {
@@ -14,6 +15,7 @@ import {
   type RoadMatrix,
   studentHomeToLocation,
 } from './distance.js';
+import { isRideActiveStatus } from './trainingRules.js';
 import { matchVehicleByCode } from './vehicles.js';
 
 export interface AnonymizedBranchEntry {
@@ -26,7 +28,11 @@ export interface AnonymizedVehicleEntry {
   anonId: string;
   realId: string;
   realCode: string;
+  vehicleType: VehicleType;
   transmission: TransmissionType;
+  compatibleClasses: LicenseClass[];
+  homeBranchAnonId?: string;
+  homeCustomAnonId?: string;
 }
 
 export interface AnonymizedStudentEntry {
@@ -102,7 +108,7 @@ export function createAnonymizationSession(
   input: CreateAnonymizationSessionInput,
 ): AnonymizationSession {
   const activeAnchors = input.lockedLessons.filter(
-    (l) => l.status !== 'cancelled' && l.date >= input.rangeStart && l.date <= input.rangeEnd,
+    (l) => isRideActiveStatus(l.status) && l.date >= input.rangeStart && l.date <= input.rangeEnd,
   );
 
   const eligibleStudents = input.students.filter(
@@ -131,6 +137,12 @@ export function createAnonymizationSession(
     if (l.branchId) neededBranchIds.add(l.branchId);
   }
 
+  const activeVehicles = input.vehicles.filter((v) => v.isActive);
+  const includedVehicles = activeVehicles.length > 0 ? activeVehicles : input.vehicles;
+  for (const v of includedVehicles) {
+    if (v.homeBranchId) neededBranchIds.add(v.homeBranchId);
+  }
+
   const includedBranches = input.branches.filter((b) => neededBranchIds.has(b.id));
   const branches: AnonymizedBranchEntry[] = [];
   const branchByRealId: Record<string, AnonymizedBranchEntry> = {};
@@ -147,8 +159,6 @@ export function createAnonymizationSession(
     branchByAnonId[entry.anonId] = entry;
   });
 
-  const activeVehicles = input.vehicles.filter((v) => v.isActive);
-  const includedVehicles = activeVehicles.length > 0 ? activeVehicles : input.vehicles;
   const vehicles: AnonymizedVehicleEntry[] = [];
   const vehicleByRealId: Record<string, AnonymizedVehicleEntry> = {};
   const vehicleByAnonId: Record<string, AnonymizedVehicleEntry> = {};
@@ -158,7 +168,10 @@ export function createAnonymizationSession(
       anonId: `V${idx + 1}`,
       realId: v.id,
       realCode: v.code,
+      vehicleType: v.vehicleType,
       transmission: v.transmission,
+      compatibleClasses: [...v.compatibleClasses],
+      homeBranchAnonId: v.homeBranchId ? branchByRealId[v.homeBranchId]?.anonId : undefined,
     };
     vehicles.push(entry);
     vehicleByRealId[v.id] = entry;
@@ -249,10 +262,18 @@ export function createAnonymizationSession(
   };
 
   for (const anchor of activeAnchors) {
-    if (anchor.pickupType === 'custom' || anchor.pickupType === 'handoff') {
+    if (
+      anchor.pickupType === 'custom' ||
+      anchor.pickupType === 'handoff' ||
+      anchor.pickupType === 'meeting_point'
+    ) {
       registerCustom(anchor.pickupLabel, anchor.pickupAddress, anchor.pickupLat, anchor.pickupLng);
     }
-    if (anchor.dropoffType === 'custom' || anchor.dropoffType === 'handoff') {
+    if (
+      anchor.dropoffType === 'custom' ||
+      anchor.dropoffType === 'handoff' ||
+      anchor.dropoffType === 'meeting_point'
+    ) {
       registerCustom(
         anchor.dropoffLabel,
         anchor.dropoffAddress,
@@ -274,6 +295,23 @@ export function createAnonymizationSession(
         );
       }
     }
+  }
+
+  for (const vEntry of vehicles) {
+    if (vEntry.homeBranchAnonId) continue;
+    const realV = includedVehicles.find((item) => item.id === vEntry.realId);
+    const homeLoc = realV?.homeLocation?.trim();
+    if (!homeLoc) continue;
+    const matchingBranch = includedBranches.find(
+      (b) => b.name.trim().toLowerCase() === homeLoc.toLowerCase(),
+    );
+    if (matchingBranch) {
+      vEntry.homeBranchAnonId = branchByRealId[matchingBranch.id]?.anonId;
+      continue;
+    }
+    registerCustom(homeLoc, homeLoc);
+    const key = makeCustomLocationKey(homeLoc, homeLoc);
+    vEntry.homeCustomAnonId = customByKey[key]?.anonId;
   }
 
   const lockedRides: AnonymizedLockedRideEntry[] = [];
@@ -615,6 +653,16 @@ export function sanitizeFreeTextForAi(
     }
   }
 
+  for (const v of vehicles) {
+    if (v.homeLocation?.trim() && v.homeLocation.trim().length >= 4) {
+      replacements.push({
+        needle: v.homeLocation.trim(),
+        replacement: '[Fahrzeugstandort]',
+        wordBound: false,
+      });
+    }
+  }
+
   const seen = new Set<string>();
   const unique = replacements
     .filter((item) => {
@@ -846,6 +894,18 @@ export function findLeakedStudentPii(
     }
     if (b.street.trim().length >= 4 && lower.includes(b.street.trim().toLowerCase())) {
       leaks.push(`branch.street:${b.street}`);
+    }
+  }
+
+  for (const v of _vehicles) {
+    const loc = v.homeLocation?.trim();
+    if (
+      loc &&
+      loc.length >= 5 &&
+      loc.toLowerCase() !== v.code.trim().toLowerCase() &&
+      lower.includes(loc.toLowerCase())
+    ) {
+      leaks.push(`vehicle.homeLocation:${v.homeLocation}`);
     }
   }
 

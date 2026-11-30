@@ -1,5 +1,6 @@
 import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
+import { isRideActiveStatus } from '../../domain/trainingRules';
 import { coordKey, type LatLng } from '../../services/routing';
 import type {
   BranchDto,
@@ -136,7 +137,7 @@ export function buildMapStopData(params: {
   const hiddenSet = new Set(params.hiddenLessonIds ?? []);
 
   const sortedDayLessons = params.dayLessons
-    .filter((l) => l.status !== 'cancelled')
+    .filter((l) => isRideActiveStatus(l.status))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 

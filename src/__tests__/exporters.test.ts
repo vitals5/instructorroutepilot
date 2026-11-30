@@ -37,7 +37,14 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
         defaultBranchId: 'br-1',
         licenseClass: 'B197',
         completedLessonsCount: 5,
+        completedRegularUnits: 5,
+        completedOverlandUnits: 1,
+        completedHighwayUnits: 0,
+        completedNightUnits: 0,
+        completedSpecialUnits: 0,
+        b197SwitchAtLesson: null,
         vehicleOverrideId: null,
+        secondaryVehicleOverrideId: null,
         transmissionOverride: null,
         desiredLessonsPerWeek: 2,
         lessonDurationMin: 45,
@@ -53,6 +60,7 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
           reason: 'B197',
           source: 'class_rule',
         },
+        requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
       },
     ];
     const lessons: PlannedRideDto[] = [
@@ -62,9 +70,13 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
         studentId: 'stu-1',
         branchId: 'br-1',
         vehicleId: 'veh-1',
+        secondaryVehicleId: null,
         transmission: 'manual',
         vehicleCode: 'RMB 828',
         vehicleLabel: 'RMB 828 (Schalter)',
+        secondaryVehicleCode: null,
+        secondaryVehicleLabel: null,
+        category: 'overland',
         date: '2026-12-07',
         startTime: '09:00',
         endTime: '09:45',
@@ -85,16 +97,52 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
         aiNote: 'Kettenfahrt',
         source: 'ai',
       },
+      {
+        id: 'les-noshow',
+        instructorId: 'inst-1',
+        studentId: 'stu-1',
+        branchId: 'br-1',
+        vehicleId: 'veh-1',
+        secondaryVehicleId: null,
+        transmission: 'manual',
+        vehicleCode: 'RMB 828',
+        vehicleLabel: 'RMB 828 (Schalter)',
+        secondaryVehicleCode: null,
+        secondaryVehicleLabel: null,
+        category: 'regular',
+        date: '2026-12-08',
+        startTime: '11:00',
+        endTime: '11:45',
+        durationMin: 45,
+        pickupType: 'home',
+        pickupLabel: 'Wohnort Max Beispiel',
+        pickupAddress: 'Nordweg 2, 80801 München',
+        pickupLat: null,
+        pickupLng: null,
+        dropoffType: 'home',
+        dropoffLabel: 'Wohnort Max Beispiel',
+        dropoffAddress: 'Nordweg 2, 80801 München',
+        dropoffLat: null,
+        dropoffLng: null,
+        estimatedDeadheadMin: 0,
+        estimatedDeadheadKm: 0,
+        status: 'no_show',
+        aiNote: null,
+        source: 'manual',
+      },
     ];
 
     const csv = exportLessonsToCsv(lessons, students, branches);
-    expect(csv).toContain('Fahrzeug;Getriebe');
-    expect(csv).toContain('RMB 828;Schalter');
+    expect(csv).toContain('Fahrzeug;Getriebe;Zweitfahrzeug;Kategorie');
+    expect(csv).toContain('RMB 828;Schalter;;Überlandfahrt');
+    expect(csv).toContain('Nicht erschienen');
     expect(csv).toContain('B197');
 
     const ics = exportLessonsToIcs(lessons, students);
     expect(ics).toContain('BEGIN:VCALENDAR');
     expect(ics).toContain('RMB 828');
     expect(ics).toContain('Schalter');
+    expect(ics).toContain('Überlandfahrt');
+    expect(ics).not.toContain('les-noshow');
   });
 });

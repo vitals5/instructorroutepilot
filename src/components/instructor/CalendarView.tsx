@@ -30,12 +30,14 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { isDateBlocked } from '../../domain/holidays';
+import { isRideActiveStatus } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { LessonStatus, PlannedRideDto } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
-import { VehicleBadge } from '../common/VehicleBadge';
+import { Modal } from '../common/Modal';
+import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { RouteMap } from '../map/RouteMap';
 
 interface CalendarViewProps {
@@ -52,6 +54,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'map'>('day');
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PlannedRideDto | null>(null);
+  const [cancelWeatherReason, setCancelWeatherReason] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PlannedRideDto | null>(null);
 
   if (!workspace) return null;
@@ -69,12 +72,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   };
 
   const dayLessons = workspace.lessons
-    .filter((l) => l.date === selectedDate && l.status !== 'cancelled')
+    .filter((l) => l.date === selectedDate && isRideActiveStatus(l.status))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 
   const cancelledDayLessons = workspace.lessons
-    .filter((l) => l.date === selectedDate && l.status === 'cancelled')
+    .filter((l) => l.date === selectedDate && !isRideActiveStatus(l.status))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 
@@ -85,23 +88,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const handleStatusChange = async (
     lesson: PlannedRideDto,
     nextStatus: LessonStatus,
+    note?: string | null,
   ) => {
     if (busyLessonId === lesson.id) return;
     setBusyLessonId(lesson.id);
     try {
-      await updateLessonStatus(lesson.id, nextStatus);
+      await updateLessonStatus(lesson.id, nextStatus, note);
       const msg =
-        nextStatus === 'locked'
-          ? 'Termin fixiert (für KI gesperrt).'
-          : nextStatus === 'cancelled'
-            ? 'Termin abgesagt.'
-            : nextStatus === 'draft'
-              ? 'Als Entwurf markiert.'
-              : lesson.status === 'locked'
-                ? 'Fixierung aufgehoben.'
-                : lesson.status === 'cancelled'
-                  ? 'Termin wiederhergestellt.'
-                  : 'Termin bestätigt.';
+        nextStatus === 'completed'
+          ? 'Fahrt als absolviert markiert (Zähler aktualisiert).'
+          : nextStatus === 'no_show'
+            ? 'Termin als Nicht erschienen markiert.'
+            : nextStatus === 'locked'
+              ? 'Termin fixiert (für KI gesperrt).'
+              : nextStatus === 'cancelled'
+                ? 'Termin abgesagt.'
+                : nextStatus === 'draft'
+                  ? 'Als Entwurf markiert.'
+                  : lesson.status === 'locked'
+                    ? 'Fixierung aufgehoben.'
+                    : !isRideActiveStatus(lesson.status)
+                      ? 'Termin wiederhergestellt.'
+                      : 'Termin bestätigt.';
       pushToast('success', msg);
     } catch (err) {
       pushToast(
@@ -277,23 +285,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                           )}
                           <span
                             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              lesson.status === 'locked'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : lesson.status === 'draft'
-                                  ? 'bg-amber-50 text-amber-800'
-                                  : 'bg-teal-50 text-teal-800'
+                              lesson.status === 'completed'
+                                ? 'bg-sky-50 text-sky-800'
+                                : lesson.status === 'locked'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : lesson.status === 'draft'
+                                    ? 'bg-amber-50 text-amber-800'
+                                    : 'bg-teal-50 text-teal-800'
                             }`}
                           >
-                            {lesson.status === 'locked'
-                              ? 'Fixiert'
-                              : lesson.status === 'draft'
-                                ? 'KI-Entwurf'
-                                : 'Bestätigt'}
+                            {lesson.status === 'completed'
+                              ? 'Absolviert'
+                              : lesson.status === 'locked'
+                                ? 'Fixiert'
+                                : lesson.status === 'draft'
+                                  ? 'KI-Entwurf'
+                                  : 'Bestätigt'}
                           </span>
+                          <CategoryBadge category={lesson.category ?? 'regular'} />
                         </div>
 
                         <VehicleBadge
                           code={lesson.vehicleCode}
+                          secondaryCode={lesson.secondaryVehicleCode}
                           transmission={lesson.transmission}
                         />
                       </div>
@@ -312,7 +326,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         onClick={(e) => e.stopPropagation()}
                         className="no-print mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5"
                       >
-                        {lesson.status === 'draft' ? (
+                        {lesson.status === 'draft' && (
                           <button
                             type="button"
                             disabled={isBusy}
@@ -326,11 +340,38 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                             )}
                             <span>Termin bestätigen</span>
                           </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Bestätigt</span>
-                          </span>
+                        )}
+
+                        {lesson.status !== 'draft' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleStatusChange(
+                                lesson,
+                                lesson.status === 'completed' ? 'confirmed' : 'completed',
+                              )
+                            }
+                            title={
+                              lesson.status === 'completed'
+                                ? 'Als nicht absolviert zurücksetzen (Zähler wird angepasst)'
+                                : 'Fahrt als wahrgenommen/absolviert markieren (inkrementiert Schüler-Zähler)'
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                              lesson.status === 'completed'
+                                ? 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                                : 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {lesson.status === 'completed' ? 'Absolviert ✓' : 'Absolviert'}
+                            </span>
+                          </button>
                         )}
 
                         <button
@@ -368,7 +409,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => setCancelTarget(lesson)}
+                          onClick={() => {
+                            setCancelWeatherReason(false);
+                            setCancelTarget(lesson);
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                         >
                           <XCircle className="h-3.5 w-3.5" />
@@ -394,7 +438,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
               {cancelledDayLessons.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                    Abgesagte Termine ({cancelledDayLessons.length})
+                    Abgesagte / Ausgefallene Termine ({cancelledDayLessons.length})
                   </h3>
                   {cancelledDayLessons.map((lesson) => {
                     const student = workspace.students.find(
@@ -416,8 +460,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               {student?.fullName ?? 'Fahrschüler'}
                             </span>
                             <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                              Abgesagt
+                              {lesson.status === 'no_show' ? 'Nicht erschienen' : 'Abgesagt'}
                             </span>
+                            <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.aiNote && (
                               <span className="text-xs text-rose-700 italic">
                                 {lesson.aiNote}
@@ -470,10 +515,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
         <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
           {weekDates.map((d) => {
             const items = workspace.lessons
-              .filter((l) => l.date === d && l.status !== 'cancelled')
+              .filter((l) => l.date === d && isRideActiveStatus(l.status))
               .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
             const cancelledCount = workspace.lessons.filter(
-              (l) => l.date === d && l.status === 'cancelled',
+              (l) => l.date === d && !isRideActiveStatus(l.status),
             ).length;
             const blk = isDateBlocked(
               d,
@@ -532,12 +577,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         <div className="truncate font-semibold text-slate-800">
                           {stu?.fullName ?? 'Schüler'}
                         </div>
-                        <div className="mt-1">
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
                           <VehicleBadge
                             code={l.vehicleCode}
+                            secondaryCode={l.secondaryVehicleCode}
                             transmission={l.transmission}
                             compact
                           />
+                          <CategoryBadge category={l.category ?? 'regular'} compact />
                         </div>
                       </button>
                     );
@@ -566,7 +613,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
           ))}
           {monthGrid.map((d) => {
             const count = workspace.lessons.filter(
-              (l) => l.date === d && l.status !== 'cancelled',
+              (l) => l.date === d && isRideActiveStatus(l.status),
             ).length;
             const inMonth = parseIsoDate(d).getMonth() === parsedSel.getMonth();
             const blk = isDateBlocked(
@@ -617,24 +664,62 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
         />
       )}
 
-      <ConfirmDialog
+      <Modal
         isOpen={Boolean(cancelTarget)}
         title="Termin absagen?"
-        message={
-          cancelTarget
-            ? `Möchten Sie die Fahrstunde am ${formatDateDe(cancelTarget.date)} (${cancelTarget.startTime}–${cancelTarget.endTime}) wirklich absagen?`
-            : ''
+        onClose={() => setCancelTarget(null)}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCancelTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!cancelTarget) return;
+                const target = cancelTarget;
+                const weatherNote = cancelWeatherReason
+                  ? target.aiNote
+                    ? `${target.aiNote} · Witterungsbedingt abgesagt (Schnee/Glätte/Unwetter)`
+                    : 'Witterungsbedingt abgesagt (Schnee/Glätte/Unwetter)'
+                  : undefined;
+                setCancelTarget(null);
+                setCancelWeatherReason(false);
+                await handleStatusChange(target, 'cancelled', weatherNote);
+              }}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
+            >
+              Termin absagen
+            </button>
+          </>
         }
-        confirmLabel="Termin absagen"
-        destructive
-        onConfirm={async () => {
-          if (!cancelTarget) return;
-          const target = cancelTarget;
-          setCancelTarget(null);
-          await handleStatusChange(target, 'cancelled');
-        }}
-        onCancel={() => setCancelTarget(null)}
-      />
+      >
+        <div className="space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <p className="text-sm leading-relaxed text-slate-600">
+              {cancelTarget
+                ? `Möchten Sie die Fahrstunde am ${formatDateDe(cancelTarget.date)} (${cancelTarget.startTime}–${cancelTarget.endTime}) wirklich absagen?`
+                : ''}
+            </p>
+          </div>
+          <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={cancelWeatherReason}
+              onChange={(e) => setCancelWeatherReason(e.target.checked)}
+            />
+            <span>Witterungsbedingt abgesagt (Schnee / Glätte / Unwetter)</span>
+          </label>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}

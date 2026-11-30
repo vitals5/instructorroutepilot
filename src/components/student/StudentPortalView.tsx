@@ -25,6 +25,7 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { APP_VERSION_INFO } from '../../domain/version';
+import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
   apiGetStudentAvailabilities,
@@ -43,7 +44,7 @@ import type {
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
-import { VehicleBadge } from '../common/VehicleBadge';
+import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 
 const DAY_OPTIONS = [
   { num: 1, label: 'Montag' },
@@ -164,10 +165,10 @@ export const StudentPortalView: React.FC = () => {
 
   const today = todayIso();
   const upcomingLessons = lessons.filter(
-    (l) => l.date >= today && l.status !== 'cancelled',
+    (l) => l.date >= today && isRideActiveStatus(l.status),
   );
   const cancelledUpcomingLessons = lessons.filter(
-    (l) => l.date >= today && l.status === 'cancelled',
+    (l) => l.date >= today && !isRideActiveStatus(l.status),
   );
   const pastLessons = lessons.filter((l) => l.date < today).reverse();
 
@@ -241,18 +242,47 @@ export const StudentPortalView: React.FC = () => {
 
       <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
         {profile && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="space-y-0.5 text-xs text-slate-600">
-              <div className="font-semibold text-slate-900">
-                Nächste geplante Fahrzeugzuordnung (Termin{' '}
-                {profile.completedLessonsCount + 1})
+          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs text-slate-600">
+                <div className="font-semibold text-slate-900">
+                  Nächste geplante Fahrzeugzuordnung (Allg. Std.{' '}
+                  {(profile.completedCounts?.regular ?? profile.completedLessonsCount) + 1})
+                </div>
+                <div>{profile.nextLessonVehicle.reason}</div>
               </div>
-              <div>{profile.nextLessonVehicle.reason}</div>
+              <VehicleBadge
+                code={profile.nextLessonVehicle.vehicleCode}
+                secondaryCode={profile.nextLessonVehicle.secondaryVehicleCode}
+                transmission={profile.nextLessonVehicle.transmission}
+              />
             </div>
-            <VehicleBadge
-              code={profile.nextLessonVehicle.vehicleCode}
-              transmission={profile.nextLessonVehicle.transmission}
-            />
+
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px]">
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
+                Allg. Stunden: {profile.completedCounts?.regular ?? profile.completedLessonsCount}
+              </span>
+              {profile.requiredSpecialUnits?.overland > 0 && (
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                  Überland {profile.completedCounts?.overland ?? 0}/{profile.requiredSpecialUnits.overland}
+                </span>
+              )}
+              {profile.requiredSpecialUnits?.highway > 0 && (
+                <span className="rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-800">
+                  Autobahn {profile.completedCounts?.highway ?? 0}/{profile.requiredSpecialUnits.highway}
+                </span>
+              )}
+              {profile.requiredSpecialUnits?.night > 0 && (
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
+                  Nacht {profile.completedCounts?.night ?? 0}/{profile.requiredSpecialUnits.night}
+                </span>
+              )}
+              {profile.completedCounts?.specialClass > 0 && (
+                <span className="rounded-md bg-purple-50 px-2 py-0.5 font-semibold text-purple-800">
+                  Klassen-SF: {profile.completedCounts.specialClass}
+                </span>
+              )}
+            </div>
           </div>
         )}
 
@@ -328,22 +358,28 @@ export const StudentPortalView: React.FC = () => {
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                                lesson.status === 'locked'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : lesson.status === 'confirmed'
-                                    ? 'bg-teal-50 text-teal-700'
-                                    : 'bg-amber-50 text-amber-700'
+                                lesson.status === 'completed'
+                                  ? 'bg-sky-50 text-sky-700'
+                                  : lesson.status === 'locked'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : lesson.status === 'confirmed'
+                                      ? 'bg-teal-50 text-teal-700'
+                                      : 'bg-amber-50 text-amber-700'
                               }`}
                             >
-                              {lesson.status === 'locked'
-                                ? 'Fixiert'
-                                : lesson.status === 'confirmed'
-                                  ? 'Bestätigt'
-                                  : 'Entwurf'}
+                              {lesson.status === 'completed'
+                                ? 'Absolviert'
+                                : lesson.status === 'locked'
+                                  ? 'Fixiert'
+                                  : lesson.status === 'confirmed'
+                                    ? 'Bestätigt'
+                                    : 'Entwurf'}
                             </span>
+                            <CategoryBadge category={lesson.category ?? 'regular'} compact />
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
+                            secondaryCode={lesson.secondaryVehicleCode}
                             transmission={lesson.transmission}
                           />
                         </div>
@@ -370,40 +406,42 @@ export const StudentPortalView: React.FC = () => {
                           </div>
                         </div>
 
-                        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
-                          {lesson.status === 'draft' ? (
+                        {lesson.status !== 'completed' && (
+                          <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                            {lesson.status === 'draft' ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleStudentLessonStatus(lesson, 'confirmed')
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                <span>Termin bestätigen</span>
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Bestätigt</span>
+                              </span>
+                            )}
+
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() =>
-                                void handleStudentLessonStatus(lesson, 'confirmed')
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                              onClick={() => setCancelTarget(lesson)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                             >
-                              {isBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                              )}
-                              <span>Termin bestätigen</span>
+                              <XCircle className="h-3.5 w-3.5" />
+                              <span>Termin absagen</span>
                             </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>Bestätigt</span>
-                            </span>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setCancelTarget(lesson)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                            <span>Termin absagen</span>
-                          </button>
-                        </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -412,7 +450,7 @@ export const StudentPortalView: React.FC = () => {
                 {cancelledUpcomingLessons.length > 0 && (
                   <div className="space-y-2 pt-2">
                     <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                      Abgesagte Termine ({cancelledUpcomingLessons.length})
+                      Abgesagte / Ausgefallene Termine ({cancelledUpcomingLessons.length})
                     </h2>
                     {cancelledUpcomingLessons.map((lesson) => (
                       <div
@@ -429,11 +467,13 @@ export const StudentPortalView: React.FC = () => {
                               {lesson.startTime}–{lesson.endTime}
                             </span>
                             <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                              Abgesagt
+                              {lesson.status === 'no_show' ? 'Nicht erschienen' : 'Abgesagt'}
                             </span>
+                            <CategoryBadge category={lesson.category ?? 'regular'} compact />
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
+                            secondaryCode={lesson.secondaryVehicleCode}
                             transmission={lesson.transmission}
                             compact
                           />
@@ -452,12 +492,16 @@ export const StudentPortalView: React.FC = () => {
                 </h2>
                 <div className="mt-2 divide-y divide-slate-100 text-xs">
                   {pastLessons.slice(0, 10).map((l) => (
-                    <div key={l.id} className="flex items-center justify-between py-2">
-                      <span>
-                        {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
-                      </span>
+                    <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>
+                          {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
+                        </span>
+                        <CategoryBadge category={l.category ?? 'regular'} compact />
+                      </div>
                       <VehicleBadge
                         code={l.vehicleCode}
+                        secondaryCode={l.secondaryVehicleCode}
                         transmission={l.transmission}
                         compact
                       />
@@ -692,12 +736,14 @@ export const StudentPortalView: React.FC = () => {
               </dl>
               {profile.licenseClass === 'B197' && (
                 <p className="mt-3 rounded-xl bg-teal-50 p-3 text-xs text-teal-800">
-                  <strong>B197-Hinweis:</strong> Dein Fahrlehrer hat die Schaltphase ab
-                  Termin <strong>{profile.b197Rule.manualFromLesson}</strong>{' '}
-                  {profile.b197Rule.manualLessonCount
-                    ? `für ${profile.b197Rule.manualLessonCount} Termine`
-                    : '(ab dort flexibel)'}{' '}
-                  konfiguriert.
+                  <strong>B197-Hinweis:</strong>{' '}
+                  {
+                    getB197PhaseInfo(
+                      profile.completedCounts?.regular ?? profile.completedLessonsCount,
+                      profile.b197SwitchAtLesson ?? profile.b197Rule.manualFromLesson,
+                      profile.b197Rule.manualLessonCount,
+                    ).label
+                  }
                 </p>
               )}
             </section>

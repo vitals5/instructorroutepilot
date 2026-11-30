@@ -1,15 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import type {
   AiPlanProposal,
+  AiPlanningOptions,
   AiUnscheduledItem,
   BlockedPeriodDto,
   BranchDto,
+  DarknessWindowDto,
   PlannedRideDto,
+  RideCategory,
+  RideTransmissionType,
   StudentDto,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
 import type { AnonymizationSession } from './anonymizer.js';
+import { buildDarknessWindowsForRange, isTimeRangeInDarkness } from './darkness.js';
 import {
   formatDateDe,
   getDatesInRange,
@@ -30,6 +35,12 @@ import {
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
 import {
+  DEFAULT_AI_PLANNING_OPTIONS,
+  getRequiredSpecialUnits,
+  isRideActiveStatus,
+  RIDE_CATEGORY_LABELS,
+} from './trainingRules.js';
+import {
   isSameBranchVehicleSwitch,
   isStudentAvailableForWindow,
   validateSchedulePlan,
@@ -47,11 +58,20 @@ export interface LocalPlannerInput {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   lockedLessons: PlannedRideDto[];
+  planningOptions?: AiPlanningOptions;
+  darknessWindows?: DarknessWindowDto[];
   roadMatrix?: RoadMatrix;
   session: AnonymizationSession;
   usedModel?: string;
   routingSource?: 'osrm' | 'heuristic';
   routingWarning?: string;
+}
+
+function formatTxLabel(tx: RideTransmissionType): string {
+  if (tx === 'automatic') return 'Automatik';
+  if (tx === 'mixed') return 'Kombiniert';
+  if (tx === 'none') return 'Ohne Getriebe';
+  return 'Schalter';
 }
 
 function getEffectiveDayWindow(
@@ -100,6 +120,7 @@ function slotFreeWithVehicleBuffers(
     | 'studentId'
     | 'branchId'
     | 'vehicleId'
+    | 'secondaryVehicleId'
     | 'transmission'
     | 'pickupType'
     | 'pickupLabel'
@@ -113,7 +134,7 @@ function slotFreeWithVehicleBuffers(
 ): boolean {
   const candidateDummy = candidate as PlannedRideDto;
   for (const existing of dayLessons) {
-    if (existing.status === 'cancelled') continue;
+    if (!isRideActiveStatus(existing.status)) continue;
     const eStart = timeToMinutes(existing.startTime);
     const eEnd = timeToMinutes(existing.endTime);
 
@@ -126,7 +147,8 @@ function slotFreeWithVehicleBuffers(
       existing.transmission !== candidate.transmission ||
       Boolean(
         existing.vehicleId && candidate.vehicleId && existing.vehicleId !== candidate.vehicleId,
-      );
+      ) ||
+      (existing.secondaryVehicleId ?? null) !== (candidate.secondaryVehicleId ?? null);
 
     if (eEnd <= startMin) {
       const gap = startMin - eEnd;
@@ -183,6 +205,14 @@ function rideToEndLocation(
 }
 
 export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProposal {
+  const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+  const enabledCategories: RideCategory[] =
+    planningOptions.enabledCategories.length > 0 ? planningOptions.enabledCategories : ['regular'];
+  const darknessWindows =
+    input.darknessWindows ??
+    buildDarknessWindowsForRange(input.rangeStart, input.rangeEnd, input.branches, 30);
+  const darknessByDate = Object.fromEntries(darknessWindows.map((d) => [d.date, d]));
+
   const allDates = getDatesInRange(input.rangeStart, input.rangeEnd);
   const plannableDates: string[] = [];
 
@@ -213,7 +243,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       const lockedInWeek = input.lockedLessons.filter(
         (l) =>
           l.studentId === s.id &&
-          l.status !== 'cancelled' &&
+          isRideActiveStatus(l.status) &&
           getIsoWeekNumber(l.date) === wk,
       );
       let anchoredUnits = 0;
@@ -237,14 +267,45 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
   const proposed: PlannedRideDto[] = [];
 
+  const getRemainingSpecialNeed = (
+    student: StudentDto,
+    cat: 'overland' | 'highway' | 'night' | 'special_class',
+  ): number => {
+    const req = student.requiredSpecialUnits ?? getRequiredSpecialUnits(student.licenseClass);
+    const done =
+      cat === 'overland'
+        ? student.completedOverlandUnits ?? 0
+        : cat === 'highway'
+          ? student.completedHighwayUnits ?? 0
+          : cat === 'night'
+            ? student.completedNightUnits ?? 0
+            : student.completedSpecialUnits ?? 0;
+    const target =
+      cat === 'overland'
+        ? req.overland
+        : cat === 'highway'
+          ? req.highway
+          : cat === 'night'
+            ? req.night
+            : req.specialClass;
+    let inPlan = 0;
+    for (const r of [...input.lockedLessons, ...proposed]) {
+      if (r.studentId === student.id && isRideActiveStatus(r.status) && r.category === cat) {
+        inPlan += getRideUnitsCount(r, student, input.workRules.defaultLessonDurationMin);
+      }
+    }
+    return Math.max(0, target - done - inPlan);
+  };
+
   for (const date of plannableDates) {
     const wk = getIsoWeekNumber(date);
     const dayCfg = getEffectiveDayWindow(input.workRules, date);
     const dayStart = timeToMinutes(dayCfg.start);
     const dayEnd = timeToMinutes(dayCfg.end);
+    const darkWin = darknessByDate[date];
 
     const existingDay = input.lockedLessons.filter(
-      (l) => l.date === date && l.status !== 'cancelled',
+      (l) => l.date === date && isRideActiveStatus(l.status),
     );
     const dayLessons: PlannedRideDto[] = [...existingDay];
 
@@ -312,30 +373,72 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const avail = isStudentAvailableForWindow(s, date, startMin, endMin);
             if (!avail.available) continue;
 
-            // Compute chronological lesson number before (date, startMin)
-            let unitsBefore = 0;
+            const startStr = minutesToTime(startMin);
+            const endStr = minutesToTime(endMin);
+            const isDarkSlot = darkWin ? isTimeRangeInDarkness(startStr, endStr, darkWin) : false;
+
+            let chosenCategory: RideCategory | null = null;
+            if (
+              enabledCategories.includes('night') &&
+              isDarkSlot &&
+              getRemainingSpecialNeed(s, 'night') >= units
+            ) {
+              chosenCategory = 'night';
+            } else if (
+              enabledCategories.includes('overland') &&
+              getRemainingSpecialNeed(s, 'overland') >= units &&
+              (!planningOptions.preferSpecialBlocks || units >= 2 || rem === 1)
+            ) {
+              chosenCategory = 'overland';
+            } else if (
+              enabledCategories.includes('highway') &&
+              getRemainingSpecialNeed(s, 'highway') >= units &&
+              (!planningOptions.preferSpecialBlocks || units >= 2 || rem === 1)
+            ) {
+              chosenCategory = 'highway';
+            } else if (
+              enabledCategories.includes('special_class') &&
+              ['BE', 'A', 'A2', 'A1', 'AM'].includes(s.licenseClass) &&
+              (!enabledCategories.includes('regular') || units >= 2)
+            ) {
+              chosenCategory = 'special_class';
+            } else if (enabledCategories.includes('regular')) {
+              chosenCategory = 'regular';
+            } else if (enabledCategories.includes('night') && isDarkSlot) {
+              chosenCategory = 'night';
+            } else if (enabledCategories.includes('overland')) {
+              chosenCategory = 'overland';
+            } else if (enabledCategories.includes('highway')) {
+              chosenCategory = 'highway';
+            }
+            if (!chosenCategory) continue;
+
+            // Compute chronological regular lesson number before (date, startMin)
+            let regularUnitsBefore = 0;
             for (const existing of [...input.lockedLessons, ...proposed]) {
               if (
                 existing.studentId === s.id &&
-                existing.status !== 'cancelled' &&
+                isRideActiveStatus(existing.status) &&
+                (existing.category ?? 'regular') === 'regular' &&
                 (existing.date < date ||
                   (existing.date === date && timeToMinutes(existing.endTime) <= startMin))
               ) {
-                unitsBefore += getRideUnitsCount(
+                regularUnitsBefore += getRideUnitsCount(
                   existing,
                   s,
                   input.workRules.defaultLessonDurationMin,
                 );
               }
             }
-            const lessonNum = s.completedLessonsCount + 1 + unitsBefore;
+            const lessonNum =
+              (s.completedRegularUnits ?? s.completedLessonsCount) + 1 + regularUnitsBefore;
             const reqVehicle = resolveRequiredVehicle({
               student: s,
               lessonNumber: lessonNum,
               vehicles: input.vehicles,
               rules: input.workRules,
             });
-            if (units > 1) {
+            if (units > 1 && chosenCategory === 'regular') {
               const secondVeh = resolveRequiredVehicle({
                 student: s,
                 lessonNumber: lessonNum + units - 1,
@@ -356,6 +459,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                   studentId: s.id,
                   branchId: branch?.id ?? null,
                   vehicleId: reqVehicle.vehicleId,
+                  secondaryVehicleId: reqVehicle.secondaryVehicleId ?? null,
                   transmission: reqVehicle.transmission,
                   pickupType,
                   pickupLabel: pickupLoc.label,
@@ -388,12 +492,14 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               (prevRide.transmission !== reqVehicle.transmission ||
                 (prevRide.vehicleId &&
                   reqVehicle.vehicleId &&
-                  prevRide.vehicleId !== reqVehicle.vehicleId));
+                  prevRide.vehicleId !== reqVehicle.vehicleId) ||
+                (prevRide.secondaryVehicleId ?? null) !== (reqVehicle.secondaryVehicleId ?? null));
 
             const dockedPrev =
               prevRide &&
               prevRide.studentId === s.id &&
               prevRide.transmission === reqVehicle.transmission &&
+              (prevRide.secondaryVehicleId ?? null) === (reqVehicle.secondaryVehicleId ?? null) &&
               timeToMinutes(prevRide.endTime) === startMin
                 ? prevRide
                 : undefined;
@@ -401,6 +507,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               nextRide &&
               nextRide.studentId === s.id &&
               nextRide.transmission === reqVehicle.transmission &&
+              (nextRide.secondaryVehicleId ?? null) === (reqVehicle.secondaryVehicleId ?? null) &&
               timeToMinutes(nextRide.startTime) === endMin
                 ? nextRide
                 : undefined;
@@ -417,20 +524,28 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
             if (dockedAnchor) score -= 40;
             if (units > 1) score -= 30;
+            if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) score -= 18;
 
             const isCombinedBlock = units > 1;
+            const vehComboLabel = reqVehicle.secondaryVehicleCode
+              ? `${reqVehicle.vehicleCode} + ${reqVehicle.secondaryVehicleCode}`
+              : reqVehicle.vehicleCode;
             const ride: PlannedRideDto = {
               id: randomUUID(),
               instructorId: input.instructorId,
               studentId: s.id,
               branchId: branch?.id ?? null,
               vehicleId: reqVehicle.vehicleId,
+              secondaryVehicleId: reqVehicle.secondaryVehicleId ?? null,
               transmission: reqVehicle.transmission,
               vehicleCode: reqVehicle.vehicleCode,
               vehicleLabel: reqVehicle.vehicleLabel,
+              secondaryVehicleCode: reqVehicle.secondaryVehicleCode ?? null,
+              secondaryVehicleLabel: reqVehicle.secondaryVehicleLabel ?? null,
+              category: chosenCategory,
               date,
-              startTime: minutesToTime(startMin),
-              endTime: minutesToTime(endMin),
+              startTime: startStr,
+              endTime: endStr,
               durationMin: duration,
               pickupType,
               pickupLabel: pickupLoc.label,
@@ -448,11 +563,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               isCombinedBlock,
               attachedToLockedRideId: dockedLocked,
               lessonNumberFrom: lessonNum,
-              lessonNumberTo: lessonNum + units - 1,
+              lessonNumberTo: chosenCategory === 'regular' ? lessonNum + units - 1 : lessonNum,
               status: 'draft',
-              aiNote: `${reqVehicle.vehicleCode} (${
-                reqVehicle.transmission === 'manual' ? 'Schalter' : 'Automatik'
-              })${isCombinedBlock ? ` · Verbundblock (${units}×)` : ''}${
+              aiNote: `${vehComboLabel} (${formatTxLabel(reqVehicle.transmission)})${
+                chosenCategory !== 'regular' ? ` · ${RIDE_CATEGORY_LABELS[chosenCategory]}` : ''
+              }${isCombinedBlock ? ` · Verbundblock (${units}×)` : ''}${
                 dockedAnchor ? ' · nahtlos angedockt' : ''
               } · Anfahrt ca. ${deadheadEst.minutes} Min.${
                 isSwitchPrev ? ' · inkl. Fahrzeugwechsel' : ''
@@ -498,7 +613,9 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         requestedLessons: totalRequested,
         scheduledLessons: scheduled,
         reason:
-          'Nicht alle gewünschten Fahrten passten konfliktfrei in Zeitfenster, Fahrzeugblöcke und Arbeitszeitkorridor.',
+          enabledCategories.includes('night') && !enabledCategories.includes('regular')
+            ? 'Kein passendes Dunkelfenster / Zeitfenster innerhalb der Arbeitszeit.'
+            : 'Nicht alle gewünschten Fahrten passten konfliktfrei in Zeitfenster, Fahrzeugblöcke und Arbeitszeitkorridor.',
       });
     }
   }
@@ -511,6 +628,8 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     blockedPeriods: input.blockedPeriods,
     rangeStart: input.rangeStart,
     rangeEnd: input.rangeEnd,
+    planningOptions,
+    darknessWindowsByDate: darknessByDate,
   });
 
   const avgDeadhead =
@@ -542,11 +661,13 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         realName: b.realName,
       })),
       vehicleMappings: input.session.vehicles.map((v) => ({
-        anonId: v.realCode,
+        anonId: v.anonId,
         code: v.realCode,
         transmission: v.transmission,
       })),
     },
+    darknessWindows,
+    planningOptions,
     routingSource: input.routingSource ?? 'heuristic',
     routingWarning: input.routingWarning,
   };

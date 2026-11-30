@@ -696,7 +696,7 @@ export const AdminPortal: React.FC = () => {
               onChange={(e) => setNewUserRole(e.target.value as 'instructor' | 'admin')}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="instructor">Fahrlehrer (inkl. RMB 828 &amp; RMB 833)</option>
+              <option value="instructor">Fahrlehrer (inkl. Starter-Fuhrpark)</option>
               <option value="admin">System-Administrator</option>
             </select>
           </div>

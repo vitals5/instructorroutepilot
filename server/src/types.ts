@@ -1,9 +1,28 @@
 export type UserRole = 'admin' | 'instructor' | 'student';
-export type LicenseClass = 'B' | 'B197' | 'B78';
-export type TransmissionType = 'manual' | 'automatic';
+export type LicenseClass = 'B' | 'B197' | 'B78' | 'BE' | 'A' | 'A2' | 'A1' | 'AM';
+export type TransmissionType = 'manual' | 'automatic' | 'none';
+export type RideTransmissionType = 'manual' | 'automatic' | 'mixed' | 'none';
+export type VehicleType =
+  | 'car_manual'
+  | 'car_automatic'
+  | 'motorcycle'
+  | 'trailer'
+  | 'support_vehicle';
+export type RideCategory = 'regular' | 'overland' | 'highway' | 'night' | 'special_class';
 export type StudentStatus = 'active' | 'paused' | 'completed';
-export type LessonStatus = 'draft' | 'confirmed' | 'locked' | 'cancelled';
-export type LessonLocationType = 'home' | 'branch' | 'custom' | 'handoff';
+export type LessonStatus =
+  | 'draft'
+  | 'confirmed'
+  | 'locked'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show';
+export type LessonLocationType =
+  | 'home'
+  | 'branch'
+  | 'meeting_point'
+  | 'custom'
+  | 'handoff';
 export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 export type GermanState =
@@ -55,7 +74,11 @@ export interface VehicleDto {
   instructorId: string;
   code: string;
   label: string;
+  vehicleType: VehicleType;
   transmission: TransmissionType;
+  compatibleClasses: LicenseClass[];
+  homeLocation: string;
+  homeBranchId: string | null;
   isDefaultForTransmission: boolean;
   isActive: boolean;
   color: string;
@@ -111,11 +134,44 @@ export interface AvailabilitySlotDto {
   note: string | null;
 }
 
+export interface SpecialRideCounts {
+  regular: number;
+  overland: number;
+  highway: number;
+  night: number;
+  specialClass: number;
+}
+
+export interface SpecialRideTargets {
+  overland: number;
+  highway: number;
+  night: number;
+  specialClass: number;
+}
+
+export interface AiPlanningOptions {
+  enabledCategories: RideCategory[];
+  preferSpecialBlocks: boolean;
+}
+
+export interface DarknessWindowDto {
+  date: string;
+  weekday: string;
+  sunrise: string;
+  sunset: string;
+  morningDarkUntil: string;
+  eveningDarkFrom: string;
+  nightWindows: Array<{ startTime: string; endTime: string }>;
+}
+
 export interface ResolvedVehicleInfo {
-  transmission: TransmissionType;
+  transmission: RideTransmissionType;
   vehicleId: string | null;
   vehicleCode: string;
   vehicleLabel: string;
+  secondaryVehicleId?: string | null;
+  secondaryVehicleCode?: string | null;
+  secondaryVehicleLabel?: string | null;
   reason: string;
   source: 'lesson_override' | 'student_override' | 'class_rule';
 }
@@ -136,7 +192,14 @@ export interface StudentDto {
   defaultBranchId: string | null;
   licenseClass: LicenseClass;
   completedLessonsCount: number;
+  completedRegularUnits: number;
+  completedOverlandUnits: number;
+  completedHighwayUnits: number;
+  completedNightUnits: number;
+  completedSpecialUnits: number;
+  b197SwitchAtLesson: number | null;
   vehicleOverrideId: string | null;
+  secondaryVehicleOverrideId: string | null;
   transmissionOverride: TransmissionType | null;
   desiredLessonsPerWeek: number;
   lessonDurationMin: number;
@@ -145,6 +208,7 @@ export interface StudentDto {
   isActive: boolean;
   availabilities: AvailabilitySlotDto[];
   nextLessonVehicle: ResolvedVehicleInfo;
+  requiredSpecialUnits: SpecialRideTargets;
 }
 
 export interface PlannedRideDto {
@@ -153,9 +217,13 @@ export interface PlannedRideDto {
   studentId: string;
   branchId: string | null;
   vehicleId: string | null;
-  transmission: TransmissionType;
+  secondaryVehicleId: string | null;
+  transmission: RideTransmissionType;
   vehicleCode: string;
   vehicleLabel: string;
+  secondaryVehicleCode: string | null;
+  secondaryVehicleLabel: string | null;
+  category: RideCategory;
   date: string;
   startTime: string;
   endTime: string;
@@ -194,6 +262,7 @@ export interface ValidationIssue {
 export interface AiUnscheduledItem {
   studentId: string;
   studentName: string;
+  category?: RideCategory;
   requestedLessons: number;
   scheduledLessons: number;
   reason: string;
@@ -231,6 +300,8 @@ export interface AiPlanProposal {
     vehicleMappings: Array<{ anonId: string; code: string; transmission: TransmissionType }>;
   };
   debugInfo?: AiPlanDebugInfo;
+  darknessWindows?: DarknessWindowDto[];
+  planningOptions?: AiPlanningOptions;
   routingSource: 'osrm' | 'heuristic';
   routingWarning?: string;
 }

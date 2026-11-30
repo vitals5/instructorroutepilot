@@ -17,6 +17,12 @@ import {
 } from '../../domain/address';
 import { todayIso } from '../../domain/dateUtils';
 import {
+  ALL_LICENSE_CLASSES,
+  getB197PhaseInfo,
+  getRequiredSpecialUnits,
+  LICENSE_CLASS_LABELS,
+} from '../../domain/trainingRules';
+import {
   geocodeAddressOsm,
   resolveFormCoordsOnSave,
 } from '../../services/routing';
@@ -75,8 +81,14 @@ export const StudentsView: React.FC = () => {
   const [homeLng, setHomeLng] = useState('');
   const [defaultBranchId, setDefaultBranchId] = useState('');
   const [licenseClass, setLicenseClass] = useState<LicenseClass>('B197');
-  const [completedLessonsCount, setCompletedLessonsCount] = useState(0);
+  const [completedRegularUnits, setCompletedRegularUnits] = useState(0);
+  const [completedOverlandUnits, setCompletedOverlandUnits] = useState(0);
+  const [completedHighwayUnits, setCompletedHighwayUnits] = useState(0);
+  const [completedNightUnits, setCompletedNightUnits] = useState(0);
+  const [completedSpecialUnits, setCompletedSpecialUnits] = useState(0);
+  const [b197SwitchAtLesson, setB197SwitchAtLesson] = useState('');
   const [vehicleOverrideId, setVehicleOverrideId] = useState('');
+  const [secondaryVehicleOverrideId, setSecondaryVehicleOverrideId] = useState('');
   const [transmissionOverride, setTransmissionOverride] = useState<'' | TransmissionType>('');
   const [desiredLessonsPerWeek, setDesiredLessonsPerWeek] = useState(2);
   const [lessonDurationMin, setLessonDurationMin] = useState<45 | 90 | 135>(45);
@@ -150,8 +162,14 @@ export const StudentsView: React.FC = () => {
     setHomeLng('');
     setDefaultBranchId(workspace.branches[0]?.id ?? '');
     setLicenseClass('B197');
-    setCompletedLessonsCount(0);
+    setCompletedRegularUnits(0);
+    setCompletedOverlandUnits(0);
+    setCompletedHighwayUnits(0);
+    setCompletedNightUnits(0);
+    setCompletedSpecialUnits(0);
+    setB197SwitchAtLesson('');
     setVehicleOverrideId('');
+    setSecondaryVehicleOverrideId('');
     setTransmissionOverride('');
     setDesiredLessonsPerWeek(2);
     setLessonDurationMin(45);
@@ -189,8 +207,18 @@ export const StudentsView: React.FC = () => {
     setHomeLng(s.homeLng !== null ? String(s.homeLng) : '');
     setDefaultBranchId(s.defaultBranchId ?? '');
     setLicenseClass(s.licenseClass);
-    setCompletedLessonsCount(s.completedLessonsCount);
+    setCompletedRegularUnits(s.completedRegularUnits ?? s.completedLessonsCount);
+    setCompletedOverlandUnits(s.completedOverlandUnits ?? 0);
+    setCompletedHighwayUnits(s.completedHighwayUnits ?? 0);
+    setCompletedNightUnits(s.completedNightUnits ?? 0);
+    setCompletedSpecialUnits(s.completedSpecialUnits ?? 0);
+    setB197SwitchAtLesson(
+      s.b197SwitchAtLesson !== null && s.b197SwitchAtLesson !== undefined
+        ? String(s.b197SwitchAtLesson)
+        : '',
+    );
     setVehicleOverrideId(s.vehicleOverrideId ?? '');
+    setSecondaryVehicleOverrideId(s.secondaryVehicleOverrideId ?? '');
     setTransmissionOverride(s.transmissionOverride ?? '');
     setDesiredLessonsPerWeek(s.desiredLessonsPerWeek);
     setLessonDurationMin(s.lessonDurationMin);
@@ -257,6 +285,11 @@ export const StudentsView: React.FC = () => {
         mode: workspace.workRules.routingSettings.geocodingMode,
       });
 
+      const regUnits = Number(completedRegularUnits) || 0;
+      const parsedB197Switch = b197SwitchAtLesson.trim()
+        ? Math.max(1, Number(b197SwitchAtLesson) || 5)
+        : null;
+
       const payload = {
         fullName: fullName.trim(),
         shortCode: shortCode.trim() || null,
@@ -270,8 +303,15 @@ export const StudentsView: React.FC = () => {
         homeLng: resolvedCoords.lng,
         defaultBranchId: defaultBranchId || null,
         licenseClass,
-        completedLessonsCount: Number(completedLessonsCount) || 0,
+        completedLessonsCount: regUnits,
+        completedRegularUnits: regUnits,
+        completedOverlandUnits: Number(completedOverlandUnits) || 0,
+        completedHighwayUnits: Number(completedHighwayUnits) || 0,
+        completedNightUnits: Number(completedNightUnits) || 0,
+        completedSpecialUnits: Number(completedSpecialUnits) || 0,
+        b197SwitchAtLesson: licenseClass === 'B197' ? parsedB197Switch : null,
         vehicleOverrideId: vehicleOverrideId || null,
+        secondaryVehicleOverrideId: secondaryVehicleOverrideId || null,
         transmissionOverride: transmissionOverride || null,
         desiredLessonsPerWeek: Number(desiredLessonsPerWeek) || 0,
         lessonDurationMin,
@@ -318,9 +358,11 @@ export const StudentsView: React.FC = () => {
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
           >
             <option value="all">Alle Klassen ({workspace.students.length})</option>
-            <option value="B">Klasse B (Schalter)</option>
-            <option value="B197">Klasse B197 (Kombi)</option>
-            <option value="B78">Klasse B78 (Automatik)</option>
+            {ALL_LICENSE_CLASSES.map((cls) => (
+              <option key={cls} value={cls}>
+                {LICENSE_CLASS_LABELS[cls]}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -357,7 +399,7 @@ export const StudentsView: React.FC = () => {
         <EmptyState
           icon={<Users className="h-6 w-6" />}
           title="Keine Fahrschüler gefunden"
-          description="Legen Sie Fahrschüler inklusive Führerscheinklasse (B, B197, B78), Wohnort und optionalen Portal-Zugangsdaten an."
+          description="Legen Sie Fahrschüler inklusive Führerscheinklasse (B, B197, B78, BE, A/A2/A1/AM), Wohnort und optionalen Portal-Zugangsdaten an."
           action={
             <button
               type="button"
@@ -372,6 +414,17 @@ export const StudentsView: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filtered.map((stu) => {
             const branch = workspace.branches.find((b) => b.id === stu.defaultBranchId);
+            const regUnits = stu.completedRegularUnits ?? stu.completedLessonsCount;
+            const reqSpecial = stu.requiredSpecialUnits ?? getRequiredSpecialUnits(stu.licenseClass);
+            const b197Phase =
+              stu.licenseClass === 'B197'
+                ? getB197PhaseInfo(
+                    regUnits,
+                    stu.b197SwitchAtLesson ?? workspace.workRules.b197ManualFromLesson,
+                    workspace.workRules.b197ManualLessonCount,
+                  )
+                : null;
+
             return (
               <div
                 key={stu.id}
@@ -397,18 +450,62 @@ export const StudentsView: React.FC = () => {
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        {stu.completedLessonsCount} Std. absolviert · Wunsch:{' '}
+                        {regUnits} allg. Std. · Wunsch:{' '}
                         {stu.desiredLessonsPerWeek}×/Woche ({stu.lessonDurationMin} Min.) ·{' '}
                         {branch ? branch.name : 'Keine Filiale'}
                       </p>
                     </div>
                     <VehicleBadge
                       code={stu.nextLessonVehicle.vehicleCode}
+                      secondaryCode={stu.nextLessonVehicle.secondaryVehicleCode}
                       transmission={stu.nextLessonVehicle.transmission}
                     />
                   </div>
 
-                  <div className="mt-2.5 text-xs text-slate-600">
+                  {b197Phase && (
+                    <div
+                      className={`mt-2 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                        b197Phase.inManualPhase
+                          ? 'bg-teal-50 text-teal-800'
+                          : 'bg-blue-50 text-blue-800'
+                      }`}
+                    >
+                      B197: {b197Phase.label}
+                    </div>
+                  )}
+
+                  {(reqSpecial.overland > 0 ||
+                    reqSpecial.highway > 0 ||
+                    reqSpecial.night > 0 ||
+                    stu.completedOverlandUnits > 0 ||
+                    stu.completedHighwayUnits > 0 ||
+                    stu.completedNightUnits > 0 ||
+                    stu.completedSpecialUnits > 0) && (
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                      {reqSpecial.overland > 0 && (
+                        <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                          Überland {stu.completedOverlandUnits ?? 0}/{reqSpecial.overland}
+                        </span>
+                      )}
+                      {reqSpecial.highway > 0 && (
+                        <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-semibold text-sky-800">
+                          Autobahn {stu.completedHighwayUnits ?? 0}/{reqSpecial.highway}
+                        </span>
+                      )}
+                      {reqSpecial.night > 0 && (
+                        <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
+                          Nacht {stu.completedNightUnits ?? 0}/{reqSpecial.night}
+                        </span>
+                      )}
+                      {(stu.completedSpecialUnits ?? 0) > 0 && (
+                        <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-semibold text-purple-800">
+                          Klassen-SF {stu.completedSpecialUnits}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-2 text-xs text-slate-600">
                     <span className="font-semibold text-slate-700">Fahrzeugregel:</span>{' '}
                     {stu.nextLessonVehicle.reason}
                   </div>
@@ -541,95 +638,243 @@ export const StudentsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Führerscheinklasse & Fahrzeug/Getriebe */}
-          <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4">
-            <h3 className="text-xs font-bold tracking-wide text-teal-900 uppercase">
-              Führerscheinklasse, B197-Stand &amp; Fahrzeugzuordnung
-            </h3>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Ausbildungsvariante
-                </label>
-                <select
-                  value={licenseClass}
-                  onChange={(e) => setLicenseClass(e.target.value as LicenseClass)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
-                >
-                  <option value="B">Klasse B (Schalter)</option>
-                  <option value="B197">
-                    Klasse B197 (Automatik + Schalter ab Term.{' '}
-                    {workspace.workRules.b197ManualFromLesson})
-                  </option>
-                  <option value="B78">Klasse B78 (Automatik)</option>
-                </select>
+          {/* Führerscheinklasse, B197-Stand, Fahrzeug & Zähler */}
+          {(() => {
+            const reqModalSpecial = getRequiredSpecialUnits(licenseClass);
+            const modalB197Info =
+              licenseClass === 'B197'
+                ? getB197PhaseInfo(
+                    completedRegularUnits,
+                    b197SwitchAtLesson.trim()
+                      ? Number(b197SwitchAtLesson)
+                      : workspace.workRules.b197ManualFromLesson,
+                    workspace.workRules.b197ManualLessonCount,
+                  )
+                : null;
+            return (
+              <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+                <h3 className="text-xs font-bold tracking-wide text-teal-900 uppercase">
+                  Führerscheinklasse, Fahrzeugzuordnung &amp; Stunden-Zähler
+                </h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Ausbildungsklasse
+                    </label>
+                    <select
+                      value={licenseClass}
+                      onChange={(e) => setLicenseClass(e.target.value as LicenseClass)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                    >
+                      {ALL_LICENSE_CLASSES.map((cls) => (
+                        <option key={cls} value={cls}>
+                          {LICENSE_CLASS_LABELS[cls]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {licenseClass === 'B197' ? (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        B197: Schaltphase ab Allg.-Std.
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        placeholder={`Standard (${workspace.workRules.b197ManualFromLesson})`}
+                        value={b197SwitchAtLesson}
+                        onChange={(e) => setB197SwitchAtLesson(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Std./Woche (Wunsch)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={desiredLessonsPerWeek}
+                        onChange={(e) => setDesiredLessonsPerWeek(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Dauer je Termin
+                    </label>
+                    <select
+                      value={lessonDurationMin}
+                      onChange={(e) =>
+                        setLessonDurationMin(Number(e.target.value) as 45 | 90 | 135)
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value={45}>45 Minuten</option>
+                      <option value={90}>90 Minuten (Doppelstunde)</option>
+                      <option value={135}>135 Minuten</option>
+                    </select>
+                  </div>
+                </div>
+
+                {modalB197Info && (
+                  <div
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                      modalB197Info.inManualPhase
+                        ? 'bg-teal-100/80 text-teal-900'
+                        : 'bg-blue-100/80 text-blue-900'
+                    }`}
+                  >
+                    B197-Status: {modalB197Info.label}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Hauptfahrzeug-Vorgabe
+                    </label>
+                    <select
+                      value={vehicleOverrideId}
+                      onChange={(e) => {
+                        const vid = e.target.value;
+                        setVehicleOverrideId(vid);
+                        const veh = workspace.vehicles.find((v) => v.id === vid);
+                        setTransmissionOverride(veh ? veh.transmission : '');
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">Automatisch nach Klassenregel</option>
+                      {workspace.vehicles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.code} (
+                          {v.transmission === 'manual'
+                            ? 'Schalter'
+                            : v.transmission === 'automatic'
+                              ? 'Automatik'
+                              : 'Ohne Getriebe'}
+                          )
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Zweitfahrzeug / Anhänger / Begleitung
+                    </label>
+                    <select
+                      value={secondaryVehicleOverrideId}
+                      onChange={(e) => setSecondaryVehicleOverrideId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">Automatisch / keins</option>
+                      {workspace.vehicles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.code} · {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {licenseClass === 'B197' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Std./Woche (Wunsch)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={desiredLessonsPerWeek}
+                        onChange={(e) => setDesiredLessonsPerWeek(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-xs font-semibold text-slate-700">
+                    Absolvierte Einheiten (automatisch bei „Absolviert“ + manuell korrigierbar)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Allgemein (Ist)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        value={completedRegularUnits}
+                        onChange={(e) => setCompletedRegularUnits(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Überland {reqModalSpecial.overland > 0 ? `(Soll ${reqModalSpecial.overland})` : ''}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={completedOverlandUnits}
+                        onChange={(e) => setCompletedOverlandUnits(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Autobahn {reqModalSpecial.highway > 0 ? `(Soll ${reqModalSpecial.highway})` : ''}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={completedHighwayUnits}
+                        onChange={(e) => setCompletedHighwayUnits(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Nacht {reqModalSpecial.night > 0 ? `(Soll ${reqModalSpecial.night})` : ''}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={completedNightUnits}
+                        onChange={(e) => setCompletedNightUnits(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Klassen-SF (Ist)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={completedSpecialUnits}
+                        onChange={(e) => setCompletedSpecialUnits(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Bisher absolvierte Termine
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={500}
-                  value={completedLessonsCount}
-                  onChange={(e) => setCompletedLessonsCount(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Explizite Fahrzeugvorgabe
-                </label>
-                <select
-                  value={vehicleOverrideId}
-                  onChange={(e) => {
-                    const vid = e.target.value;
-                    setVehicleOverrideId(vid);
-                    const veh = workspace.vehicles.find((v) => v.id === vid);
-                    setTransmissionOverride(veh ? veh.transmission : '');
-                  }}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="">Automatisch nach Klassenregel</option>
-                  {workspace.vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.code} ({v.transmission === 'manual' ? 'Schalter' : 'Automatik'})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Std./Woche (Wunsch)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  value={desiredLessonsPerWeek}
-                  onChange={(e) => setDesiredLessonsPerWeek(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Dauer je Termin
-                </label>
-                <select
-                  value={lessonDurationMin}
-                  onChange={(e) =>
-                    setLessonDurationMin(Number(e.target.value) as 45 | 90 | 135)
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value={45}>45 Minuten</option>
-                  <option value={90}>90 Minuten (Doppelstunde)</option>
-                  <option value={135}>135 Minuten</option>
-                </select>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Adresse + OSM */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">

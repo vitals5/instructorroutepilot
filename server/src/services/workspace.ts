@@ -9,11 +9,14 @@ import type {
   InstructorWorkspaceDto,
   LicenseClass,
   PlannedRideDto,
+  RideCategory,
+  RideTransmissionType,
   RoutingSettings,
   StudentDto,
   StudentStatus,
   TransmissionType,
   VehicleDto,
+  VehicleType,
   WeekdayKey,
   WorkRulesDto,
 } from '../types.js';
@@ -22,6 +25,7 @@ import {
   sanitizeLegacyCustomNote,
 } from './anonymizer.js';
 import { normalizePgTime } from './dateUtils.js';
+import { getRequiredSpecialUnits } from './trainingRules.js';
 import { resolveRequiredVehicle } from './vehicles.js';
 
 const DEFAULT_DAY_SCHEDULES: Record<WeekdayKey, DaySchedule> = {
@@ -102,12 +106,16 @@ export async function loadInstructorVehicles(
     instructor_id: string;
     code: string;
     label: string;
+    vehicle_type: VehicleType | null;
     transmission: TransmissionType;
+    compatible_classes: LicenseClass[] | null;
+    home_location: string | null;
+    home_branch_id: string | null;
     is_default_for_transmission: boolean;
     is_active: boolean;
     color: string;
   }>(
-    'SELECT * FROM vehicles WHERE instructor_id = $1 ORDER BY transmission ASC, is_default_for_transmission DESC, code ASC',
+    'SELECT * FROM vehicles WHERE instructor_id = $1 ORDER BY vehicle_type ASC, is_default_for_transmission DESC, code ASC',
     [instructorId],
   );
 
@@ -116,7 +124,17 @@ export async function loadInstructorVehicles(
     instructorId: r.instructor_id,
     code: r.code,
     label: r.label,
+    vehicleType:
+      r.vehicle_type ?? (r.transmission === 'automatic' ? 'car_automatic' : 'car_manual'),
     transmission: r.transmission,
+    compatibleClasses:
+      Array.isArray(r.compatible_classes) && r.compatible_classes.length > 0
+        ? r.compatible_classes
+        : r.transmission === 'automatic'
+          ? ['B78', 'B197']
+          : ['B', 'B197'],
+    homeLocation: r.home_location ?? '',
+    homeBranchId: r.home_branch_id ?? null,
     isDefaultForTransmission: r.is_default_for_transmission,
     isActive: r.is_active,
     color: r.color,
@@ -210,7 +228,14 @@ export async function loadInstructorStudents(
     default_branch_id: string | null;
     license_class: LicenseClass;
     completed_lessons_count: number;
+    completed_regular_units: number | null;
+    completed_overland_units: number | null;
+    completed_highway_units: number | null;
+    completed_night_units: number | null;
+    completed_special_units: number | null;
+    b197_switch_at_lesson: number | null;
     vehicle_override_id: string | null;
+    secondary_vehicle_override_id: string | null;
     transmission_override: TransmissionType | null;
     desired_lessons_per_week: number;
     lesson_duration_min: number;
@@ -264,11 +289,15 @@ export async function loadInstructorStudents(
   }
 
   return stuRes.rows.map((r) => {
+    const completedRegular = r.completed_regular_units ?? r.completed_lessons_count ?? 0;
     const nextLessonVehicle = resolveRequiredVehicle({
       student: {
         licenseClass: r.license_class,
-        completedLessonsCount: r.completed_lessons_count,
+        completedLessonsCount: completedRegular,
+        completedRegularUnits: completedRegular,
+        b197SwitchAtLesson: r.b197_switch_at_lesson,
         vehicleOverrideId: r.vehicle_override_id,
+        secondaryVehicleOverrideId: r.secondary_vehicle_override_id,
         transmissionOverride: r.transmission_override,
       },
       vehicles: vList,
@@ -290,8 +319,15 @@ export async function loadInstructorStudents(
       homeLng: r.home_lng,
       defaultBranchId: r.default_branch_id,
       licenseClass: r.license_class,
-      completedLessonsCount: r.completed_lessons_count,
+      completedLessonsCount: completedRegular,
+      completedRegularUnits: completedRegular,
+      completedOverlandUnits: r.completed_overland_units ?? 0,
+      completedHighwayUnits: r.completed_highway_units ?? 0,
+      completedNightUnits: r.completed_night_units ?? 0,
+      completedSpecialUnits: r.completed_special_units ?? 0,
+      b197SwitchAtLesson: r.b197_switch_at_lesson ?? null,
       vehicleOverrideId: r.vehicle_override_id,
+      secondaryVehicleOverrideId: r.secondary_vehicle_override_id ?? null,
       transmissionOverride: r.transmission_override,
       desiredLessonsPerWeek: r.desired_lessons_per_week,
       lessonDurationMin: r.lesson_duration_min,
@@ -300,8 +336,16 @@ export async function loadInstructorStudents(
       isActive: r.is_active,
       availabilities: availByStudent.get(r.id) ?? [],
       nextLessonVehicle,
+      requiredSpecialUnits: getRequiredSpecialUnits(r.license_class),
     };
   });
+}
+
+function genericVehicleLabel(tx: RideTransmissionType): string {
+  if (tx === 'automatic') return 'Automatikfahrzeug';
+  if (tx === 'none') return 'Ausbildungsfahrzeug';
+  if (tx === 'mixed') return 'Fahrzeugkombination';
+  return 'Schaltfahrzeug';
 }
 
 export async function loadInstructorLessons(
@@ -318,7 +362,9 @@ export async function loadInstructorLessons(
     student_id: string;
     branch_id: string | null;
     vehicle_id: string | null;
-    transmission: TransmissionType;
+    secondary_vehicle_id: string | null;
+    transmission: RideTransmissionType;
+    category: RideCategory | null;
     lesson_date: string;
     start_time: string;
     end_time: string;
@@ -345,17 +391,21 @@ export async function loadInstructorLessons(
 
   return res.rows.map((r) => {
     const veh = r.vehicle_id ? vMap.get(r.vehicle_id) : undefined;
+    const secVeh = r.secondary_vehicle_id ? vMap.get(r.secondary_vehicle_id) : undefined;
+    const fallbackLabel = genericVehicleLabel(r.transmission);
     return {
       id: r.id,
       instructorId: r.instructor_id,
       studentId: r.student_id,
       branchId: r.branch_id,
       vehicleId: r.vehicle_id,
+      secondaryVehicleId: r.secondary_vehicle_id ?? null,
       transmission: r.transmission,
-      vehicleCode:
-        veh?.code ?? (r.transmission === 'manual' ? 'RMB 828' : 'RMB 833'),
-      vehicleLabel:
-        veh?.label ?? (r.transmission === 'manual' ? 'Schaltfahrzeug' : 'Automatikfahrzeug'),
+      vehicleCode: veh?.code ?? fallbackLabel,
+      vehicleLabel: veh?.label ?? fallbackLabel,
+      secondaryVehicleCode: secVeh?.code ?? null,
+      secondaryVehicleLabel: secVeh?.label ?? null,
+      category: r.category ?? 'regular',
       date: String(r.lesson_date).slice(0, 10),
       startTime: normalizePgTime(r.start_time),
       endTime: normalizePgTime(r.end_time),

@@ -2,9 +2,11 @@ import type {
   BranchDto,
   InstructorWorkspaceDto,
   PlannedRideDto,
+  RideTransmissionType,
   StudentDto,
 } from '../types/api';
 import { formatDateDe, formatWeekdayShortDe } from './dateUtils';
+import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules';
 
 function escapeCsvCell(value: string | number | boolean | undefined | null): string {
   const str = String(value ?? '');
@@ -14,11 +16,20 @@ function escapeCsvCell(value: string | number | boolean | undefined | null): str
   return str;
 }
 
+function formatTxLabel(tx: RideTransmissionType): string {
+  if (tx === 'automatic') return 'Automatik';
+  if (tx === 'mixed') return 'Gespann';
+  if (tx === 'none') return 'Ohne Getriebe';
+  return 'Schalter';
+}
+
 const STATUS_LABELS: Record<PlannedRideDto['status'], string> = {
   draft: 'KI-Entwurf',
   confirmed: 'Bestätigt',
   locked: 'Fixiert',
+  completed: 'Absolviert',
   cancelled: 'Abgesagt',
+  no_show: 'Nicht erschienen',
 };
 
 export function exportWorkspaceJson(workspace: InstructorWorkspaceDto): string {
@@ -47,6 +58,8 @@ export function exportLessonsToCsv(
     'Klasse',
     'Fahrzeug',
     'Getriebe',
+    'Zweitfahrzeug',
+    'Kategorie',
     'Filiale',
     'Abholort',
     'Abholadresse',
@@ -74,7 +87,9 @@ export function exportLessonsToCsv(
       student?.fullName ?? lesson.studentId,
       student?.licenseClass ?? '',
       lesson.vehicleCode,
-      lesson.transmission === 'manual' ? 'Schalter' : 'Automatik',
+      formatTxLabel(lesson.transmission),
+      lesson.secondaryVehicleCode ?? '',
+      RIDE_CATEGORY_LABELS[lesson.category ?? 'regular'],
       branch?.name ?? '',
       lesson.pickupLabel,
       lesson.pickupAddress,
@@ -109,7 +124,7 @@ export function exportLessonsToIcs(
   lessons: PlannedRideDto[],
   students: StudentDto[],
 ): string {
-  const active = lessons.filter((l) => l.status !== 'cancelled');
+  const active = lessons.filter((l) => isRideActiveStatus(l.status));
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -119,10 +134,15 @@ export function exportLessonsToIcs(
 
   for (const lesson of active) {
     const student = students.find((s) => s.id === lesson.studentId);
-    const txLabel = lesson.transmission === 'manual' ? 'Schalter' : 'Automatik';
-    const summary = `Fahrstunde: ${student?.fullName ?? 'Fahrschüler'} (${lesson.vehicleCode} · ${txLabel})`;
+    const txLabel = formatTxLabel(lesson.transmission);
+    const vehText = lesson.secondaryVehicleCode
+      ? `${lesson.vehicleCode} + ${lesson.secondaryVehicleCode}`
+      : lesson.vehicleCode;
+    const catLabel = RIDE_CATEGORY_LABELS[lesson.category ?? 'regular'];
+    const summary = `Fahrstunde: ${student?.fullName ?? 'Fahrschüler'} (${vehText} · ${txLabel})`;
     const desc = [
-      `Fahrzeug: ${lesson.vehicleCode} (${txLabel})`,
+      `Kategorie: ${catLabel}`,
+      `Fahrzeug: ${vehText} (${txLabel})`,
       `Abholung: ${lesson.pickupLabel} (${lesson.pickupAddress})`,
       `Ziel: ${lesson.dropoffLabel} (${lesson.dropoffAddress})`,
       lesson.aiNote ? `Notiz: ${lesson.aiNote}` : '',

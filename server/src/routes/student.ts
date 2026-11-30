@@ -10,6 +10,7 @@ import {
   STUDENT_ACTION_STATUSES,
 } from '../services/lessonStatus.js';
 import { resolveAvailabilityOverrideCoords } from '../services/routing.js';
+import { getRequiredSpecialUnits } from '../services/trainingRules.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
   loadInstructorVehicles,
@@ -19,6 +20,8 @@ import type {
   AvailabilitySlotDto,
   LessonStatus,
   LicenseClass,
+  RideCategory,
+  RideTransmissionType,
   TransmissionType,
 } from '../types.js';
 
@@ -60,7 +63,14 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       branch_city: string | null;
       license_class: LicenseClass;
       completed_lessons_count: number;
+      completed_regular_units: number | null;
+      completed_overland_units: number | null;
+      completed_highway_units: number | null;
+      completed_night_units: number | null;
+      completed_special_units: number | null;
+      b197_switch_at_lesson: number | null;
       vehicle_override_id: string | null;
+      secondary_vehicle_override_id: string | null;
       transmission_override: TransmissionType | null;
       desired_lessons_per_week: number;
       lesson_duration_min: number;
@@ -73,7 +83,10 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.default_branch_id,
          b.name AS branch_name, b.street AS branch_street, b.postal_code AS branch_postal_code, b.city AS branch_city,
          u.license_class, u.completed_lessons_count,
-         u.vehicle_override_id, u.transmission_override,
+         u.completed_regular_units, u.completed_overland_units, u.completed_highway_units,
+         u.completed_night_units, u.completed_special_units,
+         u.b197_switch_at_lesson,
+         u.vehicle_override_id, u.secondary_vehicle_override_id, u.transmission_override,
          u.desired_lessons_per_week, u.lesson_duration_min, u.student_status
        FROM users u
        LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -92,16 +105,23 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       loadInstructorWorkRules(row.instructor_id),
     ]);
 
+    const regularUnits = row.completed_regular_units ?? row.completed_lessons_count ?? 0;
     const nextLessonVehicle = resolveRequiredVehicle({
       student: {
         licenseClass: row.license_class,
-        completedLessonsCount: row.completed_lessons_count,
+        completedLessonsCount: regularUnits,
+        completedRegularUnits: regularUnits,
+        b197SwitchAtLesson: row.b197_switch_at_lesson,
         vehicleOverrideId: row.vehicle_override_id,
+        secondaryVehicleOverrideId: row.secondary_vehicle_override_id,
         transmissionOverride: row.transmission_override,
       },
       vehicles,
       rules,
     });
+
+    const effectiveSwitchAt =
+      row.b197_switch_at_lesson ?? rules.b197ManualFromLesson ?? 5;
 
     return {
       profile: {
@@ -125,13 +145,22 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
             }
           : null,
         licenseClass: row.license_class,
-        completedLessonsCount: row.completed_lessons_count,
+        completedLessonsCount: regularUnits,
+        completedCounts: {
+          regular: regularUnits,
+          overland: row.completed_overland_units ?? 0,
+          highway: row.completed_highway_units ?? 0,
+          night: row.completed_night_units ?? 0,
+          specialClass: row.completed_special_units ?? 0,
+        },
+        requiredSpecialUnits: getRequiredSpecialUnits(row.license_class),
+        b197SwitchAtLesson: effectiveSwitchAt,
         desiredLessonsPerWeek: row.desired_lessons_per_week,
         lessonDurationMin: row.lesson_duration_min,
         studentStatus: row.student_status,
         nextLessonVehicle,
         b197Rule: {
-          manualFromLesson: rules.b197ManualFromLesson,
+          manualFromLesson: effectiveSwitchAt,
           manualLessonCount: rules.b197ManualLessonCount,
         },
       },
@@ -145,9 +174,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       start_time: string;
       end_time: string;
       duration_min: number;
-      transmission: TransmissionType;
+      category: RideCategory | null;
+      transmission: RideTransmissionType;
       vehicle_code: string | null;
       vehicle_label: string | null;
+      secondary_vehicle_code: string | null;
       branch_name: string | null;
       pickup_label: string;
       pickup_address: string;
@@ -157,38 +188,50 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     }>(
       `SELECT
          pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
-         pr.transmission,
+         pr.category, pr.transmission,
          v.code AS vehicle_code, v.label AS vehicle_label,
+         sv.code AS secondary_vehicle_code,
          b.name AS branch_name,
          pr.pickup_label, pr.pickup_address,
          pr.dropoff_label, pr.dropoff_address,
          pr.status
        FROM planned_rides pr
        LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+       LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
        LEFT JOIN branches b ON b.id = pr.branch_id
        WHERE pr.student_id = $1
        ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
       [studentId],
     );
 
-    return res.rows.map((r) => ({
-      id: r.id,
-      date: String(r.lesson_date).slice(0, 10),
-      startTime: normalizePgTime(r.start_time),
-      endTime: normalizePgTime(r.end_time),
-      durationMin: r.duration_min,
-      transmission: r.transmission,
-      vehicleCode:
-        r.vehicle_code ?? (r.transmission === 'manual' ? 'RMB 828' : 'RMB 833'),
-      vehicleLabel:
-        r.vehicle_label ?? (r.transmission === 'manual' ? 'Schalter' : 'Automatik'),
-      branchName: r.branch_name,
-      pickupLabel: sanitizeLegacyCustomLabel(r.pickup_label, r.pickup_address),
-      pickupAddress: r.pickup_address,
-      dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),
-      dropoffAddress: r.dropoff_address,
-      status: r.status,
-    }));
+    return res.rows.map((r) => {
+      const fallbackLabel =
+        r.transmission === 'automatic'
+          ? 'Automatik'
+          : r.transmission === 'none'
+            ? 'Fahrzeug'
+            : r.transmission === 'mixed'
+              ? 'Kombination'
+              : 'Schalter';
+      return {
+        id: r.id,
+        date: String(r.lesson_date).slice(0, 10),
+        startTime: normalizePgTime(r.start_time),
+        endTime: normalizePgTime(r.end_time),
+        durationMin: r.duration_min,
+        category: r.category ?? 'regular',
+        transmission: r.transmission,
+        vehicleCode: r.vehicle_code ?? fallbackLabel,
+        vehicleLabel: r.vehicle_label ?? fallbackLabel,
+        secondaryVehicleCode: r.secondary_vehicle_code ?? null,
+        branchName: r.branch_name,
+        pickupLabel: sanitizeLegacyCustomLabel(r.pickup_label, r.pickup_address),
+        pickupAddress: r.pickup_address,
+        dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),
+        dropoffAddress: r.dropoff_address,
+        status: r.status,
+      };
+    });
   };
 
   app.get('/api/student/lessons', { preHandler: studentGuard }, async (request) => {

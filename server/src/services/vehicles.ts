@@ -3,9 +3,11 @@ import type {
   LicenseClass,
   PlannedRideDto,
   ResolvedVehicleInfo,
+  RideTransmissionType,
   StudentDto,
   TransmissionType,
   VehicleDto,
+  VehicleType,
   WorkRulesDto,
 } from '../types.js';
 
@@ -50,86 +52,215 @@ export function getRideUnitsCount(
 export interface ResolveVehicleStudentInput {
   licenseClass: LicenseClass;
   completedLessonsCount: number;
+  completedRegularUnits?: number;
+  b197SwitchAtLesson?: number | null;
   vehicleOverrideId?: string | null;
+  secondaryVehicleOverrideId?: string | null;
   transmissionOverride?: TransmissionType | null;
 }
 
 export interface ResolveRequiredVehicleInput {
   student: ResolveVehicleStudentInput;
   /**
-   * 1-based ordinal number of the lesson (e.g. completedLessonsCount + 1).
-   * If omitted, defaults to `student.completedLessonsCount + 1`.
+   * 1-based ordinal number of the regular training unit.
+   * If omitted, defaults to `(student.completedRegularUnits ?? student.completedLessonsCount) + 1`.
    */
   lessonNumber?: number;
   vehicles: VehicleDto[];
   rules: Pick<WorkRulesDto, 'b197ManualFromLesson' | 'b197ManualLessonCount'>;
   lessonOverrideVehicleId?: string | null;
-  lessonOverrideTransmission?: TransmissionType | null;
+  lessonOverrideSecondaryVehicleId?: string | null;
+  lessonOverrideTransmission?: RideTransmissionType | null;
+}
+
+function combineTransmissions(
+  primaryTx: TransmissionType | RideTransmissionType,
+  secondaryTx?: TransmissionType | null,
+): RideTransmissionType {
+  if (!secondaryTx || secondaryTx === 'none' || secondaryTx === primaryTx) {
+    return primaryTx;
+  }
+  if (primaryTx === 'none') return secondaryTx;
+  return 'mixed';
 }
 
 export function findVehicleForTransmission(
   vehicles: VehicleDto[],
-  transmission: TransmissionType,
+  transmission: TransmissionType | RideTransmissionType,
   preferredVehicleId?: string | null,
+  preferredClass?: LicenseClass,
 ): VehicleDto | undefined {
   const active = vehicles.filter((v) => v.isActive);
   const pool = active.length > 0 ? active : vehicles;
+  const targetTx: TransmissionType =
+    transmission === 'automatic'
+      ? 'automatic'
+      : transmission === 'none'
+        ? 'none'
+        : 'manual';
 
   if (preferredVehicleId) {
     const exact = pool.find((v) => v.id === preferredVehicleId);
-    if (exact && exact.transmission === transmission) {
+    if (exact && (transmission === 'mixed' || exact.transmission === targetTx)) {
       return exact;
     }
   }
 
+  if (preferredClass) {
+    const compatibleMatch =
+      pool.find(
+        (v) =>
+          v.compatibleClasses.includes(preferredClass) &&
+          v.transmission === targetTx &&
+          v.isDefaultForTransmission,
+      ) ??
+      pool.find(
+        (v) => v.compatibleClasses.includes(preferredClass) && v.transmission === targetTx,
+      );
+    if (compatibleMatch) return compatibleMatch;
+  }
+
   return (
-    pool.find((v) => v.transmission === transmission && v.isDefaultForTransmission) ??
-    pool.find((v) => v.transmission === transmission)
+    pool.find((v) => v.transmission === targetTx && v.isDefaultForTransmission) ??
+    pool.find((v) => v.transmission === targetTx)
   );
 }
 
+function findCompatiblePoolVehicle(params: {
+  vehicles: VehicleDto[];
+  licenseClass: LicenseClass;
+  vehicleTypes: VehicleType[];
+  transmission?: TransmissionType;
+}): VehicleDto | undefined {
+  const active = params.vehicles.filter((v) => v.isActive);
+  const pool = active.length > 0 ? active : params.vehicles;
+  const matchTx = (v: VehicleDto) =>
+    params.transmission === undefined || v.transmission === params.transmission;
+
+  return (
+    pool.find(
+      (v) =>
+        params.vehicleTypes.includes(v.vehicleType) &&
+        v.compatibleClasses.includes(params.licenseClass) &&
+        matchTx(v) &&
+        v.isDefaultForTransmission,
+    ) ??
+    pool.find(
+      (v) =>
+        params.vehicleTypes.includes(v.vehicleType) &&
+        v.compatibleClasses.includes(params.licenseClass) &&
+        matchTx(v),
+    ) ??
+    pool.find(
+      (v) => params.vehicleTypes.includes(v.vehicleType) && matchTx(v) && v.isDefaultForTransmission,
+    ) ??
+    pool.find((v) => params.vehicleTypes.includes(v.vehicleType) && matchTx(v))
+  );
+}
+
+function findSecondaryForClass(
+  vehicles: VehicleDto[],
+  licenseClass: LicenseClass,
+  preferredSecondaryId?: string | null,
+): VehicleDto | undefined {
+  const active = vehicles.filter((v) => v.isActive);
+  const pool = active.length > 0 ? active : vehicles;
+
+  if (preferredSecondaryId) {
+    const exact = pool.find((v) => v.id === preferredSecondaryId) ??
+      vehicles.find((v) => v.id === preferredSecondaryId);
+    if (exact) return exact;
+  }
+
+  if (licenseClass === 'BE') {
+    return (
+      pool.find((v) => v.vehicleType === 'trailer' && v.compatibleClasses.includes('BE')) ??
+      pool.find((v) => v.vehicleType === 'trailer')
+    );
+  }
+
+  if (['A', 'A2', 'A1', 'AM'].includes(licenseClass)) {
+    return pool.find(
+      (v) =>
+        v.vehicleType === 'support_vehicle' && v.compatibleClasses.includes(licenseClass),
+    );
+  }
+
+  return undefined;
+}
+
+function genericFallbackLabel(tx: RideTransmissionType): string {
+  if (tx === 'automatic') return 'Automatikfahrzeug';
+  if (tx === 'none') return 'Ausbildungsfahrzeug';
+  if (tx === 'mixed') return 'Fahrzeugkombination';
+  return 'Schaltfahrzeug';
+}
+
 /**
- * Resolves the required transmission (`manual` | `automatic`) and concrete vehicle
- * (`RMB 828` / `RMB 833`) for a student/lesson using priority order:
+ * Resolves the required primary + optional secondary vehicle (`Gespann`/combination)
+ * and transmission for a student/lesson using priority order:
  * 1) Explicit lesson override, 2) Explicit student override, 3) License class + B197 progress rule.
  */
 export function resolveRequiredVehicle(
   input: ResolveRequiredVehicleInput,
 ): ResolvedVehicleInfo {
   const { student, vehicles, rules } = input;
-  const lessonNum = Math.max(1, input.lessonNumber ?? student.completedLessonsCount + 1);
+  const baseRegular = student.completedRegularUnits ?? student.completedLessonsCount;
+  const lessonNum = Math.max(1, input.lessonNumber ?? baseRegular + 1);
   const activePool = vehicles.filter((v) => v.isActive);
   const searchPool = activePool.length > 0 ? activePool : vehicles;
+
+  const explicitSecOverride = input.lessonOverrideSecondaryVehicleId
+    ? searchPool.find((v) => v.id === input.lessonOverrideSecondaryVehicleId)
+    : undefined;
 
   // 1. Explicit per-lesson vehicle/transmission override
   if (input.lessonOverrideVehicleId) {
     const byId = searchPool.find((v) => v.id === input.lessonOverrideVehicleId);
     if (byId) {
-      const tx = input.lessonOverrideTransmission ?? byId.transmission;
+      const sec =
+        explicitSecOverride ??
+        findSecondaryForClass(
+          vehicles,
+          student.licenseClass,
+          input.lessonOverrideSecondaryVehicleId === null
+            ? null
+            : student.secondaryVehicleOverrideId,
+        );
+      const tx = combineTransmissions(
+        input.lessonOverrideTransmission ?? byId.transmission,
+        sec?.transmission,
+      );
       return {
         transmission: tx,
         vehicleId: byId.id,
         vehicleCode: byId.code,
         vehicleLabel: byId.label,
-        reason: `Manuelle Terminvorgabe: ${byId.code} (${tx === 'manual' ? 'Schalter' : 'Automatik'})`,
+        secondaryVehicleId: sec?.id ?? null,
+        secondaryVehicleCode: sec?.code ?? null,
+        secondaryVehicleLabel: sec?.label ?? null,
+        reason: `Manuelle Terminvorgabe: ${byId.code}${sec ? ` + ${sec.code}` : ''}`,
         source: 'lesson_override',
       };
     }
   }
   if (input.lessonOverrideTransmission) {
-    const chosen = findVehicleForTransmission(vehicles, input.lessonOverrideTransmission);
+    const chosen = findVehicleForTransmission(
+      vehicles,
+      input.lessonOverrideTransmission,
+      null,
+      student.licenseClass,
+    );
+    const label = genericFallbackLabel(input.lessonOverrideTransmission);
     return {
       transmission: input.lessonOverrideTransmission,
       vehicleId: chosen?.id ?? null,
-      vehicleCode:
-        chosen?.code ??
-        (input.lessonOverrideTransmission === 'manual' ? 'RMB 828' : 'RMB 833'),
-      vehicleLabel:
-        chosen?.label ??
-        (input.lessonOverrideTransmission === 'manual' ? 'Schaltfahrzeug' : 'Automatikfahrzeug'),
-      reason: `Manuelle Terminvorgabe: ${
-        input.lessonOverrideTransmission === 'manual' ? 'Schaltgetriebe' : 'Automatik'
-      }`,
+      vehicleCode: chosen?.code ?? label,
+      vehicleLabel: chosen?.label ?? label,
+      secondaryVehicleId: explicitSecOverride?.id ?? null,
+      secondaryVehicleCode: explicitSecOverride?.code ?? null,
+      secondaryVehicleLabel: explicitSecOverride?.label ?? null,
+      reason: `Manuelle Terminvorgabe: ${label}`,
       source: 'lesson_override',
     };
   }
@@ -138,78 +269,164 @@ export function resolveRequiredVehicle(
   if (student.vehicleOverrideId) {
     const byId = searchPool.find((v) => v.id === student.vehicleOverrideId);
     if (byId) {
-      const tx = student.transmissionOverride ?? byId.transmission;
+      const sec = findSecondaryForClass(
+        vehicles,
+        student.licenseClass,
+        student.secondaryVehicleOverrideId,
+      );
+      const tx = combineTransmissions(
+        student.transmissionOverride ?? byId.transmission,
+        sec?.transmission,
+      );
       return {
         transmission: tx,
         vehicleId: byId.id,
         vehicleCode: byId.code,
         vehicleLabel: byId.label,
-        reason: `Schüler-Fahrzeugvorgabe: ${byId.code} (${
-          tx === 'manual' ? 'Schalter' : 'Automatik'
-        })`,
+        secondaryVehicleId: sec?.id ?? null,
+        secondaryVehicleCode: sec?.code ?? null,
+        secondaryVehicleLabel: sec?.label ?? null,
+        reason: `Schüler-Fahrzeugvorgabe: ${byId.code}${sec ? ` + ${sec.code}` : ''}`,
         source: 'student_override',
       };
     }
   }
   if (student.transmissionOverride) {
-    const chosen = findVehicleForTransmission(vehicles, student.transmissionOverride);
+    const chosen = findVehicleForTransmission(
+      vehicles,
+      student.transmissionOverride,
+      null,
+      student.licenseClass,
+    );
+    const sec = findSecondaryForClass(
+      vehicles,
+      student.licenseClass,
+      student.secondaryVehicleOverrideId,
+    );
+    const label = genericFallbackLabel(student.transmissionOverride);
     return {
-      transmission: student.transmissionOverride,
+      transmission: combineTransmissions(student.transmissionOverride, sec?.transmission),
       vehicleId: chosen?.id ?? null,
-      vehicleCode:
-        chosen?.code ??
-        (student.transmissionOverride === 'manual' ? 'RMB 828' : 'RMB 833'),
-      vehicleLabel:
-        chosen?.label ??
-        (student.transmissionOverride === 'manual' ? 'Schaltfahrzeug' : 'Automatikfahrzeug'),
-      reason: `Schüler-Getriebevorgabe: ${
-        student.transmissionOverride === 'manual' ? 'Schalter' : 'Automatik'
-      }`,
+      vehicleCode: chosen?.code ?? label,
+      vehicleLabel: chosen?.label ?? label,
+      secondaryVehicleId: sec?.id ?? null,
+      secondaryVehicleCode: sec?.code ?? null,
+      secondaryVehicleLabel: sec?.label ?? null,
+      reason: `Schüler-Getriebevorgabe: ${label}`,
       source: 'student_override',
     };
   }
 
-  // 3. Automatic rule from licenseClass + B197 lesson progress threshold
-  let transmission: TransmissionType;
-  let reason: string;
+  // 3. Variable pool resolution by license class & B197 lesson progress threshold
+  let primary: VehicleDto | undefined;
+  let secondary: VehicleDto | undefined;
+  let expectedTx: TransmissionType = 'manual';
+  let reason = '';
 
   if (student.licenseClass === 'B') {
-    transmission = 'manual';
+    expectedTx = 'manual';
+    primary = findCompatiblePoolVehicle({
+      vehicles,
+      licenseClass: 'B',
+      vehicleTypes: ['car_manual'],
+      transmission: 'manual',
+    });
     reason = 'Klasse B (Schaltgetriebe)';
   } else if (student.licenseClass === 'B78') {
-    transmission = 'automatic';
+    expectedTx = 'automatic';
+    primary = findCompatiblePoolVehicle({
+      vehicles,
+      licenseClass: 'B78',
+      vehicleTypes: ['car_automatic'],
+      transmission: 'automatic',
+    });
     reason = 'Klasse B78 (Automatik)';
-  } else {
-    const manualFrom = Math.max(1, rules.b197ManualFromLesson || 5);
+  } else if (student.licenseClass === 'B197') {
+    const manualFrom = Math.max(
+      1,
+      student.b197SwitchAtLesson ?? rules.b197ManualFromLesson ?? 5,
+    );
     const manualCount = rules.b197ManualLessonCount;
     if (lessonNum < manualFrom) {
-      transmission = 'automatic';
-      reason = `B197 Termin ${lessonNum} (vor Schaltphase ab Termin ${manualFrom} → Automatik)`;
+      expectedTx = 'automatic';
+      primary = findCompatiblePoolVehicle({
+        vehicles,
+        licenseClass: 'B197',
+        vehicleTypes: ['car_automatic'],
+        transmission: 'automatic',
+      });
+      reason = `B197 Einheit ${lessonNum} (vor Schaltphase ab Einheit ${manualFrom} → Automatik)`;
     } else if (manualCount !== null && lessonNum >= manualFrom + manualCount) {
-      transmission = 'automatic';
-      reason = `B197 Termin ${lessonNum} (Schaltphase Termin ${manualFrom}–${
+      expectedTx = 'automatic';
+      primary = findCompatiblePoolVehicle({
+        vehicles,
+        licenseClass: 'B197',
+        vehicleTypes: ['car_automatic'],
+        transmission: 'automatic',
+      });
+      reason = `B197 Einheit ${lessonNum} (Schaltphase ${manualFrom}–${
         manualFrom + manualCount - 1
       } abgeschlossen → Automatik)`;
     } else {
-      transmission = 'manual';
-      reason = `B197 Termin ${lessonNum} (Schaltphase ab Termin ${manualFrom} → Schalter)`;
+      expectedTx = 'manual';
+      primary = findCompatiblePoolVehicle({
+        vehicles,
+        licenseClass: 'B197',
+        vehicleTypes: ['car_manual'],
+        transmission: 'manual',
+      });
+      reason = `B197 Einheit ${lessonNum} (Schaltphase ab Einheit ${manualFrom} → Schalter)`;
     }
+  } else if (student.licenseClass === 'BE') {
+    primary =
+      findCompatiblePoolVehicle({
+        vehicles,
+        licenseClass: 'BE',
+        vehicleTypes: ['car_manual', 'car_automatic'],
+      }) ??
+      findVehicleForTransmission(vehicles, 'manual', null, 'BE') ??
+      findVehicleForTransmission(vehicles, 'automatic', null, 'BE');
+    expectedTx = primary?.transmission ?? 'manual';
+    secondary = findSecondaryForClass(vehicles, 'BE', student.secondaryVehicleOverrideId);
+    reason = secondary
+      ? `Klasse BE (Gespann ${primary?.code ?? 'Zugfahrzeug'} + ${secondary.code})`
+      : 'Klasse BE (Zugfahrzeug + Anhänger)';
+  } else {
+    // A, A2, A1, AM -> motorcycle (+ optional support vehicle)
+    primary = findCompatiblePoolVehicle({
+      vehicles,
+      licenseClass: student.licenseClass,
+      vehicleTypes: ['motorcycle'],
+    });
+    expectedTx = primary?.transmission ?? (student.licenseClass === 'AM' ? 'automatic' : 'manual');
+    secondary = findSecondaryForClass(
+      vehicles,
+      student.licenseClass,
+      student.secondaryVehicleOverrideId,
+    );
+    reason = secondary
+      ? `Klasse ${student.licenseClass} (${primary?.code ?? 'Zweirad'} + Begleitung ${secondary.code})`
+      : `Klasse ${student.licenseClass} (Zweirad)`;
   }
 
-  const matched = findVehicleForTransmission(vehicles, transmission);
+  const primaryFallback = genericFallbackLabel(expectedTx);
+  const combinedTx = combineTransmissions(primary?.transmission ?? expectedTx, secondary?.transmission);
+
   return {
-    transmission,
-    vehicleId: matched?.id ?? null,
-    vehicleCode: matched?.code ?? (transmission === 'manual' ? 'RMB 828' : 'RMB 833'),
-    vehicleLabel:
-      matched?.label ?? (transmission === 'manual' ? 'Schaltfahrzeug' : 'Automatikfahrzeug'),
+    transmission: combinedTx,
+    vehicleId: primary?.id ?? null,
+    vehicleCode: primary?.code ?? primaryFallback,
+    vehicleLabel: primary?.label ?? primaryFallback,
+    secondaryVehicleId: secondary?.id ?? null,
+    secondaryVehicleCode: secondary?.code ?? null,
+    secondaryVehicleLabel: secondary?.label ?? null,
     reason,
     source: 'class_rule',
   };
 }
 
 /**
- * Seeds default vehicles (RMB 828 manual, RMB 833 automatic) and work rules for a newly registered instructor.
+ * Seeds initial starter vehicles (editable in Fleet Management) and work rules for a newly registered instructor.
  */
 export async function seedInstructorDefaults(
   client: pg.PoolClient,
@@ -221,10 +438,13 @@ export async function seedInstructorDefaults(
   );
   if (Number(existingVehicles.rows[0]?.count ?? '0') === 0) {
     await client.query(
-      `INSERT INTO vehicles (instructor_id, code, label, transmission, is_default_for_transmission, is_active, color)
+      `INSERT INTO vehicles (
+         instructor_id, code, label, vehicle_type, transmission, compatible_classes,
+         is_default_for_transmission, is_active, color
+       )
        VALUES
-         ($1, 'RMB 828', 'RMB 828 (Schalter)', 'manual', TRUE, TRUE, '#0f766e'),
-         ($1, 'RMB 833', 'RMB 833 (Automatik)', 'automatic', TRUE, TRUE, '#2563eb')`,
+         ($1, 'RMB 828', 'PKW Schalter (Standard)', 'car_manual', 'manual', ARRAY['B','B197','BE'], TRUE, TRUE, '#0f766e'),
+         ($1, 'RMB 833', 'PKW Automatik (Standard)', 'car_automatic', 'automatic', ARRAY['B78','B197'], TRUE, TRUE, '#2563eb')`,
       [instructorId],
     );
   }

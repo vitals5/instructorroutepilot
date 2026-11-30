@@ -3,13 +3,16 @@ import { z } from 'zod';
 import { getPool } from '../db.js';
 import type {
   AiPlanProposal,
+  AiPlanningOptions,
   AiUnscheduledItem,
   BlockedPeriodDto,
   BranchDto,
+  DarknessWindowDto,
   LessonLocationType,
   PlannedRideDto,
+  RideCategory,
+  RideTransmissionType,
   StudentDto,
-  TransmissionType,
   ValidationIssue,
   VehicleDto,
   WorkRulesDto,
@@ -40,6 +43,7 @@ import {
   fillMissingLessonCoordinates,
 } from './routing.js';
 import { getAiRuntimeConfig } from './settings.js';
+import { DEFAULT_AI_PLANNING_OPTIONS, isRideActiveStatus } from './trainingRules.js';
 import { validateSchedulePlan } from './validator.js';
 import {
   findVehicleForTransmission,
@@ -60,10 +64,14 @@ function preprocessLocationType(fallback: LessonLocationType) {
     if (typeof val !== 'string' || !val.trim()) return fallback;
     const norm = val.trim().toLowerCase();
     if (norm === 'next_student' || norm === 'handoff') return 'handoff';
+    if (norm === 'meeting_point' || norm === 'treffpunkt') return 'meeting_point';
     if (norm === 'home' || norm === 'branch' || norm === 'custom') return norm;
     return 'custom';
-  }, z.enum(['home', 'branch', 'handoff', 'custom']));
+  }, z.enum(['home', 'branch', 'meeting_point', 'handoff', 'custom']));
 }
+
+const rideCategorySchema = z.enum(['regular', 'overland', 'highway', 'night', 'special_class']);
+const rideTransmissionSchema = z.enum(['manual', 'automatic', 'mixed', 'none']);
 
 const aiPlannedRideSchema = z.object({
   student_id: z.string().min(1),
@@ -73,14 +81,17 @@ const aiPlannedRideSchema = z.object({
   end_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   duration_min: optionalFiniteNumber(480),
   units_count: optionalFiniteNumber(12),
+  category: rideCategorySchema.optional(),
   is_combined_block: z.boolean().optional(),
   attached_to_locked_ride_id: z.string().nullable().optional(),
   lesson_number_from: optionalFiniteNumber(1000),
   lesson_number_to: optionalFiniteNumber(1000),
   license_class: z.string().optional(),
-  transmission: z.enum(['manual', 'automatic']).optional(),
+  transmission: rideTransmissionSchema.optional(),
   vehicle_code: z.string().optional(),
   vehicle_id: z.string().optional(),
+  secondary_vehicle_id: z.string().nullable().optional(),
+  secondary_vehicle_code: z.string().nullable().optional(),
   pickup_type: preprocessLocationType('home'),
   pickup_location: z.string().optional(),
   pickup_address: z.string().optional(),
@@ -93,7 +104,9 @@ const aiPlannedRideSchema = z.object({
 
 const aiUnscheduledStudentSchema = z.object({
   student_id: z.string().optional().default(''),
+  category: rideCategorySchema.optional(),
   missing_lessons: optionalFiniteNumber(100),
+  missing_units: optionalFiniteNumber(100),
   reason: z.string().optional().default(''),
 });
 
@@ -101,6 +114,7 @@ const aiSummaryObjectSchema = z.object({
   total_rides_planned: optionalFiniteNumber(500),
   estimated_total_empty_drive_min: optionalFiniteNumber(10_000),
   vehicle_blocks_note: z.string().optional().default(''),
+  notes: z.string().optional().default(''),
 });
 
 const aiNewResponseSchema = z.object({
@@ -116,7 +130,9 @@ const aiLegacyLessonSchema = z.object({
   studentId: z.string().min(1),
   branchId: z.string().optional(),
   vehicleId: z.string().optional(),
-  transmission: z.enum(['manual', 'automatic']).optional(),
+  secondaryVehicleId: z.string().nullable().optional(),
+  transmission: rideTransmissionSchema.optional(),
+  category: rideCategorySchema.optional(),
   pickupType: preprocessLocationType('home'),
   pickupLabel: z.string().optional(),
   pickupAddress: z.string().optional(),
@@ -149,7 +165,9 @@ interface CanonicalRawRide {
   studentId: string;
   branchId?: string;
   vehicleCodeOrAnon?: string;
-  transmission?: TransmissionType;
+  secondaryVehicleCodeOrAnon?: string | null;
+  transmission?: RideTransmissionType;
+  category?: RideCategory;
   date: string;
   startTime: string;
   endTime: string;
@@ -407,7 +425,7 @@ function hydrateAiLessons(params: {
     proposed?: CanonicalRawRide;
   }> = [
     ...lockedLessonsInRange
-      .filter((l) => l.status !== 'cancelled')
+      .filter((l) => isRideActiveStatus(l.status))
       .map((l) => ({ date: l.date, startTime: l.startTime, isProposed: false, locked: l })),
     ...sortedProposed.map((p) => ({
       date: p.date,
@@ -421,20 +439,25 @@ function hydrateAiLessons(params: {
     return Number(a.isProposed) - Number(b.isProposed);
   });
 
-  const runningUnitsByStudent = new Map<string, number>();
+  const runningRegularUnitsByStudent = new Map<string, number>();
   for (const item of combinedOrder) {
     if (!item.isProposed && item.locked) {
       const l = item.locked;
+      if ((l.category ?? 'regular') !== 'regular') continue;
       const stu = students.find((s) => s.id === l.studentId);
-      const base = runningUnitsByStudent.get(l.studentId) ?? (stu?.completedLessonsCount ?? 0);
+      const base =
+        runningRegularUnitsByStudent.get(l.studentId) ??
+        (stu?.completedRegularUnits ?? stu?.completedLessonsCount ?? 0);
       const units = getRideUnitsCount(l, stu, workRules.defaultLessonDurationMin);
-      runningUnitsByStudent.set(l.studentId, base + units);
+      runningRegularUnitsByStudent.set(l.studentId, base + units);
       continue;
     }
     const raw = item.proposed!;
     const realSid = resolveRealStudentId(raw.studentId, session);
     const stu = students.find((s) => s.id === realSid);
-    const base = runningUnitsByStudent.get(realSid) ?? (stu?.completedLessonsCount ?? 0);
+    const base =
+      runningRegularUnitsByStudent.get(realSid) ??
+      (stu?.completedRegularUnits ?? stu?.completedLessonsCount ?? 0);
     const startMin = timeToMinutes(raw.startTime);
     const endMin = timeToMinutes(raw.endTime);
     const durationMin = Math.max(15, endMin - startMin);
@@ -443,13 +466,16 @@ function hydrateAiLessons(params: {
       stu,
       workRules.defaultLessonDurationMin,
     );
+    const isRegular = (raw.category ?? 'regular') === 'regular';
     timelineMeta.set(raw, {
       from: base + 1,
-      to: base + unitsCount,
+      to: isRegular ? base + unitsCount : base + 1,
       unitsCount,
       durationMin,
     });
-    runningUnitsByStudent.set(realSid, base + unitsCount);
+    if (isRegular) {
+      runningRegularUnitsByStudent.set(realSid, base + unitsCount);
+    }
   }
 
   const hydratedSoFar: PlannedRideDto[] = [];
@@ -457,9 +483,10 @@ function hydrateAiLessons(params: {
   for (const raw of sortedProposed) {
     const realStudentId = resolveRealStudentId(raw.studentId, session);
     const student = students.find((s) => s.id === realStudentId);
+    const baseRegular = student?.completedRegularUnits ?? student?.completedLessonsCount ?? 0;
     const meta = timelineMeta.get(raw) ?? {
-      from: (student?.completedLessonsCount ?? 0) + 1,
-      to: (student?.completedLessonsCount ?? 0) + 1,
+      from: baseRegular + 1,
+      to: baseRegular + 1,
       unitsCount: 1,
       durationMin: 45,
     };
@@ -478,6 +505,9 @@ function hydrateAiLessons(params: {
     const matchedVeh =
       resolveVehicleFromCodeOrAnon(raw.vehicleCodeOrAnon, session, vehicles) ??
       (raw.transmission ? findVehicleForTransmission(vehicles, raw.transmission) : undefined);
+    const matchedSecVeh = raw.secondaryVehicleCodeOrAnon
+      ? resolveVehicleFromCodeOrAnon(raw.secondaryVehicleCodeOrAnon, session, vehicles)
+      : undefined;
 
     const expectedVeh = student
       ? resolveRequiredVehicle({
@@ -486,13 +516,18 @@ function hydrateAiLessons(params: {
           vehicles,
           rules: workRules,
           lessonOverrideVehicleId: matchedVeh?.id ?? null,
+          lessonOverrideSecondaryVehicleId:
+            raw.secondaryVehicleCodeOrAnon === null ? null : matchedSecVeh?.id ?? undefined,
           lessonOverrideTransmission: raw.transmission ?? matchedVeh?.transmission ?? null,
         })
       : {
-          transmission: raw.transmission ?? matchedVeh?.transmission ?? 'manual',
+          transmission: raw.transmission ?? matchedVeh?.transmission ?? ('manual' as RideTransmissionType),
           vehicleId: matchedVeh?.id ?? null,
-          vehicleCode: matchedVeh?.code ?? 'RMB 828',
-          vehicleLabel: matchedVeh?.label ?? 'Schaltfahrzeug',
+          vehicleCode: matchedVeh?.code ?? 'Fahrzeug',
+          vehicleLabel: matchedVeh?.label ?? 'Ausbildungsfahrzeug',
+          secondaryVehicleId: matchedSecVeh?.id ?? null,
+          secondaryVehicleCode: matchedSecVeh?.code ?? null,
+          secondaryVehicleLabel: matchedSecVeh?.label ?? null,
         };
 
     const startMin = timeToMinutes(raw.startTime);
@@ -581,7 +616,7 @@ function hydrateAiLessons(params: {
         }
       }
 
-      if (type === 'custom' && isPickup && student) {
+      if ((type === 'custom' || type === 'meeting_point') && isPickup && student) {
         const override = findMatchingPickupOverride(
           student,
           raw.date,
@@ -629,7 +664,7 @@ function hydrateAiLessons(params: {
 
     // Deadhead estimate along the chronological chain on raw.date
     const priorSameDay = [
-      ...lockedLessonsInRange.filter((l) => l.status !== 'cancelled' && l.date === raw.date),
+      ...lockedLessonsInRange.filter((l) => isRideActiveStatus(l.status) && l.date === raw.date),
       ...hydratedSoFar.filter((l) => l.date === raw.date),
     ]
       .filter((l) => timeToMinutes(l.endTime) <= startMin)
@@ -658,10 +693,11 @@ function hydrateAiLessons(params: {
     if (!attachedToLockedId) {
       const adjacentLockedSameStudent = lockedLessonsInRange.find(
         (l) =>
-          l.status !== 'cancelled' &&
+          isRideActiveStatus(l.status) &&
           l.date === raw.date &&
           l.studentId === realStudentId &&
           l.transmission === expectedVeh.transmission &&
+          (l.secondaryVehicleId ?? null) === (expectedVeh.secondaryVehicleId ?? null) &&
           (l.endTime === raw.startTime || l.startTime === raw.endTime),
       );
       if (adjacentLockedSameStudent) {
@@ -679,9 +715,13 @@ function hydrateAiLessons(params: {
       studentId: realStudentId,
       branchId: branch?.id ?? null,
       vehicleId: expectedVeh.vehicleId,
+      secondaryVehicleId: expectedVeh.secondaryVehicleId ?? null,
       transmission: expectedVeh.transmission,
       vehicleCode: expectedVeh.vehicleCode,
       vehicleLabel: expectedVeh.vehicleLabel,
+      secondaryVehicleCode: expectedVeh.secondaryVehicleCode ?? null,
+      secondaryVehicleLabel: expectedVeh.secondaryVehicleLabel ?? null,
+      category: raw.category ?? 'regular',
       date: raw.date,
       startTime: raw.startTime,
       endTime: raw.endTime,
@@ -727,6 +767,8 @@ export function parseAndHydrateAiResponse(params: {
   blockedPeriods: BlockedPeriodDto[];
   lockedLessons: PlannedRideDto[];
   session: AnonymizationSession;
+  planningOptions?: AiPlanningOptions;
+  darknessWindowsByDate?: Record<string, DarknessWindowDto>;
   roadMatrix?: RoadMatrix;
 }): {
   summary: string;
@@ -758,7 +800,7 @@ export function parseAndHydrateAiResponse(params: {
 
   const lockedInRange = params.lockedLessons.filter(
     (l) =>
-      l.status !== 'cancelled' &&
+      isRideActiveStatus(l.status) &&
       l.date >= params.rangeStart &&
       l.date <= params.rangeEnd,
   );
@@ -795,7 +837,9 @@ export function parseAndHydrateAiResponse(params: {
       studentId: l.studentId,
       branchId: l.branchId,
       vehicleCodeOrAnon: l.vehicleId,
+      secondaryVehicleCodeOrAnon: l.secondaryVehicleId ?? undefined,
       transmission: l.transmission,
+      category: l.category ?? 'regular',
       date: l.date,
       startTime: l.startTime,
       endTime: l.endTime,
@@ -840,8 +884,13 @@ export function parseAndHydrateAiResponse(params: {
     canonicalRides = d.planned_rides.map((r) => ({
       studentId: r.student_id,
       branchId: r.branch_id ?? undefined,
-      vehicleCodeOrAnon: r.vehicle_code ?? r.vehicle_id,
+      vehicleCodeOrAnon: r.vehicle_id ?? r.vehicle_code,
+      secondaryVehicleCodeOrAnon:
+        r.secondary_vehicle_id !== undefined
+          ? r.secondary_vehicle_id
+          : r.secondary_vehicle_code ?? undefined,
       transmission: r.transmission,
+      category: r.category ?? 'regular',
       date: r.date,
       startTime: r.start_time,
       endTime: r.end_time,
@@ -874,6 +923,7 @@ export function parseAndHydrateAiResponse(params: {
       summaryText = deanonymizeText(d.summary.trim() || 'KI-Plan erstellt.', params.session);
     } else if (d.summary && typeof d.summary === 'object') {
       const note = deanonymizeText(d.summary.vehicle_blocks_note || '', params.session);
+      const extraNotes = deanonymizeText(d.summary.notes || '', params.session);
       const totalRides =
         d.summary.total_rides_planned !== undefined
           ? Math.round(d.summary.total_rides_planned)
@@ -882,13 +932,14 @@ export function parseAndHydrateAiResponse(params: {
         d.summary.estimated_total_empty_drive_min !== undefined
           ? Math.round(d.summary.estimated_total_empty_drive_min)
           : hydratedTemp.reduce((sum, l) => sum + l.estimatedDeadheadMin, 0);
+      const combinedNote = [note, extraNotes].filter(Boolean).join(' · ');
       summaryDetails = {
         totalRidesPlanned: totalRides,
         estimatedTotalEmptyDriveMin: totalEmpty,
-        vehicleBlocksNote: note,
+        vehicleBlocksNote: combinedNote,
       };
       summaryText = `${totalRides} Fahrplan-Blöcke · ~${totalEmpty} Min. Leerfahrt${
-        note ? ` · ${note}` : ''
+        combinedNote ? ` · ${combinedNote}` : ''
       }`;
     } else {
       summaryText = `${hydratedTemp.length} Fahrplan-Blöcke erstellt.`;
@@ -898,7 +949,7 @@ export function parseAndHydrateAiResponse(params: {
     unscheduled = d.unscheduled_students.map((u) => {
       const realSid = resolveRealStudentId(u.student_id, params.session);
       const stu = params.students.find((x) => x.id === realSid);
-      const missing = Math.max(0, Math.round(u.missing_lessons ?? 0));
+      const missing = Math.max(0, Math.round(u.missing_lessons ?? u.missing_units ?? 0));
       let scheduledUnits = 0;
       for (const l of lockedInRange) {
         if (l.studentId === realSid) {
@@ -912,14 +963,7 @@ export function parseAndHydrateAiResponse(params: {
       }
       const weekCount = Math.max(
         1,
-        new Set(
-          params.lockedLessons.length >= 0
-            ? [
-                getIsoWeekNumber(params.rangeStart),
-                getIsoWeekNumber(params.rangeEnd),
-              ]
-            : [1],
-        ).size,
+        new Set([getIsoWeekNumber(params.rangeStart), getIsoWeekNumber(params.rangeEnd)]).size,
       );
       const requestedUnits = stu
         ? Math.max(scheduledUnits + missing, stu.desiredLessonsPerWeek * weekCount)
@@ -927,6 +971,7 @@ export function parseAndHydrateAiResponse(params: {
       return {
         studentId: realSid,
         studentName: stu?.fullName || deanonymizeText(u.student_id, params.session),
+        category: u.category,
         requestedLessons: requestedUnits,
         scheduledLessons: scheduledUnits,
         reason: deanonymizeText(u.reason, params.session),
@@ -941,6 +986,8 @@ export function parseAndHydrateAiResponse(params: {
       blockedPeriods: params.blockedPeriods,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
+      planningOptions: params.planningOptions,
+      darknessWindowsByDate: params.darknessWindowsByDate,
     });
 
     return {
@@ -972,6 +1019,8 @@ export function parseAndHydrateAiResponse(params: {
     blockedPeriods: params.blockedPeriods,
     rangeStart: params.rangeStart,
     rangeEnd: params.rangeEnd,
+    planningOptions: params.planningOptions,
+    darknessWindowsByDate: params.darknessWindowsByDate,
   });
 
   return {
@@ -1095,17 +1144,19 @@ export async function generateAiSchedulePlan(params: {
   blockedPeriods: BlockedPeriodDto[];
   existingLessons: PlannedRideDto[];
   customInstruction?: string;
+  planningOptions?: AiPlanningOptions;
   modelOverride?: string;
 }): Promise<AiPlanProposal> {
   const startedAt = Date.now();
   const runtime = await getAiRuntimeConfig();
   const usedModel = params.modelOverride?.trim() || runtime.model;
+  const planningOptions = params.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
 
   const coords = collectPlannableCoordinates(params.branches, params.students);
   const routingResult = await fetchOsrmDistanceMatrix(coords, params.workRules.routingSettings);
 
-  const lockedLessons = params.existingLessons.filter((l) => l.status !== 'cancelled');
-  const { systemPrompt, userPrompt, session } = buildSchedulingPrompts({
+  const lockedLessons = params.existingLessons.filter((l) => isRideActiveStatus(l.status));
+  const { systemPrompt, userPrompt, session, darknessWindows } = buildSchedulingPrompts({
     rangeStart: params.rangeStart,
     rangeEnd: params.rangeEnd,
     branches: params.branches,
@@ -1116,14 +1167,17 @@ export async function generateAiSchedulePlan(params: {
     blockedPeriods: params.blockedPeriods,
     lockedLessons,
     customInstruction: params.customInstruction,
+    planningOptions,
     roadMatrix: routingResult.matrix,
   });
+  const darknessWindowsByDate = Object.fromEntries(darknessWindows.map((d) => [d.date, d]));
 
-  // Safety barrier: assert zero student/branch PII leaked into prompts
+  // Safety barrier: assert zero student/branch/vehicle-depot PII leaked into prompts
   const leaks = findLeakedStudentPii(
     `${systemPrompt}\n${userPrompt}`,
     params.students,
     params.branches,
+    params.vehicles,
   );
   if (leaks.length > 0) {
     throw new Error(`Datenschutz-Prüfung fehlgeschlagen (${leaks.join(', ')})`);
@@ -1142,7 +1196,7 @@ export async function generateAiSchedulePlan(params: {
       realName: b.realName,
     })),
     vehicleMappings: session.vehicles.map((v) => ({
-      anonId: v.realCode,
+      anonId: v.anonId,
       code: v.realCode,
       transmission: v.transmission,
     })),
@@ -1160,6 +1214,8 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       lockedLessons,
+      planningOptions,
+      darknessWindows,
       roadMatrix: routingResult.matrix,
       session,
       usedModel: 'local-heuristic',
@@ -1225,6 +1281,8 @@ export async function generateAiSchedulePlan(params: {
         blockedPeriods: params.blockedPeriods,
         lockedLessons,
         session,
+        planningOptions,
+        darknessWindowsByDate,
         roadMatrix: routingResult.matrix,
       });
 
@@ -1259,6 +1317,8 @@ export async function generateAiSchedulePlan(params: {
               attempts: attemptsDone,
               finishReason: latestFinishReason,
             },
+            darknessWindows,
+            planningOptions,
             routingSource: routingResult.source,
             routingWarning: routingResult.warning,
           };
@@ -1338,6 +1398,8 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       lockedLessons,
+      planningOptions,
+      darknessWindows,
       roadMatrix: routingResult.matrix,
       session,
       usedModel: `${usedModel} (Fallback)`,

@@ -24,7 +24,7 @@ const TAB_TITLES: Record<ActiveInstructorTab, { title: string; subtitle: string 
   },
   students: {
     title: 'Fahrschüler & Ausbildungsklassen',
-    subtitle: 'Klasse B / B197 / B78, Fahrzeugvorgabe, Portal-Logins und Zeitfenster',
+    subtitle: 'Klassen (B, B197, B78, BE, A/A2/A1/AM), Zähler, Fahrzeugvorgabe & Zeitfenster',
   },
   branches: {
     title: 'Fahrschul-Filialen',
@@ -32,7 +32,7 @@ const TAB_TITLES: Record<ActiveInstructorTab, { title: string; subtitle: string 
   },
   rules: {
     title: 'Fahrzeuge, Arbeitszeit & Feiertage',
-    subtitle: 'RMB 828 / RMB 833, B197-Schwelle, Wechselpuffer, Urlaube & Feiertage',
+    subtitle: 'Variabler Fuhrpark, B197-Schwelle, Wechselpuffer, Urlaube & Feiertage',
   },
   settings: {
     title: 'Einstellungen, Exporte & App',

@@ -58,7 +58,7 @@ export const AuthView: React.FC = () => {
         });
         pushToast(
           'success',
-          `Fahrlehrer-Konto für ${created.fullName} angelegt (inkl. RMB 828 & RMB 833).`,
+          `Fahrlehrer-Konto für ${created.fullName} angelegt (inkl. Starter-Fuhrpark & Arbeitsregeln).`,
         );
       }
     } catch (err) {
@@ -220,9 +220,8 @@ export const AuthView: React.FC = () => {
             </>
           ) : (
             <>
-              Bei der Registrierung werden automatisch Ihre Standardfahrzeuge (
-              <strong>RMB 828 Schalter</strong> &amp; <strong>RMB 833 Automatik</strong>)
-              sowie die B197-Regeln eingerichtet.
+              Bei der Registrierung wird automatisch ein anpassbarer Starter-Fuhrpark
+              (Schalter &amp; Automatik) sowie die B197-Standardregeln eingerichtet.
             </>
           )}
         </div>

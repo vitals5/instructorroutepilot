@@ -27,6 +27,7 @@ import {
 import type {
   ActiveInstructorTab,
   AiPlanProposal,
+  AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
   InstructorWorkspaceDto,
@@ -67,13 +68,18 @@ interface InstructorContextValue {
   }>;
   createLesson: (payload: UpsertLessonPayload) => Promise<void>;
   updateLesson: (id: string, payload: UpsertLessonPayload) => Promise<void>;
-  updateLessonStatus: (id: string, status: LessonStatus) => Promise<void>;
+  updateLessonStatus: (
+    id: string,
+    status: LessonStatus,
+    note?: string | null,
+  ) => Promise<void>;
   deleteLesson: (id: string) => Promise<void>;
   generateAiPlan: (payload: {
     rangeStart: string;
     rangeEnd: string;
     selectedStudentIds?: string[];
     customInstruction?: string;
+    planningOptions?: AiPlanningOptions;
   }) => Promise<AiPlanProposal>;
   acceptStagedProposal: (
     mode: 'draft' | 'confirmed',
@@ -228,22 +234,35 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const createLesson = useCallback(async (payload: UpsertLessonPayload) => {
     const res = await apiCreateLesson(payload);
-    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+    setWorkspace((prev) =>
+      prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+    );
   }, []);
 
   const updateLesson = useCallback(async (id: string, payload: UpsertLessonPayload) => {
     const res = await apiUpdateLesson(id, payload);
-    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+    setWorkspace((prev) =>
+      prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+    );
   }, []);
 
-  const updateLessonStatus = useCallback(async (id: string, status: LessonStatus) => {
-    const res = await apiUpdateLessonStatus(id, status);
-    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
-  }, []);
+  const updateLessonStatus = useCallback(
+    async (id: string, status: LessonStatus, note?: string | null) => {
+      const res = await apiUpdateLessonStatus(id, status, note);
+      setWorkspace((prev) =>
+        prev
+          ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students }
+          : prev,
+      );
+    },
+    [],
+  );
 
   const deleteLesson = useCallback(async (id: string) => {
     const res = await apiDeleteLesson(id);
-    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+    setWorkspace((prev) =>
+      prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+    );
   }, []);
 
   const generateAiPlan = useCallback(
@@ -252,6 +271,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       rangeEnd: string;
       selectedStudentIds?: string[];
       customInstruction?: string;
+      planningOptions?: AiPlanningOptions;
     }) => {
       const proposal = await apiGenerateAiPlan(payload);
       setStagedProposal(proposal);
@@ -273,7 +293,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         studentId: l.studentId,
         branchId: l.branchId,
         vehicleId: l.vehicleId,
+        secondaryVehicleId: l.secondaryVehicleId,
         transmission: l.transmission,
+        category: l.category,
         date: l.date,
         startTime: l.startTime,
         endTime: l.endTime,
@@ -295,7 +317,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       }));
 
       const res = await apiBatchCreateLessons({ lessons: batchPayload, status: mode });
-      setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+      setWorkspace((prev) =>
+        prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+      );
       setStagedProposal(null);
       setActiveTab('calendar');
     },

@@ -18,10 +18,16 @@ import {
   timeToMinutes,
   todayIso,
 } from '../../domain/dateUtils';
+import {
+  ALL_RIDE_CATEGORIES,
+  DEFAULT_AI_PLANNING_OPTIONS,
+  isRideActiveStatus,
+  RIDE_CATEGORY_LABELS,
+} from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { PlannedRideDto } from '../../types/api';
-import { VehicleBadge } from '../common/VehicleBadge';
+import type { PlannedRideDto, RideCategory } from '../../types/api';
+import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { RouteMap } from '../map/RouteMap';
 
 export const AiPlannerView: React.FC = () => {
@@ -37,6 +43,12 @@ export const AiPlannerView: React.FC = () => {
   const [rangeStart, setRangeStart] = useState(() => getMondayOfWeek(todayIso()));
   const [rangeEnd, setRangeEnd] = useState(() => addDays(getMondayOfWeek(todayIso()), 4));
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [enabledCategories, setEnabledCategories] = useState<RideCategory[]>(
+    DEFAULT_AI_PLANNING_OPTIONS.enabledCategories,
+  );
+  const [preferSpecialBlocks, setPreferSpecialBlocks] = useState<boolean>(
+    DEFAULT_AI_PLANNING_OPTIONS.preferSpecialBlocks,
+  );
   const [customInstruction, setCustomInstruction] = useState('');
   const [generating, setGenerating] = useState(false);
   const [accepting, setAccepting] = useState(false);
@@ -64,6 +76,19 @@ export const AiPlannerView: React.FC = () => {
     );
   };
 
+  const toggleCategory = (cat: RideCategory) => {
+    setEnabledCategories((prev) => {
+      if (prev.includes(cat)) {
+        if (prev.length <= 1) {
+          pushToast('warning', 'Mindestens eine Fahrten-Kategorie muss aktiviert bleiben.');
+          return prev;
+        }
+        return prev.filter((c) => c !== cat);
+      }
+      return [...prev, cat];
+    });
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (rangeEnd < rangeStart) {
@@ -78,6 +103,10 @@ export const AiPlannerView: React.FC = () => {
         selectedStudentIds:
           selectedStudentIds.length > 0 ? selectedStudentIds : undefined,
         customInstruction: customInstruction.trim() || undefined,
+        planningOptions: {
+          enabledCategories,
+          preferSpecialBlocks,
+        },
       });
       setMapDate(prop.lessons[0]?.date ?? rangeStart);
       pushToast(
@@ -123,7 +152,7 @@ export const AiPlannerView: React.FC = () => {
     uniqueProposedDates.includes(mapDate) ? mapDate : uniqueProposedDates[0] ?? rangeStart;
 
   const existingOnActiveDate = workspace.lessons.filter(
-    (l) => l.date === activeMapDate && l.status !== 'cancelled',
+    (l) => l.date === activeMapDate && isRideActiveStatus(l.status),
   );
 
   const mapLessons: PlannedRideDto[] = [];
@@ -141,7 +170,7 @@ export const AiPlannerView: React.FC = () => {
 
   const activeDateStopIndex = new Map<string, number>();
   mapLessons
-    .filter((l) => l.date === activeMapDate && l.status !== 'cancelled')
+    .filter((l) => l.date === activeMapDate && isRideActiveStatus(l.status))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))
     .forEach((l, idx) => activeDateStopIndex.set(l.id, idx + 1));
@@ -218,6 +247,47 @@ export const AiPlannerView: React.FC = () => {
           </div>
         </div>
 
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Fahrten-Kategorien für diese KI-Planung
+            </span>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={preferSpecialBlocks}
+                onChange={(e) => setPreferSpecialBlocks(e.target.checked)}
+              />
+              <span>Sonderfahrten bevorzugt als Verbundblock bündeln</span>
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {ALL_RIDE_CATEGORIES.map((cat) => {
+              const checked = enabledCategories.includes(cat);
+              return (
+                <label
+                  key={cat}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    checked
+                      ? 'border-teal-600 bg-teal-50 text-teal-900'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleCategory(cat)}
+                  />
+                  <span>
+                    {RIDE_CATEGORY_LABELS[cat]}
+                    {cat === 'night' ? ' (nutzt saisonale Dunkelzeiten)' : ''}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="mt-4">
           <div className="mb-1.5 text-xs font-semibold text-slate-700">
             Fahrschüler-Auswahl (leer = alle {activeStudents.length} aktiven Schüler)
@@ -251,6 +321,7 @@ export const AiPlannerView: React.FC = () => {
                   </span>
                   <VehicleBadge
                     code={s.nextLessonVehicle.vehicleCode}
+                    secondaryCode={s.nextLessonVehicle.secondaryVehicleCode}
                     transmission={s.nextLessonVehicle.transmission}
                     compact
                   />
@@ -356,7 +427,12 @@ export const AiPlannerView: React.FC = () => {
                       <span className="font-bold text-slate-900">
                         {s?.fullName ?? l.studentId}
                       </span>
-                      <VehicleBadge code={l.vehicleCode} transmission={l.transmission} />
+                      <CategoryBadge category={l.category ?? 'regular'} />
+                      <VehicleBadge
+                        code={l.vehicleCode}
+                        secondaryCode={l.secondaryVehicleCode}
+                        transmission={l.transmission}
+                      />
                       {isCombined && (
                         <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
                           Verbundblock ({unitsCount}×)
@@ -393,12 +469,34 @@ export const AiPlannerView: React.FC = () => {
               </div>
               <ul className="mt-1 space-y-1 text-slate-600">
                 {stagedProposal.unscheduled.map((u, i) => (
-                  <li key={i}>
-                    <strong>{u.studentName}</strong> ({u.scheduledLessons}/{u.requestedLessons} Std.):{' '}
-                    {u.reason}
+                  <li key={i} className="flex flex-wrap items-center gap-1.5">
+                    <strong>{u.studentName}</strong>
+                    {u.category && <CategoryBadge category={u.category} compact showRegular />}
+                    <span>
+                      ({u.scheduledLessons}/{u.requestedLessons} Std.): {u.reason}
+                    </span>
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {stagedProposal.darknessWindows && stagedProposal.darknessWindows.length > 0 && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs text-indigo-950">
+              <div className="font-semibold">
+                Saisonale Dunkelheitsfenster (Nachtfahrten nur in diesen Zeiten):
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {stagedProposal.darknessWindows.map((dw) => (
+                  <span
+                    key={dw.date}
+                    className="rounded-lg bg-white px-2 py-0.5 font-mono text-[11px] ring-1 ring-indigo-200"
+                  >
+                    {dw.weekday.slice(0, 2)} {formatDateDe(dw.date)}: bis {dw.morningDarkUntil} / ab{' '}
+                    {dw.eveningDarkFrom} (SA {dw.sunrise} · SU {dw.sunset})
+                  </span>
+                ))}
+              </div>
             </div>
           )}
 
@@ -411,7 +509,7 @@ export const AiPlannerView: React.FC = () => {
                       (l) => l.date === d,
                     ).length;
                     const existCount = workspace.lessons.filter(
-                      (l) => l.date === d && l.status !== 'cancelled',
+                      (l) => l.date === d && isRideActiveStatus(l.status),
                     ).length;
                     const countLabel =
                       includeExistingOnMap && existCount > 0

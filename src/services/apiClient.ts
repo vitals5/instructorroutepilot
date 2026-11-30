@@ -3,6 +3,7 @@ import type {
   AdminStatsDto,
   AdminUserRow,
   AiPlanProposal,
+  AiPlanningOptions,
   AuthUser,
   AvailabilitySlotDto,
   BlockedPeriodDto,
@@ -10,6 +11,7 @@ import type {
   InstructorWorkspaceDto,
   OpenRouterModelInfo,
   PlannedRideDto,
+  RideCategory,
   StudentDto,
   StudentPortalLesson,
   StudentPortalProfile,
@@ -301,7 +303,14 @@ export interface UpsertStudentPayload {
   defaultBranchId?: string | null;
   licenseClass: StudentDto['licenseClass'];
   completedLessonsCount: number;
+  completedRegularUnits?: number;
+  completedOverlandUnits?: number;
+  completedHighwayUnits?: number;
+  completedNightUnits?: number;
+  completedSpecialUnits?: number;
+  b197SwitchAtLesson?: number | null;
   vehicleOverrideId?: string | null;
+  secondaryVehicleOverrideId?: string | null;
   transmissionOverride?: StudentDto['transmissionOverride'];
   desiredLessonsPerWeek: number;
   lessonDurationMin: 45 | 90 | 135;
@@ -349,7 +358,9 @@ export interface UpsertLessonPayload {
   studentId: string;
   branchId?: string | null;
   vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
   transmission?: PlannedRideDto['transmission'];
+  category?: RideCategory;
   date: string;
   startTime: string;
   endTime: string;
@@ -371,7 +382,7 @@ export interface UpsertLessonPayload {
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
-  apiRequest<{ lessons: PlannedRideDto[] }>('/api/instructor/lessons', {
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>('/api/instructor/lessons', {
     method: 'POST',
     body: payload,
   });
@@ -380,39 +391,50 @@ export const apiBatchCreateLessons = (payload: {
   lessons: UpsertLessonPayload[];
   status?: 'draft' | 'confirmed' | 'locked';
 }) =>
-  apiRequest<{ lessons: PlannedRideDto[] }>('/api/instructor/lessons/batch', {
-    method: 'POST',
-    body: payload,
-  });
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
+    '/api/instructor/lessons/batch',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
 
 export const apiUpdateLesson = (id: string, payload: UpsertLessonPayload) =>
-  apiRequest<{ lessons: PlannedRideDto[] }>(`/api/instructor/lessons/${id}`, {
-    method: 'PUT',
-    body: payload,
-  });
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
+    `/api/instructor/lessons/${id}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
 
 export const apiUpdateLessonStatus = (
   id: string,
   status: PlannedRideDto['status'],
+  note?: string | null,
 ) =>
-  apiRequest<{ lessons: PlannedRideDto[] }>(
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
     `/api/instructor/lessons/${id}/status`,
     {
       method: 'PATCH',
-      body: { status },
+      body: note !== undefined ? { status, note } : { status },
     },
   );
 
 export const apiDeleteLesson = (id: string) =>
-  apiRequest<{ lessons: PlannedRideDto[] }>(`/api/instructor/lessons/${id}`, {
-    method: 'DELETE',
-  });
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
+    `/api/instructor/lessons/${id}`,
+    {
+      method: 'DELETE',
+    },
+  );
 
 export const apiGenerateAiPlan = (payload: {
   rangeStart: string;
   rangeEnd: string;
   selectedStudentIds?: string[];
   customInstruction?: string;
+  planningOptions?: AiPlanningOptions;
 }) =>
   apiRequest<AiPlanProposal>('/api/instructor/ai/plan', {
     method: 'POST',

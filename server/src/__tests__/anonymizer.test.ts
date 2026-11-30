@@ -39,7 +39,11 @@ const VEHICLES: VehicleDto[] = [
     instructorId: 'inst-1',
     code: 'RMB 828',
     label: 'RMB 828 (Schalter)',
+    vehicleType: 'car_manual',
     transmission: 'manual',
+    compatibleClasses: ['B', 'B197'],
+    homeLocation: 'Depot am Hafen 99',
+    homeBranchId: null,
     isDefaultForTransmission: true,
     isActive: true,
     color: '#0f766e',
@@ -49,7 +53,11 @@ const VEHICLES: VehicleDto[] = [
     instructorId: 'inst-1',
     code: 'RMB 833',
     label: 'RMB 833 (Automatik)',
+    vehicleType: 'car_automatic',
     transmission: 'automatic',
+    compatibleClasses: ['B78', 'B197'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
     isDefaultForTransmission: true,
     isActive: true,
     color: '#2563eb',
@@ -100,7 +108,14 @@ const STUDENTS: StudentDto[] = [
     defaultBranchId: 'br-1',
     licenseClass: 'B197',
     completedLessonsCount: 5,
+    completedRegularUnits: 5,
+    completedOverlandUnits: 0,
+    completedHighwayUnits: 0,
+    completedNightUnits: 0,
+    completedSpecialUnits: 0,
+    b197SwitchAtLesson: null,
     vehicleOverrideId: null,
+    secondaryVehicleOverrideId: null,
     transmissionOverride: null,
     desiredLessonsPerWeek: 2,
     lessonDurationMin: 45,
@@ -128,6 +143,7 @@ const STUDENTS: StudentDto[] = [
       reason: 'B197 Termin 6 -> Schalter',
       source: 'class_rule',
     },
+    requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
   },
 ];
 
@@ -138,9 +154,13 @@ const LOCKED_RIDES: PlannedRideDto[] = [
     studentId: 'stu-1',
     branchId: 'br-1',
     vehicleId: 'veh-1',
+    secondaryVehicleId: null,
     transmission: 'manual',
     vehicleCode: 'RMB 828',
     vehicleLabel: 'RMB 828 (Schalter)',
+    secondaryVehicleCode: null,
+    secondaryVehicleLabel: null,
+    category: 'regular',
     date: '2026-12-07',
     startTime: '15:15',
     endTime: '16:00',
@@ -187,6 +207,8 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     expect(built.systemPrompt).toContain('planned_rides');
     expect(built.systemPrompt).toContain('unscheduled_students');
 
+    expect(built.userPrompt).toContain('planning_options');
+    expect(built.userPrompt).toContain('darkness_windows');
     expect(built.userPrompt).toContain('work_rules');
     expect(built.userPrompt).toContain('blocked_periods');
     expect(built.userPrompt).toContain('branches');
@@ -194,13 +216,19 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     expect(built.userPrompt).toContain('existing_locked_rides');
     expect(built.userPrompt).toContain('students');
     expect(built.userPrompt).toContain('FAHRZEIT- & DISTANZMATRIX');
+    expect(combined).not.toContain('Depot am Hafen 99');
 
     expect(combined).toContain('S1');
     expect(combined).toContain('F1');
     expect(combined).toContain('X1');
+    expect(combined).toContain('V1');
     expect(combined).toContain('LOCKED_1');
     expect(combined).toContain('RMB 828');
     expect(combined).toContain('RMB 833');
+
+    expect(
+      findLeakedStudentPii('Abstellen bei Depot am Hafen 99', STUDENTS, BRANCHES, VEHICLES),
+    ).toContain('vehicle.homeLocation:Depot am Hafen 99');
 
     expect(resolveRealStudentId('S1', built.session)).toBe('stu-1');
     expect(resolveRealVehicleFromAnon('V1', built.session)?.realCode).toBe('RMB 828');
@@ -231,11 +259,21 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     );
   });
 
-  it('excludes cancelled rides from locked anchors and preserves override coordinates on custom locations', () => {
+  it('excludes cancelled and no_show rides from locked anchors while keeping completed rides', () => {
     const cancelledRide: PlannedRideDto = {
       ...LOCKED_RIDES[0],
       id: 'cancelled-ride-1',
       status: 'cancelled',
+    };
+    const noShowRide: PlannedRideDto = {
+      ...LOCKED_RIDES[0],
+      id: 'noshow-ride-1',
+      status: 'no_show',
+    };
+    const completedRide: PlannedRideDto = {
+      ...LOCKED_RIDES[0],
+      id: 'completed-ride-1',
+      status: 'completed',
     };
     const stuWithCoords: StudentDto = {
       ...STUDENTS[0],
@@ -255,10 +293,10 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
       students: [stuWithCoords],
       workRules: WORK_RULES,
       blockedPeriods: [],
-      lockedLessons: [cancelledRide],
+      lockedLessons: [cancelledRide, noShowRide, completedRide],
     });
-    expect(built.session.lockedRides).toEqual([]);
-    expect(built.userPrompt).not.toContain('LOCKED_1');
+    expect(built.session.lockedRides).toHaveLength(1);
+    expect(built.session.lockedRides[0]?.realId).toBe('completed-ride-1');
     expect(built.session.customByAnonId['X1']?.lat).toBe(48.149);
     expect(built.session.customByAnonId['X1']?.lng).toBe(11.552);
   });

@@ -1,12 +1,16 @@
 import type {
+  AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
+  DarknessWindowDto,
   PlannedRideDto,
+  RideTransmissionType,
   StudentDto,
   ValidationIssue,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
+import { isTimeRangeInDarkness } from './darkness.js';
 import {
   formatDateDe,
   getIsoWeekNumber,
@@ -19,7 +23,15 @@ import {
   WEEKDAY_LABELS_SHORT,
 } from './dateUtils.js';
 import { isDateBlocked } from './holidays.js';
+import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+
+function formatTransmissionLabel(tx: RideTransmissionType): string {
+  if (tx === 'automatic') return 'Automatik';
+  if (tx === 'mixed') return 'Kombiniert';
+  if (tx === 'none') return 'Ohne Getriebe';
+  return 'Schalter';
+}
 
 export function isSameBranchVehicleSwitch(
   first: PlannedRideDto,
@@ -49,6 +61,8 @@ export interface ValidationContext {
   blockedPeriods: BlockedPeriodDto[];
   rangeStart?: string;
   rangeEnd?: string;
+  planningOptions?: AiPlanningOptions;
+  darknessWindowsByDate?: Record<string, DarknessWindowDto>;
 }
 
 export function isStudentAvailableForWindow(
@@ -157,8 +171,21 @@ export function validateLessonAgainstRules(
     });
   };
 
-  if (lesson.status === 'cancelled') {
+  if (!isRideActiveStatus(lesson.status)) {
     return issues;
+  }
+
+  const category = lesson.category ?? 'regular';
+  if (
+    lesson.source === 'ai' &&
+    context.planningOptions &&
+    !context.planningOptions.enabledCategories.includes(category)
+  ) {
+    pushIssue(
+      'error',
+      'DISABLED_CATEGORY',
+      `Kategorie „${RIDE_CATEGORY_LABELS[category]}“ ist in den Planungs-Optionen deaktiviert.`,
+    );
   }
 
   const student = context.students.find((s) => s.id === lesson.studentId);
@@ -242,6 +269,19 @@ export function validateLessonAgainstRules(
     }
   }
 
+  if (category === 'night') {
+    const darkWin = context.darknessWindowsByDate?.[lesson.date];
+    if (darkWin && !isTimeRangeInDarkness(lesson.startTime, lesson.endTime, darkWin)) {
+      pushIssue(
+        lesson.source === 'ai' ? 'error' : 'warning',
+        'NIGHT_OUTSIDE_DARKNESS',
+        `Nachtfahrt am ${formatDateDe(lesson.date)} (${lesson.startTime}–${lesson.endTime}) liegt außerhalb des Dunkelfensters (bis ${darkWin.morningDarkUntil} / ab ${darkWin.eveningDarkFrom}).`,
+      );
+    }
+  }
+
+  let expectedFirst: ReturnType<typeof resolveRequiredVehicle> | undefined;
+
   if (student) {
     const availCheck = isStudentAvailableForWindow(student, lesson.date, startMin, endMin);
     if (!availCheck.available && availCheck.reason) {
@@ -254,10 +294,11 @@ export function validateLessonAgainstRules(
       );
     }
 
+    const baseRegular = student.completedRegularUnits ?? student.completedLessonsCount;
     const fromNum =
       typeof studentLessonRange === 'number'
         ? studentLessonRange
-        : (studentLessonRange?.from ?? student.completedLessonsCount + 1);
+        : (studentLessonRange?.from ?? baseRegular + 1);
     const toNum = Math.max(
       fromNum,
       typeof studentLessonRange === 'number'
@@ -276,9 +317,9 @@ export function validateLessonAgainstRules(
         }),
       );
     }
-    const expectedFirst = expectedPerUnit[0];
+    expectedFirst = expectedPerUnit[0];
     const hasSplitTransmission = expectedPerUnit.some(
-      (item) => item.transmission !== expectedFirst.transmission,
+      (item) => item.transmission !== expectedFirst!.transmission,
     );
 
     if (hasSplitTransmission) {
@@ -299,22 +340,54 @@ export function validateLessonAgainstRules(
       pushIssue(
         lesson.source === 'ai' ? 'error' : 'warning',
         'TRANSMISSION_MISMATCH',
-        `Fahrt für ${student.fullName} nutzt ${lesson.vehicleCode || (lesson.transmission === 'manual' ? 'Schalter' : 'Automatik')} (${
-          lesson.transmission === 'manual' ? 'Schalter' : 'Automatik'
-        }), erwartet wird aber ${expectedFirst.vehicleCode} (${
-          expectedFirst.transmission === 'manual' ? 'Schalter' : 'Automatik'
-        } – ${expectedFirst.reason}).`,
+        `Fahrt für ${student.fullName} nutzt ${lesson.vehicleCode || formatTransmissionLabel(lesson.transmission)} (${formatTransmissionLabel(
+          lesson.transmission,
+        )}), erwartet wird aber ${expectedFirst.vehicleCode} (${formatTransmissionLabel(
+          expectedFirst.transmission,
+        )} – ${expectedFirst.reason}).`,
+      );
+    }
+
+    if (
+      student.licenseClass === 'BE' &&
+      !lesson.secondaryVehicleId &&
+      lesson.source === 'ai' &&
+      context.vehicles.some((v) => v.isActive && v.vehicleType === 'trailer')
+    ) {
+      pushIssue(
+        'error',
+        'MISSING_SECONDARY_VEHICLE',
+        `Für Klasse BE (${student.fullName}) muss ein Anhänger als Zweitfahrzeug zugewiesen werden.`,
       );
     }
   }
 
   if (lesson.vehicleId) {
     const vehicle = context.vehicles.find((v) => v.id === lesson.vehicleId);
-    if (vehicle && vehicle.transmission !== lesson.transmission) {
+    if (
+      vehicle &&
+      !lesson.secondaryVehicleId &&
+      lesson.transmission !== 'mixed' &&
+      vehicle.transmission !== lesson.transmission
+    ) {
       pushIssue(
         'error',
         'VEHICLE_TRANSMISSION_CONFLICT',
         `Fahrzeug ${vehicle.code} hat Getriebe ${vehicle.transmission}, nicht ${lesson.transmission}.`,
+      );
+    }
+    if (
+      vehicle &&
+      student &&
+      vehicle.compatibleClasses.length > 0 &&
+      !vehicle.compatibleClasses.includes(student.licenseClass) &&
+      expectedFirst?.source !== 'student_override' &&
+      expectedFirst?.source !== 'lesson_override'
+    ) {
+      pushIssue(
+        lesson.source === 'ai' ? 'error' : 'warning',
+        'VEHICLE_CLASS_MISMATCH',
+        `Fahrzeug ${vehicle.code} ist nicht für Führerscheinklasse ${student.licenseClass} freigegeben.`,
       );
     }
   }
@@ -323,7 +396,7 @@ export function validateLessonAgainstRules(
     (other) =>
       other.id !== lesson.id &&
       other.date === lesson.date &&
-      other.status !== 'cancelled' &&
+      isRideActiveStatus(other.status) &&
       isValidTime(other.startTime) &&
       isValidTime(other.endTime),
   );
@@ -356,7 +429,8 @@ export function validateLessonAgainstRules(
     const isSameStudent = first.studentId === second.studentId;
     const isVehicleSwitch =
       first.transmission !== second.transmission ||
-      Boolean(first.vehicleId && second.vehicleId && first.vehicleId !== second.vehicleId);
+      Boolean(first.vehicleId && second.vehicleId && first.vehicleId !== second.vehicleId) ||
+      (first.secondaryVehicleId ?? null) !== (second.secondaryVehicleId ?? null);
     const isBranchSwitch = isSameBranchVehicleSwitch(first, second);
 
     if (isSameStudent && !isVehicleSwitch) {
@@ -418,7 +492,7 @@ export function validateSchedulePlan(
   lockedOrExistingLessons: PlannedRideDto[],
   context: ValidationContext,
 ): ValidationIssue[] {
-  const activeExisting = lockedOrExistingLessons.filter((l) => l.status !== 'cancelled');
+  const activeExisting = lockedOrExistingLessons.filter((l) => isRideActiveStatus(l.status));
   const combined = [...activeExisting, ...proposedLessons];
   const issues: ValidationIssue[] = [];
 
@@ -439,19 +513,23 @@ export function validateSchedulePlan(
     return Number(a.isProposed) - Number(b.isProposed);
   });
 
-  const runningUnitsByStudent = new Map<string, number>();
+  const runningRegularUnitsByStudent = new Map<string, number>();
 
   for (const entry of timeline) {
     const { ride, isProposed } = entry;
-    if (ride.status === 'cancelled') continue;
+    if (!isRideActiveStatus(ride.status)) continue;
 
     const student = context.students.find((s) => s.id === ride.studentId);
     const baseUnits =
-      runningUnitsByStudent.get(ride.studentId) ?? (student?.completedLessonsCount ?? 0);
+      runningRegularUnitsByStudent.get(ride.studentId) ??
+      (student?.completedRegularUnits ?? student?.completedLessonsCount ?? 0);
+    const isRegular = (ride.category ?? 'regular') === 'regular';
     const units = getRideUnitsCount(ride, student, context.workRules.defaultLessonDurationMin);
     const from = baseUnits + 1;
-    const to = baseUnits + units;
-    runningUnitsByStudent.set(ride.studentId, to);
+    const to = isRegular ? baseUnits + units : from;
+    if (isRegular) {
+      runningRegularUnitsByStudent.set(ride.studentId, to);
+    }
 
     if (isProposed) {
       issues.push(
@@ -468,7 +546,7 @@ export function validateSchedulePlan(
   // Non-blocking warning if a student exceeds desiredLessonsPerWeek in an ISO week touched by proposed rides
   const proposedStudentWeeks = new Set<string>();
   for (const ride of proposedLessons) {
-    if (ride.status !== 'cancelled' && isValidIsoDate(ride.date)) {
+    if (isRideActiveStatus(ride.status) && isValidIsoDate(ride.date)) {
       proposedStudentWeeks.add(`${ride.studentId}|${getIsoWeekNumber(ride.date)}`);
     }
   }
@@ -483,7 +561,7 @@ export function validateSchedulePlan(
     for (const r of combined) {
       if (
         r.studentId === studentId &&
-        r.status !== 'cancelled' &&
+        isRideActiveStatus(r.status) &&
         isValidIsoDate(r.date) &&
         getIsoWeekNumber(r.date) === wk
       ) {

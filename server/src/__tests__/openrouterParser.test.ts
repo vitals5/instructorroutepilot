@@ -32,7 +32,11 @@ const VEHICLES: VehicleDto[] = [
     instructorId: 'inst-1',
     code: 'RMB 828',
     label: 'RMB 828 (Schalter)',
+    vehicleType: 'car_manual',
     transmission: 'manual',
+    compatibleClasses: ['B', 'B197', 'BE'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
     isDefaultForTransmission: true,
     isActive: true,
     color: '#0f766e',
@@ -42,10 +46,28 @@ const VEHICLES: VehicleDto[] = [
     instructorId: 'inst-1',
     code: 'RMB 833',
     label: 'RMB 833 (Automatik)',
+    vehicleType: 'car_automatic',
     transmission: 'automatic',
+    compatibleClasses: ['B78', 'B197'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
     isDefaultForTransmission: true,
     isActive: true,
     color: '#2563eb',
+  },
+  {
+    id: 'veh-trailer',
+    instructorId: 'inst-1',
+    code: 'ANH 77',
+    label: 'Ausbildungsanhänger',
+    vehicleType: 'trailer',
+    transmission: 'none',
+    compatibleClasses: ['BE'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
+    isDefaultForTransmission: false,
+    isActive: true,
+    color: '#4f46e5',
   },
 ];
 
@@ -93,7 +115,14 @@ const STUDENTS: StudentDto[] = [
     defaultBranchId: 'br-1',
     licenseClass: 'B197',
     completedLessonsCount: 4, // Next are #5 and #6 on RMB 828
+    completedRegularUnits: 4,
+    completedOverlandUnits: 0,
+    completedHighwayUnits: 0,
+    completedNightUnits: 0,
+    completedSpecialUnits: 0,
+    b197SwitchAtLesson: null,
     vehicleOverrideId: null,
+    secondaryVehicleOverrideId: null,
     transmissionOverride: null,
     desiredLessonsPerWeek: 2,
     lessonDurationMin: 45,
@@ -121,6 +150,7 @@ const STUDENTS: StudentDto[] = [
       reason: 'B197 ab Termin 5 -> Schalter',
       source: 'class_rule',
     },
+    requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
   },
   {
     id: 'stu-2',
@@ -138,7 +168,14 @@ const STUDENTS: StudentDto[] = [
     defaultBranchId: 'br-1',
     licenseClass: 'B',
     completedLessonsCount: 3,
+    completedRegularUnits: 3,
+    completedOverlandUnits: 0,
+    completedHighwayUnits: 0,
+    completedNightUnits: 0,
+    completedSpecialUnits: 0,
+    b197SwitchAtLesson: null,
     vehicleOverrideId: null,
+    secondaryVehicleOverrideId: null,
     transmissionOverride: null,
     desiredLessonsPerWeek: 2,
     lessonDurationMin: 45,
@@ -154,6 +191,7 @@ const STUDENTS: StudentDto[] = [
       reason: 'Klasse B -> Schalter',
       source: 'class_rule',
     },
+    requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
   },
   {
     id: 'stu-3',
@@ -171,7 +209,14 @@ const STUDENTS: StudentDto[] = [
     defaultBranchId: 'br-1',
     licenseClass: 'B78',
     completedLessonsCount: 1,
+    completedRegularUnits: 1,
+    completedOverlandUnits: 0,
+    completedHighwayUnits: 0,
+    completedNightUnits: 0,
+    completedSpecialUnits: 0,
+    b197SwitchAtLesson: null,
     vehicleOverrideId: null,
+    secondaryVehicleOverrideId: null,
     transmissionOverride: null,
     desiredLessonsPerWeek: 2,
     lessonDurationMin: 45,
@@ -187,6 +232,7 @@ const STUDENTS: StudentDto[] = [
       reason: 'Klasse B78 -> Automatik',
       source: 'class_rule',
     },
+    requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
   },
 ];
 
@@ -197,9 +243,13 @@ const LOCKED_RIDES: PlannedRideDto[] = [
     studentId: 'stu-2',
     branchId: 'br-1',
     vehicleId: 'veh-manual',
+    secondaryVehicleId: null,
     transmission: 'manual',
     vehicleCode: 'RMB 828',
     vehicleLabel: 'RMB 828 (Schalter)',
+    secondaryVehicleCode: null,
+    secondaryVehicleLabel: null,
+    category: 'regular',
     date: '2026-12-07',
     startTime: '11:45',
     endTime: '12:30',
@@ -348,5 +398,83 @@ describe('openrouter new JSON schema parser and hydration', () => {
     expect(result.unscheduled[0].studentId).toBe('stu-3');
     expect(result.unscheduled[0].studentName).toBe('Lukas Ungeplant');
     expect(result.unscheduled[0].reason).toContain('Lukas Ungeplant');
+  });
+
+  it('hydrates v1.1.0 vehicle_id, secondary_vehicle_id, category, meeting_point, and summary.notes', () => {
+    const session = createAnonymizationSession({
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: STUDENTS,
+      lockedLessons: LOCKED_RIDES,
+      workRules: WORK_RULES,
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+
+    const aiV11Json = JSON.stringify({
+      planned_rides: [
+        {
+          student_id: 'S2',
+          branch_id: 'F1',
+          date: '2026-12-07',
+          start_time: '09:00',
+          end_time: '10:30',
+          duration_min: 90,
+          units_count: 2,
+          category: 'overland',
+          is_combined_block: true,
+          vehicle_id: 'V1',
+          secondary_vehicle_id: 'V3',
+          pickup_type: 'meeting_point',
+          pickup_location: 'Filiale F1',
+          dropoff_type: 'branch',
+          dropoff_location: 'Filiale F1',
+          route_chain_reason: 'Überland-Block mit V1 und Anhänger V3.',
+        },
+      ],
+      unscheduled_students: [
+        {
+          student_id: 'S3',
+          category: 'night',
+          missing_units: 2,
+          reason: 'Kein passendes Dunkelfenster im Zeitraum.',
+        },
+      ],
+      summary: {
+        total_rides_planned: 1,
+        estimated_total_empty_drive_min: 4,
+        vehicle_blocks_note: 'Gespann V1+V3 genutzt.',
+        notes: 'Überlandfahrten gebündelt.',
+      },
+    });
+
+    const result = parseAndHydrateAiResponse({
+      rawContent: aiV11Json,
+      instructorId: 'inst-1',
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: STUDENTS,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: LOCKED_RIDES,
+      session,
+      planningOptions: {
+        enabledCategories: ['regular', 'overland', 'night'],
+        preferSpecialBlocks: true,
+      },
+    });
+
+    expect(result.parseError).toBeUndefined();
+    expect(result.lessons).toHaveLength(1);
+    const ride = result.lessons[0];
+    expect(ride.category).toBe('overland');
+    expect(ride.vehicleId).toBe('veh-manual');
+    expect(ride.secondaryVehicleId).toBe('veh-trailer');
+    expect(ride.secondaryVehicleCode).toBe('ANH 77');
+    expect(ride.pickupType).toBe('meeting_point');
+    expect(result.unscheduled[0]?.category).toBe('night');
+    expect(result.summary).toContain('Überlandfahrten gebündelt');
   });
 });

@@ -2,15 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { SINGLE_LINE_ADDRESS_PLACEHOLDER } from '../../domain/address';
 import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import { ALL_RIDE_CATEGORIES, RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   LessonLocationType,
   LessonStatus,
   PlannedRideDto,
+  RideCategory,
+  RideTransmissionType,
 } from '../../types/api';
 import { Modal } from '../common/Modal';
-import { VehicleBadge } from '../common/VehicleBadge';
+import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 
 interface LessonModalProps {
   isOpen: boolean;
@@ -33,6 +36,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [studentId, setStudentId] = useState('');
   const [branchId, setBranchId] = useState('');
   const [vehicleOverrideId, setVehicleOverrideId] = useState('');
+  const [secondaryVehicleId, setSecondaryVehicleId] = useState('');
+  const [category, setCategory] = useState<RideCategory>('regular');
   const [date, setDate] = useState('');
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('09:45');
@@ -52,6 +57,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setStudentId(initialLesson.studentId);
       setBranchId(initialLesson.branchId ?? '');
       setVehicleOverrideId(initialLesson.vehicleId ?? '');
+      setSecondaryVehicleId(initialLesson.secondaryVehicleId ?? '');
+      setCategory(initialLesson.category ?? 'regular');
       setDate(initialLesson.date);
       setStartTime(initialLesson.startTime);
       setEndTime(initialLesson.endTime);
@@ -68,6 +75,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setStudentId(firstStu?.id ?? '');
       setBranchId(firstStu?.defaultBranchId ?? workspace.branches[0]?.id ?? '');
       setVehicleOverrideId('');
+      setSecondaryVehicleId(firstStu?.nextLessonVehicle.secondaryVehicleId ?? '');
+      setCategory('regular');
       setDate(prefillDate ?? new Date().toISOString().slice(0, 10));
       setStartTime(start);
       setEndTime(minutesToTime(timeToMinutes(start) + dur));
@@ -84,12 +93,22 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
   const selectedStudent = workspace.students.find((s) => s.id === studentId);
   const selectedVehicle = workspace.vehicles.find((v) => v.id === vehicleOverrideId);
+  const selectedSecondary = workspace.vehicles.find((v) => v.id === secondaryVehicleId);
+
+  const previewTx: RideTransmissionType = selectedVehicle
+    ? selectedSecondary &&
+      selectedSecondary.transmission !== 'none' &&
+      selectedSecondary.transmission !== selectedVehicle.transmission
+      ? 'mixed'
+      : selectedVehicle.transmission
+    : selectedStudent?.nextLessonVehicle.transmission ?? 'manual';
 
   const handleStudentChange = (nextId: string) => {
     setStudentId(nextId);
     const stu = workspace.students.find((s) => s.id === nextId);
     if (stu && !initialLesson) {
       setBranchId(stu.defaultBranchId ?? workspace.branches[0]?.id ?? '');
+      setSecondaryVehicleId(stu.nextLessonVehicle.secondaryVehicleId ?? '');
       setEndTime(minutesToTime(timeToMinutes(startTime) + stu.lessonDurationMin));
     }
   };
@@ -111,26 +130,30 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     }
     setSaving(true);
     try {
+      const isPickupFree = pickupType === 'custom' || pickupType === 'meeting_point';
+      const isDropoffFree = dropoffType === 'custom' || dropoffType === 'meeting_point';
       const payload = {
         studentId,
         branchId: branchId || null,
         vehicleId: vehicleOverrideId || null,
+        secondaryVehicleId: secondaryVehicleId || null,
         transmission: selectedVehicle?.transmission,
+        category,
         date,
         startTime,
         endTime,
         pickupType,
-        pickupLabel:
-          pickupType === 'custom'
-            ? pickupAddress.trim() || 'Abweichender Abholort'
-            : '',
-        pickupAddress: pickupType === 'custom' ? pickupAddress : '',
+        pickupLabel: isPickupFree
+          ? pickupAddress.trim() ||
+            (pickupType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Abholort')
+          : '',
+        pickupAddress: isPickupFree ? pickupAddress : '',
         dropoffType,
-        dropoffLabel:
-          dropoffType === 'custom'
-            ? dropoffAddress.trim() || 'Abweichender Zielort'
-            : '',
-        dropoffAddress: dropoffType === 'custom' ? dropoffAddress : '',
+        dropoffLabel: isDropoffFree
+          ? dropoffAddress.trim() ||
+            (dropoffType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Zielort')
+          : '',
+        dropoffAddress: isDropoffFree ? dropoffAddress : '',
         status,
         aiNote: aiNote.trim() || null,
         source: initialLesson?.source ?? ('manual' as const),
@@ -195,36 +218,39 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           {selectedStudent && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs sm:col-span-2">
               <span className="text-slate-600">{selectedStudent.nextLessonVehicle.reason}</span>
-              <VehicleBadge
-                code={
-                  selectedVehicle
-                    ? selectedVehicle.code
-                    : selectedStudent.nextLessonVehicle.vehicleCode
-                }
-                transmission={
-                  selectedVehicle
-                    ? selectedVehicle.transmission
-                    : selectedStudent.nextLessonVehicle.transmission
-                }
-              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <CategoryBadge category={category} showRegular={category !== 'regular'} />
+                <VehicleBadge
+                  code={
+                    selectedVehicle
+                      ? selectedVehicle.code
+                      : selectedStudent.nextLessonVehicle.vehicleCode
+                  }
+                  secondaryCode={
+                    selectedSecondary
+                      ? selectedSecondary.code
+                      : secondaryVehicleId === '' && initialLesson && !initialLesson.secondaryVehicleCode
+                        ? null
+                        : selectedStudent.nextLessonVehicle.secondaryVehicleCode
+                  }
+                  transmission={previewTx}
+                />
+              </div>
             </div>
           )}
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Fahrzeug / Getriebe (Terminvorgabe)
+              Kategorie (Grundausbildung / Sonderfahrt)
             </label>
             <select
-              value={vehicleOverrideId}
-              onChange={(e) => setVehicleOverrideId(e.target.value)}
+              value={category}
+              onChange={(e) => setCategory(e.target.value as RideCategory)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="">
-                Automatisch ({selectedStudent?.nextLessonVehicle.vehicleCode ?? 'Regel'})
-              </option>
-              {workspace.vehicles.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.code} ({v.transmission === 'manual' ? 'Schalter' : 'Automatik'})
+              {ALL_RIDE_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {RIDE_CATEGORY_LABELS[cat]}
                 </option>
               ))}
             </select>
@@ -241,6 +267,50 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               {workspace.branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Hauptfahrzeug (Terminvorgabe)
+            </label>
+            <select
+              value={vehicleOverrideId}
+              onChange={(e) => setVehicleOverrideId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">
+                Automatisch ({selectedStudent?.nextLessonVehicle.vehicleCode ?? 'Regel'})
+              </option>
+              {workspace.vehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.code} (
+                  {v.transmission === 'manual'
+                    ? 'Schalter'
+                    : v.transmission === 'automatic'
+                      ? 'Automatik'
+                      : 'Ohne Getriebe'}
+                  )
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Zweitfahrzeug / Anhänger / Begleitung
+            </label>
+            <select
+              value={secondaryVehicleId}
+              onChange={(e) => setSecondaryVehicleId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Keines</option>
+              {workspace.vehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.code} · {v.label}
                 </option>
               ))}
             </select>
@@ -289,9 +359,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             >
               <option value="home">Wohnort Fahrschüler</option>
               <option value="branch">Fahrschul-Filiale</option>
+              <option value="meeting_point">Treffpunkt (Anhänger / Zweirad)</option>
               <option value="custom">Abweichende Adresse</option>
             </select>
-            {pickupType === 'custom' && (
+            {(pickupType === 'custom' || pickupType === 'meeting_point') && (
               <input
                 type="text"
                 placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
@@ -311,9 +382,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             >
               <option value="home">Wohnort Fahrschüler</option>
               <option value="branch">Fahrschul-Filiale</option>
+              <option value="meeting_point">Treffpunkt (Anhänger / Zweirad)</option>
               <option value="custom">Abweichende Adresse</option>
             </select>
-            {dropoffType === 'custom' && (
+            {(dropoffType === 'custom' || dropoffType === 'meeting_point') && (
               <input
                 type="text"
                 placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
@@ -333,8 +405,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             >
               <option value="confirmed">Bestätigt</option>
               <option value="locked">Fixiert (gesperrt für KI)</option>
+              <option value="completed">Absolviert / wahrgenommen (zählt auf Konto)</option>
               <option value="draft">KI-Entwurf</option>
-              <option value="cancelled">Abgesagt</option>
+              <option value="cancelled">Abgesagt (blockiert nichts)</option>
+              <option value="no_show">Nicht erschienen (blockiert nichts)</option>
             </select>
           </div>
 

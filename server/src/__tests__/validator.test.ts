@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { calculateDarknessWindow } from '../services/darkness.js';
 import { validateSchedulePlan } from '../services/validator.js';
 import type {
   BlockedPeriodDto,
@@ -32,7 +33,11 @@ const VEHICLES: VehicleDto[] = [
     instructorId: 'inst-1',
     code: 'RMB 828',
     label: 'RMB 828 (Schalter)',
+    vehicleType: 'car_manual',
     transmission: 'manual',
+    compatibleClasses: ['B', 'B197', 'BE'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
     isDefaultForTransmission: true,
     isActive: true,
     color: '#0f766e',
@@ -42,10 +47,28 @@ const VEHICLES: VehicleDto[] = [
     instructorId: 'inst-1',
     code: 'RMB 833',
     label: 'RMB 833 (Automatik)',
+    vehicleType: 'car_automatic',
     transmission: 'automatic',
+    compatibleClasses: ['B78', 'B197'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
     isDefaultForTransmission: true,
     isActive: true,
     color: '#2563eb',
+  },
+  {
+    id: 'veh-trailer',
+    instructorId: 'inst-1',
+    code: 'ANH 99',
+    label: 'Anhänger BE',
+    vehicleType: 'trailer',
+    transmission: 'none',
+    compatibleClasses: ['BE'],
+    homeLocation: '',
+    homeBranchId: 'br-1',
+    isDefaultForTransmission: false,
+    isActive: true,
+    color: '#4f46e5',
   },
 ];
 
@@ -93,7 +116,14 @@ const STUDENTS: StudentDto[] = [
     defaultBranchId: 'br-1',
     licenseClass: 'B',
     completedLessonsCount: 2,
+    completedRegularUnits: 2,
+    completedOverlandUnits: 0,
+    completedHighwayUnits: 0,
+    completedNightUnits: 0,
+    completedSpecialUnits: 0,
+    b197SwitchAtLesson: null,
     vehicleOverrideId: null,
+    secondaryVehicleOverrideId: null,
     transmissionOverride: null,
     desiredLessonsPerWeek: 2,
     lessonDurationMin: 45,
@@ -121,6 +151,7 @@ const STUDENTS: StudentDto[] = [
       reason: 'Klasse B',
       source: 'class_rule',
     },
+    requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
   },
   {
     id: 'stu-b78',
@@ -138,7 +169,14 @@ const STUDENTS: StudentDto[] = [
     defaultBranchId: 'br-1',
     licenseClass: 'B78',
     completedLessonsCount: 2,
+    completedRegularUnits: 2,
+    completedOverlandUnits: 0,
+    completedHighwayUnits: 0,
+    completedNightUnits: 0,
+    completedSpecialUnits: 0,
+    b197SwitchAtLesson: null,
     vehicleOverrideId: null,
+    secondaryVehicleOverrideId: null,
     transmissionOverride: null,
     desiredLessonsPerWeek: 2,
     lessonDurationMin: 45,
@@ -154,6 +192,7 @@ const STUDENTS: StudentDto[] = [
       reason: 'Klasse B78',
       source: 'class_rule',
     },
+    requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
   },
 ];
 
@@ -164,9 +203,13 @@ function makeRide(overrides: Partial<PlannedRideDto>): PlannedRideDto {
     studentId: 'stu-b',
     branchId: 'br-1',
     vehicleId: 'veh-manual',
+    secondaryVehicleId: null,
     transmission: 'manual',
     vehicleCode: 'RMB 828',
     vehicleLabel: 'RMB 828 (Schalter)',
+    secondaryVehicleCode: null,
+    secondaryVehicleLabel: null,
+    category: 'regular',
     date: '2026-12-07',
     startTime: '09:00',
     endTime: '09:45',
@@ -324,7 +367,14 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
       defaultBranchId: 'br-1',
       licenseClass: 'B197',
       completedLessonsCount: 3, // Next is #4 (automatic RMB 833), then #5 (manual RMB 828)
+      completedRegularUnits: 3,
+      completedOverlandUnits: 0,
+      completedHighwayUnits: 0,
+      completedNightUnits: 0,
+      completedSpecialUnits: 0,
+      b197SwitchAtLesson: null,
       vehicleOverrideId: null,
+      secondaryVehicleOverrideId: null,
       transmissionOverride: null,
       desiredLessonsPerWeek: 3,
       lessonDurationMin: 45,
@@ -340,6 +390,7 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
         reason: 'B197 Termin 4',
         source: 'class_rule',
       },
+      requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
     };
 
     const lockedFourthHome = makeRide({
@@ -458,8 +509,12 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
       ),
     ).toBe(true);
 
-    // Case D: Valid 90-min combined block once completedLessonsCount === 4 (Termin 5-6 on RMB 828)
-    const b197At4: StudentDto = { ...b197At3, completedLessonsCount: 4 };
+    // Case D: Valid 90-min combined block once completedRegularUnits === 4 (Termin 5-6 on RMB 828)
+    const b197At4: StudentDto = {
+      ...b197At3,
+      completedLessonsCount: 4,
+      completedRegularUnits: 4,
+    };
     const validCombined = makeRide({
       id: 'ai-b197-5-6-combined',
       studentId: 'stu-b197',
@@ -484,7 +539,7 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
     expect(validCombinedIssues).toEqual([]);
   });
 
-  it('ignores cancelled rides completely so they never block overlapping slots, buffers, or B197 progression', () => {
+  it('ignores cancelled and no_show rides completely so they never block slots or B197 progression', () => {
     const cancelledManualAtSameSlot = makeRide({
       id: 'cancelled-1',
       studentId: 'stu-b',
@@ -494,6 +549,17 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
       startTime: '09:00',
       endTime: '09:45',
       status: 'cancelled',
+      source: 'manual',
+    });
+    const noShowAtSameSlot = makeRide({
+      id: 'noshow-1',
+      studentId: 'stu-b',
+      vehicleId: 'veh-manual',
+      transmission: 'manual',
+      vehicleCode: 'RMB 828',
+      startTime: '09:00',
+      endTime: '09:45',
+      status: 'no_show',
       source: 'manual',
     });
 
@@ -509,15 +575,61 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
       source: 'ai',
     });
 
-    const issues = validateSchedulePlan([newAutoAtExactSameTime], [cancelledManualAtSameSlot], {
+    const issues = validateSchedulePlan(
+      [newAutoAtExactSameTime],
+      [cancelledManualAtSameSlot, noShowAtSameSlot],
+      {
+        branches: BRANCHES,
+        vehicles: VEHICLES,
+        students: STUDENTS,
+        workRules: WORK_RULES,
+        blockedPeriods: [],
+        rangeStart: '2026-12-07',
+        rangeEnd: '2026-12-11',
+      },
+    );
+    expect(issues).toEqual([]);
+  });
+
+  it('flags disabled ride categories and night rides outside seasonal darkness windows', () => {
+    const overlandRide = makeRide({
+      id: 'ai-overland',
+      studentId: 'stu-b',
+      category: 'overland',
+      startTime: '09:00',
+      endTime: '09:45',
+    });
+    const nightMiddayRide = makeRide({
+      id: 'ai-night-daytime',
+      studentId: 'stu-b78',
+      vehicleId: 'veh-auto',
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      category: 'night',
+      date: '2026-12-07',
+      startTime: '12:00',
+      endTime: '13:30',
+      durationMin: 90,
+      unitsCount: 2,
+    });
+
+    const decWin = calculateDarknessWindow('2026-12-07', 48.137, 11.575, 30);
+    const issues = validateSchedulePlan([overlandRide, nightMiddayRide], [], {
       branches: BRANCHES,
       vehicles: VEHICLES,
       students: STUDENTS,
       workRules: WORK_RULES,
       blockedPeriods: [],
-      rangeStart: '2026-12-07',
-      rangeEnd: '2026-12-11',
+      planningOptions: {
+        enabledCategories: ['regular', 'night'],
+        preferSpecialBlocks: true,
+      },
+      darknessWindowsByDate: { '2026-12-07': decWin },
     });
-    expect(issues).toEqual([]);
+
+    expect(issues.some((i) => i.code === 'DISABLED_CATEGORY' && i.severity === 'error')).toBe(true);
+    expect(issues.some((i) => i.code === 'NIGHT_OUTSIDE_DARKNESS' && i.severity === 'error')).toBe(
+      true,
+    );
   });
 });

@@ -7,12 +7,22 @@ import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
 import {
+  normalizeRideCategory,
+  syncRideCompletionCounters,
+} from '../services/rideCounters.js';
+import {
   ensureMissingCoordinatesForInstructor,
   geocodeAddressServer,
   geocodeFreeformAddressServer,
   resolveAvailabilityOverrideCoords,
 } from '../services/routing.js';
-import { resolveRequiredVehicle } from '../services/vehicles.js';
+import {
+  ALL_LICENSE_CLASSES,
+  ALL_RIDE_CATEGORIES,
+  ALL_VEHICLE_TYPES,
+  DEFAULT_AI_PLANNING_OPTIONS,
+} from '../services/trainingRules.js';
+import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
 import {
   loadInstructorBlockedPeriods,
   loadInstructorBranches,
@@ -22,6 +32,7 @@ import {
   loadInstructorWorkRules,
   loadInstructorWorkspace,
 } from '../services/workspace.js';
+import type { LicenseClass, VehicleType } from '../types.js';
 
 const branchSchema = z
   .object({
@@ -45,14 +56,57 @@ const branchSchema = z
     { message: 'Bitte eine Adresse für die Filiale angeben.' },
   );
 
+const licenseClassEnum = z.enum(ALL_LICENSE_CLASSES as [LicenseClass, ...LicenseClass[]]);
+const vehicleTypeEnum = z.enum(ALL_VEHICLE_TYPES as [VehicleType, ...VehicleType[]]);
+
 const vehicleSchema = z.object({
   code: z.string().min(1).max(40),
   label: z.string().min(1).max(120),
-  transmission: z.enum(['manual', 'automatic']),
+  vehicleType: vehicleTypeEnum.optional(),
+  transmission: z.enum(['manual', 'automatic', 'none']),
+  compatibleClasses: z.array(licenseClassEnum).min(1).optional(),
+  homeLocation: z.string().max(250).default(''),
+  homeBranchId: z.string().uuid().nullable().optional(),
   isDefaultForTransmission: z.boolean().default(false),
   isActive: z.boolean().default(true),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0f766e'),
 });
+
+function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
+  vehicleType: VehicleType;
+  compatibleClasses: LicenseClass[];
+  homeLocation: string;
+  homeBranchId: string | null;
+} {
+  const vehicleType: VehicleType =
+    d.vehicleType ??
+    (d.transmission === 'automatic'
+      ? 'car_automatic'
+      : d.transmission === 'none'
+        ? 'trailer'
+        : 'car_manual');
+
+  const defaultClasses: LicenseClass[] =
+    vehicleType === 'car_automatic'
+      ? ['B78', 'B197']
+      : vehicleType === 'trailer'
+        ? ['BE']
+        : vehicleType === 'motorcycle' || vehicleType === 'support_vehicle'
+          ? ['A', 'A2', 'A1', 'AM']
+          : ['B', 'B197'];
+
+  const compatibleClasses =
+    d.compatibleClasses && d.compatibleClasses.length > 0
+      ? Array.from(new Set(d.compatibleClasses))
+      : defaultClasses;
+
+  return {
+    vehicleType,
+    compatibleClasses,
+    homeLocation: d.homeLocation.trim(),
+    homeBranchId: d.homeBranchId ?? null,
+  };
+}
 
 const dayScheduleSchema = z.object({
   enabled: z.boolean(),
@@ -116,10 +170,17 @@ const studentSchema = z.object({
   homeLat: z.number().finite().nullable().optional(),
   homeLng: z.number().finite().nullable().optional(),
   defaultBranchId: z.string().uuid().nullable().optional(),
-  licenseClass: z.enum(['B', 'B197', 'B78']).default('B'),
-  completedLessonsCount: z.number().int().min(0).max(500).default(0),
+  licenseClass: licenseClassEnum.default('B'),
+  completedLessonsCount: z.number().int().min(0).max(500).optional(),
+  completedRegularUnits: z.number().int().min(0).max(500).optional(),
+  completedOverlandUnits: z.number().int().min(0).max(200).default(0),
+  completedHighwayUnits: z.number().int().min(0).max(200).default(0),
+  completedNightUnits: z.number().int().min(0).max(200).default(0),
+  completedSpecialUnits: z.number().int().min(0).max(200).default(0),
+  b197SwitchAtLesson: z.number().int().min(1).max(100).nullable().optional(),
   vehicleOverrideId: z.string().uuid().nullable().optional(),
-  transmissionOverride: z.enum(['manual', 'automatic']).nullable().optional(),
+  secondaryVehicleOverrideId: z.string().uuid().nullable().optional(),
+  transmissionOverride: z.enum(['manual', 'automatic', 'none']).nullable().optional(),
   desiredLessonsPerWeek: z.number().int().min(0).max(20).default(2),
   lessonDurationMin: z.union([z.literal(45), z.literal(90), z.literal(135)]).default(45),
   studentStatus: z.enum(['active', 'paused', 'completed']).default('active'),
@@ -132,23 +193,25 @@ const lessonSchema = z.object({
   studentId: z.string().uuid(),
   branchId: z.string().uuid().nullable().optional(),
   vehicleId: z.string().uuid().nullable().optional(),
-  transmission: z.enum(['manual', 'automatic']).optional(),
+  secondaryVehicleId: z.string().uuid().nullable().optional(),
+  transmission: z.enum(['manual', 'automatic', 'mixed', 'none']).optional(),
+  category: z.enum(ALL_RIDE_CATEGORIES as ['regular', ...('overland' | 'highway' | 'night' | 'special_class')[]]).default('regular'),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  pickupType: z.enum(['home', 'branch', 'custom', 'handoff']).default('home'),
+  pickupType: z.enum(['home', 'branch', 'meeting_point', 'custom', 'handoff']).default('home'),
   pickupLabel: z.string().max(200).default(''),
   pickupAddress: z.string().max(300).default(''),
   pickupLat: z.number().finite().nullable().optional(),
   pickupLng: z.number().finite().nullable().optional(),
-  dropoffType: z.enum(['home', 'branch', 'custom', 'handoff']).default('home'),
+  dropoffType: z.enum(['home', 'branch', 'meeting_point', 'custom', 'handoff']).default('home'),
   dropoffLabel: z.string().max(200).default(''),
   dropoffAddress: z.string().max(300).default(''),
   dropoffLat: z.number().finite().nullable().optional(),
   dropoffLng: z.number().finite().nullable().optional(),
   estimatedDeadheadMin: z.number().int().min(0).max(300).default(0),
   estimatedDeadheadKm: z.number().min(0).max(500).default(0),
-  status: z.enum(['draft', 'confirmed', 'locked', 'cancelled']).default('confirmed'),
+  status: z.enum(INSTRUCTOR_LESSON_STATUSES).default('confirmed'),
   aiNote: z.string().max(1200).nullable().optional(),
   source: z.enum(['manual', 'ai']).default('manual'),
 });
@@ -158,6 +221,14 @@ const aiPlanRequestSchema = z.object({
   rangeEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   selectedStudentIds: z.array(z.string().uuid()).optional(),
   customInstruction: z.string().max(1200).optional(),
+  planningOptions: z
+    .object({
+      enabledCategories: z
+        .array(z.enum(ALL_RIDE_CATEGORIES as ['regular', ...('overland' | 'highway' | 'night' | 'special_class')[]]))
+        .min(1),
+      preferSpecialBlocks: z.boolean().default(true),
+    })
+    .optional(),
 });
 
 function normalizeIncomingAddress(raw: {
@@ -367,13 +438,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND branch_id = $4 AND pickup_type = 'branch'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND branch_id = $4 AND dropoff_type = 'branch'
-             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
       }
@@ -400,7 +471,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return reply.send({ branches: await loadInstructorBranches(instructorId) });
   });
 
-  // --- Vehicles (RMB 828 Schalter / RMB 833 Automatik / etc.) ---
+  // --- Vehicles (Variabler Fuhrpark: PKW, Motorrad, Anhänger, Begleitfahrzeug) ---
   app.post('/api/instructor/vehicles', { preHandler: instructorGuard }, async (request, reply) => {
     const parsed = vehicleSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -408,6 +479,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const d = parsed.data;
+    const norm = normalizeVehicleInput(d);
     await withTransaction(async (client) => {
       if (d.isDefaultForTransmission) {
         await client.query(
@@ -417,13 +489,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
       await client.query(
         `INSERT INTO vehicles (
-           instructor_id, code, label, transmission, is_default_for_transmission, is_active, color
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+           instructor_id, code, label, vehicle_type, transmission, compatible_classes,
+           home_location, home_branch_id, is_default_for_transmission, is_active, color
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           instructorId,
           d.code.trim(),
           d.label.trim(),
+          norm.vehicleType,
           d.transmission,
+          norm.compatibleClasses,
+          norm.homeLocation,
+          norm.homeBranchId,
           d.isDefaultForTransmission,
           d.isActive,
           d.color,
@@ -441,6 +518,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
     const instructorId = request.authUser!.id;
     const d = parsed.data;
+    const norm = normalizeVehicleInput(d);
     const ok = await withTransaction(async (client) => {
       if (d.isDefaultForTransmission) {
         await client.query(
@@ -450,12 +528,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
       const res = await client.query(
         `UPDATE vehicles
-         SET code=$1, label=$2, transmission=$3, is_default_for_transmission=$4, is_active=$5, color=$6
-         WHERE id=$7 AND instructor_id=$8`,
+         SET code=$1, label=$2, vehicle_type=$3, transmission=$4, compatible_classes=$5,
+             home_location=$6, home_branch_id=$7, is_default_for_transmission=$8, is_active=$9, color=$10
+         WHERE id=$11 AND instructor_id=$12`,
         [
           d.code.trim(),
           d.label.trim(),
+          norm.vehicleType,
           d.transmission,
+          norm.compatibleClasses,
+          norm.homeLocation,
+          norm.homeBranchId,
           d.isDefaultForTransmission,
           d.isActive,
           d.color,
@@ -604,20 +687,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       createRules.routingSettings.geocodingMode,
     );
 
+    const regularUnits = d.completedRegularUnits ?? d.completedLessonsCount ?? 0;
+
     await withTransaction(async (client) => {
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
            email, password_hash, role, full_name, short_code, phone, instructor_id,
            home_street, home_postal_code, home_city, home_lat, home_lng,
            default_branch_id, license_class, completed_lessons_count,
-           vehicle_override_id, transmission_override, desired_lessons_per_week,
-           lesson_duration_min, student_status, notes, is_active
+           completed_regular_units, completed_overland_units, completed_highway_units,
+           completed_night_units, completed_special_units, b197_switch_at_lesson,
+           vehicle_override_id, secondary_vehicle_override_id, transmission_override,
+           desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active
          ) VALUES (
            $1,$2,'student',$3,$4,$5,$6,
            $7,$8,$9,$10,$11,
            $12,$13,$14,
            $15,$16,$17,
-           $18,$19,$20,$21
+           $18,$19,$20,
+           $21,$22,$23,
+           $24,$25,$26,$27,$28
          ) RETURNING id`,
         [
           cleanEmail,
@@ -633,8 +722,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           resolved.lng,
           d.defaultBranchId ?? null,
           d.licenseClass,
-          d.completedLessonsCount,
+          regularUnits,
+          regularUnits,
+          d.completedOverlandUnits,
+          d.completedHighwayUnits,
+          d.completedNightUnits,
+          d.completedSpecialUnits,
+          d.b197SwitchAtLesson ?? null,
           d.vehicleOverrideId ?? null,
+          d.secondaryVehicleOverrideId ?? null,
           d.transmissionOverride ?? null,
           d.desiredLessonsPerWeek,
           d.lessonDurationMin,
@@ -759,6 +855,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       );
     }
 
+    const regularUnits = d.completedRegularUnits ?? d.completedLessonsCount ?? 0;
+
     await withTransaction(async (client) => {
       await client.query(
         `UPDATE users SET
@@ -775,15 +873,22 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            default_branch_id = $11,
            license_class = $12,
            completed_lessons_count = $13,
-           vehicle_override_id = $14,
-           transmission_override = $15,
-           desired_lessons_per_week = $16,
-           lesson_duration_min = $17,
-           student_status = $18,
-           notes = $19,
-           is_active = $20,
+           completed_regular_units = $14,
+           completed_overland_units = $15,
+           completed_highway_units = $16,
+           completed_night_units = $17,
+           completed_special_units = $18,
+           b197_switch_at_lesson = $19,
+           vehicle_override_id = $20,
+           secondary_vehicle_override_id = $21,
+           transmission_override = $22,
+           desired_lessons_per_week = $23,
+           lesson_duration_min = $24,
+           student_status = $25,
+           notes = $26,
+           is_active = $27,
            updated_at = NOW()
-         WHERE id = $21 AND instructor_id = $22`,
+         WHERE id = $28 AND instructor_id = $29`,
         [
           cleanEmail,
           nextPasswordHash,
@@ -797,8 +902,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           resolved.lng,
           d.defaultBranchId ?? null,
           d.licenseClass,
-          d.completedLessonsCount,
+          regularUnits,
+          regularUnits,
+          d.completedOverlandUnits,
+          d.completedHighwayUnits,
+          d.completedNightUnits,
+          d.completedSpecialUnits,
+          d.b197SwitchAtLesson ?? null,
           d.vehicleOverrideId ?? null,
+          d.secondaryVehicleOverrideId ?? null,
           d.transmissionOverride ?? null,
           d.desiredLessonsPerWeek,
           d.lessonDurationMin,
@@ -814,13 +926,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND student_id = $4 AND pickup_type = 'home'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND student_id = $4 AND dropoff_type = 'home'
-             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status <> 'cancelled'))`,
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
       }
@@ -894,8 +1006,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       vehicles,
       rules: workRules,
       lessonOverrideVehicleId: d.vehicleId ?? null,
+      lessonOverrideSecondaryVehicleId: d.secondaryVehicleId,
       lessonOverrideTransmission: d.transmission ?? null,
     });
+
+    let secondaryVehicleId = resolvedVeh.secondaryVehicleId ?? null;
+    if (d.secondaryVehicleId === null) {
+      secondaryVehicleId = null;
+    } else if (d.secondaryVehicleId && d.secondaryVehicleId !== secondaryVehicleId) {
+      const manualSec = vehicles.find((v) => v.id === d.secondaryVehicleId);
+      if (manualSec) secondaryVehicleId = manualSec.id;
+    }
 
     const branch =
       (d.branchId ? branches.find((b) => b.id === d.branchId) : undefined) ??
@@ -904,6 +1025,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const [sh, sm] = d.startTime.split(':').map(Number);
     const [eh, em] = d.endTime.split(':').map(Number);
     const durationMin = Math.max(15, eh * 60 + em - (sh * 60 + sm));
+    const unitsCount = getRideUnitsCount(
+      { durationMin },
+      student,
+      workRules.defaultLessonDurationMin,
+    );
 
     const homeAddressStr = formatAddress({
       street: student.homeStreet,
@@ -927,7 +1053,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       lat: number | null;
       lng: number | null;
     }> => {
-      const isCustom = type === 'custom' || type === 'handoff';
+      const isCustom = type === 'custom' || type === 'handoff' || type === 'meeting_point';
       const address =
         rawAddress.trim() ||
         (isCustom ? '' : type === 'branch' ? branchAddressStr : homeAddressStr);
@@ -936,7 +1062,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         (type === 'branch' && branch
           ? branch.name
           : isCustom
-            ? address || customFallbackLabel
+            ? address || (type === 'meeting_point' ? 'Treffpunkt' : customFallbackLabel)
             : `Wohnort ${student.fullName}`);
 
       let lat: number | null = rawLat ?? null;
@@ -969,7 +1095,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       'Abweichender Abholort',
     );
     const dropoffSameCustom =
-      (d.dropoffType === 'custom' || d.dropoffType === 'handoff') &&
+      (d.dropoffType === 'custom' || d.dropoffType === 'handoff' || d.dropoffType === 'meeting_point') &&
       d.dropoffAddress.trim() &&
       d.dropoffAddress.trim() === pickup.address &&
       d.dropoffLat == null &&
@@ -978,7 +1104,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       pickup.lng !== null;
     const dropoff = dropoffSameCustom
       ? {
-          label: d.dropoffLabel.trim() || pickup.address || 'Abweichender Zielort',
+          label:
+            d.dropoffLabel.trim() ||
+            pickup.address ||
+            (d.dropoffType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Zielort'),
           address: pickup.address,
           lat: pickup.lat,
           lng: pickup.lng,
@@ -996,8 +1125,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       student,
       branchId: branch?.id ?? null,
       vehicleId: resolvedVeh.vehicleId,
+      secondaryVehicleId,
       transmission: resolvedVeh.transmission,
+      category: d.category,
       durationMin,
+      unitsCount,
       pickupLabel: pickup.label,
       pickupAddress: pickup.address,
       pickupLat: pickup.lat,
@@ -1007,6 +1139,69 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       dropoffLat: dropoff.lat,
       dropoffLng: dropoff.lng,
     };
+  };
+
+  type HydratedLesson = NonNullable<Awaited<ReturnType<typeof resolveLessonPayload>>>;
+
+  const insertLessonTx = async (
+    client: import('pg').PoolClient,
+    instructorId: string,
+    item: z.infer<typeof lessonSchema>,
+    h: HydratedLesson,
+    effectiveStatus: z.infer<typeof lessonSchema>['status'],
+  ): Promise<void> => {
+    const ins = await client.query<{ id: string }>(
+      `INSERT INTO planned_rides (
+         instructor_id, student_id, branch_id, vehicle_id, secondary_vehicle_id,
+         transmission, category,
+         lesson_date, start_time, end_time, duration_min,
+         pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
+         dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
+         estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+       ) RETURNING id`,
+      [
+        instructorId,
+        item.studentId,
+        h.branchId,
+        h.vehicleId,
+        h.secondaryVehicleId,
+        h.transmission,
+        h.category,
+        item.date,
+        item.startTime,
+        item.endTime,
+        h.durationMin,
+        item.pickupType,
+        h.pickupLabel,
+        h.pickupAddress,
+        h.pickupLat,
+        h.pickupLng,
+        item.dropoffType,
+        h.dropoffLabel,
+        h.dropoffAddress,
+        h.dropoffLat,
+        h.dropoffLng,
+        item.estimatedDeadheadMin,
+        item.estimatedDeadheadKm,
+        effectiveStatus,
+        item.aiNote ?? null,
+        item.source,
+      ],
+    );
+    if (effectiveStatus === 'completed') {
+      await syncRideCompletionCounters(client, {
+        rideId: ins.rows[0].id,
+        prevStudentId: null,
+        prevCountedUnits: 0,
+        prevCountedCategory: null,
+        nextStudentId: item.studentId,
+        nextStatus: effectiveStatus,
+        nextCategory: h.category,
+        nextUnits: h.unitsCount,
+      });
+    }
   };
 
   app.post('/api/instructor/lessons', { preHandler: instructorGuard }, async (request, reply) => {
@@ -1019,45 +1214,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const hydrated = await resolveLessonPayload(instructorId, d);
     if (!hydrated) return reply.code(400).send({ error: 'Fahrschüler gehört nicht zu diesem Fahrlehrer.' });
 
-    await getPool().query(
-      `INSERT INTO planned_rides (
-         instructor_id, student_id, branch_id, vehicle_id, transmission,
-         lesson_date, start_time, end_time, duration_min,
-         pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
-         dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
-         estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24
-       )`,
-      [
-        instructorId,
-        d.studentId,
-        hydrated.branchId,
-        hydrated.vehicleId,
-        hydrated.transmission,
-        d.date,
-        d.startTime,
-        d.endTime,
-        hydrated.durationMin,
-        d.pickupType,
-        hydrated.pickupLabel,
-        hydrated.pickupAddress,
-        hydrated.pickupLat,
-        hydrated.pickupLng,
-        d.dropoffType,
-        hydrated.dropoffLabel,
-        hydrated.dropoffAddress,
-        hydrated.dropoffLat,
-        hydrated.dropoffLng,
-        d.estimatedDeadheadMin,
-        d.estimatedDeadheadKm,
-        d.status,
-        d.aiNote ?? null,
-        d.source,
-      ],
-    );
+    await withTransaction(async (client) => {
+      await insertLessonTx(client, instructorId, d, hydrated, d.status);
+    });
 
-    return reply.code(201).send({ lessons: await loadInstructorLessons(instructorId) });
+    const [lessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId),
+      loadInstructorStudents(instructorId),
+    ]);
+    return reply.code(201).send({ lessons, students });
   });
 
   app.post('/api/instructor/lessons/batch', { preHandler: instructorGuard }, async (request, reply) => {
@@ -1072,10 +1237,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const instructorId = request.authUser!.id;
     const items = parsed.data.lessons;
 
-    const prepared: Array<{
-      item: z.infer<typeof lessonSchema>;
-      h: NonNullable<Awaited<ReturnType<typeof resolveLessonPayload>>>;
-    }> = [];
+    const prepared: Array<{ item: z.infer<typeof lessonSchema>; h: HydratedLesson }> = [];
     for (const item of items) {
       const h = await resolveLessonPayload(instructorId, item);
       if (!h) return reply.code(400).send({ error: 'Ungültiger Fahrschüler in Auswahl.' });
@@ -1084,47 +1246,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     await withTransaction(async (client) => {
       for (const { item, h } of prepared) {
-        await client.query(
-          `INSERT INTO planned_rides (
-             instructor_id, student_id, branch_id, vehicle_id, transmission,
-             lesson_date, start_time, end_time, duration_min,
-             pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
-             dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
-             estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source
-           ) VALUES (
-             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24
-           )`,
-          [
-            instructorId,
-            item.studentId,
-            h.branchId,
-            h.vehicleId,
-            h.transmission,
-            item.date,
-            item.startTime,
-            item.endTime,
-            h.durationMin,
-            item.pickupType,
-            h.pickupLabel,
-            h.pickupAddress,
-            h.pickupLat,
-            h.pickupLng,
-            item.dropoffType,
-            h.dropoffLabel,
-            h.dropoffAddress,
-            h.dropoffLat,
-            h.dropoffLng,
-            item.estimatedDeadheadMin,
-            item.estimatedDeadheadKm,
-            parsed.data.status ?? item.status,
-            item.aiNote ?? null,
-            item.source,
-          ],
+        await insertLessonTx(
+          client,
+          instructorId,
+          item,
+          h,
+          parsed.data.status ?? item.status,
         );
       }
     });
 
-    return reply.code(201).send({ lessons: await loadInstructorLessons(instructorId) });
+    const [lessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId),
+      loadInstructorStudents(instructorId),
+    ]);
+    return reply.code(201).send({ lessons, students });
   });
 
   app.put('/api/instructor/lessons/:id', { preHandler: instructorGuard }, async (request, reply) => {
@@ -1138,67 +1274,156 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const h = await resolveLessonPayload(instructorId, d);
     if (!h) return reply.code(400).send({ error: 'Fahrschüler nicht gefunden.' });
 
-    const res = await getPool().query(
-      `UPDATE planned_rides SET
-         student_id=$1, branch_id=$2, vehicle_id=$3, transmission=$4,
-         lesson_date=$5, start_time=$6, end_time=$7, duration_min=$8,
-         pickup_type=$9, pickup_label=$10, pickup_address=$11, pickup_lat=$12, pickup_lng=$13,
-         dropoff_type=$14, dropoff_label=$15, dropoff_address=$16, dropoff_lat=$17, dropoff_lng=$18,
-         estimated_deadhead_min=$19, estimated_deadhead_km=$20, status=$21, ai_note=$22, source=$23,
-         updated_at=NOW()
-       WHERE id=$24 AND instructor_id=$25`,
-      [
-        d.studentId,
-        h.branchId,
-        h.vehicleId,
-        h.transmission,
-        d.date,
-        d.startTime,
-        d.endTime,
-        h.durationMin,
-        d.pickupType,
-        h.pickupLabel,
-        h.pickupAddress,
-        h.pickupLat,
-        h.pickupLng,
-        d.dropoffType,
-        h.dropoffLabel,
-        h.dropoffAddress,
-        h.dropoffLat,
-        h.dropoffLng,
-        d.estimatedDeadheadMin,
-        d.estimatedDeadheadKm,
-        d.status,
-        d.aiNote ?? null,
-        d.source,
-        id,
-        instructorId,
-      ],
-    );
-    if (res.rowCount === 0) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
-    return reply.send({ lessons: await loadInstructorLessons(instructorId) });
+    const found = await withTransaction(async (client) => {
+      const curRes = await client.query<{
+        student_id: string;
+        counted_units: number;
+        counted_category: string | null;
+      }>(
+        `SELECT student_id, counted_units, counted_category
+         FROM planned_rides
+         WHERE id = $1 AND instructor_id = $2
+         FOR UPDATE`,
+        [id, instructorId],
+      );
+      if (curRes.rowCount === 0) return false;
+      const cur = curRes.rows[0];
+
+      await client.query(
+        `UPDATE planned_rides SET
+           student_id=$1, branch_id=$2, vehicle_id=$3, secondary_vehicle_id=$4,
+           transmission=$5, category=$6,
+           lesson_date=$7, start_time=$8, end_time=$9, duration_min=$10,
+           pickup_type=$11, pickup_label=$12, pickup_address=$13, pickup_lat=$14, pickup_lng=$15,
+           dropoff_type=$16, dropoff_label=$17, dropoff_address=$18, dropoff_lat=$19, dropoff_lng=$20,
+           estimated_deadhead_min=$21, estimated_deadhead_km=$22, status=$23, ai_note=$24, source=$25,
+           updated_at=NOW()
+         WHERE id=$26 AND instructor_id=$27`,
+        [
+          d.studentId,
+          h.branchId,
+          h.vehicleId,
+          h.secondaryVehicleId,
+          h.transmission,
+          h.category,
+          d.date,
+          d.startTime,
+          d.endTime,
+          h.durationMin,
+          d.pickupType,
+          h.pickupLabel,
+          h.pickupAddress,
+          h.pickupLat,
+          h.pickupLng,
+          d.dropoffType,
+          h.dropoffLabel,
+          h.dropoffAddress,
+          h.dropoffLat,
+          h.dropoffLng,
+          d.estimatedDeadheadMin,
+          d.estimatedDeadheadKm,
+          d.status,
+          d.aiNote ?? null,
+          d.source,
+          id,
+          instructorId,
+        ],
+      );
+
+      await syncRideCompletionCounters(client, {
+        rideId: id,
+        prevStudentId: cur.student_id,
+        prevCountedUnits: cur.counted_units ?? 0,
+        prevCountedCategory: cur.counted_category ? normalizeRideCategory(cur.counted_category) : null,
+        nextStudentId: d.studentId,
+        nextStatus: d.status,
+        nextCategory: h.category,
+        nextUnits: h.unitsCount,
+      });
+      return true;
+    });
+
+    if (!found) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    const [lessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId),
+      loadInstructorStudents(instructorId),
+    ]);
+    return reply.send({ lessons, students });
   });
 
   app.patch('/api/instructor/lessons/:id/status', { preHandler: instructorGuard }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const statusSchema = z.object({
       status: z.enum(INSTRUCTOR_LESSON_STATUSES),
+      note: z.string().max(1200).nullable().optional(),
     });
     const parsed = statusSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
       return reply.code(400).send({ error: 'Ungültiger Termin-Status.' });
     }
     const instructorId = request.authUser!.id;
-    const res = await getPool().query(
-      `UPDATE planned_rides
-       SET status = $1, updated_at = NOW()
-       WHERE id = $2 AND instructor_id = $3`,
-      [parsed.data.status, id, instructorId],
-    );
-    if (res.rowCount === 0) {
+    const [workRules, studentsBefore] = await Promise.all([
+      loadInstructorWorkRules(instructorId),
+      loadInstructorStudents(instructorId),
+    ]);
+    const studentById = new Map(studentsBefore.map((s) => [s.id, s]));
+
+    const found = await withTransaction(async (client) => {
+      const curRes = await client.query<{
+        student_id: string;
+        duration_min: number;
+        category: string | null;
+        counted_units: number;
+        counted_category: string | null;
+      }>(
+        `SELECT student_id, duration_min, category, counted_units, counted_category
+         FROM planned_rides
+         WHERE id = $1 AND instructor_id = $2
+         FOR UPDATE`,
+        [id, instructorId],
+      );
+      if (curRes.rowCount === 0) return false;
+      const cur = curRes.rows[0];
+
+      const hasNoteUpdate = parsed.data.note !== undefined;
+      await client.query(
+        `UPDATE planned_rides
+         SET status = $1,
+             ai_note = CASE WHEN $2::boolean THEN $3 ELSE ai_note END,
+             updated_at = NOW()
+         WHERE id = $4 AND instructor_id = $5`,
+        [parsed.data.status, hasNoteUpdate, parsed.data.note ?? null, id, instructorId],
+      );
+
+      const category = normalizeRideCategory(cur.category);
+      const student = studentById.get(cur.student_id);
+      const unitsCount = getRideUnitsCount(
+        { durationMin: cur.duration_min },
+        student,
+        workRules.defaultLessonDurationMin,
+      );
+
+      await syncRideCompletionCounters(client, {
+        rideId: id,
+        prevStudentId: cur.student_id,
+        prevCountedUnits: cur.counted_units ?? 0,
+        prevCountedCategory: cur.counted_category ? normalizeRideCategory(cur.counted_category) : null,
+        nextStudentId: cur.student_id,
+        nextStatus: parsed.data.status,
+        nextCategory: category,
+        nextUnits: unitsCount,
+      });
+      return true;
+    });
+
+    if (!found) {
       return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     }
-    return reply.send({ lessons: await loadInstructorLessons(instructorId) });
+    const [lessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId),
+      loadInstructorStudents(instructorId),
+    ]);
+    return reply.send({ lessons, students });
   });
 
   app.delete('/api/instructor/lessons/:id', { preHandler: instructorGuard }, async (request, reply) => {
@@ -1207,12 +1432,46 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return reply.code(400).send({ error: 'Ungültige Fahrt-ID.' });
     }
     const instructorId = request.authUser!.id;
-    const res = await getPool().query(
-      'DELETE FROM planned_rides WHERE id = $1 AND instructor_id = $2',
-      [id, instructorId],
-    );
-    if (res.rowCount === 0) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
-    return reply.send({ lessons: await loadInstructorLessons(instructorId) });
+    const deleted = await withTransaction(async (client) => {
+      const curRes = await client.query<{
+        student_id: string;
+        counted_units: number;
+        counted_category: string | null;
+      }>(
+        `SELECT student_id, counted_units, counted_category
+         FROM planned_rides
+         WHERE id = $1 AND instructor_id = $2
+         FOR UPDATE`,
+        [id, instructorId],
+      );
+      if (curRes.rowCount === 0) return false;
+      const cur = curRes.rows[0];
+      if ((cur.counted_units ?? 0) > 0 && cur.counted_category) {
+        const prevCat = normalizeRideCategory(cur.counted_category);
+        await syncRideCompletionCounters(client, {
+          rideId: id,
+          prevStudentId: cur.student_id,
+          prevCountedUnits: cur.counted_units,
+          prevCountedCategory: prevCat,
+          nextStudentId: null,
+          nextStatus: 'cancelled',
+          nextCategory: prevCat,
+          nextUnits: 0,
+          rideDeleted: true,
+        });
+      }
+      await client.query(
+        'DELETE FROM planned_rides WHERE id = $1 AND instructor_id = $2',
+        [id, instructorId],
+      );
+      return true;
+    });
+    if (!deleted) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    const [lessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId),
+      loadInstructorStudents(instructorId),
+    ]);
+    return reply.send({ lessons, students });
   });
 
   // --- Batch Geocoding for Missing Coordinates ---
@@ -1273,6 +1532,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       blockedPeriods: ws.blockedPeriods,
       existingLessons: ws.lessons,
       customInstruction: parsed.data.customInstruction,
+      planningOptions: parsed.data.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS,
     });
 
     return reply.send(proposal);

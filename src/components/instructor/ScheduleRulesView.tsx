@@ -7,11 +7,30 @@ import {
   WEEKDAYS,
 } from '../../domain/dateUtils';
 import { GERMAN_STATES } from '../../domain/holidays';
+import {
+  ALL_LICENSE_CLASSES,
+  ALL_VEHICLE_TYPES,
+  VEHICLE_TYPE_LABELS,
+} from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { GermanState, TransmissionType, VehicleDto, WorkRulesDto } from '../../types/api';
+import type {
+  GermanState,
+  LicenseClass,
+  TransmissionType,
+  VehicleDto,
+  VehicleType,
+  WorkRulesDto,
+} from '../../types/api';
 import { Modal } from '../common/Modal';
 import { VehicleBadge } from '../common/VehicleBadge';
+
+function defaultClassesForType(vt: VehicleType): LicenseClass[] {
+  if (vt === 'car_automatic') return ['B78', 'B197'];
+  if (vt === 'trailer') return ['BE'];
+  if (vt === 'motorcycle' || vt === 'support_vehicle') return ['A', 'A2', 'A1', 'AM'];
+  return ['B', 'B197'];
+}
 
 export const ScheduleRulesView: React.FC = () => {
   const {
@@ -35,7 +54,11 @@ export const ScheduleRulesView: React.FC = () => {
   const [editingVeh, setEditingVeh] = useState<VehicleDto | null>(null);
   const [vehCode, setVehCode] = useState('');
   const [vehLabel, setVehLabel] = useState('');
+  const [vehType, setVehType] = useState<VehicleType>('car_manual');
   const [vehTransmission, setVehTransmission] = useState<TransmissionType>('manual');
+  const [vehCompatibleClasses, setVehCompatibleClasses] = useState<LicenseClass[]>(['B', 'B197']);
+  const [vehHomeBranchId, setVehHomeBranchId] = useState('');
+  const [vehHomeLocation, setVehHomeLocation] = useState('');
   const [vehDefault, setVehDefault] = useState(false);
   const [vehActive, setVehActive] = useState(true);
 
@@ -58,7 +81,11 @@ export const ScheduleRulesView: React.FC = () => {
     setEditingVeh(null);
     setVehCode('');
     setVehLabel('');
+    setVehType('car_manual');
     setVehTransmission('manual');
+    setVehCompatibleClasses(['B', 'B197']);
+    setVehHomeBranchId('');
+    setVehHomeLocation('');
     setVehDefault(false);
     setVehActive(true);
     setVehModalOpen(true);
@@ -68,10 +95,35 @@ export const ScheduleRulesView: React.FC = () => {
     setEditingVeh(v);
     setVehCode(v.code);
     setVehLabel(v.label);
+    setVehType(v.vehicleType ?? 'car_manual');
     setVehTransmission(v.transmission);
+    setVehCompatibleClasses(
+      v.compatibleClasses && v.compatibleClasses.length > 0 ? v.compatibleClasses : ['B', 'B197'],
+    );
+    setVehHomeBranchId(v.homeBranchId ?? '');
+    setVehHomeLocation(v.homeLocation ?? '');
     setVehDefault(v.isDefaultForTransmission);
     setVehActive(v.isActive);
     setVehModalOpen(true);
+  };
+
+  const handleVehTypeChange = (nextType: VehicleType) => {
+    setVehType(nextType);
+    if (nextType === 'car_automatic') setVehTransmission('automatic');
+    else if (nextType === 'trailer') setVehTransmission('none');
+    else if (nextType === 'car_manual') setVehTransmission('manual');
+    if (!editingVeh) {
+      setVehCompatibleClasses(defaultClassesForType(nextType));
+    }
+  };
+
+  const toggleVehCompatibleClass = (cls: LicenseClass) => {
+    setVehCompatibleClasses((prev) => {
+      if (prev.includes(cls)) {
+        return prev.length > 1 ? prev.filter((c) => c !== cls) : prev;
+      }
+      return [...prev, cls];
+    });
   };
 
   const handleSaveVehicle = async (e: React.FormEvent) => {
@@ -80,10 +132,22 @@ export const ScheduleRulesView: React.FC = () => {
       const payload = {
         code: vehCode.trim(),
         label: vehLabel.trim() || vehCode.trim(),
+        vehicleType: vehType,
         transmission: vehTransmission,
+        compatibleClasses:
+          vehCompatibleClasses.length > 0
+            ? vehCompatibleClasses
+            : defaultClassesForType(vehType),
+        homeLocation: vehHomeLocation.trim(),
+        homeBranchId: vehHomeBranchId || null,
         isDefaultForTransmission: vehDefault,
         isActive: vehActive,
-        color: vehTransmission === 'manual' ? '#0f766e' : '#2563eb',
+        color:
+          vehTransmission === 'manual'
+            ? '#0f766e'
+            : vehTransmission === 'automatic'
+              ? '#2563eb'
+              : '#4f46e5',
       };
       if (editingVeh) {
         await updateVehicle(editingVeh.id, payload);
@@ -144,10 +208,11 @@ export const ScheduleRulesView: React.FC = () => {
             <CarFront className="h-5 w-5 text-teal-700" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Ausbildungsfahrzeuge (Schalter &amp; Automatik)
+                Fahrzeugpool (PKW, Zweirad, Anhänger &amp; Begleitfahrzeuge)
               </h2>
               <p className="text-xs text-slate-500">
-                Standardmäßig hinterlegt: RMB 828 (Schaltgetriebe) &amp; RMB 833 (Automatik).
+                Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen
+                sowie Standort/Filial-Depot.
               </p>
             </div>
           </div>
@@ -162,39 +227,61 @@ export const ScheduleRulesView: React.FC = () => {
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {workspace.vehicles.map((v) => (
-            <div
-              key={v.id}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
-            >
-              <div>
-                <VehicleBadge code={v.code} transmission={v.transmission} />
-                <div className="mt-1.5 text-xs font-medium text-slate-700">{v.label}</div>
-                <div className="text-[11px] text-slate-500">
-                  {v.isDefaultForTransmission ? 'Standard für diese Getriebeart' : 'Zusatzfahrzeug'}
-                  {!v.isActive ? ' · Deaktiviert' : ''}
+          {workspace.vehicles.map((v) => {
+            const depotBranch = v.homeBranchId
+              ? workspace.branches.find((b) => b.id === v.homeBranchId)
+              : undefined;
+            const depotLabel = depotBranch?.name || v.homeLocation || '';
+            return (
+              <div
+                key={v.id}
+                className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+              >
+                <div className="min-w-0">
+                  <VehicleBadge code={v.code} transmission={v.transmission} />
+                  <div className="mt-1.5 text-xs font-medium text-slate-800">{v.label}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
+                    {v.isDefaultForTransmission ? ' · Standard' : ''}
+                    {!v.isActive ? ' · Deaktiviert' : ''}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {(v.compatibleClasses ?? []).map((cls) => (
+                      <span
+                        key={cls}
+                        className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200"
+                      >
+                        {cls}
+                      </span>
+                    ))}
+                  </div>
+                  {depotLabel && (
+                    <div className="mt-1 truncate text-[11px] text-slate-500">
+                      Standort: {depotLabel}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  onClick={() => openEditVehicle(v)}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                {workspace.vehicles.length > 1 && (
+                <div className="flex shrink-0 gap-1">
                   <button
                     type="button"
-                    onClick={() => void deleteVehicle(v.id)}
-                    className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                    onClick={() => openEditVehicle(v)}
+                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Pencil className="h-3.5 w-3.5" />
                   </button>
-                )}
+                  {workspace.vehicles.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteVehicle(v.id)}
+                      className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -484,49 +571,129 @@ export const ScheduleRulesView: React.FC = () => {
 
       <Modal
         isOpen={vehModalOpen}
-        title={editingVeh ? 'Fahrzeug bearbeiten' : 'Neues Fahrzeug anlegen'}
+        title={editingVeh ? 'Fahrzeug / Gespann-Komponente bearbeiten' : 'Neues Fahrzeug anlegen'}
         onClose={() => setVehModalOpen(false)}
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
       >
         <form onSubmit={(e) => void handleSaveVehicle(e)} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Fahrzeugkennung / Kennzeichen *
-            </label>
-            <input
-              type="text"
-              required
-              value={vehCode}
-              onChange={(e) => setVehCode(e.target.value)}
-              placeholder="z. B. RMB 828"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Fahrzeugkennung / Kennzeichen *
+              </label>
+              <input
+                type="text"
+                required
+                value={vehCode}
+                onChange={(e) => setVehCode(e.target.value)}
+                placeholder="z. B. SR-FS 101"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Beschreibung
+              </label>
+              <input
+                type="text"
+                value={vehLabel}
+                onChange={(e) => setVehLabel(e.target.value)}
+                placeholder="z. B. VW Golf / Anhänger / Motorrad"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Beschreibung
-            </label>
-            <input
-              type="text"
-              value={vehLabel}
-              onChange={(e) => setVehLabel(e.target.value)}
-              placeholder="z. B. VW Golf (Schalter)"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Fahrzeugtyp / Kategorie *
+              </label>
+              <select
+                value={vehType}
+                onChange={(e) => handleVehTypeChange(e.target.value as VehicleType)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                {ALL_VEHICLE_TYPES.map((vt) => (
+                  <option key={vt} value={vt}>
+                    {VEHICLE_TYPE_LABELS[vt]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Getriebeart *
+              </label>
+              <select
+                value={vehTransmission}
+                onChange={(e) => setVehTransmission(e.target.value as TransmissionType)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="manual">Schaltgetriebe (Schalter)</option>
+                <option value="automatic">Automatikgetriebe (Automatik)</option>
+                <option value="none">Kein Getriebe (Anhänger / Sonder)</option>
+              </select>
+            </div>
           </div>
+
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Getriebeart *
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Kompatible Führerscheinklassen *
             </label>
-            <select
-              value={vehTransmission}
-              onChange={(e) => setVehTransmission(e.target.value as TransmissionType)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="manual">Schaltgetriebe (Schalter)</option>
-              <option value="automatic">Automatikgetriebe (Automatik)</option>
-            </select>
+            <div className="flex flex-wrap gap-1.5">
+              {ALL_LICENSE_CLASSES.map((cls) => {
+                const selected = vehCompatibleClasses.includes(cls);
+                return (
+                  <button
+                    key={cls}
+                    type="button"
+                    onClick={() => toggleVehCompatibleClass(cls)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      selected
+                        ? 'border-teal-600 bg-teal-50 text-teal-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {cls}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Heimat-Filiale / Depot
+              </label>
+              <select
+                value={vehHomeBranchId}
+                onChange={(e) => setVehHomeBranchId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Keine feste Filiale</option>
+                {workspace.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Abstellort / Standort-Hinweis (optional)
+              </label>
+              <input
+                type="text"
+                value={vehHomeLocation}
+                onChange={(e) => setVehHomeLocation(e.target.value)}
+                placeholder="z. B. Anhänger-Stellplatz Nord"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
           <div className="flex items-center gap-4 text-xs">
             <label className="inline-flex items-center gap-1.5 font-medium text-slate-700">
               <input

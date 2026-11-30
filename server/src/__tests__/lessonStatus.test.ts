@@ -97,7 +97,7 @@ describe('Student lesson status transitions', () => {
     expect(res.ok).toBe(false);
   });
 
-  it('rejects status changes on past lessons', () => {
+  it('rejects status changes on past, completed, or no_show lessons', () => {
     const res = resolveStudentStatusChange({
       currentStatus: 'confirmed',
       requestedStatus: 'cancelled',
@@ -106,5 +106,23 @@ describe('Student lesson status transitions', () => {
       currentNote: null,
     });
     expect(res.ok).toBe(false);
+
+    const completedRes = resolveStudentStatusChange({
+      currentStatus: 'completed',
+      requestedStatus: 'cancelled',
+      lessonDate: '2026-12-01',
+      todayIso: '2026-11-30',
+      currentNote: null,
+    });
+    expect(completedRes.ok).toBe(false);
+
+    const noShowRes = resolveStudentStatusChange({
+      currentStatus: 'no_show',
+      requestedStatus: 'confirmed',
+      lessonDate: '2026-12-01',
+      todayIso: '2026-11-30',
+      currentNote: null,
+    });
+    expect(noShowRes.ok).toBe(false);
   });
 });

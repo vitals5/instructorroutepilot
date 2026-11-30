@@ -1,6 +1,8 @@
 import type {
+  AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
+  DarknessWindowDto,
   PlannedRideDto,
   StudentDto,
   ValidationIssue,
@@ -14,6 +16,7 @@ import {
   makeCustomLocationKey,
   sanitizeFreeTextForAi,
 } from './anonymizer.js';
+import { buildDarknessWindowsForRange } from './darkness.js';
 import {
   formatDateDe,
   getDatesInRange,
@@ -26,10 +29,12 @@ import {
 import type { RoadMatrix } from './distance.js';
 import { getHolidayOnDate } from './holidays.js';
 import {
-  findVehicleForTransmission,
-  getRideUnitsCount,
-  resolveRequiredVehicle,
-} from './vehicles.js';
+  DEFAULT_AI_PLANNING_OPTIONS,
+  getB197PhaseInfo,
+  getRequiredSpecialUnits,
+  isRideActiveStatus,
+} from './trainingRules.js';
+import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export interface PromptBuildInput {
   rangeStart: string;
@@ -42,6 +47,8 @@ export interface PromptBuildInput {
   blockedPeriods: BlockedPeriodDto[];
   lockedLessons: PlannedRideDto[];
   customInstruction?: string;
+  planningOptions?: AiPlanningOptions;
+  darknessWindows?: DarknessWindowDto[];
   existingSession?: AnonymizationSession;
   roadMatrix?: RoadMatrix;
 }
@@ -50,6 +57,8 @@ export interface BuiltPrompts {
   systemPrompt: string;
   userPrompt: string;
   session: AnonymizationSession;
+  darknessWindows: DarknessWindowDto[];
+  planningOptions: AiPlanningOptions;
 }
 
 function getEffectiveDayWindow(
@@ -96,73 +105,68 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       roadMatrix: input.roadMatrix,
     });
 
-  const defaultManualVeh = findVehicleForTransmission(input.vehicles, 'manual');
-  const defaultAutoVeh = findVehicleForTransmission(input.vehicles, 'automatic');
-  const manualCode = defaultManualVeh?.code ?? 'RMB 828';
-  const autoCode = defaultAutoVeh?.code ?? 'RMB 833';
+  const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+  const darknessWindows =
+    input.darknessWindows ??
+    buildDarknessWindowsForRange(input.rangeStart, input.rangeEnd, input.branches, 30);
 
-  const manualFrom = Math.max(1, input.workRules.b197ManualFromLesson || 5);
-  const autoBefore = Math.max(0, manualFrom - 1);
+  const manualFromDefault = Math.max(1, input.workRules.b197ManualFromLesson || 5);
   const manualCount = input.workRules.b197ManualLessonCount;
   const b197PhaseEndHint =
     manualCount !== null
-      ? ` (bei mehr als ${manualFrom + manualCount - 1} Terminen gilt anschließend wieder ${autoCode} Automatik)`
+      ? ` (sofern \`b197_manual_lesson_count\` = ${manualCount} erfüllt ist, darf nach Ablauf der Schaltphase wieder ein passendes Automatikfahrzeug gewählt werden)`
       : '';
 
-  const systemPrompt = `Du bist die zentrale KI-Planungs-Engine für "InstructorRoutePilot", ein Touren- und Terminplanungssystem für Fahrlehrer.
-Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizienten, konfliktfreien Fahrstundenplan zu erstellen, der Leerfahrten zwischen Fahrschülern und Fahrschul-Filialen minimiert, zusammengehörige Fahrstunden eines Schülers sinnvoll bündelt und alle gesetzlichen, zeitlichen sowie fahrzeugtechnischen Regeln strikt einhält.
+  const firstVehicleId = session.vehicles[0]?.anonId ?? 'V1';
+
+  const systemPrompt = `Du bist die zentrale KI-Planungs-Engine für "InstructorRoutePilot", ein Touren- und Dispositions-Planungssystem für Fahrschulen und Fahrlehrer.
+Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizienten, konfliktfreien Fahrstundenplan zu erstellen, der Leerfahrten zwischen Fahrschülern, Fahrschul-Filialen und Fahrzeug-/Anhänger-Standorten minimiert, zusammengehörige Fahrstunden sinnvoll bündelt sowie alle gesetzlichen, zeitlichen, fahrzeugtechnischen und saisonalen Regeln strikt einhält.
 
 ### 1. DATENSCHUTZ & IDENTIFIKATOREN
-- Du erhältst ausschließlich pseudonymisierte Schüler-IDs (z. B. "S1", "S2"), pseudonymisierte Filial-IDs ("F1", "F2"), pseudonymisierte Sonderorte ("X1", "X2"), pseudonymisierte Fixtermin-IDs ("LOCKED_1", ...) und abstrahierte Ortsangaben bzw. die vorberechnete Fahrzeit-/Distanzmatrix.
-- Verwende in deiner Ausgabe exakt diese IDs ("student_id", "branch_id", "vehicle_code"). Erfinde niemals eigene IDs oder Klarnamen.
+- Du erhältst ausschließlich pseudonymisierte Schüler-IDs (z. B. "S1", "S2"), Fahrzeug-IDs ("V1", "V2", ...), Filial-IDs ("F1", "F2"), Sonderorte/Treffpunkte ("X1", "X2"), Fixtermin-IDs ("LOCKED_1", ...) und abstrahierte Ortsangaben bzw. die vorberechnete Fahrzeit-/Distanzmatrix.
+- Verwende in deiner Ausgabe exakt diese IDs ("student_id", "vehicle_id", "secondary_vehicle_id", "branch_id"). Erfinde niemals eigene IDs oder Klarnamen.
 
 ### 2. HARTE REGELN (DÜRFEN NIEMALS VERLETZT WERDEN)
 1. **Arbeitszeitkorridor & Sperrzeiten:**
-   - Plane Fahrstunden ausschließlich innerhalb der erlaubten Wochentage und täglichen Arbeitszeiten des Fahrlehrers (\`work_rules.active_days\`, \`work_rules.start_time\` bis \`work_rules.end_time\` sowie ggf. \`work_rules.day_schedules\`).
+   - Plane Fahrstunden ausschließlich innerhalb der erlaubten Wochentage und täglichen Arbeitszeiten (\`work_rules.active_days\`, \`work_rules.start_time\` bis \`work_rules.end_time\` sowie ggf. \`work_rules.day_schedules\`).
    - An Tagen in \`blocked_periods\` (Urlaub, Feiertage, sonstige Sperrtage) dürfen KEINE Fahrstunden geplant werden.
-   - Bereits fixierte Termine (\`existing_locked_rides\`) sind unveränderlich, werden NICHT erneut in \`planned_rides\` ausgegeben und dürfen zeitlich nicht überschnitten werden.
+   - Bereits fixierte bzw. absolvierte Termine (\`existing_locked_rides\`) sind unveränderlich, werden NICHT erneut in \`planned_rides\` ausgegeben und dürfen zeitlich nicht überschnitten werden. Abgesagte (\`cancelled\`) oder unentschuldigt ausgefallene (\`no_show\`) Termine blockieren nichts und sind hier nicht enthalten.
 2. **Pufferzeit (zwischen verschiedenen Schülern):**
-   - Zwischen zwei aufeinanderfolgenden Fahrstunden **unterschiedlicher** Fahrschüler muss mindestens \`work_rules.buffer_minutes\` (${input.workRules.bufferMinutes} Min.) Pause/Übergangszeit liegen (plus ggf. notwendige Transferzeit, falls der Übergang nicht nahtlos am selben Ort stattfindet).
-   - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Werden für denselben Fahrschüler direkt hintereinander zwei Einheiten (z. B. 2 × 45 Min. als 90-Minuten-Doppelstunde oder eine neue Stunde direkt vor/nach einem bereits fixierten Termin desselben Schülers) gefahren, gilt dies als **zusammenhängender Verbundblock ohne Puffer-/Transferunterbrechung** dazwischen (sofern das Gesamtzeitfenster des Schülers und das Fahrzeug zusammenpassen).
-3. **Schüler-Verfügbarkeit:**
-   - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Sperr-/Ausschlusszeiten (\`exclusions\`) eingeplant werden. Start- und Endzeit der Fahrstunde (bzw. des gesamten Verbundblocks) müssen vollständig im Zeitfenster liegen.
-   - Beachte pro Schüler die maximale Wochenstundenanzahl (\`desired_lessons_per_week\`) sowie die gewünschte Einheitendauer (\`lesson_duration_min\`, z. B. 45 oder 90 Minuten). Bereits fixierte Termine (\`existing_locked_rides\`) des Schülers in derselben Woche zählen bereits auf sein Wochenkontingent an, sodass nur noch die verbleibenden offenen Stunden (\`remaining_units_target\`) geplant werden.
-4. **Führerscheinklasse, Getriebe & Fahrzeugzuordnung (\`${manualCode}\` vs. \`${autoCode}\`):**
-   - Es stehen folgende Fahrzeuge zur Verfügung:
-     - \`${manualCode}\` = Schaltgetriebe (\`manual\`)
-     - \`${autoCode}\` = Automatikgetriebe (\`automatic\`)
-   - Bestimme für jede geplante Fahrstunde exakt das erforderliche Fahrzeug nach folgenden Regeln (in dieser Priorität):
-     1. **Explizite Vorgabe:** Hat der Schüler eine feste Fahrzeugvorgabe (\`assigned_vehicle_override\`: \`"${manualCode}"\` oder \`"${autoCode}"\`), muss zwingend dieses Fahrzeug verwendet werden.
-     2. **Klasse \`B\`:** Immer \`${manualCode}\` (Schalter).
-     3. **Klasse \`B78\`:** Immer \`${autoCode}\` (Automatik).
-     4. **Klasse \`B197\`:** Die ersten ${autoBefore} absolvierten Termine (\`completed_lessons_count < ${autoBefore}\`, also Termin 1 bis ${autoBefore}) finden auf dem Automatikfahrzeug \`${autoCode}\` statt. **Ab dem ${manualFrom}. Termin** (\`completed_lessons_count + geplante_termine_davor >= ${autoBefore}\`, d. h. ab Termin Nr. ${manualFrom}) MUSS das Schaltfahrzeug \`${manualCode}\` eingeplant werden, sofern nicht explizit anders übersteuert${b197PhaseEndHint}.
-   - **Fahrzeugwechsel-Regel:** Ein Wechsel zwischen \`${manualCode}\` und \`${autoCode}\` ist während des Tages nur möglich, wenn der Fahrlehrer zwischen zwei Terminen an einer Filiale/Basis (\`branches\`, \`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) vorbeikommt oder eine ausreichend lange Wechselpause von mindestens \`work_rules.vehicle_switch_buffer_minutes\` (${input.workRules.vehicleSwitchBufferMinutes} Min.) vorhanden ist. Gruppiere daher möglichst Blöcke mit demselben Fahrzeug (\`${autoCode}\`-Blöcke und \`${manualCode}\`-Blöcke).
+   - Zwischen zwei aufeinanderfolgenden Fahrstunden **unterschiedlicher** Fahrschüler muss mindestens \`work_rules.buffer_minutes\` (${input.workRules.bufferMinutes} Min.) Pause/Übergangszeit liegen (plus notwendige Transferzeit).
+   - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Mehrere direkt aufeinanderfolgende Einheiten desselben Schülers (oder direkt vor/nach einem \`existing_locked_ride\` desselben Schülers mit selbem Fahrzeug/Gespann und gleicher Kategorie) gelten als **zusammenhängender Verbundblock ohne Pufferunterbrechung**, sofern Zeitfenster und Fahrzeug-/Getrieberegel dies zulassen.
+3. **Schüler-Verfügbarkeit, Ausschlusszeiten & Wochenkontingent:**
+   - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Ausschlusszeiten (\`exclusions\`) eingeplant werden.
+   - Beachte \`desired_lessons_per_week\`, \`already_locked_units_this_week\` und \`remaining_units_target\` sowie die Einheitendauer (\`lesson_duration_min\`).
+4. **Variabler Fahrzeugpool, Getriebe, Gespanne & B197:**
+   - Es dürfen ausschließlich Fahrzeuge aus \`vehicles\` (\`vehicle_id\`, \`vehicle_type\`, \`transmission\`, \`compatible_classes\`, \`home_location\`) verwendet werden.
+   - Prüfe vor jeder Fahrt die Kompatibilität mit \`license_class\`:
+     - **Explizite Vorgabe am Schüler (\`assigned_vehicle_id\`, \`assigned_secondary_vehicle_id\`):** Hat stets Vorrang.
+     - **Klasse \`B197\`:** Richte dich exakt nach \`b197_switch_at_lesson\` (Standard ${manualFromDefault}) und \`completed_counts.regular\`: Vor der Schwelle (\`completed_counts.regular + geplante_allgemeine_davor < b197_switch_at_lesson - 1\`) ein Automatikfahrzeug (\`car_automatic\`), ab der Schwellen-Stunde (\`>= b197_switch_at_lesson - 1\`) ein Schaltfahrzeug (\`car_manual\`)${b197PhaseEndHint}. Ein Automatik- und ein Schalt-Termin dürfen niemals zu einem Block ohne Filialwechsel oder \`vehicle_switch_buffer_minutes\` verschmolzen werden!
+     - **Klasse \`BE\` (Anhänger-Gespann):** Kombiniere ein geeignetes Zugfahrzeug (\`vehicle_id\`) mit einem Anhänger (\`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`home_location\` für das Ankuppeln/Abstellen.
+     - **Zweirad-Klassen (\`A\`, \`A2\`, \`A1\`, \`AM\`):** Wähle ein passendes Zweirad (\`vehicle_id\`) und falls vorhanden ein Begleitfahrzeug (\`secondary_vehicle_id\`); berücksichtige Treffpunkte (\`pickup_type: "meeting_point"\`) und Rückführung.
+   - **Fahrzeug-/Gespannwechsel:** Ein Wechsel des \`vehicle_id\` oder \`secondary_vehicle_id\` zwischen aufeinanderfolgenden Terminen am selben Tag ist nur zulässig über eine Filiale/Basis (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mit mindestens \`work_rules.vehicle_switch_buffer_minutes\` (${input.workRules.vehicleSwitchBufferMinutes} Min.) Wechselpause. Gruppiere daher möglichst fahrzeugreine Blöcke.
+5. **Auswählbare Fahrten-Kategorien (\`planning_options\`):**
+   - Plane **AUSSCHLIESSLICH** Kategorien, die in \`planning_options.enabled_categories\` aktiviert sind:
+     - \`regular\`: Allgemeine / reguläre Übungsstunden
+     - \`overland\`: Überlandfahrten (Pflicht-Sonderfahrt)
+     - \`highway\`: Autobahnfahrten (Pflicht-Sonderfahrt)
+     - \`night\`: Nacht-/Dunkelheitsfahrten (Pflicht-Sonderfahrt)
+     - \`special_class\`: Klassenspezifische Sonderfahrten (z. B. BE-Gespann / Zweirad-Sonderübungen)
+   - Deaktivierte Kategorien dürfen unter KEINEN Umständen eingeplant werden!
+   - Prüfe \`completed_counts\` gegen \`required_special_units\`: Plane Sonderfahrten nur für noch offene Soll-Einheiten (Ist < Soll).
+   - Wenn \`planning_options.prefer_special_blocks\` true ist, bündele Sonderfahrten einer Kategorie nach Möglichkeit in praxisgerechten Blöcken (z. B. 2–3 Einheiten Überland/Autobahn am Stück).
+6. **Saisonale Dunkelheit für Nachtfahrten (\`category: "night"\`):**
+   - Nacht-/Dunkelheitsfahrten dürfen an jedem Tag **AUSSCHLIESSLICH** innerhalb der zugehörigen \`night_windows\` in \`darkness_windows\` (inkl. saisonaler Dämmerungsoffsets rund um Sonnenauf- und Sonnenuntergang) UND innerhalb von Arbeitszeit + Schülerverfügbarkeit geplant werden.
+   - Gibt es am Tag oder bei den Schüler-Zeitfenstern keine Überschneidung mit \`darkness_windows[date].night_windows\`, darf **KEINE** Nachtfahrt geplant werden — weise dies dann mit \`"category": "night"\` in \`unscheduled_students\` aus.
 
 ### 3. OPTIMIERUNGSZIELE (VERBUNDFAHRTEN, FIXIERTE TERMINE & ANTI-LEERFAHRT-LOGIK)
-Optimiere die Reihenfolge und Bündelung der Fahrstunden nach folgenden Prioritäten:
-
-1. **Verbundstunden & Andocken an fixierte Termine (\`existing_locked_rides\`) – HÖCHSTE PRIORITÄT:**
-   - **Mehrere Stunden eines Schülers an einem Tag im Verbund:** Wenn ein Fahrschüler an einem Tag mehr als eine Unterrichtseinheit (z. B. 2 × 45 Min.) erhält, plane diese **möglichst direkt hintereinander als zusammenhängenden Block (Doppelstunde / Verbundfahrt)** und nicht getrennt am Vormittag und Nachmittag, damit nur einmal abgeholt und zurückgebracht werden muss.
-   - **Direktes Andocken an bereits fixierte Termine:** Prüfe für jeden Tag zuerst \`existing_locked_rides\`. Hat ein Fahrschüler dort bereits einen fixierten Termin (z. B. 12:00–12:45 Uhr) und soll am selben Tag noch eine weitere Stunde erhalten, **docke die neue Stunde direkt davor (z. B. 11:15–12:00 Uhr) oder direkt danach (z. B. 12:45–13:30 Uhr) an** (mit \`attached_to_locked_ride_id\`), sofern:
-     - das Zeitfenster des Schülers (\`availabilities\`) dies abdeckt,
-     - die Arbeitszeit (\`work_rules\`) eingehalten wird,
-     - kein anderer fixierter Termin blockiert und
-     - dasselbe Fahrzeug (\`vehicle_code\`) für beide Teile gilt (**Sonderfall \`B197\` am ${autoBefore}./${manualFrom}. Termin:** Muss direkt nach dem ${autoBefore}. Automatik-Termin auf \`${autoCode}\` bereits der ${manualFrom}. Schalt-Termin auf \`${manualCode}\` folgen, darf er ohne Filialwechsel oder \`vehicle_switch_buffer_minutes\`-Wechselpause NICHT direkt angedockt und auch nicht als 2-Stunden-Verbundblock auf einem Fahrzeug gebündelt werden, außer es liegt ein \`assigned_vehicle_override\` vor).
-   - Nutze \`existing_locked_rides\` außerdem als räumliche Ankerpunkte für den gesamten Tagesverlauf (plane andere Schüler so vor und nach fixierten Terminen, dass sich kurze Anschlusswege ergeben).
-
-2. **Räumliche Kettenbildung zwischen verschiedenen Schülern:**
-   - Wenn Schüler A seine Fahrstunde (oder seinen Verbundblock) an Ort X (Wohnort/Abholort oder Filiale) beendet, sollte Schüler B möglichst nahe an Ort X starten (nutze die anonymisierte Fahrzeit- & Distanzmatrix).
-   - Ideal ist ein fließender Übergang: Schüler B wird dort abgeholt, wo Schüler A abgesetzt wird (z. B. Wohnort A → Wohnort B liegt auf dem Weg oder in unmittelbarer Nähe, oder Absetzen von A an Filiale 1 und direktes Abholen von B an Filiale 1).
-   - Vermeide Zickzack-Fahrten quer durch das gesamte Einzugsgebiet.
-
-3. **Filial-Anbindung:**
-   - Berücksichtige die zugeordnete Filiale (\`default_branch_id\`) jedes Schülers als sinnvollen Start- oder Endpunkt einer Fahrstunde, wenn kein direkter Übergang zum nächsten Schüler möglich ist.
-
-4. **Fahrzeug-Kontinuität:**
-   - Vermeide häufiges Hin- und Herwechseln zwischen \`${manualCode}\` (Schalter) und \`${autoCode}\` (Automatik) innerhalb eines Tages.
+1. **Verbundstunden & Andocken an \`existing_locked_rides\` (höchste Priorität):** Mehrere Einheiten eines Schülers am selben Tag direkt als Block planen oder mit \`attached_to_locked_ride_id\` nahtlos an bestehende Termine mit selbem Fahrzeug/Gespann andocken.
+2. **Räumliche Kettenbildung & Treffpunkte:** Folgefahrten nahe beim vorherigen Zielort („Wohnort“, „Filiale F#“, „Sonderort X#“ oder \`meeting_point\`) ansetzen, Zickzackfahrten vermeiden.
+3. **Filial- & Depot-Anbindung:** Filialen (\`branches\`) und Fahrzeug-/Anhänger-Standorte (\`home_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
+4. **Fahrzeug-Kontinuität:** Fahrzeug- und Anhängerwechsel innerhalb eines Tages auf das Minimum reduzieren.
 
 ### 4. AUSGABEFORMAT (STRIKTES JSON)
-Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke (\`\`\`json) und ohne erklärenden Text außerhalb des JSON. Nutze exakt diese Struktur:
+Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke (\`\`\`json) und ohne Text außerhalb des JSON:
 
 {
   "planned_rides": [
@@ -174,32 +178,36 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
       "end_time": "HH:MM",
       "duration_min": 90,
       "units_count": 2,
+      "category": "regular",
       "is_combined_block": true,
       "attached_to_locked_ride_id": null,
       "lesson_number_from": 5,
       "lesson_number_to": 6,
       "license_class": "B197",
       "transmission": "manual",
-      "vehicle_code": "${manualCode}",
+      "vehicle_id": "${firstVehicleId}",
+      "secondary_vehicle_id": null,
       "pickup_type": "home",
       "pickup_location": "Wohnort S1",
       "dropoff_type": "home",
       "dropoff_location": "Wohnort S1",
       "estimated_empty_drive_min": 5,
-      "route_chain_reason": "Kurze Begründung zu Verbundblock/Andocken an Fixtermin, Routenübergang und Fahrzeugwahl."
+      "route_chain_reason": "Kurze Begründung zu Kategorie, Fahrzeug/Gespann, Verbundblock/Fixtermin und Route."
     }
   ],
   "unscheduled_students": [
     {
       "student_id": "S4",
+      "category": "night",
       "missing_lessons": 1,
-      "reason": "Kein freies Zeitfenster innerhalb des Arbeitszeitkorridors / Fahrzeugwechsel nicht möglich."
+      "reason": "Keine Überschneidung von Schüler-Zeitfenster und saisonalem Dunkelfenster."
     }
   ],
   "summary": {
     "total_rides_planned": 12,
     "estimated_total_empty_drive_min": 35,
-    "vehicle_blocks_note": "Vormittags ${autoCode} (Automatik), ab 13:30 Wechsel an Filiale F1 auf ${manualCode} (Schalter)."
+    "vehicle_blocks_note": "Vormittags Automatik-Block mit ${firstVehicleId}, danach Wechsel über Filiale F1.",
+    "notes": "Kompakte Hinweise zu Sonderfahrten, Dunkelfenstern oder Gespann-Umläufen."
   }
 }`;
 
@@ -229,7 +237,7 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     vehicle_switch_buffer_minutes: input.workRules.vehicleSwitchBufferMinutes,
     default_lesson_duration_min: input.workRules.defaultLessonDurationMin,
     default_start_branch_id: session.startLocationId,
-    b197_manual_from_lesson: manualFrom,
+    b197_manual_from_lesson_default: manualFromDefault,
     b197_manual_lesson_count: manualCount,
   };
 
@@ -282,13 +290,22 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
   });
 
   const vehiclesPayload = session.vehicles.map((v) => ({
-    vehicle_code: v.realCode,
+    vehicle_id: v.anonId,
+    label: v.realCode,
+    vehicle_type: v.vehicleType,
     transmission: v.transmission,
-    label: v.transmission === 'manual' ? 'Schaltwagen' : 'Automatikwagen',
+    compatible_classes: v.compatibleClasses,
+    home_location: v.homeBranchAnonId
+      ? `Filiale ${v.homeBranchAnonId}`
+      : v.homeCustomAnonId
+        ? `Sonderort ${v.homeCustomAnonId}`
+        : `Filiale ${session.startLocationId}`,
   }));
 
   const activeAnchors = input.lockedLessons
-    .filter((l) => l.status !== 'cancelled' && l.date >= input.rangeStart && l.date <= input.rangeEnd)
+    .filter(
+      (l) => isRideActiveStatus(l.status) && l.date >= input.rangeStart && l.date <= input.rangeEnd,
+    )
     .sort((a, b) => `${a.date}_${a.startTime}`.localeCompare(`${b.date}_${b.startTime}`));
 
   const lockedRidesPayload = activeAnchors.map((l) => {
@@ -299,7 +316,9 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     const sAnon = sEntry?.anonId ?? 'S?';
     const bAnon = bEntry?.anonId ?? sEntry?.branchAnonId ?? 'F1';
     const vEntry = l.vehicleId ? session.vehicleByRealId[l.vehicleId] : undefined;
-    const vehicleCode = l.vehicleCode || vEntry?.realCode || (l.transmission === 'manual' ? manualCode : autoCode);
+    const secEntry = l.secondaryVehicleId
+      ? session.vehicleByRealId[l.secondaryVehicleId]
+      : undefined;
 
     return {
       ride_id: lrEntry?.anonId ?? l.id,
@@ -309,9 +328,12 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
       end_time: l.endTime,
       duration_min: l.durationMin,
       units_count: getRideUnitsCount(l, student, input.workRules.defaultLessonDurationMin),
+      category: l.category ?? 'regular',
       status: l.status,
       branch_id: bAnon,
-      vehicle_code: vehicleCode,
+      vehicle_id: vEntry?.anonId ?? null,
+      vehicle_label: l.vehicleCode || vEntry?.realCode || 'Fahrzeug',
+      secondary_vehicle_id: secEntry?.anonId ?? null,
       transmission: l.transmission,
       pickup_type: l.pickupType,
       pickup_location: formatAnonymizedLocation(
@@ -352,7 +374,7 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
       const lockedInWeek = input.lockedLessons.filter(
         (l) =>
           l.studentId === s.id &&
-          l.status !== 'cancelled' &&
+          isRideActiveStatus(l.status) &&
           getIsoWeekNumber(l.date) === wk,
       );
       for (const l of lockedInWeek) {
@@ -361,13 +383,31 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     }
     const remainingTarget = Math.max(0, s.desiredLessonsPerWeek - anchoredUnits);
 
+    const regularCompleted = s.completedRegularUnits ?? s.completedLessonsCount;
+    const switchAt = Math.max(1, s.b197SwitchAtLesson ?? manualFromDefault);
+    const b197Phase =
+      s.licenseClass === 'B197'
+        ? getB197PhaseInfo(regularCompleted, switchAt, manualCount)
+        : null;
+
     const nextVeh = resolveRequiredVehicle({
       student: s,
-      lessonNumber: s.completedLessonsCount + 1,
+      lessonNumber: regularCompleted + 1,
       vehicles: input.vehicles,
       rules: input.workRules,
     });
-    const assignedOverride = nextVeh.source === 'student_override' ? nextVeh.vehicleCode : null;
+    const assignedVehAnon =
+      nextVeh.source === 'student_override' && nextVeh.vehicleId
+        ? session.vehicleByRealId[nextVeh.vehicleId]?.anonId ?? null
+        : null;
+    const assignedSecAnon =
+      s.secondaryVehicleOverrideId
+        ? session.vehicleByRealId[s.secondaryVehicleOverrideId]?.anonId ?? null
+        : nextVeh.secondaryVehicleId
+          ? session.vehicleByRealId[nextVeh.secondaryVehicleId]?.anonId ?? null
+          : null;
+
+    const requiredSpecial = s.requiredSpecialUnits ?? getRequiredSpecialUnits(s.licenseClass);
 
     const availabilities = s.availabilities
       .filter((a) => !a.isExclusion)
@@ -407,8 +447,23 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     return {
       student_id: anonId,
       license_class: s.licenseClass,
-      completed_lessons_count: s.completedLessonsCount,
-      assigned_vehicle_override: assignedOverride,
+      b197_switch_at_lesson: s.licenseClass === 'B197' ? switchAt : null,
+      b197_in_manual_phase: b197Phase ? b197Phase.inManualPhase : null,
+      completed_counts: {
+        regular: regularCompleted,
+        overland: s.completedOverlandUnits ?? 0,
+        highway: s.completedHighwayUnits ?? 0,
+        night: s.completedNightUnits ?? 0,
+        special_class: s.completedSpecialUnits ?? 0,
+      },
+      required_special_units: {
+        overland: requiredSpecial.overland,
+        highway: requiredSpecial.highway,
+        night: requiredSpecial.night,
+        special_class: requiredSpecial.specialClass,
+      },
+      assigned_vehicle_id: assignedVehAnon,
+      assigned_secondary_vehicle_id: assignedSecAnon,
       default_branch_id: branchAnonId,
       nearest_branch_cluster: clusterAnonId,
       home_location: `Wohnort ${anonId}`,
@@ -440,14 +495,29 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
 
   const userPrompt = `Erstelle den optimalen Fahrstundenplan für den folgenden Zeitraum und Datensatz.
 Beachte insbesondere:
-- Mehrere Fahrstunden eines Schülers an einem Tag möglichst als zusammenhängenden Verbundblock planen.
-- Bereits fixierte Termine (\`existing_locked_rides\`) als Ankerpunkte nutzen und zusätzliche Stunden desselben Schülers am selben Tag möglichst direkt davor oder danach andocken.
-- Leerfahrten zwischen Schülern und Filialen minimieren.
-- Fahrzeugregeln (\`${manualCode}\` Schalter vs. \`${autoCode}\` Automatik, inkl. \`B197\` ab dem ${manualFrom}. Termin auf \`${manualCode}\`) strikt einhalten.
+- Plane ausschließlich Kategorien aus \`planning_options.enabled_categories\`: ${planningOptions.enabledCategories.join(', ')}.
+- Prüfe für Nachtfahrten (\`night\`) strikt die täglichen \`darkness_windows[date].night_windows\`.
+- Nutze nur passende Fahrzeuge/Gespanne (\`vehicle_id\` + ggf. \`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`completed_counts\` vs. \`required_special_units\` sowie pro B197-Schüler \`b197_switch_at_lesson\`.
+- Bündele zusammengehörige Einheiten eines Schülers als Verbundblock und docke nahtlos an \`existing_locked_rides\` an.
+- Minimiere Leerfahrten zwischen Schülern, Filialen, Treffpunkten und Anhänger-Depots.
 
 ### PLANUNGSZEITRAUM
 - Von: ${input.rangeStart} (${formatDateDe(input.rangeStart)})
 - Bis: ${input.rangeEnd} (${formatDateDe(input.rangeEnd)})
+
+### AKTIVE PLANUNGS-OPTIONEN (\`planning_options\`)
+${JSON.stringify(
+  {
+    enabled_categories: planningOptions.enabledCategories,
+    prefer_special_blocks: planningOptions.preferSpecialBlocks,
+  },
+  null,
+  2,
+)}
+
+### SAISONALE DUNKELHEITS-FENSTER (\`darkness_windows\`)
+Hinweis: Fahrten der Kategorie \`night\` sind ausschließlich innerhalb \`nightWindows\` zulässig!
+${JSON.stringify(darknessWindows, null, 2)}
 
 ### FAHRLEHRER-RAHMENBEDINGUNGEN (\`work_rules\`)
 ${JSON.stringify(workRulesPayload, null, 2)}
@@ -458,18 +528,13 @@ ${JSON.stringify(overlappingBlocked, null, 2)}
 ### FAHRSCHUL-FILIALEN (\`branches\`)
 ${JSON.stringify(branchesPayload, null, 2)}
 
-### FAHRZEUGE (\`vehicles\`)
+### VERFÜGBARER FAHRZEUGPOOL (\`vehicles\`)
 ${JSON.stringify(vehiclesPayload, null, 2)}
 
-### BEREITS FIXIERTE TERMINE (\`existing_locked_rides\`)
-Hinweis: Diese Termine sind fest gebucht (inkl. \`ride_id\`, \`student_id\`, \`date\`, \`start_time\`, \`end_time\`, \`vehicle_code\`, \`pickup_location\`, \`dropoff_location\`). Plane keine Überschneidungen und docke offene Stunden desselben Schülers am selben Tag möglichst direkt davor oder danach an (sofern dasselbe Fahrzeug gilt).
+### BEREITS FIXIERTE & ABSOLVIERTE TERMINE (\`existing_locked_rides\`)
 ${JSON.stringify(lockedRidesPayload, null, 2)}
 
-### AKTIVE FAHRSCHÜLER & ZEITFENSTER (\`students\`)
-Hinweis zu den Feldern:
-- \`completed_lessons_count\`: Anzahl der bereits vor diesem Planungszeitraum absolvierten Fahrstunden (relevant für B197: Termin 1–${autoBefore} auf \`${autoCode}\`, ab Termin ${manualFrom} auf \`${manualCode}\`).
-- \`assigned_vehicle_override\`: Falls gesetzt ("${manualCode}" oder "${autoCode}"), hat diese Fahrzeugzuordnung Vorrang.
-- \`desired_lessons_per_week\`: Gesamtzahl gewünschter Einheiten in dieser Woche (bereits in \`existing_locked_rides\` enthaltene Einheiten sind in \`already_locked_units_this_week\` ausgewiesen; verbleibender Bedarf = \`remaining_units_target\`).
+### AKTIVE FAHRSCHÜLER, ZÄHLER & ZEITFENSTER (\`students\`)
 ${JSON.stringify(studentsPayload, null, 2)}
 
 ### FAHRZEIT- & DISTANZMATRIX (ANONYMISIERT)
@@ -477,7 +542,7 @@ ${proximityText}
 ${sanitizedNote ? `\n### ZUSATZHINWEIS (BEREINIGT)\n${sanitizedNote}\n` : ''}
 Antworte jetzt AUSSCHLIESSLICH mit dem geforderten JSON-Objekt (\`planned_rides\`, \`unscheduled_students\`, \`summary\`).`;
 
-  return { systemPrompt, userPrompt, session };
+  return { systemPrompt, userPrompt, session, darknessWindows, planningOptions };
 }
 
 export function buildRepairPrompt(
@@ -509,8 +574,10 @@ export function buildRepairPrompt(
 ${issueLines}
 
 Behebe alle genannten Probleme:
+- Plane ausschließlich Kategorien (\`category\`), die in \`planning_options.enabled_categories\` aktiviert sind.
+- Plane Fahrten mit \`category: "night"\` ausschließlich innerhalb der \`darkness_windows[date].nightWindows\`.
 - Achte auf gültige Schüler-Zeitfenster (\`availabilities\` / \`exclusions\`), Arbeitszeiten und Sperrtage (\`blocked_periods\`).
-- Achte auf exakte Fahrzeug-/Getriebe-Regeln (\`vehicle_code\`, insbesondere B197-Wechsel ab Termin 5 auf Schalter, keine unzulässige Bündelung eines 4. Automatik- und 5. Schalt-Termins).
+- Achte auf exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle \`b197_switch_at_lesson\` basierend auf \`completed_counts.regular\`).
 - Achte bei unterschiedlichen Schülern auf \`buffer_minutes\` und bei Fahrzeugwechsel zwischen Terminen auf einen Wechsel an einer Filiale (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mindestens \`vehicle_switch_buffer_minutes\` Pause.
 - Antworte erneut AUSSCHLIESSLICH mit validem JSON im Schema \`{ "planned_rides": [...], "unscheduled_students": [...], "summary": { ... } }\` unter Beibehaltung der pseudonymisierten IDs.
 

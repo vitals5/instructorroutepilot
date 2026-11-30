@@ -175,7 +175,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   const dayLessons = useMemo(
     () =>
       lessons
-        .filter((l) => l.date === date && l.status !== 'cancelled')
+        .filter((l) => l.date === date && l.status !== 'cancelled' && l.status !== 'no_show')
         .slice()
         .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)),
     [lessons, date],

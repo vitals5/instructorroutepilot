@@ -176,7 +176,14 @@ describe('Server OSM geocoding & coordinate collection', () => {
       defaultBranchId: 'br-1',
       licenseClass: 'B197',
       completedLessonsCount: 0,
+      completedRegularUnits: 0,
+      completedOverlandUnits: 0,
+      completedHighwayUnits: 0,
+      completedNightUnits: 0,
+      completedSpecialUnits: 0,
+      b197SwitchAtLesson: null,
       vehicleOverrideId: null,
+      secondaryVehicleOverrideId: null,
       transmissionOverride: null,
       desiredLessonsPerWeek: 2,
       lessonDurationMin: 45,
@@ -192,6 +199,7 @@ describe('Server OSM geocoding & coordinate collection', () => {
         reason: 'B197',
         source: 'class_rule',
       },
+      requiredSpecialUnits: { overland: 5, highway: 4, night: 3, specialClass: 0 },
     });
 
     const pts = collectPlannableCoordinates(branches, [
