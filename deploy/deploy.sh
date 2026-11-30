@@ -18,7 +18,8 @@ git -C "$REPO_DIR" fetch origin main
 git -C "$REPO_DIR" checkout main
 git -C "$REPO_DIR" pull --ff-only origin main
 
-cp "$REPO_DIR/deploy/docker-compose.yml" "$COMPOSE_FILE"
+cp "$REPO_DIR/deploy/docker-compose.yml" "${COMPOSE_FILE}.tmp"
+mv -f "${COMPOSE_FILE}.tmp" "$COMPOSE_FILE"
 
 API_PORT="3000"
 if [ -f "$ENV_FILE" ]; then

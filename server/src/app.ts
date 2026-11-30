@@ -29,6 +29,27 @@ export async function createApp(): Promise<FastifyInstance> {
     bodyLimit: 2 * 1024 * 1024,
   });
 
+  // Allow empty request bodies even when a client sends Content-Type: application/json (e.g. DELETE)
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser(
+    'application/json',
+    { parseAs: 'string' },
+    (_req, body, done) => {
+      const text = typeof body === 'string' ? body.trim() : '';
+      if (!text) {
+        done(null, undefined);
+        return;
+      }
+      try {
+        done(null, JSON.parse(text));
+      } catch (err) {
+        const parseErr = err instanceof Error ? err : new Error('Ungültiges JSON');
+        (parseErr as Error & { statusCode?: number }).statusCode = 400;
+        done(parseErr, undefined);
+      }
+    },
+  );
+
   const allowedOrigins = getAllowedCorsOrigins();
 
   await app.register(cors, {
