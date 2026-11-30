@@ -391,6 +391,18 @@ export const apiUpdateLesson = (id: string, payload: UpsertLessonPayload) =>
     body: payload,
   });
 
+export const apiUpdateLessonStatus = (
+  id: string,
+  status: PlannedRideDto['status'],
+) =>
+  apiRequest<{ lessons: PlannedRideDto[] }>(
+    `/api/instructor/lessons/${id}/status`,
+    {
+      method: 'PATCH',
+      body: { status },
+    },
+  );
+
 export const apiDeleteLesson = (id: string) =>
   apiRequest<{ lessons: PlannedRideDto[] }>(`/api/instructor/lessons/${id}`, {
     method: 'DELETE',
@@ -413,6 +425,18 @@ export const apiGetStudentProfile = () =>
 
 export const apiGetStudentLessons = () =>
   apiRequest<{ lessons: StudentPortalLesson[] }>('/api/student/lessons');
+
+export const apiUpdateStudentLessonStatus = (
+  id: string,
+  status: 'confirmed' | 'cancelled',
+) =>
+  apiRequest<{ lessons: StudentPortalLesson[] }>(
+    `/api/student/lessons/${id}/status`,
+    {
+      method: 'PATCH',
+      body: { status },
+    },
+  );
 
 export const apiGetStudentAvailabilities = () =>
   apiRequest<{ availabilities: AvailabilitySlotDto[] }>('/api/student/availabilities');

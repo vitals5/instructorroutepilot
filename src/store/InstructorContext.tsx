@@ -17,6 +17,7 @@ import {
   apiGetInstructorWorkspace,
   apiUpdateBranch,
   apiUpdateLesson,
+  apiUpdateLessonStatus,
   apiUpdateStudent,
   apiUpdateVehicle,
   apiUpdateWorkRules,
@@ -29,6 +30,7 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   InstructorWorkspaceDto,
+  LessonStatus,
   PlannedRideDto,
   VehicleDto,
   WorkRulesDto,
@@ -65,6 +67,7 @@ interface InstructorContextValue {
   }>;
   createLesson: (payload: UpsertLessonPayload) => Promise<void>;
   updateLesson: (id: string, payload: UpsertLessonPayload) => Promise<void>;
+  updateLessonStatus: (id: string, status: LessonStatus) => Promise<void>;
   deleteLesson: (id: string) => Promise<void>;
   generateAiPlan: (payload: {
     rangeStart: string;
@@ -233,6 +236,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
   }, []);
 
+  const updateLessonStatus = useCallback(async (id: string, status: LessonStatus) => {
+    const res = await apiUpdateLessonStatus(id, status);
+    setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
+  }, []);
+
   const deleteLesson = useCallback(async (id: string) => {
     const res = await apiDeleteLesson(id);
     setWorkspace((prev) => (prev ? { ...prev, lessons: res.lessons } : prev));
@@ -322,6 +330,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         geocodeMissingCoordinates,
         createLesson,
         updateLesson,
+        updateLessonStatus,
         deleteLesson,
         generateAiPlan,
         acceptStagedProposal,

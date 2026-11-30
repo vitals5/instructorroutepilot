@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CalendarDays,
+  CheckCircle2,
   Clock3,
   Cpu,
   Download,
+  Loader2,
   LogOut,
   MapPin,
   Plus,
@@ -11,6 +13,7 @@ import {
   Save,
   Trash2,
   User,
+  XCircle,
 } from 'lucide-react';
 import {
   formatSingleLineAddress,
@@ -28,6 +31,7 @@ import {
   apiGetStudentLessons,
   apiGetStudentProfile,
   apiSaveStudentAvailabilities,
+  apiUpdateStudentLessonStatus,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
 import { useToast } from '../../store/ToastContext';
@@ -37,6 +41,7 @@ import type {
   StudentPortalProfile,
 } from '../../types/api';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { VehicleBadge } from '../common/VehicleBadge';
 
@@ -61,6 +66,8 @@ export const StudentPortalView: React.FC = () => {
   const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlotDto[]>([]);
   const [savingSlots, setSavingSlots] = useState(false);
+  const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<StudentPortalLesson | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -128,8 +135,40 @@ export const StudentPortalView: React.FC = () => {
     }
   };
 
+  const handleStudentLessonStatus = async (
+    lesson: StudentPortalLesson,
+    nextStatus: 'confirmed' | 'cancelled',
+  ) => {
+    if (busyLessonId === lesson.id) return;
+    setBusyLessonId(lesson.id);
+    try {
+      const res = await apiUpdateStudentLessonStatus(lesson.id, nextStatus);
+      setLessons(res.lessons);
+      pushToast(
+        'success',
+        nextStatus === 'confirmed'
+          ? 'Termin bestätigt.'
+          : 'Termin wurde abgesagt.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Termin-Status konnte nicht aktualisiert werden.',
+      );
+    } finally {
+      setBusyLessonId((cur) => (cur === lesson.id ? null : cur));
+    }
+  };
+
   const today = todayIso();
-  const upcomingLessons = lessons.filter((l) => l.date >= today);
+  const upcomingLessons = lessons.filter(
+    (l) => l.date >= today && l.status !== 'cancelled',
+  );
+  const cancelledUpcomingLessons = lessons.filter(
+    (l) => l.date >= today && l.status === 'cancelled',
+  );
   const pastLessons = lessons.filter((l) => l.date < today).reverse();
 
   return (
@@ -258,7 +297,7 @@ export const StudentPortalView: React.FC = () => {
 
         {tab === 'lessons' && (
           <div className="space-y-4">
-            {upcomingLessons.length === 0 ? (
+            {upcomingLessons.length === 0 && cancelledUpcomingLessons.length === 0 ? (
               <EmptyState
                 icon={<CalendarDays className="h-6 w-6" />}
                 title="Noch keine kommenden Fahrstunden"
@@ -266,60 +305,143 @@ export const StudentPortalView: React.FC = () => {
               />
             ) : (
               <div className="space-y-3">
-                {upcomingLessons.map((lesson) => (
-                  <div
-                    key={lesson.id}
-                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-slate-900">
-                          {formatWeekdayShortDe(lesson.date)}, {formatDateDe(lesson.date)}
-                        </span>
-                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
-                          {lesson.startTime}–{lesson.endTime} ({lesson.durationMin} Min.)
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            lesson.status === 'locked'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : lesson.status === 'confirmed'
-                                ? 'bg-teal-50 text-teal-700'
-                                : 'bg-amber-50 text-amber-700'
-                          }`}
-                        >
-                          {lesson.status === 'locked'
-                            ? 'Fixiert'
-                            : lesson.status === 'confirmed'
-                              ? 'Bestätigt'
-                              : 'Entwurf'}
-                        </span>
-                      </div>
-                      <VehicleBadge
-                        code={lesson.vehicleCode}
-                        transmission={lesson.transmission}
-                      />
-                    </div>
-                    <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2">
-                      <div className="flex items-start gap-1.5">
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
-                        <div>
-                          <span className="font-semibold text-slate-800">Abholung:</span>{' '}
-                          {lesson.pickupLabel}
-                          {lesson.pickupAddress ? ` (${lesson.pickupAddress})` : ''}
-                        </div>
-                      </div>
-                      <div className="flex items-start gap-1.5">
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <div>
-                          <span className="font-semibold text-slate-800">Ziel:</span>{' '}
-                          {lesson.dropoffLabel}
-                          {lesson.dropoffAddress ? ` (${lesson.dropoffAddress})` : ''}
-                        </div>
-                      </div>
-                    </div>
+                {upcomingLessons.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600">
+                    Aktuell keine aktiven kommenden Fahrstunden.
                   </div>
-                ))}
+                ) : (
+                  upcomingLessons.map((lesson) => {
+                    const isBusy = busyLessonId === lesson.id;
+                    return (
+                      <div
+                        key={lesson.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              {formatWeekdayShortDe(lesson.date)},{' '}
+                              {formatDateDe(lesson.date)}
+                            </span>
+                            <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
+                              {lesson.startTime}–{lesson.endTime} ({lesson.durationMin} Min.)
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                lesson.status === 'locked'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : lesson.status === 'confirmed'
+                                    ? 'bg-teal-50 text-teal-700'
+                                    : 'bg-amber-50 text-amber-700'
+                              }`}
+                            >
+                              {lesson.status === 'locked'
+                                ? 'Fixiert'
+                                : lesson.status === 'confirmed'
+                                  ? 'Bestätigt'
+                                  : 'Entwurf'}
+                            </span>
+                          </div>
+                          <VehicleBadge
+                            code={lesson.vehicleCode}
+                            transmission={lesson.transmission}
+                          />
+                        </div>
+                        <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2">
+                          <div className="flex items-start gap-1.5">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
+                            <div>
+                              <span className="font-semibold text-slate-800">
+                                Abholung:
+                              </span>{' '}
+                              {lesson.pickupLabel}
+                              {lesson.pickupAddress ? ` (${lesson.pickupAddress})` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-start gap-1.5">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <div>
+                              <span className="font-semibold text-slate-800">Ziel:</span>{' '}
+                              {lesson.dropoffLabel}
+                              {lesson.dropoffAddress
+                                ? ` (${lesson.dropoffAddress})`
+                                : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                          {lesson.status === 'draft' ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleStudentLessonStatus(lesson, 'confirmed')
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              )}
+                              <span>Termin bestätigen</span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Bestätigt</span>
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setCancelTarget(lesson)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            <span>Termin absagen</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+
+                {cancelledUpcomingLessons.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                      Abgesagte Termine ({cancelledUpcomingLessons.length})
+                    </h2>
+                    {cancelledUpcomingLessons.map((lesson) => (
+                      <div
+                        key={lesson.id}
+                        className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 opacity-85"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-slate-700">
+                              {formatWeekdayShortDe(lesson.date)},{' '}
+                              {formatDateDe(lesson.date)}
+                            </span>
+                            <span className="rounded-lg bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold text-slate-600 line-through">
+                              {lesson.startTime}–{lesson.endTime}
+                            </span>
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                              Abgesagt
+                            </span>
+                          </div>
+                          <VehicleBadge
+                            code={lesson.vehicleCode}
+                            transmission={lesson.transmission}
+                            compact
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -584,6 +706,25 @@ export const StudentPortalView: React.FC = () => {
           </div>
         )}
       </main>
+
+      <ConfirmDialog
+        isOpen={Boolean(cancelTarget)}
+        title="Fahrstunde absagen?"
+        message={
+          cancelTarget
+            ? `Möchtest du die Fahrstunde am ${formatDateDe(cancelTarget.date)} (${cancelTarget.startTime}–${cancelTarget.endTime}) wirklich absagen?`
+            : ''
+        }
+        confirmLabel="Termin absagen"
+        destructive
+        onConfirm={async () => {
+          if (!cancelTarget) return;
+          const target = cancelTarget;
+          setCancelTarget(null);
+          await handleStudentLessonStatus(target, 'cancelled');
+        }}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   );
 };

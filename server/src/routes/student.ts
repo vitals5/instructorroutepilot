@@ -3,12 +3,22 @@ import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { normalizePgTime } from '../services/dateUtils.js';
+import {
+  getBerlinTodayIso,
+  resolveStudentStatusChange,
+  STUDENT_ACTION_STATUSES,
+} from '../services/lessonStatus.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
   loadInstructorVehicles,
   loadInstructorWorkRules,
 } from '../services/workspace.js';
-import type { AvailabilitySlotDto, LicenseClass, TransmissionType } from '../types.js';
+import type {
+  AvailabilitySlotDto,
+  LessonStatus,
+  LicenseClass,
+  TransmissionType,
+} from '../types.js';
 
 const studentAvailabilityUpdateSchema = z.object({
   availabilities: z
@@ -126,8 +136,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     };
   });
 
-  app.get('/api/student/lessons', { preHandler: studentGuard }, async (request) => {
-    const studentId = request.authUser!.id;
+  const loadStudentLessons = async (studentId: string) => {
     const res = await getPool().query<{
       id: string;
       lesson_date: string;
@@ -142,7 +151,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       pickup_address: string;
       dropoff_label: string;
       dropoff_address: string;
-      status: string;
+      status: LessonStatus;
     }>(
       `SELECT
          pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
@@ -155,31 +164,81 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
        FROM planned_rides pr
        LEFT JOIN vehicles v ON v.id = pr.vehicle_id
        LEFT JOIN branches b ON b.id = pr.branch_id
-       WHERE pr.student_id = $1 AND pr.status <> 'cancelled'
+       WHERE pr.student_id = $1
        ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
       [studentId],
     );
 
-    return {
-      lessons: res.rows.map((r) => ({
-        id: r.id,
-        date: String(r.lesson_date).slice(0, 10),
-        startTime: normalizePgTime(r.start_time),
-        endTime: normalizePgTime(r.end_time),
-        durationMin: r.duration_min,
-        transmission: r.transmission,
-        vehicleCode:
-          r.vehicle_code ?? (r.transmission === 'manual' ? 'RMB 828' : 'RMB 833'),
-        vehicleLabel:
-          r.vehicle_label ?? (r.transmission === 'manual' ? 'Schalter' : 'Automatik'),
-        branchName: r.branch_name,
-        pickupLabel: r.pickup_label,
-        pickupAddress: r.pickup_address,
-        dropoffLabel: r.dropoff_label,
-        dropoffAddress: r.dropoff_address,
-        status: r.status,
-      })),
-    };
+    return res.rows.map((r) => ({
+      id: r.id,
+      date: String(r.lesson_date).slice(0, 10),
+      startTime: normalizePgTime(r.start_time),
+      endTime: normalizePgTime(r.end_time),
+      durationMin: r.duration_min,
+      transmission: r.transmission,
+      vehicleCode:
+        r.vehicle_code ?? (r.transmission === 'manual' ? 'RMB 828' : 'RMB 833'),
+      vehicleLabel:
+        r.vehicle_label ?? (r.transmission === 'manual' ? 'Schalter' : 'Automatik'),
+      branchName: r.branch_name,
+      pickupLabel: r.pickup_label,
+      pickupAddress: r.pickup_address,
+      dropoffLabel: r.dropoff_label,
+      dropoffAddress: r.dropoff_address,
+      status: r.status,
+    }));
+  };
+
+  app.get('/api/student/lessons', { preHandler: studentGuard }, async (request) => {
+    return { lessons: await loadStudentLessons(request.authUser!.id) };
+  });
+
+  app.patch('/api/student/lessons/:id/status', { preHandler: studentGuard }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const statusSchema = z.object({
+      status: z.enum(STUDENT_ACTION_STATUSES),
+    });
+    const parsed = statusSchema.safeParse(request.body);
+    if (!z.string().uuid().safeParse(id).success || !parsed.success) {
+      return reply.code(400).send({ error: 'Ungültiger Termin-Status.' });
+    }
+
+    const studentId = request.authUser!.id;
+    const curRes = await getPool().query<{
+      id: string;
+      lesson_date: string;
+      status: LessonStatus;
+      ai_note: string | null;
+    }>(
+      'SELECT id, lesson_date, status, ai_note FROM planned_rides WHERE id = $1 AND student_id = $2',
+      [id, studentId],
+    );
+
+    if (curRes.rowCount === 0) {
+      return reply.code(404).send({ error: 'Fahrstunde nicht gefunden.' });
+    }
+
+    const row = curRes.rows[0];
+    const decision = resolveStudentStatusChange({
+      currentStatus: row.status,
+      requestedStatus: parsed.data.status,
+      lessonDate: String(row.lesson_date).slice(0, 10),
+      todayIso: getBerlinTodayIso(),
+      currentNote: row.ai_note,
+    });
+
+    if (!decision.ok) {
+      return reply.code(400).send({ error: decision.error });
+    }
+
+    await getPool().query(
+      `UPDATE planned_rides
+       SET status = $1, ai_note = $2, updated_at = NOW()
+       WHERE id = $3 AND student_id = $4`,
+      [decision.nextStatus, decision.nextNote, id, studentId],
+    );
+
+    return reply.send({ lessons: await loadStudentLessons(studentId) });
   });
 
   const loadOwnAvailabilities = async (studentId: string): Promise<AvailabilitySlotDto[]> => {

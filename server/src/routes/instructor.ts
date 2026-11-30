@@ -4,6 +4,7 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { hashPassword } from '../services/crypto.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
+import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
 import {
   ensureMissingCoordinatesForInstructor,
@@ -1139,6 +1140,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       ],
     );
     if (res.rowCount === 0) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    return reply.send({ lessons: await loadInstructorLessons(instructorId) });
+  });
+
+  app.patch('/api/instructor/lessons/:id/status', { preHandler: instructorGuard }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const statusSchema = z.object({
+      status: z.enum(INSTRUCTOR_LESSON_STATUSES),
+    });
+    const parsed = statusSchema.safeParse(request.body);
+    if (!z.string().uuid().safeParse(id).success || !parsed.success) {
+      return reply.code(400).send({ error: 'Ungültiger Termin-Status.' });
+    }
+    const instructorId = request.authUser!.id;
+    const res = await getPool().query(
+      `UPDATE planned_rides
+       SET status = $1, updated_at = NOW()
+       WHERE id = $2 AND instructor_id = $3`,
+      [parsed.data.status, id, instructorId],
+    );
+    if (res.rowCount === 0) {
+      return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    }
     return reply.send({ lessons: await loadInstructorLessons(instructorId) });
   });
 
