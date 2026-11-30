@@ -907,6 +907,7 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
     expect(privacy).toContain('Cloudflare');
     expect(privacy).toContain('Hetzner');
     expect(privacy).toContain('OpenRouter');
+    expect(privacy).toContain('STRATO AG');
     expect(privacy).toContain('BayLDA');
 
     const terms = docs.find((d) => d.docType === 'terms')!.contentMarkdown;
@@ -916,6 +917,7 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
     expect(terms).not.toContain('{{');
 
     const avv = docs.find((d) => d.docType === 'dpa_avv')!.contentMarkdown;
+    expect(avv).toContain('STRATO AG');
     expect(avv).toContain('Zero-Data-Retention-Richtlinie');
     expect(avv).toContain('24 Stunden');
     expect(avv).toContain('maximal 30 Tage');

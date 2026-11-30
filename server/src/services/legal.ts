@@ -274,7 +274,7 @@ Bei Fragen zum Datenschutz sowie zur Ausübung Ihrer Betroffenenrechte wenden Si
 Wenn ein Fahrlehrer den KI-Planer startet, entfernt das EU-Backend vor dem API-Aufruf an OpenRouter sämtliche Klarnamen, E-Mail-Adressen und Hausnummern. Schüler werden durch anonyme Kürzel (` + '`S1, S2, …`' + `), Filialen durch (` + '`F1, F2, …`' + `), Sonderorte durch (` + '`X1, …`' + `) und der Fahrlehrer-Wohnort durch (` + '`H1`' + `) ersetzt. Erst nach Rückkehr der Antwort werden die Kürzel auf dem EU-Server wieder zugeordnet.
 
 ## 5. Transaktionaler E-Mail-Versand (SMTP)
-Für die Verifizierung neuer Fahrlehrer-Registrierungen (Double-Opt-In), Sicherheits-Hinweismails und Einladungslinks werden E-Mails über den vom Administrator konfigurierten SMTP-Dienst versendet.
+Für die Verifizierung neuer Fahrlehrer-Registrierungen (Double-Opt-In), Sicherheits-Hinweismails und Einladungslinks werden E-Mails über den vom Administrator konfigurierten SMTP-Dienst versendet (Standard-Maildienstleister: **STRATO AG**, Otto-Ostrowski-Straße 7, 10249 Berlin, Deutschland; bei abweichender Konfiguration im Admin-Bereich der jeweils hinterlegte SMTP-Anbieter).
 
 ## 6. Speichertechniken (TDDDG) & optionale Drittanbieter-Dienste
 - **Technisch notwendige Speicherung (§ 25 Abs. 2 Nr. 2 TDDDG):** Für Anmeldung, Sitzungssicherheit, lokal gewählte Speicherpräferenzen und PWA-Funktionalität nutzt die App ausschließlich technisch notwendige Einträge im LocalStorage (` + '`irp_auth_token_v1`' + `, ` + '`irp_refresh_token_v1`' + `, ` + '`irp_consent_v1`' + `). Es werden keine Werbe- oder Tracking-Cookies eingesetzt.
@@ -373,7 +373,7 @@ Der Auftragnehmer setzt insbesondere folgende technische und organisatorische Ma
    1. **Hetzner Online GmbH (Deutschland):** Hosting der EU-Server-Infrastruktur und der PostgreSQL-Datenbank.
    2. **Cloudflare, Inc. (USA / EU-Edge):** DNS-Dienst, Web Application Firewall (WAF) und verschlüsseltes Tunneling zwischen Edge und EU-Server.
    3. **OpenRouter (USA / globale Modell-Provider):** Bereitstellung der KI-Optimierungsmodelle ausschließlich auf Basis serverseitig pseudonymisierter Planungsdaten (mit aktivierter Zero-Data-Retention-Richtlinie, soweit technisch unterstützt).
-   4. **Vom Auftraggeber oder Betreiber konfigurierter SMTP-Maildienst:** Übermittlung transaktionaler Registrierungs-, Verifizierungs- und Einladungs-E-Mails.
+   4. **STRATO AG (Deutschland):** Übermittlung transaktionaler Registrierungs-, Verifizierungs-, Sicherheits- und Einladungs-E-Mails (SMTP-Maildienst; bei abweichender Konfiguration im Admin-Bereich der jeweils hinterlegte SMTP-Anbieter).
 2. Soweit Unterauftragsverarbeiter in Drittländern außerhalb der EU/des EWR ansässig sind (insbesondere USA), stellt der Auftragnehmer ein angemessenes Datenschutzniveau gemäß Art. 44 ff. DSGVO sicher (insbesondere durch Zertifizierung unter dem EU-US Data Privacy Framework und/oder den Abschluss von EU-Standardvertragsklauseln).
 3. Über jede beabsichtigte Änderung in Bezug auf die Hinzuziehung oder Ersetzung von Unterauftragsverarbeitern informiert der Auftragnehmer den Auftraggeber mindestens 14 Tage im Voraus per E-Mail. Der Auftraggeber kann der Änderung innerhalb dieser Frist aus wichtigem datenschutzrechtlichem Grund widersprechen. Erfolgt ein Widerspruch, sind beide Parteien zur außerordentlichen Kündigung des Nutzungsverhältnisses berechtigt.
 4. Der Auftragnehmer verpflichtet alle Unterauftragsverarbeiter vertraglich auf dieselben Datenschutzpflichten, die in diesem AVV festgelegt sind (Art. 28 Abs. 4 DSGVO).

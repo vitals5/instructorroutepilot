@@ -91,7 +91,7 @@ Dieser Auftragsverarbeitungsvertrag (AVV) konkretisiert die datenschutzrechtlich
 
 ## 2. TOMs, Unterauftragsverarbeiter & Löschung
 - **Sicherheit (Art. 32 DSGVO):** TLS, Argon2id, AES-256-GCM, Mandantentrennung, serverseitige KI-Pseudonymisierung (\`S#\`, \`F#\`, \`X#\`, \`H1\`), EU-Datenbank (Hetzner Deutschland).
-- **Unterauftragsverarbeiter:** Hetzner Online GmbH, Cloudflare, Inc., OpenRouter (pseudonymisiert), SMTP-Maildienst.
+- **Unterauftragsverarbeiter:** Hetzner Online GmbH, Cloudflare, Inc., OpenRouter (pseudonymisiert), STRATO AG (Deutschland, SMTP-Maildienst).
 - **Betroffenenrechte:** JSON-Datenexport (Art. 20 DSGVO), Schüler-Anonymisierung, Aufbewahrungsfristen und kaskadierende Kontolöschung (Art. 17 DSGVO).`,
   },
 ];

@@ -522,8 +522,9 @@ export const AdminLegalTab: React.FC = () => {
                 aktivieren (EU-Edge/Standardvertragsklauseln).
               </li>
               <li>
-                <strong>OpenRouter &amp; SMTP-Anbieter:</strong> DPA/AVV beim jeweiligen Anbieter
-                dokumentieren (KI erhält nur serverseitig pseudonymisierte Kürzel).
+                <strong>OpenRouter &amp; STRATO AG (SMTP-Anbieter):</strong> DPA/AVV bei OpenRouter
+                sowie AVV bei der STRATO AG (bzw. dem konfigurierten SMTP-Anbieter) dokumentieren
+                (KI erhält nur serverseitig pseudonymisierte Kürzel).
               </li>
               <li>
                 <strong>Verzeichnis von Verarbeitungstätigkeiten (Art. 30 DSGVO):</strong> Interne
