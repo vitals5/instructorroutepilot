@@ -375,7 +375,9 @@ export const AuthView: React.FC = () => {
       return;
     }
     if (!acceptStudentNotice) {
-      setErrorMsg('Bitte bestätigen Sie den Datenschutzhinweis.');
+      setErrorMsg(
+        'Bitte akzeptieren Sie die AGB / Nutzungsbedingungen und bestätigen Sie die Datenschutzhinweise.',
+      );
       return;
     }
     setSubmitting(true);
@@ -589,7 +591,15 @@ export const AuthView: React.FC = () => {
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                     />
                     <span>
-                      Ich habe die{' '}
+                      Ich akzeptiere die{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('terms')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        AGB &amp; Nutzungsbedingungen
+                      </button>{' '}
+                      (soweit für Fahrschüler einschlägig) und habe die{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('privacy')}
@@ -597,7 +607,7 @@ export const AuthView: React.FC = () => {
                       >
                         Datenschutzerklärung
                       </button>{' '}
-                      und den Hinweis zur Datenverarbeitung zur Kenntnis genommen.
+                      sowie den Hinweis zur Datenverarbeitung zur Kenntnis genommen. *
                     </span>
                   </label>
                 </div>

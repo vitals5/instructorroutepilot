@@ -43,6 +43,46 @@ const DOC_META: Record<LegalDocType, { label: string; hint: string }> = {
   },
 };
 
+const TEMPLATE_PLACEHOLDERS = [
+  '{{BETREIBER_NAME}}',
+  '{{BETREIBER_FIRMA}}',
+  '{{BETREIBER_STRASSE}}',
+  '{{BETREIBER_PLZ}}',
+  '{{BETREIBER_ORT}}',
+  '{{BETREIBER_EMAIL}}',
+  '{{BETREIBER_TELEFON}}',
+  '{{BETREIBER_UST_ID}}',
+] as const;
+
+function resolvePreviewPlaceholders(
+  markdown: string,
+  op: LegalOperatorConfigDto,
+): string {
+  const fullAddress = `${op.street}, ${`${op.postalCode} ${op.city}`.trim()}`.replace(
+    /^,\s*|,\s*$/g,
+    '',
+  );
+  const map: Record<string, string> = {
+    '{{BETREIBER_NAME}}': op.name,
+    '{{BETREIBER_FIRMA}}': op.company || op.name,
+    '{{BETREIBER_STRASSE}}': op.street,
+    '{{BETREIBER_PLZ}}': op.postalCode,
+    '{{BETREIBER_ORT}}': op.city,
+    '{{BETREIBER_LAND}}': op.country,
+    '{{BETREIBER_ANSCHRIFT}}': fullAddress,
+    '{{BETREIBER_EMAIL}}': op.email,
+    '{{BETREIBER_TELEFON}}': op.phone,
+    '{{BETREIBER_UST_ID}}': op.vatId,
+    '{{BETREIBER_VERANTWORTLICHER}}': op.responsiblePerson || op.name,
+    '{{AUFSICHTSBEHOERDE}}': op.supervisoryAuthority,
+  };
+  let out = markdown;
+  for (const [token, value] of Object.entries(map)) {
+    out = out.split(token).join(value);
+  }
+  return out;
+}
+
 export const AdminLegalTab: React.FC = () => {
   const { pushToast } = useToast();
   const { refreshPublicLegal } = useLegal();
@@ -68,7 +108,7 @@ export const AdminLegalTab: React.FC = () => {
       const currentDoc = data.documents.find((d) => d.docType === selectedDoc) ?? data.documents[0];
       if (currentDoc) {
         setDocVersion(currentDoc.version);
-        setDocMarkdown(currentDoc.contentMarkdown);
+        setDocMarkdown(currentDoc.templateMarkdown ?? currentDoc.contentMarkdown);
       }
     } catch (err) {
       pushToast(
@@ -89,7 +129,7 @@ export const AdminLegalTab: React.FC = () => {
     const found = overview?.documents.find((d) => d.docType === docType);
     if (found) {
       setDocVersion(found.version);
-      setDocMarkdown(found.contentMarkdown);
+      setDocMarkdown(found.templateMarkdown ?? found.contentMarkdown);
     }
   };
 
@@ -99,7 +139,7 @@ export const AdminLegalTab: React.FC = () => {
     const currentDoc = data.documents.find((d) => d.docType === selectedDoc);
     if (currentDoc) {
       setDocVersion(currentDoc.version);
-      setDocMarkdown(currentDoc.contentMarkdown);
+      setDocMarkdown(currentDoc.templateMarkdown ?? currentDoc.contentMarkdown);
     }
     await refreshPublicLegal();
   };
@@ -410,9 +450,22 @@ export const AdminLegalTab: React.FC = () => {
             </div>
           </div>
 
+          <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3.5 py-2.5 text-[11px] text-teal-900">
+            <span className="font-semibold">Dynamische Betreiber-Platzhalter:</span>{' '}
+            {TEMPLATE_PLACEHOLDERS.map((token, idx) => (
+              <React.Fragment key={token}>
+                <code className="rounded bg-white px-1 py-0.5 font-mono text-[10.5px] text-teal-800 ring-1 ring-teal-200">
+                  {token}
+                </code>
+                {idx < TEMPLATE_PLACEHOLDERS.length - 1 ? ' · ' : ''}
+              </React.Fragment>
+            ))}{' '}
+            — werden automatisch aus den oben gespeicherten Betreiberdaten (§ 5 DDG) ersetzt.
+          </div>
+
           {showPreview ? (
             <div className="max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-5">
-              <LegalMarkdown content={docMarkdown} />
+              <LegalMarkdown content={resolvePreviewPlaceholders(docMarkdown, operatorDraft)} />
             </div>
           ) : (
             <textarea

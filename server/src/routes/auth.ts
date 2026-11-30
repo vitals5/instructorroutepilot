@@ -1430,12 +1430,15 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const legal = await getAllLegalDocuments();
     const privacyVer =
       legal.documents.find((d) => d.docType === 'privacy')?.version || '1.0';
+    const termsVer =
+      legal.documents.find((d) => d.docType === 'terms')?.version || '1.0';
     return reply.send({
       valid: true,
       studentName: row.full_name,
       email: row.email ?? '',
       instructorName: row.instructor_name ?? null,
       privacyVersion: privacyVer,
+      termsVersion: termsVer,
       expiresAt:
         row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
     });
@@ -1482,6 +1485,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const legalDocs = await getAllLegalDocuments();
     const privacyVer =
       legalDocs.documents.find((d) => d.docType === 'privacy')?.version || '1.0';
+    const termsVer =
+      legalDocs.documents.find((d) => d.docType === 'terms')?.version || '1.0';
 
     const outcome = await withTransaction(async (client) => {
       const invRes = await client.query<{
@@ -1603,7 +1608,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       await recordUserConsents(
         client,
         row.student_id,
-        [{ consentType: 'student_notice', documentVersion: privacyVer }],
+        [
+          { consentType: 'student_notice', documentVersion: privacyVer },
+          { consentType: 'terms', documentVersion: termsVer },
+        ],
         clientIp,
       );
 

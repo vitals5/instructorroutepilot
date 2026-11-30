@@ -40,8 +40,51 @@ export interface LegalDocumentDto {
   title: string;
   version: string;
   contentMarkdown: string;
+  templateMarkdown?: string;
   updatedAt: string | null;
   isCustomized: boolean;
+}
+
+export const LEGAL_TEMPLATE_PLACEHOLDERS: ReadonlyArray<{
+  token: string;
+  description: string;
+}> = [
+  { token: '{{BETREIBER_NAME}}', description: 'Name / Vertretungsberechtigter' },
+  { token: '{{BETREIBER_FIRMA}}', description: 'Firma / Projektbezeichnung' },
+  { token: '{{BETREIBER_STRASSE}}', description: 'Straße & Hausnummer' },
+  { token: '{{BETREIBER_PLZ}}', description: 'Postleitzahl' },
+  { token: '{{BETREIBER_ORT}}', description: 'Ort (auch Gerichtsstand)' },
+  { token: '{{BETREIBER_LAND}}', description: 'Land' },
+  { token: '{{BETREIBER_ANSCHRIFT}}', description: 'Straße, PLZ Ort kombiniert' },
+  { token: '{{BETREIBER_EMAIL}}', description: 'Kontakt-E-Mail' },
+  { token: '{{BETREIBER_TELEFON}}', description: 'Telefonnummer' },
+  { token: '{{BETREIBER_UST_ID}}', description: 'USt-IdNr. (falls vorhanden)' },
+  { token: '{{BETREIBER_VERANTWORTLICHER}}', description: 'Verantwortlicher (§ 18 MStV / DSGVO)' },
+  { token: '{{AUFSICHTSBEHOERDE}}', description: 'Zuständige Datenschutz-Aufsichtsbehörde' },
+];
+
+export function applyOperatorPlaceholders(markdown: string, op: LegalOperatorConfig): string {
+  const fullAddress = `${op.street}, ${`${op.postalCode} ${op.city}`.trim()}`.replace(/^,\s*|,\s*$/g, '');
+  const replacements: Record<string, string> = {
+    '{{BETREIBER_NAME}}': op.name,
+    '{{BETREIBER_FIRMA}}': op.company || op.name,
+    '{{BETREIBER_STRASSE}}': op.street,
+    '{{BETREIBER_PLZ}}': op.postalCode,
+    '{{BETREIBER_ORT}}': op.city,
+    '{{BETREIBER_LAND}}': op.country,
+    '{{BETREIBER_ANSCHRIFT}}': fullAddress,
+    '{{BETREIBER_EMAIL}}': op.email,
+    '{{BETREIBER_TELEFON}}': op.phone,
+    '{{BETREIBER_UST_ID}}': op.vatId,
+    '{{BETREIBER_VERANTWORTLICHER}}': op.responsiblePerson || op.name,
+    '{{AUFSICHTSBEHOERDE}}': op.supervisoryAuthority,
+  };
+
+  let out = markdown;
+  for (const [token, value] of Object.entries(replacements)) {
+    out = out.split(token).join(value);
+  }
+  return out;
 }
 
 export interface UserConsentDto {
@@ -251,65 +294,109 @@ Zudem steht Ihnen ein Beschwerderecht bei der zuständigen Datenschutz-Aufsichts
 **${op.supervisoryAuthority}**.`;
 
     case 'terms':
-      return `# AGB & Nutzungsbedingungen (Hinweis: vor kommerziellem Start juristisch prüfen lassen)
+      return `# AGB & Nutzungsbedingungen
 
-## 1. Geltungsbereich & Anbieter
-Diese Nutzungsbedingungen regeln die Nutzung der Plattform **InstructorRoutePilot**, betrieben von:
-${op.company ? `${op.company} (${op.name})` : op.name}, ${op.street}, ${op.postalCode} ${op.city}.
+## 1. Geltungsbereich, Vertragspartner & Zielgruppe
+1. Diese Nutzungsbedingungen regeln die Nutzung der Web- und Desktop-Anwendung **InstructorRoutePilot** (nachfolgend „Plattform“), betrieben von:
+   **{{BETREIBER_NAME}}**, {{BETREIBER_STRASSE}}, {{BETREIBER_PLZ}} {{BETREIBER_ORT}}, E-Mail: {{BETREIBER_EMAIL}} (nachfolgend „Betreiber“).
+2. Die Plattform richtet sich primär an Fahrschulen und selbstständige Fahrlehrer als Unternehmer im Sinne des § 14 BGB (nachfolgend „Fahrlehrer“) sowie an von diesen eingeladene Fahrschüler (nachfolgend „Fahrschüler“).
+3. Abweichende Geschäftsbedingungen von Fahrlehrern oder Fahrschulbetrieben finden keine Anwendung, es sei denn, der Betreiber stimmt ihrer Geltung ausdrücklich schriftlich zu.
 
-## 2. Leistungsbeschreibung
-InstructorRoutePilot stellt Fahrschulen und Fahrlehrern Funktionen zur Terminplanung, Fuhrparkdisposition, Ausbildungsdokumentation, KI-gestützten Routenvorschlägen und einem Schüler-Portal zur Verfügung. KI-Planungsvorschläge stellen unverbindliche Dispositionshilfen dar und müssen vom Fahrlehrer vor Durchführung fachlich geprüft werden.
+## 2. Leistungsbeschreibung & Testbetrieb
+1. InstructorRoutePilot bietet Fahrlehrern Werkzeuge zur Termin- und Routenplanung, Fuhrparkdisposition, Dokumentation von Ausbildungs- und Sonderfahrten, KI-gestützte Planungsvorschläge sowie ein Zugangsportal für Fahrschüler zur Übermittlung von Zeitfenstern.
+2. **Unverbindlichkeit von KI-Vorschlägen:** KI-generierte Routen- und Terminvorschläge stellen ausschließlich unverbindliche Dispositionshilfen dar. Sie ersetzen nicht die fachliche und rechtliche Prüfung durch den Fahrlehrer. Die Verantwortung für die Einhaltung der gesetzlichen Ausbildungsvorschriften (insbesondere FahrschAusbO, StVO, Sonderfahrten- und B197-Anforderungen) sowie der Verkehrssicherheit liegt ausschließlich beim Fahrlehrer bzw. der Fahrschule.
+3. **Unentgeltliche Bereitstellung / Weiterentwicklung:** Soweit die Plattform im Rahmen einer Entwicklungs- oder Testphase unentgeltlich zur Verfügung gestellt wird, besteht kein Rechtsanspruch auf einen bestimmten Funktionsumfang, unbegrenzte KI-Planungsläufe oder eine dauerhaft kostenfreie Nutzung. Eine spätere Einführung kostenpflichtiger Tarife erfolgt niemals automatisch, sondern nur nach gesonderter Information und ausdrücklicher Buchung durch den Fahrlehrer.
 
 ## 3. Registrierung, Verifizierung & Kontosicherheit
-- Die offene Registrierung ist Fahrlehrern und Fahrschulbetrieben vorbehalten und erfordert eine vorherige E-Mail-Verifizierung (Double-Opt-In) sowie die Annahme dieser Bedingungen und des AVV.
-- Fahrschüler erhalten Zugang ausschließlich über persönliche Einmal-Einladungslinks ihres Fahrlehrers.
-- Zugangsdaten (Passwörter mit mindestens 10 Zeichen) sind vertraulich zu behandeln.
+1. Die eigenständige Registrierung als Fahrlehrer erfordert eine wahrheitsgemäße Angabe der Bestandsdaten, eine erfolgreiche E-Mail-Verifizierung (Double-Opt-In), die Zustimmung zu diesen Nutzungsbedingungen sowie den Abschluss des Vertrags zur Auftragsverarbeitung (AVV gemäß Art. 28 DSGVO).
+2. Fahrschüler erhalten Zugang ausschließlich über persönliche Einmal-Einladungslinks ihres jeweiligen Fahrlehrers und müssen vor Aktivierung ihres Kontos die Datenschutzhinweise sowie diese Nutzungsbedingungen (soweit für Fahrschüler einschlägig) akzeptieren.
+3. Zugangsdaten (Passwörter mit mindestens 10 Zeichen) sind geheim zu halten und vor dem Zugriff unbefugter Dritter zu schützen. Eine Weitergabe von Konten an Dritte ist unzulässig. Bei Verdacht auf Missbrauch ist der Betreiber unverzüglich zu informieren.
+4. Der Betreiber ist berechtigt, Konten vorübergehend zu sperren, wenn konkrete Anhaltspunkte für einen Sicherheitsverstoß, automatisierte Missbrauchsversuche oder einen Verstoß gegen diese Bedingungen vorliegen.
 
-## 4. Pflichten des Fahrlehrers (Datenschutz gegenüber Fahrschülern)
-Der Fahrlehrer bzw. die Fahrschule ist für die Rechtmäßigkeit der Erhebung und Eingabe von Fahrschülerdaten (Art. 6 DSGVO) verantwortlich und verpflichtet sich, Einladungslinks und Kontozugriffe sorgfältig zu prüfen.
+## 4. Pflichten der Nutzer & Datenschutz
+1. **Verantwortlichkeit des Fahrlehrers:** Im Verhältnis zu seinen Fahrschülern ist der Fahrlehrer bzw. die Fahrschule datenschutzrechtlich Verantwortlicher im Sinne des Art. 4 Nr. 7 DSGVO. Der Fahrlehrer verpflichtet sich, Fahrschülerdaten nur auf Basis einer gültigen Rechtsgrundlage (Art. 6 DSGVO) zu verarbeiten und seine Fahrschüler transparent gemäß Art. 13/14 DSGVO über die Nutzung der Plattform zu informieren.
+2. **Keine sensiblen Gesundheitsdaten:** In Freitextfeldern der Plattform dürfen keine besonderen Kategorien personenbezogener Daten im Sinne des Art. 9 DSGVO (z. B. medizinische Diagnosen oder Gesundheitsdaten) gespeichert werden.
+3. **Pflichten der Fahrschüler:** Fahrschüler verpflichten sich, nur zutreffende Zeitfenster und Abholorte einzutragen und die Plattform nicht missbräuchlich zu nutzen.
 
-## 5. Verfügbarkeit & Haftung
-Der Betreiber bemüht sich um einen sicheren und möglichst unterbrechungsfreien Betrieb einschließlich regelmäßiger Datenbank-Sicherungen. Für routing-, karten- oder KI-basierte Planungsvorschläge wird keine Gewähr für konkrete Fahrzeiten oder behördliche Anerkennung im Einzelfall übernommen.
+## 5. Verfügbarkeit, Datensicherung & Haftung
+1. Der Betreiber bemüht sich um eine hohe Verfügbarkeit und einen sicheren Betrieb der Plattform einschließlich regelmäßiger automatisierter Datenbank-Sicherungen auf Servern innerhalb der Europäischen Union. Wartungsarbeiten, Sicherheitsupdates oder Störungen externer Infrastruktur- und KI-Dienstleister können jedoch zu vorübergehenden Unterbrechungen führen. Fahrlehrern wird empfohlen, wichtige Ausbildungsstände zusätzlich regelmäßig über die Export-Funktion lokal zu sichern.
+2. **Haftungsbeschränkung:**
+   - Der Betreiber haftet unbeschränkt für Vorsatz und grobe Fahrlässigkeit sowie für Schäden aus der Verletzung des Lebens, des Körpers oder der Gesundheit.
+   - Während einer unentgeltlichen Bereitstellung richtet sich die Haftung im Übrigen nach den gesetzlichen Vorschriften zur unentgeltlichen Überlassung (§§ 521, 599 BGB).
+   - Im Übrigen haftet der Betreiber bei leichter Fahrlässigkeit nur bei Verletzung einer wesentlichen Vertragspflicht (Kardinalpflicht), deren Erfüllung die ordnungsgemäße Durchführung des Vertrags überhaupt erst ermöglicht und auf deren Einhaltung der Nutzer regelmäßig vertrauen darf; in diesem Fall ist die Haftung auf den vertragstypischen, vorhersehbaren Schaden begrenzt.
+   - Für die inhaltliche Richtigkeit, zeitliche Realisierbarkeit oder behördliche Anerkennung von KI-gestützten Routen- und Planungsvorschlägen übernimmt der Betreiber im Rahmen der vorstehenden Regelungen keine Gewähr.
 
-## 6. Laufzeit & Kontolöschung
-Fahrlehrer können ihr Konto jederzeit im Einstellungsbereich über die Funktion zur unwiderruflichen Kontolöschung beenden. Dabei werden alle zugehörigen Daten kaskadierend gelöscht.`;
+## 6. Laufzeit, Kündigung & Kontolöschung
+1. Das Nutzungsverhältnis läuft auf unbestimmte Zeit.
+2. **Kündigung durch Nutzer:** Fahrlehrer und Fahrschüler können ihr Konto jederzeit ohne Einhaltung einer Frist im Einstellungsbereich über die Funktion zur unwiderruflichen Kontolöschung beenden. Mit der Löschung eines Fahrlehrer-Kontos werden alle zugehörigen Stammdaten, Fahrzeuge, Termine und verknüpften Fahrschüler-Zugänge kaskadierend gelöscht.
+3. **Kündigung durch den Betreiber:** Der Betreiber kann unentgeltliche Nutzungsverhältnisse ordentlich mit einer Frist von 14 Tagen in Textform (per E-Mail) kündigen. Das Recht beider Parteien zur außerordentlichen Kündigung aus wichtigem Grund bleibt unberührt.
+
+## 7. Änderungen der Nutzungsbedingungen & Schlussbestimmungen
+1. Der Betreiber behält sich vor, diese Nutzungsbedingungen anzupassen, soweit dies aus rechtlichen, technischen oder sicherheitsrelevanten Gründen erforderlich ist. Über Änderungen werden Nutzer rechtzeitig per E-Mail oder beim Login informiert; sofern Änderungen nicht ausschließlich rechtlich vorteilhaft oder rein redaktionell sind, wird eine ausdrückliche Zustimmung eingeholt.
+2. Es gilt das Recht der Bundesrepublik Deutschland unter Ausschluss des UN-Kaufrechts. Gegenüber Verbrauchern gilt diese Rechtswahl nur insoweit, als nicht der gewährte Schutz durch zwingende Bestimmungen des Rechts des Staates, in dem der Verbraucher seinen gewöhnlichen Aufenthalt hat, entzogen wird.
+3. Ist der Nutzer Kaufmann, juristische Person des öffentlichen Rechts oder öffentlich-rechtliches Sondervermögen, ist ausschließlicher Gerichtsstand für alle Streitigkeiten aus diesem Vertragsverhältnis {{BETREIBER_ORT}}.
+4. Sollten einzelne Bestimmungen dieser Nutzungsbedingungen unwirksam sein oder werden, bleibt die Wirksamkeit der übrigen Bestimmungen unberührt.`;
 
     case 'dpa_avv':
       return `# Vertrag zur Auftragsverarbeitung (AVV gemäß Art. 28 DSGVO)
 
-*(Hinweis: Mustertext zur technischen Einbindung — vor dem kommerziellen Wirkbetrieb juristisch prüfen lassen.)*
-
-## 1. Vertragsparteien & Gegenstand
-Dieser Auftragsverarbeitungsvertrag (AVV) konkretisiert die Verpflichtungen zum Datenschutz zwischen:
-- **Auftragnehmer (Auftragsverarbeiter):** ${op.company ? `${op.company} (${op.name})` : op.name}, ${op.street}, ${op.postalCode} ${op.city} (${op.email})
-- **Auftraggeber (Verantwortlicher):** Der bei InstructorRoutePilot registrierte Fahrlehrer / die jeweilige Fahrschule
-
-**Gegenstand & Dauer:** Betrieb und Bereitstellung der SaaS-Anwendung **InstructorRoutePilot** zur Fahrschul-Disposition, Terminplanung und Kommunikation mit Fahrschülern für die Dauer der Kontonutzung.
+## 1. Vertragsparteien, Gegenstand & Dauer
+1. Dieser Vertrag zur Auftragsverarbeitung (nachfolgend „AVV“) konkretisiert die datenschutzrechtlichen Verpflichtungen der Vertragsparteien im Rahmen der Nutzung der Plattform **InstructorRoutePilot**:
+   - **Auftragnehmer (Auftragsverarbeiter):** {{BETREIBER_NAME}}, {{BETREIBER_STRASSE}}, {{BETREIBER_PLZ}} {{BETREIBER_ORT}}, E-Mail: {{BETREIBER_EMAIL}}
+   - **Auftraggeber (Verantwortlicher):** Der bei InstructorRoutePilot registrierte Fahrlehrer bzw. der vertretene Fahrschulbetrieb.
+2. **Gegenstand & Dauer:** Gegenstand des Auftrags ist die Bereitstellung und der technische Betrieb der SaaS- und Desktop-Anwendung **InstructorRoutePilot** zur Fahrschul-Disposition, Terminplanung, Ausbildungsdokumentation und Kommunikation mit Fahrschülern. Die Laufzeit dieses AVV entspricht der Dauer des Hauptnutzungsverhältnisses und endet mit der vollständigen Löschung der beim Auftragnehmer gespeicherten personenbezogenen Daten.
 
 ## 2. Art, Zweck & Kategorien betroffener Personen und Daten
-- **Zweck:** Digitale Planung, Terminkoordination, Ausbildungsfortschritt und Routenoptimierung.
-- **Betroffene Personen:** Fahrschüler sowie ggf. angestellte/beteiligte Fahrlehrer.
-- **Datenkategorien:** Stammdaten (Name, E-Mail, Telefon), Wohn- und Abholadressen inkl. Geokoordinaten, Verfügbarkeiten, Führerscheinklasse, Stundenstände (Allgemein & Sonderfahrten) und Terminhistorie.
+1. **Art und Zweck der Verarbeitung:** Erhebung, Speicherung, Strukturierung, Übermittlung und Bereitstellung von Planungs- und Ausbildungsdaten im Rahmen der digitalen Fahrschulverwaltung sowie der KI-gestützten Routen- und Terminoptimierung.
+2. **Kategorien betroffener Personen:** Fahrschüler des Auftraggebers sowie ggf. angestellte oder beteiligte Fahrlehrer und Ansprechpartner der Fahrschule.
+3. **Kategorien personenbezogener Daten:**
+   - Stammdaten und Kontaktdaten (Name, E-Mail-Adresse, ggf. Telefonnummer),
+   - Wohn-, Abhol- und Zieladressen einschließlich abgeleiteter Geokoordinaten,
+   - Zeitliche Verfügbarkeiten, Urlaube und Terminhistorie,
+   - Ausbildungsbezogene Daten (angestrebte Führerscheinklasse, absolvierte und geplante Fahrstunden sowie Sonderfahrten, zugewiesene Fahrzeuge).
+   - Besondere Kategorien personenbezogener Daten gemäß Art. 9 DSGVO sind nicht Gegenstand der Verarbeitung und dürfen vom Auftraggeber nicht in die Plattform eingegeben werden.
 
 ## 3. Weisungsgebundenheit & Vertraulichkeit
-Der Auftragsverarbeiter verarbeitet personenbezogene Daten ausschließlich im Rahmen der vertraglichen Leistungen und dokumentierten Weisungen des Auftraggebers. Alle eingesetzten Systeme und Personen unterliegen der Vertraulichkeit.
+1. Der Auftragnehmer verarbeitet personenbezogene Daten ausschließlich im Rahmen der vertraglichen Vereinbarungen und nach dokumentierten Weisungen des Auftraggebers (insbesondere durch die Nutzung der bereitgestellten Programmfunktionen), sofern er nicht nach dem Recht der Union oder der Mitgliedstaaten zu einer anderen Verarbeitung verpflichtet ist.
+2. Ist der Auftragnehmer der Auffassung, dass eine Weisung des Auftraggebers gegen die DSGVO oder andere Datenschutzvorschriften verstößt, weist er den Auftraggeber unverzüglich darauf hin.
+3. Der Auftragnehmer gewährleistet, dass alle mit der Verarbeitung befassten Personen und Administratoren zur Vertraulichkeit verpflichtet sind und über die geltenden Datenschutzvorschriften belehrt wurden.
 
 ## 4. Technische und organisatorische Maßnahmen (TOMs, Art. 32 DSGVO)
-- **Transport- und Speichersicherheit:** Durchgängige TLS-Verschlüsselung (HTTPS), Passwort-Hashing mit **Argon2id**, verschlüsselte Speicherung von API- und SMTP-Zugangsdaten mittels **AES-256-GCM**.
-- **Zugriffs- und Missbrauchsschutz:** Mandantengetrennte Datenbankabfragen (` + '`instructor_id`' + `), kurzlebige JWTs (15 Min.), rotierende Refresh-Tokens mit Replay-Erkennung, Rate-Limits, Brute-Force-Lockout und anonymisierte Audit-Logs.
-- **Datensparsame KI-Anbindung:** Server-seitige Pseudonymisierung (` + '`S#, F#, X#, H1`' + `) vor jeder Übermittlung an OpenRouter-Sprachmodelle.
-- **Datensicherung & Recovery:** Konsistente PostgreSQL-Dumps (` + '`chmod 700/600`' + `), regelmäßige Test-Restores sowie isolierte Wiederherstellungsmechanismen.
+Der Auftragnehmer setzt insbesondere folgende technische und organisatorische Maßnahmen zum Schutz der Daten um:
+1. **Transport- und Speichersicherheit:** Durchgängige TLS-Verschlüsselung (HTTPS) sämtlicher Datenübertragungen, Passwort-Hashing mittels **Argon2id** sowie verschlüsselte Speicherung sensibler Zugangsdaten (API- und SMTP-Schlüssel) mittels **AES-256-GCM**.
+2. **Zugriffs- und Mandantentrennung:** Strikte logische Mandantentrennung auf Datenbank- und API-Ebene (` + '`instructor_id`' + `), rollenbasierte Zugriffskontrolle, kurzlebige Access-Tokens (JWT, 15 Minuten), rotierende Refresh-Tokens mit Replay-Erkennung, IP- und E-Mail-basiertes Rate-Limiting, Account-Lockout bei Fehlversuchen sowie datensparsame Sicherheits-Logs.
+3. **Datensparsame KI-Anbindung (Pseudonymisierung):** Vor jeder Übermittlung an externe KI-Optimierungsmodelle werden personenbezogene Identifikatoren serverseitig pseudonymisiert (` + '`S#`, `F#`, `X#`, `H1`' + `), sodass keine Klarnamen an den KI-Dienstleister übertragen werden.
+4. **Verfügbarkeit & Wiederherstellbarkeit:** Betrieb der primären Datenbank auf Servern in Deutschland, regelmäßige verschlüsselte/zugriffsgeschützte PostgreSQL-Sicherungen (` + '`chmod 700/600`' + `), dokumentierte Wiederherstellungsprozesse sowie regelmäßige Integritätsprüfungen.
 
-## 5. Genehmigte Unterauftragsverarbeiter
-Der Auftraggeber genehmigt den Einsatz folgender Infrastruktur-Unterauftragnehmer:
-1. **Hetzner Online GmbH (Deutschland):** Hosting der EU-Server-Infrastruktur und PostgreSQL-Datenbank.
-2. **Cloudflare, Inc.:** DNS, Web Application Firewall (WAF) und verschlüsselter Tunnel zwischen Edge und EU-Server.
-3. **OpenRouter:** Bereitstellung der KI-Optimierungsmodelle (ausschließlich auf Basis pseudonymisierter Planungsdaten).
-4. **SMTP-Maildienst:** Übermittlung transaktionaler Bestätigungs- und Einladungs-E-Mails.
+## 5. Genehmigte Unterauftragsverarbeiter & Drittlandübermittlung
+1. Der Auftraggeber erteilt seine allgemeine Genehmigung zum Einsatz folgender Unterauftragsverarbeiter:
+   1. **Hetzner Online GmbH (Deutschland):** Hosting der EU-Server-Infrastruktur und der PostgreSQL-Datenbank.
+   2. **Cloudflare, Inc. (USA / EU-Edge):** DNS-Dienst, Web Application Firewall (WAF) und verschlüsseltes Tunneling zwischen Edge und EU-Server.
+   3. **OpenRouter (USA / globale Modell-Provider):** Bereitstellung der KI-Optimierungsmodelle ausschließlich auf Basis serverseitig pseudonymisierter Planungsdaten (mit aktivierter Zero-Data-Retention-Richtlinie, soweit technisch unterstützt).
+   4. **Vom Auftraggeber oder Betreiber konfigurierter SMTP-Maildienst:** Übermittlung transaktionaler Registrierungs-, Verifizierungs- und Einladungs-E-Mails.
+2. Soweit Unterauftragsverarbeiter in Drittländern außerhalb der EU/des EWR ansässig sind (insbesondere USA), stellt der Auftragnehmer ein angemessenes Datenschutzniveau gemäß Art. 44 ff. DSGVO sicher (insbesondere durch Zertifizierung unter dem EU-US Data Privacy Framework und/oder den Abschluss von EU-Standardvertragsklauseln).
+3. Über jede beabsichtigte Änderung in Bezug auf die Hinzuziehung oder Ersetzung von Unterauftragsverarbeitern informiert der Auftragnehmer den Auftraggeber mindestens 14 Tage im Voraus per E-Mail. Der Auftraggeber kann der Änderung innerhalb dieser Frist aus wichtigem datenschutzrechtlichem Grund widersprechen. Erfolgt ein Widerspruch, sind beide Parteien zur außerordentlichen Kündigung des Nutzungsverhältnisses berechtigt.
+4. Der Auftragnehmer verpflichtet alle Unterauftragsverarbeiter vertraglich auf dieselben Datenschutzpflichten, die in diesem AVV festgelegt sind (Art. 28 Abs. 4 DSGVO).
 
-## 6. Unterstützung bei Betroffenenrechten & Löschung
-InstructorRoutePilot stellt technische Werkzeuge zur Erfüllung von Betroffenenrechten bereit: **JSON-Datenexport (Art. 20 DSGVO)** für Fahrlehrer und Fahrschüler, Einzel-Löschung sowie **Anonymisierung** von Fahrschülern, konfigurierbare Aufbewahrungsfristen und **kaskadierende Gesamtlöschung (Art. 17 DSGVO)** des Fahrlehrer-Kontos.`;
+## 6. Unterstützungspflichten & Meldung von Datenschutzverletzungen
+1. Der Auftragnehmer unterstützt den Auftraggeber unter Berücksichtigung der Art der Verarbeitung und der ihm zur Verfügung stehenden Informationen bei der Einhaltung der in Art. 32 bis 36 DSGVO genannten Pflichten (Datensicherheit, Meldung von Datenschutzverletzungen, Datenschutz-Folgenabschätzungen).
+2. Wird dem Auftragnehmer eine Verletzung des Schutzes personenbezogener Daten im Zusammenhang mit Daten des Auftraggebers bekannt, meldet er diese dem Auftraggeber **unverzüglich** (in der Regel innerhalb von 24 Stunden nach Bekanntwerden) in Textform und stellt alle verfügbaren Informationen zur Art der Verletzung, den betroffenen Datensätzen und ergriffenen Abhilfemaßnahmen bereit.
+
+## 7. Kontroll- und Nachweispflichten (Art. 28 Abs. 3 lit. h DSGVO)
+1. Der Auftragnehmer weist dem Auftraggeber die Einhaltung der in diesem AVV niedergelegten Pflichten auf Anfrage durch geeignete Nachweise (z. B. Dokumentation der TOMs, Sicherheitsberichte oder Zertifizierungen der eingesetzten Rechenzentren) nach.
+2. Sollten im Einzelfall darüber hinausgehende Prüfungen oder Inspektionen durch den Auftraggeber oder einen von ihm beauftragten, zur Verschwiegenheit verpflichteten Prüfer erforderlich sein, erfolgen diese nach angemessener Vorankündigung (mindestens 14 Tage) während der üblichen Geschäftszeiten und ohne Störung des Betriebsablaufs.
+
+## 8. Betroffenenrechte & Löschung nach Vertragsende
+1. InstructorRoutePilot stellt dem Auftraggeber technische Werkzeuge zur Erfüllung von Betroffenenrechten zur Verfügung, insbesondere **JSON-Datenexport (Art. 20 DSGVO)**, Berichtigung, Einzel-Löschung sowie **Anonymisierung** von Fahrschülern, konfigurierbare Aufbewahrungsfristen und eine **kaskadierende Gesamtlöschung (Art. 17 DSGVO)** des Fahrlehrer-Kontos.
+2. Nach Beendigung des Nutzungsverhältnisses oder auf Weisung des Auftraggebers löscht der Auftragnehmer sämtliche im Auftrag verarbeiteten personenbezogenen Daten unwiderruflich, sofern nicht nach Unionsrecht oder deutschem Recht eine gesetzliche Aufbewahrungspflicht besteht. In automatisierten Datenbanksicherungen verbleibende Restdaten werden bis zu ihrer turnusmäßigen Überschreibung im Rahmen des Backup-Rotationszyklus (maximal 30 Tage) gegen unbefugten Zugriff gesichert und nicht mehr aktiv verarbeitet.`;
   }
+}
+
+export function buildDefaultLegalTemplate(docType: LegalDocType, op?: LegalOperatorConfig): string {
+  if (docType === 'terms' || docType === 'dpa_avv') {
+    return buildDefaultLegalMarkdown(docType, op ?? readOperatorEnvDefaults());
+  }
+  return buildDefaultLegalMarkdown(docType, op ?? readOperatorEnvDefaults());
 }
 
 export async function getAllLegalDocuments(
@@ -331,17 +418,20 @@ export async function getAllLegalDocuments(
         docType,
         title: LEGAL_DOC_TITLES[docType],
         version: row.version,
-        contentMarkdown: row.content_markdown,
+        templateMarkdown: row.content_markdown,
+        contentMarkdown: applyOperatorPlaceholders(row.content_markdown, operator),
         updatedAt:
           row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
         isCustomized: true,
       };
     }
+    const rawTemplate = buildDefaultLegalTemplate(docType, operator);
     return {
       docType,
       title: LEGAL_DOC_TITLES[docType],
       version: DEFAULT_LEGAL_DOC_VERSION,
-      contentMarkdown: buildDefaultLegalMarkdown(docType, operator),
+      templateMarkdown: rawTemplate,
+      contentMarkdown: applyOperatorPlaceholders(rawTemplate, operator),
       updatedAt: operator.updatedAt,
       isCustomized: false,
     };

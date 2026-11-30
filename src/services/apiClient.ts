@@ -376,6 +376,7 @@ export interface StudentInviteInfo {
   expiresAt: string;
   instructorName?: string | null;
   privacyVersion?: string;
+  termsVersion?: string;
 }
 
 export const apiGetStudentInvite = (token: string) =>
@@ -1018,6 +1019,12 @@ export const apiRunInactiveStudentCleanup = () =>
 
 export const apiDeleteInstructorAccount = (password: string, confirmText: string) =>
   apiRequest<{ ok: boolean; message: string }>('/api/instructor/account', {
+    method: 'DELETE',
+    body: { password, confirmText },
+  });
+
+export const apiDeleteStudentAccount = (password: string, confirmText: string) =>
+  apiRequest<{ ok: boolean; message: string }>('/api/student/account', {
     method: 'DELETE',
     body: { password, confirmText },
   });

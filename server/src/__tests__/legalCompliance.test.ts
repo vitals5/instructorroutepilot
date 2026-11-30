@@ -274,8 +274,9 @@ async function runMockQuery(
   }
 
   if (sql.startsWith('SELECT id, email, password_hash FROM users WHERE id = $1 AND role =')) {
+    const targetRole = sql.includes("'student'") ? 'student' : 'instructor';
     const hit = memDb.users.find(
-      (u) => u.id === String(params[0]) && u.role === 'instructor',
+      (u) => u.id === String(params[0]) && u.role === targetRole,
     );
     return hit ? { rows: [hit], rowCount: 1 } : { rows: [], rowCount: 0 };
   }
@@ -908,6 +909,18 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
     expect(privacy).toContain('OpenRouter');
     expect(privacy).toContain('BayLDA');
 
+    const terms = docs.find((d) => d.docType === 'terms')!.contentMarkdown;
+    expect(terms).toContain('§ 14 BGB');
+    expect(terms).toContain('FahrschAusbO');
+    expect(terms).toContain('Kardinalpflicht');
+    expect(terms).not.toContain('{{');
+
+    const avv = docs.find((d) => d.docType === 'dpa_avv')!.contentMarkdown;
+    expect(avv).toContain('Zero-Data-Retention-Richtlinie');
+    expect(avv).toContain('24 Stunden');
+    expect(avv).toContain('maximal 30 Tage');
+    expect(avv).not.toContain('{{');
+
     // Non-admin cannot modify operator config
     const forbidden = await app.inject({
       method: 'PUT',
@@ -922,21 +935,56 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
       url: '/api/admin/legal/operator',
       headers: bearer(adminId, 'admin@vs-net.uk', 'admin'),
       payload: {
-        name: 'Viktor Muster',
+        name: 'Viktor Steckler',
         company: 'RoutePilot GmbH',
-        street: 'Marienplatz 10',
-        postalCode: '80331',
-        city: 'München',
-        email: 'recht@vs-net.uk',
+        street: 'Rotkehlchenweg 8',
+        postalCode: '94315',
+        city: 'Straubing',
+        email: 'instructorroutepilot@vs-net.de',
       },
     });
     expect(updated.statusCode).toBe(200);
 
+    const updatedDocs = updated.json().documents as Array<{
+      docType: string;
+      contentMarkdown: string;
+      templateMarkdown?: string;
+    }>;
+    const updatedTerms = updatedDocs.find((d) => d.docType === 'terms')!;
+    expect(updatedTerms.contentMarkdown).toContain('Viktor Steckler');
+    expect(updatedTerms.contentMarkdown).toContain('Rotkehlchenweg 8, 94315 Straubing');
+    expect(updatedTerms.contentMarkdown).toContain('instructorroutepilot@vs-net.de');
+    expect(updatedTerms.contentMarkdown).toContain('Gerichtsstand für alle Streitigkeiten aus diesem Vertragsverhältnis Straubing');
+    expect(updatedTerms.templateMarkdown).toContain('{{BETREIBER_NAME}}');
+
+    const updatedAvv = updatedDocs.find((d) => d.docType === 'dpa_avv')!;
+    expect(updatedAvv.contentMarkdown).toContain('Viktor Steckler, Rotkehlchenweg 8, 94315 Straubing');
+    expect(updatedAvv.contentMarkdown).toContain('instructorroutepilot@vs-net.de');
+
+    // Customized document retaining {{BETREIBER_*}} placeholders also picks up subsequent operator edits
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/legal/documents/terms',
+      headers: bearer(adminId, 'admin@vs-net.uk', 'admin'),
+      payload: {
+        version: '1.1',
+        contentMarkdown: '# Custom AGB\nBetreiber: {{BETREIBER_NAME}} ({{BETREIBER_EMAIL}})',
+      },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/legal/operator',
+      headers: bearer(adminId, 'admin@vs-net.uk', 'admin'),
+      payload: { email: 'kontakt-neu@vs-net.de' },
+    });
+    const refreshedCustom = await app.inject({ method: 'GET', url: '/api/legal/documents/terms' });
+    expect(refreshedCustom.json().document.contentMarkdown).toContain('Viktor Steckler (kontakt-neu@vs-net.de)');
+
     const imprint = await app.inject({ method: 'GET', url: '/api/legal/documents/imprint' });
     expect(imprint.statusCode).toBe(200);
     expect(imprint.json().document.contentMarkdown).toContain('RoutePilot GmbH');
-    expect(imprint.json().document.contentMarkdown).toContain('Marienplatz 10');
-    expect(imprint.json().document.contentMarkdown).toContain('recht@vs-net.uk');
+    expect(imprint.json().document.contentMarkdown).toContain('Rotkehlchenweg 8');
+    expect(imprint.json().document.contentMarkdown).toContain('kontakt-neu@vs-net.de');
   });
 
   it('AC3: blocks instructor signup & student invite acceptance without consent and logs hashed IP', async () => {
@@ -993,6 +1041,7 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
     const inviteMeta = await app.inject({ method: 'GET', url: `/api/auth/invite/${rawTok}` });
     expect(inviteMeta.statusCode).toBe(200);
     expect(inviteMeta.json().instructorName).toBe('Sabine Fahrlehrerin');
+    expect(inviteMeta.json().termsVersion).toBe('1.0');
 
     const missingStudentNotice = await app.inject({
       method: 'POST',
@@ -1022,6 +1071,9 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
     expect(okInvite.statusCode).toBe(200);
     expect(
       memDb.consents.some((c) => c.user_id === studentId && c.consent_type === 'student_notice'),
+    ).toBe(true);
+    expect(
+      memDb.consents.some((c) => c.user_id === studentId && c.consent_type === 'terms'),
     ).toBe(true);
   });
 
@@ -1100,6 +1152,32 @@ describe('Legal Compliance, DSGVO, TDDDG & AVV (v1.5.0 acceptance criteria)', ()
     expect(stuExport.json().profile.email).toBe('max.schueler@example.de');
     expect(stuExport.json().availabilities).toHaveLength(1);
     expect(stuExport.json().lessons).toHaveLength(1);
+
+    // 1b) Student self-deletion (AGB § 6 Abs. 2) on a dedicated student record
+    const selfDelStudentId = randomUUID();
+    memDb.users.push({
+      ...memDb.users.find((u) => u.id === studentId)!,
+      id: selfDelStudentId,
+      email: 'selfdel@example.de',
+      full_name: 'Self Delete Student',
+    });
+    const selfDelHeaders = bearer(selfDelStudentId, 'selfdel@example.de', 'student');
+    const wrongStuDel = await app.inject({
+      method: 'DELETE',
+      url: '/api/student/account',
+      headers: selfDelHeaders,
+      payload: { password: 'WrongPassword!', confirmText: 'KONTO LÖSCHEN' },
+    });
+    expect(wrongStuDel.statusCode).toBe(401);
+
+    const okStuDel = await app.inject({
+      method: 'DELETE',
+      url: '/api/student/account',
+      headers: selfDelHeaders,
+      payload: { password: 'StarkPasswort!2026', confirmText: 'KONTO LÖSCHEN' },
+    });
+    expect(okStuDel.statusCode).toBe(200);
+    expect(memDb.users.some((u) => u.id === selfDelStudentId)).toBe(false);
 
     // 2) Student anonymization scrubs PII while retaining ride entry
     const anonRes = await app.inject({

@@ -63,11 +63,20 @@ Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränk
     isCustomized: false,
     contentMarkdown: `# AGB & Nutzungsbedingungen
 
-## 1. Leistungsbeschreibung
-InstructorRoutePilot unterstützt Fahrschulen und Fahrlehrer bei Terminplanung, Fuhrparkdisposition, Ausbildungsdokumentation und einem Fahrschüler-Portal. KI-Planungsvorschläge stellen unverbindliche Dispositionshilfen dar.
+## 1. Geltungsbereich, Vertragspartner & Zielgruppe
+1. Diese Nutzungsbedingungen regeln die Nutzung der Web- und Desktop-Anwendung **InstructorRoutePilot** (Betreiberdaten werden über die Backend-API geladen bzw. im Admin-Bereich gepflegt).
+2. Die Plattform richtet sich primär an Fahrschulen und selbstständige Fahrlehrer (§ 14 BGB) sowie an von diesen eingeladene Fahrschüler.
 
-## 2. Registrierung & Sicherheit
-Fahrlehrer bestätigen bei Registrierung E-Mail-Adresse, AGB, Datenschutzerklärung und den AVV (Art. 28 DSGVO). Fahrschüler registrieren sich ausschließlich über persönliche Einmal-Einladungslinks.`,
+## 2. Leistungsbeschreibung & Testbetrieb
+1. InstructorRoutePilot bietet Werkzeuge zur Termin- und Routenplanung, Fuhrparkdisposition, Ausbildungsdokumentation, KI-Planungsvorschläge sowie ein Fahrschüler-Portal.
+2. KI-generierte Routen- und Terminvorschläge stellen ausschließlich unverbindliche Dispositionshilfen dar; die fachliche und rechtliche Verantwortung liegt beim Fahrlehrer.
+
+## 3. Registrierung, Verifizierung & Kontosicherheit
+1. Fahrlehrer bestätigen bei Registrierung E-Mail-Adresse (Double-Opt-In), AGB, Datenschutzerklärung und den AVV (Art. 28 DSGVO).
+2. Fahrschüler registrieren sich ausschließlich über persönliche Einmal-Einladungslinks und bestätigen vor Aktivierung Datenschutzhinweise und Nutzungsbedingungen.
+
+## 4. Kontolöschung & Recht
+Fahrlehrer und Fahrschüler können ihr Konto jederzeit im Einstellungsbereich unwiderruflich löschen. Es gilt deutsches Recht.`,
   },
   {
     docType: 'dpa_avv',
@@ -77,6 +86,12 @@ Fahrlehrer bestätigen bei Registrierung E-Mail-Adresse, AGB, Datenschutzerklär
     isCustomized: false,
     contentMarkdown: `# Vertrag zur Auftragsverarbeitung (AVV gemäß Art. 28 DSGVO)
 
-Zwischen dem Betreiber von InstructorRoutePilot (Auftragsverarbeiter) und dem registrierten Fahrlehrer bzw. der Fahrschule (Verantwortlicher) gilt dieser Auftragsverarbeitungsvertrag für den Betrieb der Fahrschul-Dispositionsplattform gemäß Art. 28 DSGVO.`,
+## 1. Vertragsparteien & Gegenstand
+Dieser Auftragsverarbeitungsvertrag (AVV) konkretisiert die datenschutzrechtlichen Verpflichtungen zwischen dem Betreiber von InstructorRoutePilot (Auftragsverarbeiter) und dem registrierten Fahrlehrer bzw. Fahrschulbetrieb (Verantwortlicher) beim Betrieb der Plattform.
+
+## 2. TOMs, Unterauftragsverarbeiter & Löschung
+- **Sicherheit (Art. 32 DSGVO):** TLS, Argon2id, AES-256-GCM, Mandantentrennung, serverseitige KI-Pseudonymisierung (\`S#\`, \`F#\`, \`X#\`, \`H1\`), EU-Datenbank (Hetzner Deutschland).
+- **Unterauftragsverarbeiter:** Hetzner Online GmbH, Cloudflare, Inc., OpenRouter (pseudonymisiert), SMTP-Maildienst.
+- **Betroffenenrechte:** JSON-Datenexport (Art. 20 DSGVO), Schüler-Anonymisierung, Aufbewahrungsfristen und kaskadierende Kontolöschung (Art. 17 DSGVO).`,
   },
 ];

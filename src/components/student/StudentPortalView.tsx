@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  ShieldAlert,
   Trash2,
   User,
   XCircle,
@@ -29,6 +30,7 @@ import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
+  apiDeleteStudentAccount,
   apiGetStudentAvailabilities,
   apiGetStudentDataExport,
   apiGetStudentLessons,
@@ -51,6 +53,7 @@ import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { BrandLogo } from '../common/BrandLogo';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
+import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { HelpManualView } from '../help/HelpManualView';
@@ -839,9 +842,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
 };
 
 const StudentPrivacyExportCard: React.FC = () => {
+  const { logout } = useAuth();
   const { openLegalDocument, openConsentSettings } = useLegal();
   const { pushToast } = useToast();
   const [exporting, setExporting] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const handleExport = async () => {
     setExporting(true);
@@ -861,40 +869,158 @@ const StudentPrivacyExportCard: React.FC = () => {
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-      <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
-        Datenschutz &amp; meine Daten (DSGVO)
-      </h2>
-      <p className="mt-3 text-xs leading-relaxed text-slate-600">
-        Gemäß Art. 15 / Art. 20 DSGVO kannst du deine gespeicherten Profildaten, Zeitfenster,
-        Fahrstunden und Einwilligungsnachweise jederzeit maschinenlesbar als JSON-Datei
-        herunterladen. Für Berichtigungs- oder Löschwünsche wende dich an deinen Fahrlehrer.
-      </p>
-      <div className="mt-3.5 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={exporting}
-          onClick={() => void handleExport()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+    <>
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div>
+          <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
+            Datenschutz &amp; meine Daten (DSGVO)
+          </h2>
+          <p className="mt-3 text-xs leading-relaxed text-slate-600">
+            Gemäß Art. 15 / Art. 20 DSGVO kannst du deine gespeicherten Profildaten, Zeitfenster,
+            Fahrstunden und Einwilligungsnachweise jederzeit maschinenlesbar als JSON-Datei
+            herunterladen oder deine Konto-Löschung (AGB § 6 Abs. 2) selbst durchführen.
+          </p>
+          <div className="mt-3.5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExport()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exporting ? 'Exportiere…' : 'Meine Daten exportieren (JSON, Art. 20)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openLegalDocument('privacy')}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Datenschutzerklärung
+            </button>
+            <button
+              type="button"
+              onClick={() => openLegalDocument('terms')}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              AGB
+            </button>
+            <button
+              type="button"
+              onClick={openConsentSettings}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cookie- / Speicher-Einstellungen
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-bold text-rose-900">
+                <ShieldAlert className="h-4 w-4 text-rose-700" />
+                Mein Fahrschüler-Konto unwiderruflich löschen (Art. 17 DSGVO / AGB § 6)
+              </h3>
+              <p className="mt-1 text-xs text-rose-800">
+                Löscht dein Schüler-Konto inklusive Zeitfenstern, Terminhistorie und Zugangsdaten
+                dauerhaft.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDeletePassword('');
+                setDeleteConfirmText('');
+                setDeleteModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Konto endgültig löschen…
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <Modal
+        isOpen={deleteModalOpen}
+        title="Fahrschüler-Konto unwiderruflich löschen"
+        subtitle="Diese Aktion kann nicht rückgängig gemacht werden."
+        onClose={() => setDeleteModalOpen(false)}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (deleteConfirmText.trim().toUpperCase() !== 'KONTO LÖSCHEN') {
+              pushToast('error', 'Bitte exakt „KONTO LÖSCHEN“ zur Bestätigung eingeben.');
+              return;
+            }
+            setDeleting(true);
+            try {
+              const res = await apiDeleteStudentAccount(deletePassword, deleteConfirmText);
+              pushToast('info', res.message);
+              setDeleteModalOpen(false);
+              logout();
+            } catch (err) {
+              pushToast(
+                'error',
+                err instanceof Error ? err.message : 'Kontolöschung fehlgeschlagen.',
+              );
+            } finally {
+              setDeleting(false);
+            }
+          }}
+          className="space-y-4"
         >
-          <Download className="h-3.5 w-3.5" />
-          {exporting ? 'Exportiere…' : 'Meine Daten exportieren (JSON, Art. 20)'}
-        </button>
-        <button
-          type="button"
-          onClick={() => openLegalDocument('privacy')}
-          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          Datenschutzerklärung
-        </button>
-        <button
-          type="button"
-          onClick={openConsentSettings}
-          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          Cookie- / Speicher-Einstellungen
-        </button>
-      </div>
-    </section>
+          <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
+            Dein Portalzugang, deine Wunschzeiten und alle zugeordneten Termin-Einträge werden
+            endgültig gelöscht. Lade bei Bedarf vorher oben deinen JSON-Datenexport herunter.
+          </p>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Aktuelles Passwort *
+            </label>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Zur Bestätigung eingeben: <code>KONTO LÖSCHEN</code> *
+            </label>
+            <input
+              type="text"
+              required
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="KONTO LÖSCHEN"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setDeleteModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={deleting}
+              className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+            >
+              {deleting ? 'Lösche Konto…' : 'Endgültig löschen'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 };

@@ -4,8 +4,10 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { sanitizeLegacyCustomLabel } from '../services/anonymizer.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
+import { verifyPassword } from '../services/crypto.js';
 import { normalizePgTime } from '../services/dateUtils.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
+import { MAX_PASSWORD_LENGTH } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
 import {
   getBerlinTodayIso,
@@ -495,6 +497,56 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       lessons,
       consents: consentStatus.consents,
       currentLegalVersions: consentStatus.currentVersions,
+    });
+  });
+
+  app.delete('/api/student/account', { preHandler: studentGuard }, async (request, reply) => {
+    const deleteSchema = z.object({
+      password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+      confirmText: z.string().trim().optional(),
+    });
+    const parsed = deleteSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Bitte Passwort zur Bestätigung eingeben.' });
+    }
+    if (
+      parsed.data.confirmText &&
+      parsed.data.confirmText.toUpperCase() !== 'KONTO LÖSCHEN' &&
+      parsed.data.confirmText.toUpperCase() !== 'DELETE'
+    ) {
+      return reply
+        .code(400)
+        .send({ error: 'Bestätigungstext stimmt nicht überein (erwartet: KONTO LÖSCHEN).' });
+    }
+
+    const studentId = request.authUser!.id;
+    const pool = getPool();
+    const userRes = await pool.query<{ id: string; email: string | null; password_hash: string | null }>(
+      "SELECT id, email, password_hash FROM users WHERE id = $1 AND role = 'student'",
+      [studentId],
+    );
+    const row = userRes.rows[0];
+    if (!row || !row.password_hash) {
+      return reply.code(404).send({ error: 'Fahrschüler-Konto nicht gefunden.' });
+    }
+
+    const validPassword = await verifyPassword(parsed.data.password, row.password_hash);
+    if (!validPassword) {
+      return reply.code(401).send({ error: 'Das eingegebene Passwort ist nicht korrekt.' });
+    }
+
+    await pool.query("DELETE FROM users WHERE id = $1 AND role = 'student'", [studentId]);
+
+    await recordSecurityAuditEvent({
+      eventType: 'ACCOUNT_SELF_DELETED',
+      email: row.email ?? request.authUser!.email,
+      ip: extractClientIp(request),
+      details: { deletedStudentId: studentId, role: 'student' },
+    });
+
+    return reply.send({
+      ok: true,
+      message: 'Ihr Fahrschüler-Konto und alle zugehörigen Daten wurden unwiderruflich gelöscht.',
     });
   });
 }

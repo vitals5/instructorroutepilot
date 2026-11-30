@@ -607,6 +607,7 @@ export interface LegalDocumentDto {
   title: string;
   version: string;
   contentMarkdown: string;
+  templateMarkdown?: string;
   updatedAt: string | null;
   isCustomized: boolean;
 }

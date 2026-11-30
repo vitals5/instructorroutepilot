@@ -72,63 +72,120 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
   return nodes;
 }
 
+interface SubListBlock {
+  ordered: boolean;
+  start: number;
+  items: string[];
+}
+
+interface TopListItem {
+  text: string;
+  continuations: string[];
+  subLists: SubListBlock[];
+}
+
+interface TopListBlock {
+  ordered: boolean;
+  start: number;
+  items: TopListItem[];
+}
+
 export const LegalMarkdown: React.FC<{ content: string }> = ({ content }) => {
   const lines = content.split(/\r?\n/);
   const elements: React.ReactNode[] = [];
-  let listItems: string[] = [];
-  let listOrdered = false;
+  let currentList: TopListBlock | null = null;
   let blockKey = 0;
 
   const flushList = () => {
-    if (listItems.length === 0) return;
+    if (!currentList || currentList.items.length === 0) {
+      currentList = null;
+      return;
+    }
     blockKey += 1;
-    const items = listItems;
-    listItems = [];
-    if (listOrdered) {
+    const list = currentList;
+    currentList = null;
+
+    const listBody = list.items.map((item, idx) => (
+      <li key={idx} className="space-y-1">
+        <span>{renderInlineMarkdown(item.text)}</span>
+        {item.continuations.map((cont, cIdx) => (
+          <p key={`c-${cIdx}`} className="text-sm leading-relaxed text-slate-700">
+            {renderInlineMarkdown(cont)}
+          </p>
+        ))}
+        {item.subLists.map((sub, sIdx) =>
+          sub.ordered ? (
+            <ol
+              key={`sl-${sIdx}`}
+              start={sub.start}
+              className="mt-1 list-decimal space-y-1 pl-5 text-sm text-slate-700"
+            >
+              {sub.items.map((subItem, siIdx) => (
+                <li key={siIdx}>{renderInlineMarkdown(subItem)}</li>
+              ))}
+            </ol>
+          ) : (
+            <ul
+              key={`sl-${sIdx}`}
+              className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700"
+            >
+              {sub.items.map((subItem, siIdx) => (
+                <li key={siIdx}>{renderInlineMarkdown(subItem)}</li>
+              ))}
+            </ul>
+          ),
+        )}
+      </li>
+    ));
+
+    if (list.ordered) {
       elements.push(
-        <ol key={`ol-${blockKey}`} className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
-          {items.map((item, idx) => (
-            <li key={idx}>{renderInlineMarkdown(item)}</li>
-          ))}
+        <ol
+          key={`ol-${blockKey}`}
+          start={list.start}
+          className="list-decimal space-y-1.5 pl-5 text-sm text-slate-700"
+        >
+          {listBody}
         </ol>,
       );
     } else {
       elements.push(
-        <ul key={`ul-${blockKey}`} className="list-disc space-y-1 pl-5 text-sm text-slate-700">
-          {items.map((item, idx) => (
-            <li key={idx}>{renderInlineMarkdown(item)}</li>
-          ))}
+        <ul key={`ul-${blockKey}`} className="list-disc space-y-1.5 pl-5 text-sm text-slate-700">
+          {listBody}
         </ul>,
       );
     }
   };
 
   for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
       flushList();
       continue;
     }
 
-    if (line === '---' || line === '***') {
+    const leadingSpacesMatch = /^(\s*)/.exec(rawLine);
+    const indent = leadingSpacesMatch ? leadingSpacesMatch[1].length : 0;
+
+    if (trimmed === '---' || trimmed === '***') {
       flushList();
       blockKey += 1;
       elements.push(<hr key={`hr-${blockKey}`} className="my-3 border-slate-200" />);
       continue;
     }
 
-    if (line.startsWith('### ')) {
+    if (trimmed.startsWith('### ')) {
       flushList();
       blockKey += 1;
       elements.push(
         <h3 key={`h3-${blockKey}`} className="pt-2 text-sm font-semibold text-slate-900">
-          {renderInlineMarkdown(line.slice(4))}
+          {renderInlineMarkdown(trimmed.slice(4))}
         </h3>,
       );
       continue;
     }
 
-    if (line.startsWith('## ')) {
+    if (trimmed.startsWith('## ')) {
       flushList();
       blockKey += 1;
       elements.push(
@@ -136,36 +193,67 @@ export const LegalMarkdown: React.FC<{ content: string }> = ({ content }) => {
           key={`h2-${blockKey}`}
           className="border-b border-slate-100 pb-1 pt-3 text-base font-bold text-slate-900"
         >
-          {renderInlineMarkdown(line.slice(3))}
+          {renderInlineMarkdown(trimmed.slice(3))}
         </h2>,
       );
       continue;
     }
 
-    if (line.startsWith('# ')) {
+    if (trimmed.startsWith('# ')) {
       flushList();
       blockKey += 1;
       elements.push(
         <h1 key={`h1-${blockKey}`} className="text-lg font-bold text-slate-900">
-          {renderInlineMarkdown(line.slice(2))}
+          {renderInlineMarkdown(trimmed.slice(2))}
         </h1>,
       );
       continue;
     }
 
-    const unorderedMatch = /^[-*]\s+(.*)$/.exec(line);
-    if (unorderedMatch) {
-      if (listItems.length > 0 && listOrdered) flushList();
-      listOrdered = false;
-      listItems.push(unorderedMatch[1]);
+    const unorderedMatch = /^[-*]\s+(.*)$/.exec(trimmed);
+    const orderedMatch = /^(\d+)\.\s+(.*)$/.exec(trimmed);
+
+    if (indent >= 2 && currentList && currentList.items.length > 0) {
+      const lastItem = currentList.items[currentList.items.length - 1];
+      if (unorderedMatch) {
+        const prevSub = lastItem.subLists[lastItem.subLists.length - 1];
+        if (prevSub && !prevSub.ordered) {
+          prevSub.items.push(unorderedMatch[1]);
+        } else {
+          lastItem.subLists.push({ ordered: false, start: 1, items: [unorderedMatch[1]] });
+        }
+        continue;
+      }
+      if (orderedMatch) {
+        const num = Number(orderedMatch[1]);
+        const prevSub = lastItem.subLists[lastItem.subLists.length - 1];
+        if (prevSub && prevSub.ordered) {
+          prevSub.items.push(orderedMatch[2]);
+        } else {
+          lastItem.subLists.push({ ordered: true, start: num, items: [orderedMatch[2]] });
+        }
+        continue;
+      }
+      lastItem.continuations.push(trimmed);
       continue;
     }
 
-    const orderedMatch = /^\d+\.\s+(.*)$/.exec(line);
+    if (unorderedMatch) {
+      if (currentList && currentList.ordered) flushList();
+      if (!currentList) {
+        currentList = { ordered: false, start: 1, items: [] };
+      }
+      currentList.items.push({ text: unorderedMatch[1], continuations: [], subLists: [] });
+      continue;
+    }
+
     if (orderedMatch) {
-      if (listItems.length > 0 && !listOrdered) flushList();
-      listOrdered = true;
-      listItems.push(orderedMatch[1]);
+      const num = Number(orderedMatch[1]);
+      if (currentList && !currentList.ordered) flushList();
+      if (!currentList) {
+        currentList = { ordered: true, start: num, items: [] };
+      }
+      currentList.items.push({ text: orderedMatch[2], continuations: [], subLists: [] });
       continue;
     }
 
@@ -173,7 +261,7 @@ export const LegalMarkdown: React.FC<{ content: string }> = ({ content }) => {
     blockKey += 1;
     elements.push(
       <p key={`p-${blockKey}`} className="text-sm leading-relaxed text-slate-700">
-        {renderInlineMarkdown(line)}
+        {renderInlineMarkdown(trimmed)}
       </p>,
     );
   }
