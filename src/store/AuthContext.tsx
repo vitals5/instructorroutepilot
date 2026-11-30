@@ -1,22 +1,34 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  apiAcceptStudentInvite,
   apiFetchMe,
   apiLogin,
+  apiLogout,
   apiRegisterInstructor,
+  type AuthSessionResponse,
+  clearStoredAuthTokens,
   getStoredAuthToken,
+  getStoredRefreshToken,
+  refreshAuthSession,
   setOnUnauthorizedHandler,
   setStoredAuthToken,
+  setStoredRefreshToken,
 } from '../services/apiClient';
 import type { AuthUser } from '../types/api';
 
 interface AuthContextValue {
   user: AuthUser | null;
   isAuthReady: boolean;
-  login: (email: string, password: string) => Promise<AuthUser>;
+  login: (email: string, password: string, turnstileToken?: string) => Promise<AuthUser>;
   registerInstructor: (payload: {
     email: string;
     password: string;
     fullName: string;
+  }) => Promise<AuthUser>;
+  acceptStudentInvite: (payload: {
+    token: string;
+    email?: string;
+    password: string;
   }) => Promise<AuthUser>;
   logout: () => void;
   refreshMe: () => Promise<void>;
@@ -28,18 +40,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
 
+  const persistSession = useCallback((res: AuthSessionResponse): AuthUser => {
+    setStoredAuthToken(res.accessToken || res.token);
+    if (res.refreshToken) {
+      setStoredRefreshToken(res.refreshToken);
+    }
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const logout = useCallback(() => {
-    setStoredAuthToken(null);
+    const rt = getStoredRefreshToken();
+    clearStoredAuthTokens();
     setUser(null);
+    if (rt) {
+      void apiLogout(rt).catch(() => undefined);
+    }
   }, []);
 
   useEffect(() => {
-    setOnUnauthorizedHandler(logout);
+    setOnUnauthorizedHandler(() => {
+      clearStoredAuthTokens();
+      setUser(null);
+    });
     return () => setOnUnauthorizedHandler(null);
-  }, [logout]);
+  }, []);
 
   const refreshMe = useCallback(async () => {
-    const token = getStoredAuthToken();
+    let token = getStoredAuthToken();
+    if (!token && getStoredRefreshToken()) {
+      token = await refreshAuthSession();
+    }
     if (!token) {
       setUser(null);
       setIsAuthReady(true);
@@ -49,7 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await apiFetchMe();
       setUser(res.user);
     } catch {
-      setStoredAuthToken(null);
+      clearStoredAuthTokens();
       setUser(null);
     } finally {
       setIsAuthReady(true);
@@ -60,21 +91,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void refreshMe();
   }, [refreshMe]);
 
-  const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
-    const res = await apiLogin(email, password);
-    setStoredAuthToken(res.token);
-    setUser(res.user);
-    return res.user;
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string, turnstileToken?: string): Promise<AuthUser> => {
+      const res = await apiLogin(email, password, turnstileToken);
+      return persistSession(res);
+    },
+    [persistSession],
+  );
 
   const registerInstructor = useCallback(
     async (payload: { email: string; password: string; fullName: string }): Promise<AuthUser> => {
       const res = await apiRegisterInstructor(payload);
-      setStoredAuthToken(res.token);
-      setUser(res.user);
-      return res.user;
+      return persistSession(res);
     },
-    [],
+    [persistSession],
+  );
+
+  const acceptStudentInvite = useCallback(
+    async (payload: { token: string; email?: string; password: string }): Promise<AuthUser> => {
+      const res = await apiAcceptStudentInvite(payload);
+      return persistSession(res);
+    },
+    [persistSession],
   );
 
   return (
@@ -84,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthReady,
         login,
         registerInstructor,
+        acceptStudentInvite,
         logout,
         refreshMe,
       }}

@@ -1,3 +1,4 @@
+import { Algorithm, hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import {
   createCipheriv,
   createDecipheriv,
@@ -17,8 +18,27 @@ export interface JwtPayload {
   exp: number;
 }
 
-const SCRYPT_KEY_LEN = 64;
-const JWT_TTL_SECONDS = 7 * 24 * 60 * 60;
+const ARGON2_OPTIONS = {
+  algorithm: Algorithm.Argon2id,
+  memoryCost: 19456, // 19 MiB (OWASP minimum recommended for low-RAM containers)
+  timeCost: 2,
+  parallelism: 1,
+  outputLen: 32,
+} as const;
+
+export const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
+export const REFRESH_TOKEN_TTL_DAYS = 14;
+export const INVITE_TOKEN_TTL_DAYS = 7;
+
+let dummyHashPromise: Promise<string> | null = null;
+
+export function getAccessTokenTtlSeconds(): number {
+  const raw = Number(process.env.ACCESS_TOKEN_TTL_SECONDS);
+  if (Number.isFinite(raw) && raw >= 60 && raw <= 86400) {
+    return Math.floor(raw);
+  }
+  return DEFAULT_ACCESS_TOKEN_TTL_SECONDS;
+}
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET?.trim();
@@ -32,13 +52,27 @@ function getEncryptionKey(): Buffer {
   return createHash('sha256').update(`irp-aes-v1:${getJwtSecret()}`).digest();
 }
 
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString('hex');
-  const derived = scryptSync(password, salt, SCRYPT_KEY_LEN).toString('hex');
-  return `scrypt:${salt}:${derived}`;
+export async function hashPassword(password: string): Promise<string> {
+  return argon2Hash(password, ARGON2_OPTIONS);
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export function isLegacyPasswordHash(storedHash: string): boolean {
+  return !storedHash.startsWith('$argon2id$');
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  if (!storedHash || typeof password !== 'string') {
+    return false;
+  }
+
+  if (storedHash.startsWith('$argon2')) {
+    try {
+      return await argon2Verify(storedHash, password);
+    } catch {
+      return false;
+    }
+  }
+
   const parts = storedHash.split(':');
   if (parts.length !== 3 || parts[0] !== 'scrypt') {
     return false;
@@ -47,12 +81,38 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   if (!salt || !hexDigest) {
     return false;
   }
-  const expected = Buffer.from(hexDigest, 'hex');
-  const actual = scryptSync(password, salt, expected.length);
-  if (actual.length !== expected.length) {
+  try {
+    const expected = Buffer.from(hexDigest, 'hex');
+    const actual = scryptSync(password, salt, expected.length);
+    if (actual.length !== expected.length) {
+      return false;
+    }
+    return timingSafeEqual(actual, expected);
+  } catch {
     return false;
   }
-  return timingSafeEqual(actual, expected);
+}
+
+export async function getDummyPasswordHash(): Promise<string> {
+  if (!dummyHashPromise) {
+    dummyHashPromise = hashPassword('dummy-constant-time-verification-secret');
+  }
+  return dummyHashPromise;
+}
+
+export function generateOpaqueToken(bytes = 32): string {
+  return randomBytes(bytes).toString('base64url');
+}
+
+export function hashOpaqueToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken).digest('hex');
+}
+
+export function hashEmailForAudit(email: string): string {
+  return createHmac('sha256', getJwtSecret())
+    .update(`email-audit:${email.trim().toLowerCase()}`)
+    .digest('hex')
+    .slice(0, 24);
 }
 
 function toBase64Url(input: Buffer | string): string {
@@ -66,7 +126,7 @@ function fromBase64Url(input: string): string {
 
 export function signJwt(
   claims: { sub: string; role: UserRole; instructorId: string | null },
-  ttlSeconds = JWT_TTL_SECONDS,
+  ttlSeconds = getAccessTokenTtlSeconds(),
 ): string {
   const now = Math.floor(Date.now() / 1000);
   const payload: JwtPayload = {

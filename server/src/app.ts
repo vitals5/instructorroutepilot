@@ -1,4 +1,5 @@
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { checkDatabaseHealth } from './db.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -9,8 +10,9 @@ import { registerStudentRoutes } from './routes/student.js';
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
     'https://instructorroutepilot.vs-net.uk',
-    'http://instructorroutepilot.vs-net.uk',
     'https://vitals5.github.io',
+    'http://localhost',
+    'http://127.0.0.1',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:4173',
@@ -27,6 +29,20 @@ export async function createApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: false,
     bodyLimit: 2 * 1024 * 1024,
+  });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    referrerPolicy: { policy: 'no-referrer' },
+    hsts: { maxAge: 31_536_000, includeSubDomains: true },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   });
 
   // Allow empty request bodies even when a client sends Content-Type: application/json (e.g. DELETE)
@@ -54,18 +70,31 @@ export async function createApp(): Promise<FastifyInstance> {
 
   await app.register(cors, {
     origin: (origin, callback) => {
-      if (!origin || origin === 'null' || origin.startsWith('file://')) {
+      if (!origin) {
         callback(null, true);
         return;
       }
-      if (allowedOrigins.has(origin)) {
+      if (origin === 'null') {
+        if (process.env.ALLOW_NULL_ORIGIN === 'true') {
+          callback(null, true);
+          return;
+        }
+        const err = new Error('Origin nicht erlaubt') as Error & { statusCode?: number };
+        err.statusCode = 403;
+        callback(err, false);
+        return;
+      }
+      if (origin.startsWith('file://') || allowedOrigins.has(origin)) {
         callback(null, true);
         return;
       }
-      callback(new Error('Origin nicht erlaubt'), false);
+      const err = new Error('Origin nicht erlaubt') as Error & { statusCode?: number };
+      err.statusCode = 403;
+      callback(err, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['Retry-After'],
     credentials: false,
   });
 
@@ -74,7 +103,7 @@ export async function createApp(): Promise<FastifyInstance> {
     const payload = {
       ok: dbOk,
       service: 'instructorroutepilot-api',
-      version: '1.2.0',
+      version: '1.3.0',
       db: dbOk ? 'connected' : 'disconnected',
       timestamp: new Date().toISOString(),
     };

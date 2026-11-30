@@ -21,6 +21,7 @@ import type {
 } from '../types/api';
 
 const TOKEN_STORAGE_KEY = 'irp_auth_token_v1';
+const REFRESH_TOKEN_STORAGE_KEY = 'irp_refresh_token_v1';
 
 export const API_BASE_URL = (
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) ||
@@ -31,13 +32,42 @@ export const API_BASE_URL = (
 
 export class ApiError extends Error {
   public readonly status: number;
+  public readonly code?: string;
+  public readonly retryAfterSec?: number;
+  public readonly requireCaptcha?: boolean;
+  public readonly turnstileSiteKey?: string;
 
-  constructor(message: string, status = 0) {
+  constructor(
+    message: string,
+    status = 0,
+    meta?: {
+      code?: string;
+      retryAfterSec?: number;
+      requireCaptcha?: boolean;
+      turnstileSiteKey?: string;
+    },
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = meta?.code;
+    this.retryAfterSec = meta?.retryAfterSec;
+    this.requireCaptcha = meta?.requireCaptcha;
+    this.turnstileSiteKey = meta?.turnstileSiteKey;
   }
 }
+
+const ERROR_CODE_LABELS: Record<string, string> = {
+  INVALID_CREDENTIALS: 'E-Mail-Adresse oder Passwort ungültig.',
+  ACCOUNT_LOCKED: 'Zu viele fehlgeschlagene Anmeldeversuche. Konto temporär gesperrt.',
+  RATE_LIMITED: 'Zu viele Anfragen. Bitte warten Sie einen Moment.',
+  CAPTCHA_REQUIRED: 'Bitte bestätigen Sie die Sicherheitsprüfung (Turnstile).',
+  ACCOUNT_DISABLED: 'Dieses Konto wurde vom Administrator deaktiviert.',
+  WEAK_PASSWORD: 'Das Passwort entspricht nicht den Sicherheitsanforderungen.',
+  INVITE_INVALID: 'Einladungslink ist ungültig oder abgelaufen.',
+  REFRESH_TOKEN_REUSED: 'Sitzung aus Sicherheitsgründen beendet. Bitte neu anmelden.',
+  REFRESH_TOKEN_EXPIRED: 'Sitzung abgelaufen. Bitte neu anmelden.',
+};
 
 let onUnauthorizedCallback: (() => void) | null = null;
 
@@ -59,12 +89,83 @@ export function setStoredAuthToken(token: string | null): void {
   }
 }
 
+export function getStoredRefreshToken(): string | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  return window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+}
+
+export function setStoredRefreshToken(token: string | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (token) {
+    window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+  } else {
+    window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+  }
+}
+
+export function clearStoredAuthTokens(): void {
+  setStoredAuthToken(null);
+  setStoredRefreshToken(null);
+}
+
+export interface AuthSessionResponse {
+  token: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresIn?: number;
+  user: AuthUser;
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+export async function refreshAuthSession(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) return null;
+
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) {
+        clearStoredAuthTokens();
+        return null;
+      }
+      const data = (await res.json()) as AuthSessionResponse;
+      const nextAccess = data.accessToken || data.token;
+      if (!nextAccess) {
+        clearStoredAuthTokens();
+        return null;
+      }
+      setStoredAuthToken(nextAccess);
+      if (data.refreshToken) {
+        setStoredRefreshToken(data.refreshToken);
+      }
+      return nextAccess;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
 async function apiRequest<T>(
   path: string,
   options: {
     method?: string;
     body?: unknown;
     auth?: boolean;
+    _retried?: boolean;
   } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -97,6 +198,21 @@ async function apiRequest<T>(
     );
   }
 
+  if (
+    res.status === 401 &&
+    options.auth !== false &&
+    !options._retried &&
+    !path.startsWith('/api/auth/refresh') &&
+    !path.startsWith('/api/auth/login')
+  ) {
+    const refreshedAccess = await refreshAuthSession();
+    if (refreshedAccess) {
+      return apiRequest<T>(path, { ...options, _retried: true });
+    }
+    clearStoredAuthTokens();
+    onUnauthorizedCallback?.();
+  }
+
   const text = await res.text();
   let parsed: Record<string, unknown> = {};
   if (text) {
@@ -108,16 +224,33 @@ async function apiRequest<T>(
   }
 
   if (!res.ok) {
+    const rawCode = typeof parsed.error === 'string' ? parsed.error : undefined;
+    const rawRetryHeader = res.headers.get('Retry-After');
+    const retryAfterSec =
+      typeof parsed.retryAfterSec === 'number'
+        ? parsed.retryAfterSec
+        : rawRetryHeader && Number.isFinite(Number(rawRetryHeader))
+          ? Number(rawRetryHeader)
+          : undefined;
+    const msg =
+      typeof parsed.message === 'string' && parsed.message.trim()
+        ? parsed.message
+        : rawCode && ERROR_CODE_LABELS[rawCode]
+          ? ERROR_CODE_LABELS[rawCode]
+          : rawCode || `Anfrage fehlgeschlagen (HTTP ${res.status})`;
+
     if (res.status === 401 && options.auth !== false && onUnauthorizedCallback) {
+      clearStoredAuthTokens();
       onUnauthorizedCallback();
     }
-    const msg =
-      typeof parsed.error === 'string'
-        ? parsed.error
-        : typeof parsed.message === 'string'
-          ? parsed.message
-          : `Anfrage fehlgeschlagen (HTTP ${res.status})`;
-    throw new ApiError(msg, res.status);
+
+    throw new ApiError(msg, res.status, {
+      code: rawCode,
+      retryAfterSec,
+      requireCaptcha: parsed.require_captcha === true,
+      turnstileSiteKey:
+        typeof parsed.turnstile_site_key === 'string' ? parsed.turnstile_site_key : undefined,
+    });
   }
 
   return parsed as unknown as T;
@@ -129,11 +262,15 @@ export const apiCheckHealth = () =>
     auth: false,
   });
 
-export const apiLogin = (email: string, password: string) =>
-  apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
+export const apiLogin = (email: string, password: string, turnstileToken?: string) =>
+  apiRequest<AuthSessionResponse>('/api/auth/login', {
     method: 'POST',
     auth: false,
-    body: { email, password },
+    body: {
+      email,
+      password,
+      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+    },
   });
 
 export const apiRegisterInstructor = (payload: {
@@ -141,19 +278,60 @@ export const apiRegisterInstructor = (payload: {
   password: string;
   fullName: string;
 }) =>
-  apiRequest<{ token: string; user: AuthUser }>('/api/auth/register', {
+  apiRequest<AuthSessionResponse>('/api/auth/register', {
     method: 'POST',
     auth: false,
     body: payload,
   });
 
+export const apiLogout = (refreshToken?: string | null) =>
+  apiRequest<{ ok: boolean }>('/api/auth/logout', {
+    method: 'POST',
+    auth: false,
+    body: refreshToken ? { refreshToken } : {},
+  });
+
 export const apiFetchMe = () =>
   apiRequest<{ user: AuthUser }>('/api/auth/me');
 
-export const apiChangePassword = (currentPassword: string, newPassword: string) =>
-  apiRequest<{ ok: boolean; message: string }>('/api/auth/change-password', {
+export const apiChangePassword = async (currentPassword: string, newPassword: string) => {
+  const res = await apiRequest<{
+    ok: boolean;
+    message: string;
+    token?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }>('/api/auth/change-password', {
     method: 'POST',
     body: { currentPassword, newPassword },
+  });
+  const nextAccess = res.accessToken || res.token;
+  if (nextAccess) setStoredAuthToken(nextAccess);
+  if (res.refreshToken) setStoredRefreshToken(res.refreshToken);
+  return res;
+};
+
+export interface StudentInviteInfo {
+  valid: boolean;
+  studentName: string;
+  email: string;
+  expiresAt: string;
+}
+
+export const apiGetStudentInvite = (token: string) =>
+  apiRequest<StudentInviteInfo>(`/api/auth/invite/${encodeURIComponent(token)}`, {
+    auth: false,
+  });
+
+export const apiAcceptStudentInvite = (payload: {
+  token: string;
+  email?: string;
+  password: string;
+}) =>
+  apiRequest<AuthSessionResponse>('/api/auth/invite/accept', {
+    method: 'POST',
+    auth: false,
+    body: payload,
   });
 
 // --- Admin ---
@@ -371,6 +549,17 @@ export const apiDeleteStudent = (id: string) =>
       method: 'DELETE',
     },
   );
+
+export const apiCreateStudentInvite = (studentId: string) =>
+  apiRequest<{
+    inviteToken: string;
+    expiresAt: string;
+    studentId: string;
+    studentName: string;
+    studentEmail: string | null;
+  }>(`/api/instructor/students/${studentId}/invite`, {
+    method: 'POST',
+  });
 
 export interface UpsertLessonPayload {
   studentId: string;

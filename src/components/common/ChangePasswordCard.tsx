@@ -12,8 +12,8 @@ export const ChangePasswordCard: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      pushToast('error', 'Das neue Passwort muss mindestens 8 Zeichen lang sein.');
+    if (newPassword.length < 10) {
+      pushToast('error', 'Das neue Passwort muss mindestens 10 Zeichen lang sein.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -44,7 +44,7 @@ export const ChangePasswordCard: React.FC = () => {
         <div>
           <h2 className="text-base font-semibold text-slate-900">Passwort ändern</h2>
           <p className="text-xs text-slate-500">
-            Mindestens 8 Zeichen. Gilt ab dem nächsten Login.
+            Mindestens 10 Zeichen. Gilt ab dem nächsten Login.
           </p>
         </div>
       </div>
@@ -69,7 +69,7 @@ export const ChangePasswordCard: React.FC = () => {
           <input
             type="password"
             required
-            minLength={8}
+            minLength={10}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
@@ -82,7 +82,7 @@ export const ChangePasswordCard: React.FC = () => {
           <input
             type="password"
             required
-            minLength={8}
+            minLength={10}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"

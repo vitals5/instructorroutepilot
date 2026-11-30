@@ -2,8 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
+import { recordSecurityAuditEvent } from '../services/audit.js';
 import { hashPassword } from '../services/crypto.js';
 import { fetchOpenRouterModels, testOpenRouterConnection } from '../services/openrouter.js';
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
+import { extractClientIp } from '../services/rateLimit.js';
 import { getMaskedAdminSettings, updateAdminSettings } from '../services/settings.js';
 import { seedInstructorDefaults } from '../services/vehicles.js';
 import type { LicenseClass, UserRole } from '../types.js';
@@ -20,7 +23,7 @@ const testOpenRouterSchema = z.object({
 
 const createUserSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8).max(128),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
   fullName: z.string().min(2).max(120),
   role: z.enum(['instructor', 'admin']).default('instructor'),
 });
@@ -28,7 +31,7 @@ const createUserSchema = z.object({
 const patchUserSchema = z.object({
   isActive: z.boolean().optional(),
   fullName: z.string().min(2).max(120).optional(),
-  password: z.string().min(8).max(128).optional(),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH).optional(),
 });
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
@@ -139,6 +142,14 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const email = parsed.data.email.trim().toLowerCase();
+    const policy = validatePasswordPolicy(parsed.data.password, {
+      email,
+      fullName: parsed.data.fullName,
+    });
+    if (!policy.valid) {
+      return reply.code(400).send({ error: policy.reason || 'Unsicheres Passwort.' });
+    }
+
     const existing = await getPool().query<{ id: string }>(
       'SELECT id FROM users WHERE LOWER(email) = $1',
       [email],
@@ -147,6 +158,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: 'E-Mail-Adresse ist bereits vergeben.' });
     }
 
+    const passwordHash = await hashPassword(parsed.data.password);
     const created = await withTransaction(async (client) => {
       const ins = await client.query<{
         id: string;
@@ -155,10 +167,10 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         full_name: string;
         is_active: boolean;
       }>(
-        `INSERT INTO users (email, password_hash, role, full_name, is_active)
-         VALUES ($1, $2, $3, $4, TRUE)
+        `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at)
+         VALUES ($1, $2, $3, $4, TRUE, NOW())
          RETURNING id, email, role, full_name, is_active`,
-        [email, hashPassword(parsed.data.password), parsed.data.role, parsed.data.fullName.trim()],
+        [email, passwordHash, parsed.data.role, parsed.data.fullName.trim()],
       );
       const user = ins.rows[0];
       if (user.role === 'instructor') {
@@ -193,6 +205,15 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'Sie können sich nicht selbst deaktivieren.' });
     }
 
+    const targetRes = await getPool().query<{ id: string; email: string | null; full_name: string }>(
+      'SELECT id, email, full_name FROM users WHERE id = $1',
+      [id],
+    );
+    if (targetRes.rowCount === 0) {
+      return reply.code(404).send({ error: 'Benutzer nicht gefunden.' });
+    }
+    const target = targetRes.rows[0];
+
     const fields: string[] = [];
     const values: unknown[] = [];
 
@@ -205,8 +226,16 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       fields.push(`full_name = $${values.length}`);
     }
     if (typeof parsed.data.password === 'string') {
-      values.push(hashPassword(parsed.data.password));
+      const policy = validatePasswordPolicy(parsed.data.password, {
+        email: target.email,
+        fullName: parsed.data.fullName ?? target.full_name,
+      });
+      if (!policy.valid) {
+        return reply.code(400).send({ error: policy.reason || 'Unsicheres Passwort.' });
+      }
+      values.push(await hashPassword(parsed.data.password));
       fields.push(`password_hash = $${values.length}`);
+      fields.push('password_updated_at = NOW()');
     }
 
     if (fields.length === 0) {
@@ -214,12 +243,29 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     }
 
     values.push(id);
-    const res = await getPool().query(
-      `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${values.length} RETURNING id`,
-      values,
-    );
-    if (res.rowCount === 0) {
-      return reply.code(404).send({ error: 'Benutzer nicht gefunden.' });
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`,
+        values,
+      );
+      if (typeof parsed.data.password === 'string' || parsed.data.isActive === false) {
+        await client.query(
+          `UPDATE refresh_tokens
+           SET revoked_at = COALESCE(revoked_at, NOW())
+           WHERE user_id = $1`,
+          [id],
+        );
+      }
+    });
+
+    if (typeof parsed.data.password === 'string') {
+      await recordSecurityAuditEvent({
+        eventType: 'PASSWORD_CHANGED',
+        userId: id,
+        email: target.email,
+        ip: extractClientIp(request),
+        details: { changedByAdminId: request.authUser!.id },
+      });
     }
 
     return reply.send({ ok: true });

@@ -1,0 +1,75 @@
+import { getPool } from '../db.js';
+import { hashEmailForAudit } from './crypto.js';
+import { anonymizeIp } from './rateLimit.js';
+
+export type SecurityAuditEventType =
+  | 'LOGIN_SUCCESS'
+  | 'LOGIN_FAILED'
+  | 'ACCOUNT_LOCKED'
+  | 'RATE_LIMITED'
+  | 'PASSWORD_CHANGED'
+  | 'INVITE_CREATED'
+  | 'INVITE_USED'
+  | 'REFRESH_REPLAY_DETECTED'
+  | 'LOGOUT'
+  | 'REGISTER_SUCCESS'
+  | 'CAPTCHA_CHALLENGE';
+
+const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
+
+function sanitizeDetails(input: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!input) return {};
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (SENSITIVE_KEY_RE.test(key)) continue;
+    if (value === null || typeof value === 'number' || typeof value === 'boolean') {
+      clean[key] = value;
+    } else if (typeof value === 'string') {
+      clean[key] = value.slice(0, 180);
+    } else if (typeof value === 'object' && !Array.isArray(value)) {
+      clean[key] = sanitizeDetails(value as Record<string, unknown>);
+    }
+  }
+  return clean;
+}
+
+export async function recordSecurityAuditEvent(params: {
+  eventType: SecurityAuditEventType;
+  userId?: string | null;
+  email?: string | null;
+  ip?: string | null;
+  details?: Record<string, unknown>;
+}): Promise<void> {
+  const emailHash = params.email?.trim() ? hashEmailForAudit(params.email) : null;
+  const ipAnonymized = params.ip ? anonymizeIp(params.ip) : null;
+  const safeDetails = sanitizeDetails(params.details);
+  const ts = new Date().toISOString();
+
+  console.log(
+    '[audit]',
+    JSON.stringify({
+      event: params.eventType,
+      ts,
+      ...(params.userId ? { userId: params.userId } : {}),
+      ...(emailHash ? { emailHash } : {}),
+      ...(ipAnonymized ? { ip: ipAnonymized } : {}),
+      ...(Object.keys(safeDetails).length > 0 ? { details: safeDetails } : {}),
+    }),
+  );
+
+  try {
+    await getPool().query(
+      `INSERT INTO security_audit_logs (event_type, user_id, email_hash, ip_anonymized, details)
+       VALUES ($1, $2, $3, $4, $5::jsonb)`,
+      [
+        params.eventType,
+        params.userId ?? null,
+        emailHash,
+        ipAnonymized,
+        JSON.stringify(safeDetails),
+      ],
+    );
+  } catch {
+    // Audit logging must never disrupt authentication availability
+  }
+}

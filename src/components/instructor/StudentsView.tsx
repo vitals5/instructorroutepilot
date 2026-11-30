@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Copy,
   KeyRound,
+  Link2,
   Loader2,
   MapPin,
   Navigation,
@@ -22,6 +24,7 @@ import {
   getRequiredSpecialUnits,
   LICENSE_CLASS_LABELS,
 } from '../../domain/trainingRules';
+import { apiCreateStudentInvite } from '../../services/apiClient';
 import {
   geocodeAddressOsm,
   resolveFormCoordsOnSave,
@@ -68,6 +71,12 @@ export const StudentsView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [batchGeocoding, setBatchGeocoding] = useState(false);
+  const [creatingInviteId, setCreatingInviteId] = useState<string | null>(null);
+  const [inviteModalData, setInviteModalData] = useState<{
+    studentName: string;
+    inviteUrl: string;
+    expiresAt: string;
+  } | null>(null);
 
   // Student form fields
   const [fullName, setFullName] = useState('');
@@ -230,11 +239,33 @@ export const StudentsView: React.FC = () => {
 
   const generateRandomStudentPass = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!';
-    let out = 'Irp';
-    for (let i = 0; i < 8; i += 1) {
+    let out = 'Irp!';
+    for (let i = 0; i < 10; i += 1) {
       out += chars[Math.floor(Math.random() * chars.length)];
     }
     setPassword(out);
+  };
+
+  const handleCreateInvite = async (stu: StudentDto) => {
+    setCreatingInviteId(stu.id);
+    try {
+      const res = await apiCreateStudentInvite(stu.id);
+      const basePath = `${window.location.origin}${window.location.pathname}`;
+      const inviteUrl = `${basePath}?invite=${encodeURIComponent(res.inviteToken)}`;
+      setInviteModalData({
+        studentName: res.studentName,
+        inviteUrl,
+        expiresAt: res.expiresAt,
+      });
+      pushToast('success', `Einladungslink für ${res.studentName} erstellt.`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Einladungslink konnte nicht erstellt werden.',
+      );
+    } finally {
+      setCreatingInviteId(null);
+    }
   };
 
   const handleGeocode = async () => {
@@ -259,10 +290,10 @@ export const StudentsView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email.trim() && !editing?.hasLogin && password.length < 8) {
+    if (password.length > 0 && password.length < 10) {
       pushToast(
         'error',
-        'Für einen neuen Fahrschüler-Login bitte mindestens 8 Zeichen Passwort angeben.',
+        'Für einen Fahrschüler-Login bitte mindestens 10 Zeichen Passwort angeben.',
       );
       return;
     }
@@ -539,7 +570,18 @@ export const StudentsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    disabled={creatingInviteId === stu.id || !stu.isActive}
+                    onClick={() => void handleCreateInvite(stu)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>
+                      {creatingInviteId === stu.id ? 'Erstelle…' : 'Einladungslink'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEdit(stu)}
@@ -932,8 +974,8 @@ export const StudentsView: React.FC = () => {
                   type="text"
                   placeholder={
                     editing?.hasLogin
-                      ? 'Neues Passwort (leer = behalten)'
-                      : 'Start-Passwort (min. 8 Zeichen)'
+                      ? 'Neues Passwort (leer = behalten, min. 10)'
+                      : 'Start-Passwort (min. 10 Zeichen)'
                   }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -1145,6 +1187,48 @@ export const StudentsView: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(inviteModalData)}
+        title="Einmal-Einladungslink für Fahrschüler"
+        subtitle={inviteModalData?.studentName}
+        onClose={() => setInviteModalData(null)}
+        maxWidthClass="max-w-lg"
+      >
+        {inviteModalData && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-slate-600">
+              Dieser kryptografische Einladungslink ist <strong>7 Tage gültig</strong> und nach der
+              einmaligen Passwort-Aktivierung durch den Fahrschüler sofort entwertet.
+            </p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] break-all text-slate-800">
+              {inviteModalData.inviteUrl}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setInviteModalData(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700"
+              >
+                Schließen
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(inviteModalData.inviteUrl)
+                    .then(() => pushToast('success', 'Einladungslink kopiert.'))
+                    .catch(() => pushToast('info', 'Bitte Link manuell markieren und kopieren.'));
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Link kopieren</span>
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <ConfirmDialog

@@ -2,10 +2,22 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
-import { hashPassword } from '../services/crypto.js';
+import { recordSecurityAuditEvent } from '../services/audit.js';
+import {
+  generateOpaqueToken,
+  hashOpaqueToken,
+  hashPassword,
+  INVITE_TOKEN_TTL_DAYS,
+} from '../services/crypto.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
+import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  validatePasswordPolicy,
+} from '../services/passwordPolicy.js';
+import { extractClientIp } from '../services/rateLimit.js';
 import {
   normalizeRideCategory,
   syncRideCompletionCounters,
@@ -173,7 +185,7 @@ const studentSchema = z.object({
   shortCode: z.string().max(20).nullable().optional(),
   phone: z.string().max(50).nullable().optional(),
   email: z.union([z.string().email(), z.literal(''), z.null()]).optional(),
-  password: z.string().min(8).max(128).optional(),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH).optional(),
   homeAddress: z.string().max(300).optional(),
   homeStreet: z.string().max(200).default(''),
   homePostalCode: z.string().max(20).default(''),
@@ -736,6 +748,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
+    if (d.password) {
+      const policy = validatePasswordPolicy(d.password, {
+        email: cleanEmail,
+        fullName: d.fullName,
+      });
+      if (!policy.valid) {
+        return reply.code(400).send({ error: policy.reason || 'Unsicheres Passwort.' });
+      }
+    }
+
+    const passwordHash = d.password ? await hashPassword(d.password) : null;
+
     const normAddr = normalizeIncomingAddress({
       address: d.homeAddress,
       street: d.homeStreet,
@@ -762,7 +786,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     await withTransaction(async (client) => {
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
-           email, password_hash, role, full_name, short_code, phone, instructor_id,
+           email, password_hash, password_updated_at, role, full_name, short_code, phone, instructor_id,
            home_street, home_postal_code, home_city, home_lat, home_lng,
            default_branch_id, license_class, completed_lessons_count,
            completed_regular_units, completed_overland_units, completed_highway_units,
@@ -770,17 +794,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            vehicle_override_id, secondary_vehicle_override_id, transmission_override,
            desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active
          ) VALUES (
-           $1,$2,'student',$3,$4,$5,$6,
-           $7,$8,$9,$10,$11,
-           $12,$13,$14,
-           $15,$16,$17,
-           $18,$19,$20,
-           $21,$22,$23,
-           $24,$25,$26,$27,$28
+           $1,$2,$3,'student',$4,$5,$6,$7,
+           $8,$9,$10,$11,$12,
+           $13,$14,$15,
+           $16,$17,$18,
+           $19,$20,$21,
+           $22,$23,$24,
+           $25,$26,$27,$28,$29
          ) RETURNING id`,
         [
           cleanEmail,
-          d.password ? hashPassword(d.password) : null,
+          passwordHash,
+          passwordHash ? new Date() : null,
           d.fullName.trim(),
           d.shortCode?.trim() || null,
           d.phone?.trim() || null,
@@ -897,11 +922,22 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       },
     });
 
+    if (d.password) {
+      const policy = validatePasswordPolicy(d.password, {
+        email: cleanEmail,
+        fullName: d.fullName,
+      });
+      if (!policy.valid) {
+        return reply.code(400).send({ error: policy.reason || 'Unsicheres Passwort.' });
+      }
+    }
+
     const nextPasswordHash = d.password
-      ? hashPassword(d.password)
+      ? await hashPassword(d.password)
       : cleanEmail
         ? cur.password_hash
         : null;
+    const revokeStudentSessions = Boolean(d.password) || !cleanEmail;
 
     let updateOverrideCoords: Array<{ lat: number | null; lng: number | null }> = [];
     if (d.availabilities) {
@@ -932,6 +968,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         `UPDATE users SET
            email = $1,
            password_hash = $2,
+           password_updated_at = CASE WHEN $30::boolean THEN NOW() ELSE password_updated_at END,
            full_name = $3,
            short_code = $4,
            phone = $5,
@@ -989,8 +1026,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.isActive,
           id,
           instructorId,
+          Boolean(d.password),
         ],
       );
+
+      if (revokeStudentSessions) {
+        await client.query(
+          `UPDATE refresh_tokens
+           SET revoked_at = COALESCE(revoked_at, NOW())
+           WHERE user_id = $1`,
+          [id],
+        );
+      }
 
       if (resolved.lat !== null && resolved.lng !== null) {
         await client.query(
@@ -1033,12 +1080,82 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     });
 
+    if (d.password) {
+      await recordSecurityAuditEvent({
+        eventType: 'PASSWORD_CHANGED',
+        userId: id,
+        email: cleanEmail,
+        ip: extractClientIp(request),
+        details: { changedByInstructorId: instructorId },
+      });
+    }
+
     const [students, lessons] = await Promise.all([
       loadInstructorStudents(instructorId),
       loadInstructorLessons(instructorId),
     ]);
     return reply.send({ students, lessons });
   });
+
+  app.post(
+    '/api/instructor/students/:id/invite',
+    { preHandler: instructorGuard },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      if (!z.string().uuid().safeParse(id).success) {
+        return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
+      }
+
+      const instructorId = request.authUser!.id;
+      const stuRes = await getPool().query<{
+        id: string;
+        full_name: string;
+        email: string | null;
+        is_active: boolean;
+      }>(
+        "SELECT id, full_name, email, is_active FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
+        [id, instructorId],
+      );
+      if (stuRes.rowCount === 0) {
+        return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+      }
+      const student = stuRes.rows[0];
+      if (!student.is_active) {
+        return reply.code(400).send({ error: 'Deaktivierter Fahrschüler kann nicht eingeladen werden.' });
+      }
+
+      const inviteToken = generateOpaqueToken(32);
+      const tokenHash = hashOpaqueToken(inviteToken);
+      const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+      await withTransaction(async (client) => {
+        await client.query(
+          'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
+          [student.id],
+        );
+        await client.query(
+          `INSERT INTO student_invites (student_id, token_hash, expires_at)
+           VALUES ($1, $2, $3)`,
+          [student.id, tokenHash, expiresAt.toISOString()],
+        );
+      });
+
+      await recordSecurityAuditEvent({
+        eventType: 'INVITE_CREATED',
+        userId: instructorId,
+        ip: extractClientIp(request),
+        details: { studentId: student.id },
+      });
+
+      return reply.code(201).send({
+        inviteToken,
+        expiresAt: expiresAt.toISOString(),
+        studentId: student.id,
+        studentName: student.full_name,
+        studentEmail: student.email ?? null,
+      });
+    },
+  );
 
   app.delete('/api/instructor/students/:id', { preHandler: instructorGuard }, async (request, reply) => {
     const { id } = request.params as { id: string };

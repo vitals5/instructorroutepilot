@@ -3,13 +3,13 @@ import { APP_VERSION_INFO, buildVersionInfo } from '../domain/version';
 
 describe('InstructorRoutePilot version metadata', () => {
   it('exposes the current package version and build metadata', () => {
-    expect(APP_VERSION_INFO.version).toBe('1.2.0');
+    expect(APP_VERSION_INFO.version).toBe('1.3.0');
     expect(APP_VERSION_INFO.commit.length).toBeGreaterThan(0);
     expect(APP_VERSION_INFO.buildTime.length).toBeGreaterThan(0);
     expect(APP_VERSION_INFO.label).toBe(
-      `v1.2.0 · ${APP_VERSION_INFO.commit}`,
+      `v1.3.0 · ${APP_VERSION_INFO.commit}`,
     );
-    expect(APP_VERSION_INFO.tooltip).toContain('InstructorRoutePilot v1.2.0');
+    expect(APP_VERSION_INFO.tooltip).toContain('InstructorRoutePilot v1.3.0');
   });
 
   it('formats cleanly when commit is empty', () => {

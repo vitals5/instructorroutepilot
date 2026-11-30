@@ -723,12 +723,12 @@ export const AdminPortal: React.FC = () => {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Start-Passwort (min. 8 Zeichen)
+              Start-Passwort (min. 10 Zeichen)
             </label>
             <input
               type="password"
               required
-              minLength={8}
+              minLength={10}
               value={newUserPassword}
               onChange={(e) => setNewUserPassword(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -764,12 +764,12 @@ export const AdminPortal: React.FC = () => {
         <form onSubmit={(e) => void handleResetPassword(e)} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Neues Passwort (min. 8 Zeichen)
+              Neues Passwort (min. 10 Zeichen)
             </label>
             <input
               type="password"
               required
-              minLength={8}
+              minLength={10}
               value={resetPasswordDraft}
               onChange={(e) => setResetPasswordDraft(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"

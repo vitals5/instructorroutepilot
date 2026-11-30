@@ -70,7 +70,7 @@ export async function bootstrapSystemSettingsAndAdmin(): Promise<{
 
   const envPassword = process.env.ADMIN_INITIAL_PASSWORD?.trim();
   const initialPassword = envPassword || generateSecurePassword(16);
-  const passwordHash = hashPassword(initialPassword);
+  const passwordHash = await hashPassword(initialPassword);
 
   const byEmail = await pool.query<{ id: string }>(
     'SELECT id FROM users WHERE LOWER(email) = $1',
@@ -78,8 +78,8 @@ export async function bootstrapSystemSettingsAndAdmin(): Promise<{
   );
   if (byEmail.rowCount === 0) {
     await pool.query(
-      `INSERT INTO users (email, password_hash, role, full_name, is_active)
-       VALUES ($1, $2, 'admin', $3, TRUE)`,
+      `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at)
+       VALUES ($1, $2, 'admin', $3, TRUE, NOW())`,
       [adminEmail, passwordHash, 'System-Administrator'],
     );
     return {
