@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
+import { RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
 import {
   coordKey,
   fetchOsrmRouteSegment,
@@ -102,14 +103,30 @@ function buildStopPopupElement(
 
     const vehLine = document.createElement('div');
     vehLine.style.marginTop = '2px';
-    vehLine.appendChild(document.createTextNode('Fahrzeug: '));
+    vehLine.style.display = 'flex';
+    vehLine.style.alignItems = 'center';
+    vehLine.style.flexWrap = 'wrap';
+    vehLine.style.gap = '4px';
+
+    const vehDot = document.createElement('span');
+    vehDot.style.width = '8px';
+    vehDot.style.height = '8px';
+    vehDot.style.borderRadius = '9999px';
+    vehDot.style.background = item.vehicleColor;
+    vehDot.style.display = 'inline-block';
+    vehDot.style.flexShrink = '0';
+    vehLine.appendChild(vehDot);
+
     const vehCode = document.createElement('strong');
-    vehCode.textContent = item.lesson.vehicleCode;
+    vehCode.textContent = item.vehicleDisplayLabel;
     vehLine.appendChild(vehCode);
+
+    const catSuffix =
+      item.lesson.category && item.lesson.category !== 'regular'
+        ? ` · ${RIDE_CATEGORY_LABELS[item.lesson.category]}`
+        : '';
     vehLine.appendChild(
-      document.createTextNode(
-        ` (${item.lesson.transmission === 'manual' ? 'Schalter' : 'Automatik'})`,
-      ),
+      document.createTextNode(` (${item.transmissionLabel}${catSuffix})`),
     );
     row.appendChild(vehLine);
 
@@ -394,12 +411,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         stopGroup.items.length === 1
           ? 26
           : Math.max(32, stopGroup.label.length * 7 + 14);
-      const bgStyle =
-        stopGroup.transmissionMode === 'mixed'
-          ? 'linear-gradient(135deg, #0f766e 50%, #2563eb 50%)'
-          : stopGroup.transmissionMode === 'manual'
-            ? '#0f766e'
-            : '#2563eb';
+      const bgStyle = stopGroup.backgroundStyle;
       const borderColor =
         hasProposalMode && !stopGroup.hasProposed ? '#0f172a' : '#ffffff';
       const boxShadow =
@@ -440,8 +452,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           !addedDropoffDots.has(dk)
         ) {
           addedDropoffDots.add(dk);
-          const dotColor =
-            item.lesson.transmission === 'manual' ? '#0f766e' : '#2563eb';
+          const dotColor = item.vehicleColor;
           const dotIcon = L.divIcon({
             className: 'irp-map-dropoff',
             html: `<div style="width:10px;height:10px;border-radius:9999px;background:${dotColor};border:2px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.4);"></div>`,
@@ -502,7 +513,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
 
     const segments: Array<{
       kind: 'deadhead' | 'lesson';
-      transmission: PlannedRideDto['transmission'];
+      color: string;
       from: LatLng;
       to: LatLng;
     }> = [];
@@ -513,7 +524,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       if (item.deadheadFromCoords && pCoords) {
         segments.push({
           kind: 'deadhead',
-          transmission: item.lesson.transmission,
+          color: '#f59e0b',
           from: item.deadheadFromCoords,
           to: pCoords,
         });
@@ -521,7 +532,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       if (pCoords && dCoords) {
         segments.push({
           kind: 'lesson',
-          transmission: item.lesson.transmission,
+          color: item.vehicleColor,
           from: pCoords,
           to: dCoords,
         });
@@ -546,9 +557,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       for (const { seg, res } of results) {
         if (res.source === 'osrm') anyOsrm = true;
         if (res.coordinates.length < 2) continue;
-        const lessonColor = seg.transmission === 'manual' ? '#0f766e' : '#2563eb';
         L.polyline(res.coordinates, {
-          color: seg.kind === 'deadhead' ? '#f59e0b' : lessonColor,
+          color: seg.kind === 'deadhead' ? '#f59e0b' : seg.color,
           weight: seg.kind === 'deadhead' ? 3 : 4,
           opacity: 0.85,
           dashArray: seg.kind === 'deadhead' ? '6 6' : undefined,
@@ -621,15 +631,25 @@ export const RouteMap: React.FC<RouteMapProps> = ({
             <MapIcon className="h-3.5 w-3.5 text-teal-700" />
             OpenStreetMap &amp; Fahrzeug-Routen
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-teal-700" /> Schalter
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Automatik
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
-          </span>
+          {stopData.vehicleLegend.length > 0 ? (
+            stopData.vehicleLegend.map((entry) => (
+              <span key={entry.key} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: entry.color }}
+                />
+                <span className="font-medium text-slate-700">{entry.label}</span>
+                <span className="text-[11px] text-slate-500">({entry.sublabel})</span>
+              </span>
+            ))
+          ) : (
+            <span className="text-[11px] text-slate-400">Keine Fahrten an diesem Tag</span>
+          )}
+          {dayLessons.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
+            </span>
+          )}
           {showHomeLegend && (
             <span className="inline-flex items-center gap-1">
               <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-indigo-600 text-[9px] font-bold text-white">
@@ -792,11 +812,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
               <div className="space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2 font-semibold">
                   <span
-                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold text-white ${
-                      activeSimLegend.lesson.transmission === 'manual'
-                        ? 'bg-teal-700'
-                        : 'bg-blue-600'
-                    }`}
+                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold text-white"
+                    style={{ backgroundColor: activeSimLegend.vehicleColor }}
                   >
                     {activeSimLegend.index}
                   </span>
@@ -805,11 +822,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   </span>
                   <span>{activeSimLegend.studentName}</span>
                   <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
-                    {activeSimLegend.lesson.vehicleCode} (
-                    {activeSimLegend.lesson.transmission === 'manual'
-                      ? 'Schalter'
-                      : 'Automatik'}
-                    )
+                    {activeSimLegend.vehicleDisplayLabel} ({activeSimLegend.transmissionLabel})
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-600">
@@ -842,10 +855,6 @@ export const RouteMap: React.FC<RouteMapProps> = ({
 
           <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {stopData.allLegendItems.map((item) => {
-              const badgeColor =
-                item.lesson.transmission === 'manual'
-                  ? 'bg-teal-700'
-                  : 'bg-blue-600';
               return (
                 <div
                   key={item.lesson.id}
@@ -886,7 +895,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                     title="Fahrt einzeln mit Leerfahrt simulieren"
                   >
                     <span
-                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold text-white ${badgeColor}`}
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold text-white"
+                      style={{ backgroundColor: item.vehicleColor }}
                     >
                       {item.index}
                     </span>
@@ -897,6 +907,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                         </span>
                         <span className="truncate font-semibold text-slate-800">
                           {item.studentName}
+                        </span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-semibold text-slate-700">
+                          {item.vehicleDisplayLabel}
                         </span>
                         {hasProposalMode && (
                           <span

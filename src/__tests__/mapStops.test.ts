@@ -414,4 +414,139 @@ describe('RouteMap stop grouping & missing-coordinate resolution', () => {
       lng: 12.571362,
     });
   });
+
+  it('builds dynamic per-day vehicleLegend & distinct ride colors without hardcoded Schalter/Automatik pairs', () => {
+    const emptyRes = buildMapStopData({
+      dayLessons: [],
+      branches: BRANCHES,
+      students: [julia],
+      vehicles: [],
+    });
+    expect(emptyRes.vehicleLegend).toEqual([]);
+
+    const manual1: VehicleDto = {
+      id: 'v-m1',
+      instructorId: 'inst-1',
+      code: 'RMB 828',
+      label: 'Golf 8 Schalter',
+      vehicleType: 'car_manual',
+      transmission: 'manual',
+      compatibleClasses: ['B', 'BE', 'B197'],
+      homeLocation: '',
+      homeBranchId: 'br-zentrum',
+      usedPrivately: false,
+      isDefaultForTransmission: true,
+      isActive: true,
+      color: '#e11d48',
+    };
+    const manual2SameColor: VehicleDto = {
+      ...manual1,
+      id: 'v-m2',
+      code: 'RMB 999',
+      label: 'Zweit-Schalter',
+      isDefaultForTransmission: false,
+      color: '#e11d48',
+    };
+    const trailer: VehicleDto = {
+      id: 'v-tr',
+      instructorId: 'inst-1',
+      code: 'ANH 77',
+      label: 'Anhänger BE',
+      vehicleType: 'trailer',
+      transmission: 'none',
+      compatibleClasses: ['BE'],
+      homeLocation: '',
+      homeBranchId: 'br-zentrum',
+      usedPrivately: false,
+      isDefaultForTransmission: false,
+      isActive: true,
+      color: '#7c3aed',
+    };
+
+    const singleRide = makeRide({
+      id: 'ride-single',
+      studentId: julia.id,
+      vehicleId: manual1.id,
+      vehicleCode: manual1.code,
+      transmission: 'manual',
+      startTime: '08:00',
+      endTime: '08:45',
+      pickupLat: 48.889127,
+      pickupLng: 12.637804,
+    });
+
+    const singleDay = buildMapStopData({
+      dayLessons: [singleRide],
+      branches: BRANCHES,
+      students: [julia],
+      vehicles: [manual1, manual2SameColor, trailer],
+    });
+    expect(singleDay.vehicleLegend).toEqual([
+      {
+        key: manual1.id,
+        label: 'RMB 828',
+        sublabel: 'Schalter',
+        color: '#e11d48',
+        rideCount: 1,
+        transmission: 'manual',
+      },
+    ]);
+    expect(singleDay.localizedItems[0]?.vehicleColor).toBe('#e11d48');
+
+    const secondManualSameStop = makeRide({
+      id: 'ride-m2',
+      studentId: julia.id,
+      vehicleId: manual2SameColor.id,
+      vehicleCode: manual2SameColor.code,
+      transmission: 'manual',
+      startTime: '09:00',
+      endTime: '09:45',
+      pickupLat: 48.889127,
+      pickupLng: 12.637804,
+    });
+    const comboRide = makeRide({
+      id: 'ride-combo',
+      studentId: julia.id,
+      vehicleId: manual1.id,
+      vehicleCode: manual1.code,
+      secondaryVehicleId: trailer.id,
+      secondaryVehicleCode: trailer.code,
+      transmission: 'mixed',
+      startTime: '10:30',
+      endTime: '12:00',
+      pickupLat: 48.879,
+      pickupLng: 12.575,
+    });
+
+    const multiDay = buildMapStopData({
+      dayLessons: [singleRide, secondManualSameStop, comboRide],
+      branches: BRANCHES,
+      students: [julia],
+      vehicles: [manual1, manual2SameColor, trailer],
+    });
+
+    expect(multiDay.vehicleLegend).toHaveLength(3);
+    const colors = multiDay.vehicleLegend.map((e) => e.color);
+    expect(new Set(colors).size).toBe(3);
+    expect(multiDay.vehicleLegend[0]).toMatchObject({
+      label: 'RMB 828',
+      sublabel: 'Schalter',
+      color: '#e11d48',
+    });
+    expect(multiDay.vehicleLegend[1]).toMatchObject({
+      label: 'RMB 999',
+      sublabel: 'Schalter',
+    });
+    expect(multiDay.vehicleLegend[2]).toMatchObject({
+      label: 'RMB 828 + ANH 77',
+      sublabel: 'Gespann',
+      color: '#7c3aed',
+    });
+
+    const groupedStop = multiDay.groups.find((g) => g.label === '1, 2');
+    expect(groupedStop?.colors).toEqual([colors[0], colors[1]]);
+    expect(groupedStop?.backgroundStyle).toContain('linear-gradient(135deg');
+    expect(multiDay.allLegendItems[2]?.vehicleDisplayLabel).toBe('RMB 828 + ANH 77');
+    expect(multiDay.allLegendItems[2]?.transmissionLabel).toBe('Gespann');
+  });
 });

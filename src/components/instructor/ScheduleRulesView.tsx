@@ -45,6 +45,17 @@ function defaultClassesForType(vt: VehicleType): LicenseClass[] {
   return ['B', 'B197'];
 }
 
+const VEHICLE_COLOR_PRESETS = [
+  '#0f766e',
+  '#2563eb',
+  '#7c3aed',
+  '#e11d48',
+  '#059669',
+  '#0284c7',
+  '#c026d3',
+  '#ea580c',
+] as const;
+
 export const ScheduleRulesView: React.FC = () => {
   const {
     workspace,
@@ -80,6 +91,7 @@ export const ScheduleRulesView: React.FC = () => {
   const [vehUsedPrivately, setVehUsedPrivately] = useState(false);
   const [vehDefault, setVehDefault] = useState(false);
   const [vehActive, setVehActive] = useState(true);
+  const [vehColor, setVehColor] = useState<string>(VEHICLE_COLOR_PRESETS[0]);
 
   // Blocked period form
   const [bpStart, setBpStart] = useState('');
@@ -173,6 +185,10 @@ export const ScheduleRulesView: React.FC = () => {
   };
 
   const openCreateVehicle = () => {
+    const used = new Set(workspace.vehicles.map((v) => (v.color || '').toLowerCase()));
+    const nextColor =
+      VEHICLE_COLOR_PRESETS.find((c) => !used.has(c.toLowerCase())) ??
+      VEHICLE_COLOR_PRESETS[workspace.vehicles.length % VEHICLE_COLOR_PRESETS.length];
     setEditingVeh(null);
     setVehCode('');
     setVehLabel('');
@@ -184,6 +200,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehUsedPrivately(false);
     setVehDefault(false);
     setVehActive(true);
+    setVehColor(nextColor);
     setVehModalOpen(true);
   };
 
@@ -201,6 +218,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehUsedPrivately(Boolean(v.usedPrivately));
     setVehDefault(v.isDefaultForTransmission);
     setVehActive(v.isActive);
+    setVehColor(v.color || '#0f766e');
     setVehModalOpen(true);
   };
 
@@ -240,12 +258,7 @@ export const ScheduleRulesView: React.FC = () => {
         usedPrivately: vehUsedPrivately,
         isDefaultForTransmission: vehDefault,
         isActive: vehActive,
-        color:
-          vehTransmission === 'manual'
-            ? '#0f766e'
-            : vehTransmission === 'automatic'
-              ? '#2563eb'
-              : '#4f46e5',
+        color: vehColor || '#0f766e',
       };
       if (editingVeh) {
         await updateVehicle(editingVeh.id, payload);
@@ -395,7 +408,14 @@ export const ScheduleRulesView: React.FC = () => {
                 className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
               >
                 <div className="min-w-0">
-                  <VehicleBadge code={v.code} transmission={v.transmission} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
+                      style={{ backgroundColor: v.color || '#0f766e' }}
+                      title="Kartenfarbe"
+                    />
+                    <VehicleBadge code={v.code} transmission={v.transmission} />
+                  </div>
                   <div className="mt-1.5 text-xs font-medium text-slate-800">{v.label}</div>
                   <div className="text-[11px] text-slate-500">
                     {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
@@ -891,6 +911,24 @@ export const ScheduleRulesView: React.FC = () => {
                 </span>
               </div>
             )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-700">Kartenfarbe:</span>
+            {VEHICLE_COLOR_PRESETS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setVehColor(c)}
+                className={`h-6 w-6 rounded-full border-2 transition-transform ${
+                  vehColor.toLowerCase() === c.toLowerCase()
+                    ? 'scale-110 border-slate-900'
+                    : 'border-white ring-1 ring-slate-200'
+                }`}
+                style={{ backgroundColor: c }}
+                aria-label={`Farbe ${c}`}
+              />
+            ))}
           </div>
 
           <div className="flex items-center gap-4 text-xs">

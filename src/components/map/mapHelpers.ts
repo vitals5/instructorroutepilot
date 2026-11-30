@@ -10,6 +10,28 @@ import type {
   VehicleDto,
 } from '../../types/api';
 
+export const MAP_VEHICLE_PALETTE = [
+  '#0f766e',
+  '#2563eb',
+  '#7c3aed',
+  '#e11d48',
+  '#059669',
+  '#0284c7',
+  '#c026d3',
+  '#ea580c',
+] as const;
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export interface MapVehicleLegendEntry {
+  key: string;
+  label: string;
+  sublabel: string;
+  color: string;
+  rideCount: number;
+  transmission: PlannedRideDto['transmission'];
+}
+
 export interface MapStopItem {
   index: number;
   lesson: PlannedRideDto;
@@ -20,6 +42,10 @@ export interface MapStopItem {
   usedDropoffAsMarker: boolean;
   deadheadFromCoords: LatLng | null;
   deadheadFromLabel: string;
+  vehicleKey: string;
+  vehicleColor: string;
+  vehicleDisplayLabel: string;
+  transmissionLabel: string;
 }
 
 export interface MapStopGroup {
@@ -28,6 +54,8 @@ export interface MapStopGroup {
   items: MapStopItem[];
   label: string;
   transmissionMode: 'manual' | 'automatic' | 'mixed';
+  colors: string[];
+  backgroundStyle: string;
   hasProposed: boolean;
   hasExisting: boolean;
   overlapsBranch: boolean;
@@ -42,6 +70,10 @@ export interface MapLegendItem {
   isVisible: boolean;
   isSimulated: boolean;
   deadheadFromLabel: string;
+  vehicleKey: string;
+  vehicleColor: string;
+  vehicleDisplayLabel: string;
+  transmissionLabel: string;
 }
 
 export interface UnmappedLessonInfo {
@@ -57,11 +89,34 @@ export interface MapStopDataResult {
   localizedItems: MapStopItem[];
   visibleLocalizedItems: MapStopItem[];
   allLegendItems: MapLegendItem[];
+  vehicleLegend: MapVehicleLegendEntry[];
   activeSimulationItem: MapStopItem | null;
   unmappedLessons: UnmappedLessonInfo[];
   missingAddressesToGeocode: string[];
   dayStartSource: 'instructor_home' | 'secondary_branch' | 'vehicle_branch' | 'default_branch';
   instructorHomeCoords: LatLng | null;
+}
+
+export function formatTransmissionLabel(
+  transmission: PlannedRideDto['transmission'],
+  vehicle?: VehicleDto,
+  hasSecondary?: boolean,
+): string {
+  if (hasSecondary || transmission === 'mixed') return 'Gespann';
+  if (vehicle?.vehicleType === 'motorcycle') return 'Motorrad';
+  if (vehicle?.vehicleType === 'trailer' || transmission === 'none') return 'Ohne Getriebe';
+  if (transmission === 'automatic') return 'Automatik';
+  return 'Schalter';
+}
+
+export function buildGroupBackgroundStyle(colors: string[]): string {
+  if (colors.length === 0) return MAP_VEHICLE_PALETTE[0];
+  if (colors.length === 1) return colors[0];
+  const n = colors.length;
+  const stops = colors
+    .map((c, idx) => `${c} ${Math.round((idx * 100) / n)}% ${Math.round(((idx + 1) * 100) / n)}%`)
+    .join(', ');
+  return `linear-gradient(135deg, ${stops})`;
 }
 
 export function normalizeAddressKey(raw: string): string {
@@ -163,6 +218,86 @@ export function buildMapStopData(params: {
   const localizedItems: MapStopItem[] = [];
   const allLegendItems: MapLegendItem[] = [];
   const unmappedLessons: UnmappedLessonInfo[] = [];
+
+  // Build per-day vehicle/combination colors dynamically from actual rides on that day
+  const vehicleLegendMap = new Map<string, MapVehicleLegendEntry>();
+  const usedVehicleColors = new Set<string>();
+  const lessonVehicleMeta = new Map<
+    string,
+    { key: string; color: string; displayLabel: string; transmissionLabel: string }
+  >();
+
+  for (const lesson of sortedDayLessons) {
+    const primaryVeh = lesson.vehicleId
+      ? params.vehicles?.find((v) => v.id === lesson.vehicleId)
+      : params.vehicles?.find((v) => v.code && v.code === lesson.vehicleCode);
+    const secondaryVeh = lesson.secondaryVehicleId
+      ? params.vehicles?.find((v) => v.id === lesson.secondaryVehicleId)
+      : lesson.secondaryVehicleCode
+        ? params.vehicles?.find((v) => v.code === lesson.secondaryVehicleCode)
+        : undefined;
+
+    const primaryKey = lesson.vehicleId || lesson.vehicleCode || lesson.transmission;
+    const secondaryKey = lesson.secondaryVehicleId || lesson.secondaryVehicleCode || '';
+    const comboKey = secondaryKey ? `${primaryKey}+${secondaryKey}` : primaryKey;
+    const hasSecondary = Boolean(secondaryKey || lesson.secondaryVehicleCode);
+    const displayLabel = lesson.secondaryVehicleCode
+      ? `${lesson.vehicleCode || primaryVeh?.code || 'Fahrzeug'} + ${lesson.secondaryVehicleCode}`
+      : lesson.vehicleCode || primaryVeh?.code || 'Fahrzeug';
+    const sublabel = formatTransmissionLabel(lesson.transmission, primaryVeh, hasSecondary);
+
+    let entry = vehicleLegendMap.get(comboKey);
+    if (!entry) {
+      const normalizedSecColor =
+        secondaryVeh?.color && HEX_COLOR_RE.test(secondaryVeh.color)
+          ? secondaryVeh.color.toLowerCase()
+          : null;
+      const normalizedPrimColor =
+        primaryVeh?.color && HEX_COLOR_RE.test(primaryVeh.color)
+          ? primaryVeh.color.toLowerCase()
+          : null;
+      const txFallback =
+        hasSecondary || lesson.transmission === 'mixed'
+          ? '#7c3aed'
+          : lesson.transmission === 'automatic'
+            ? '#2563eb'
+            : lesson.transmission === 'none'
+              ? '#475569'
+              : '#0f766e';
+
+      let chosenColor: string;
+      if (hasSecondary && normalizedSecColor && !usedVehicleColors.has(normalizedSecColor)) {
+        chosenColor = normalizedSecColor;
+      } else if (normalizedPrimColor && !usedVehicleColors.has(normalizedPrimColor)) {
+        chosenColor = normalizedPrimColor;
+      } else if (!usedVehicleColors.has(txFallback)) {
+        chosenColor = txFallback;
+      } else {
+        chosenColor =
+          MAP_VEHICLE_PALETTE.find((c) => !usedVehicleColors.has(c.toLowerCase())) ??
+          MAP_VEHICLE_PALETTE[vehicleLegendMap.size % MAP_VEHICLE_PALETTE.length];
+      }
+      usedVehicleColors.add(chosenColor.toLowerCase());
+
+      entry = {
+        key: comboKey,
+        label: displayLabel,
+        sublabel,
+        color: chosenColor,
+        rideCount: 0,
+        transmission: lesson.transmission,
+      };
+      vehicleLegendMap.set(comboKey, entry);
+    }
+
+    entry.rideCount += 1;
+    lessonVehicleMeta.set(lesson.id, {
+      key: entry.key,
+      color: entry.color,
+      displayLabel: entry.label,
+      transmissionLabel: entry.sublabel,
+    });
+  }
 
   const instructorHomeAddress = params.instructorProfile
     ? formatSingleLineAddress({
@@ -314,6 +449,12 @@ export function buildMapStopData(params: {
     const deadheadOriginCoords = prevLoc;
     const deadheadOriginLabel = prevLabel;
     const markerCoords = pCoords ?? dCoords;
+    const vMeta = lessonVehicleMeta.get(lesson.id) ?? {
+      key: lesson.vehicleId || lesson.vehicleCode || lesson.transmission,
+      color: lesson.transmission === 'manual' ? '#0f766e' : '#2563eb',
+      displayLabel: lesson.vehicleCode || 'Fahrzeug',
+      transmissionLabel: formatTransmissionLabel(lesson.transmission),
+    };
 
     if (!markerCoords) {
       unmappedLessons.push({
@@ -331,6 +472,10 @@ export function buildMapStopData(params: {
         isVisible: false,
         isSimulated,
         deadheadFromLabel: deadheadOriginLabel,
+        vehicleKey: vMeta.key,
+        vehicleColor: vMeta.color,
+        vehicleDisplayLabel: vMeta.displayLabel,
+        transmissionLabel: vMeta.transmissionLabel,
       });
       return;
     }
@@ -345,6 +490,10 @@ export function buildMapStopData(params: {
       usedDropoffAsMarker: !pCoords && Boolean(dCoords),
       deadheadFromCoords: deadheadOriginCoords,
       deadheadFromLabel: deadheadOriginLabel,
+      vehicleKey: vMeta.key,
+      vehicleColor: vMeta.color,
+      vehicleDisplayLabel: vMeta.displayLabel,
+      transmissionLabel: vMeta.transmissionLabel,
     };
     localizedItems.push(item);
 
@@ -361,6 +510,10 @@ export function buildMapStopData(params: {
       isVisible,
       isSimulated,
       deadheadFromLabel: deadheadOriginLabel,
+      vehicleKey: vMeta.key,
+      vehicleColor: vMeta.color,
+      vehicleDisplayLabel: vMeta.displayLabel,
+      transmissionLabel: vMeta.transmissionLabel,
     });
 
     prevLoc = dCoords ?? markerCoords;
@@ -394,12 +547,21 @@ export function buildMapStopData(params: {
           ? 'manual'
           : 'automatic';
 
+    const distinctColors: string[] = [];
+    for (const it of items) {
+      if (!distinctColors.includes(it.vehicleColor)) {
+        distinctColors.push(it.vehicleColor);
+      }
+    }
+
     groups.push({
       key,
       coords: items[0].pickupCoords,
       items,
       label: items.map((i) => i.index).join(', '),
       transmissionMode,
+      colors: distinctColors,
+      backgroundStyle: buildGroupBackgroundStyle(distinctColors),
       hasProposed: items.some((i) => i.isProposed),
       hasExisting: items.some((i) => !i.isProposed),
       overlapsBranch: activeBranchKeys.has(key),
@@ -416,6 +578,7 @@ export function buildMapStopData(params: {
     localizedItems,
     visibleLocalizedItems,
     allLegendItems,
+    vehicleLegend: Array.from(vehicleLegendMap.values()),
     activeSimulationItem,
     unmappedLessons,
     missingAddressesToGeocode: Array.from(missingAddrMap.values()),
