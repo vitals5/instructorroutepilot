@@ -8,7 +8,13 @@ import {
   sanitizeLegacyCustomNote,
 } from '../services/anonymizer.js';
 import { buildSchedulingPrompts } from '../services/promptBuilder.js';
-import type { BranchDto, StudentDto, VehicleDto, WorkRulesDto } from '../types.js';
+import type {
+  BranchDto,
+  PlannedRideDto,
+  StudentDto,
+  VehicleDto,
+  WorkRulesDto,
+} from '../types.js';
 
 const BRANCHES: BranchDto[] = [
   {
@@ -125,8 +131,40 @@ const STUDENTS: StudentDto[] = [
   },
 ];
 
+const LOCKED_RIDES: PlannedRideDto[] = [
+  {
+    id: 'locked-ride-1',
+    instructorId: 'inst-1',
+    studentId: 'stu-1',
+    branchId: 'br-1',
+    vehicleId: 'veh-1',
+    transmission: 'manual',
+    vehicleCode: 'RMB 828',
+    vehicleLabel: 'RMB 828 (Schalter)',
+    date: '2026-12-07',
+    startTime: '15:15',
+    endTime: '16:00',
+    durationMin: 45,
+    pickupType: 'home',
+    pickupLabel: 'Wohnort Emma Brandt',
+    pickupAddress: 'Harrasplatz 12, 81373 München',
+    pickupLat: 48.117,
+    pickupLng: 11.536,
+    dropoffType: 'home',
+    dropoffLabel: 'Wohnort Emma Brandt',
+    dropoffAddress: 'Harrasplatz 12, 81373 München',
+    dropoffLat: 48.117,
+    dropoffLng: 11.536,
+    estimatedDeadheadMin: 6,
+    estimatedDeadheadKm: 2.5,
+    status: 'locked',
+    aiNote: null,
+    source: 'manual',
+  },
+];
+
 describe('DSGVO anonymizer with vehicles & student availabilities', () => {
-  it('strips all student PII, branch details, pickup overrides, and license plates from AI prompts', () => {
+  it('strips all student & branch PII from new AI system/user prompts and preserves vehicle_code', () => {
     const built = buildSchedulingPrompts({
       rangeStart: '2026-12-07',
       rangeEnd: '2026-12-11',
@@ -135,7 +173,7 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
       students: STUDENTS,
       workRules: WORK_RULES,
       blockedPeriods: [],
-      lockedLessons: [],
+      lockedLessons: LOCKED_RIDES,
       customInstruction:
         'Bitte Emma Brandt (Harrasplatz 12) in Filiale Sendling auf RMB 828 priorisieren.',
     });
@@ -143,16 +181,32 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     const combined = `${built.systemPrompt}\n${built.userPrompt}`;
     const leaks = findLeakedStudentPii(combined, STUDENTS, BRANCHES, VEHICLES);
     expect(leaks).toEqual([]);
+
+    expect(built.systemPrompt).toContain('Verbundblock');
+    expect(built.systemPrompt).toContain('existing_locked_rides');
+    expect(built.systemPrompt).toContain('planned_rides');
+    expect(built.systemPrompt).toContain('unscheduled_students');
+
+    expect(built.userPrompt).toContain('work_rules');
+    expect(built.userPrompt).toContain('blocked_periods');
+    expect(built.userPrompt).toContain('branches');
+    expect(built.userPrompt).toContain('vehicles');
+    expect(built.userPrompt).toContain('existing_locked_rides');
+    expect(built.userPrompt).toContain('students');
+    expect(built.userPrompt).toContain('FAHRZEIT- & DISTANZMATRIX');
+
     expect(combined).toContain('S1');
     expect(combined).toContain('F1');
-    expect(combined).toContain('V1');
-    expect(combined).toContain('Getriebe: manual');
+    expect(combined).toContain('X1');
+    expect(combined).toContain('LOCKED_1');
+    expect(combined).toContain('RMB 828');
+    expect(combined).toContain('RMB 833');
 
     expect(resolveRealStudentId('S1', built.session)).toBe('stu-1');
     expect(resolveRealVehicleFromAnon('V1', built.session)?.realCode).toBe('RMB 828');
     expect(
-      deanonymizeText('Fahrt für S1 mit Fahrzeug V1 ab Filiale F1', built.session),
-    ).toBe('Fahrt für Emma Brandt mit RMB 828 ab Filiale Sendling');
+      deanonymizeText('Fahrt für S1 mit RMB 828 ab Filiale F1 (LOCKED_1)', built.session),
+    ).toBe('Fahrt für Emma Brandt mit RMB 828 ab Filiale Sendling (Fixtermin 15:15–16:00)');
     expect(deanonymizeText('Abholung an Sonderort X1', built.session)).toBe(
       'Abholung an Gießereistraße 4, 80636 München',
     );

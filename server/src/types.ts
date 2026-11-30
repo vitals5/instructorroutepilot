@@ -170,6 +170,11 @@ export interface PlannedRideDto {
   dropoffLng: number | null;
   estimatedDeadheadMin: number;
   estimatedDeadheadKm: number;
+  unitsCount?: number;
+  isCombinedBlock?: boolean;
+  attachedToLockedRideId?: string | null;
+  lessonNumberFrom?: number;
+  lessonNumberTo?: number;
   status: LessonStatus;
   aiNote: string | null;
   source: 'manual' | 'ai';
@@ -194,6 +199,11 @@ export interface AiUnscheduledItem {
 
 export interface AiPlanProposal {
   summary: string;
+  summaryDetails?: {
+    totalRidesPlanned: number;
+    estimatedTotalEmptyDriveMin: number;
+    vehicleBlocksNote: string;
+  };
   lessons: PlannedRideDto[];
   unscheduled: AiUnscheduledItem[];
   validationIssues: ValidationIssue[];

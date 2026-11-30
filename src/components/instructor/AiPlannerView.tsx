@@ -39,6 +39,7 @@ export const AiPlannerView: React.FC = () => {
   const [generating, setGenerating] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [showPrivacyPreview, setShowPrivacyPreview] = useState(false);
+  const [promptPreviewMode, setPromptPreviewMode] = useState<'user' | 'system'>('user');
   const [mapDate, setMapDate] = useState('');
   const [includeExistingOnMap, setIncludeExistingOnMap] = useState(true);
 
@@ -153,8 +154,8 @@ export const AiPlannerView: React.FC = () => {
               KI-Routen- &amp; Getriebeoptimierung starten
             </h2>
             <p className="text-xs text-slate-500">
-              Alle Schüler- und Fahrzeugdaten werden vor dem OpenRouter-Aufruf auf dem
-              EU-Server DSGVO-konform pseudonymisiert (S#, F#, V#).
+              Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem
+              EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#).
             </p>
           </div>
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
@@ -294,6 +295,14 @@ export const AiPlannerView: React.FC = () => {
                 Planungsvorschlag ({stagedProposal.lessons.length} Fahrstunden)
               </h3>
               <p className="mt-0.5 text-xs text-slate-600">{stagedProposal.summary}</p>
+              {stagedProposal.summaryDetails?.vehicleBlocksNote &&
+                !stagedProposal.summary.includes(
+                  stagedProposal.summaryDetails.vehicleBlocksNote,
+                ) && (
+                  <p className="mt-0.5 text-xs font-medium text-teal-800">
+                    {stagedProposal.summaryDetails.vehicleBlocksNote}
+                  </p>
+                )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="rounded-full bg-slate-100 px-2.5 py-1 font-mono font-semibold text-slate-700">
@@ -323,6 +332,8 @@ export const AiPlannerView: React.FC = () => {
             {stagedProposal.lessons.map((l) => {
               const s = workspace.students.find((x) => x.id === l.studentId);
               const stopNum = activeDateStopIndex.get(l.id);
+              const unitsCount = l.unitsCount ?? Math.max(1, Math.round(l.durationMin / 45));
+              const isCombined = Boolean(l.isCombinedBlock || unitsCount > 1);
               return (
                 <div
                   key={l.id}
@@ -336,12 +347,30 @@ export const AiPlannerView: React.FC = () => {
                         </span>
                       )}
                       <span className="font-mono font-bold text-slate-900">
-                        {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
+                        {formatDateDe(l.date)} · {l.startTime}–{l.endTime} ({l.durationMin} Min.)
                       </span>
                       <span className="font-bold text-slate-900">
                         {s?.fullName ?? l.studentId}
                       </span>
                       <VehicleBadge code={l.vehicleCode} transmission={l.transmission} />
+                      {isCombined && (
+                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                          Verbundblock ({unitsCount}×)
+                        </span>
+                      )}
+                      {l.attachedToLockedRideId && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                          Angedockt
+                        </span>
+                      )}
+                      {l.lessonNumberFrom !== undefined && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10.5px] font-medium text-slate-700 ring-1 ring-slate-200">
+                          Termin #{l.lessonNumberFrom}
+                          {l.lessonNumberTo && l.lessonNumberTo !== l.lessonNumberFrom
+                            ? `–#${l.lessonNumberTo}`
+                            : ''}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 text-slate-600">
                       {l.pickupLabel} → {l.dropoffLabel} · Anfahrt ~{l.estimatedDeadheadMin} Min.
@@ -442,20 +471,53 @@ export const AiPlannerView: React.FC = () => {
             </button>
             {showPrivacyPreview && (
               <div className="space-y-2 border-t border-slate-200 p-3.5 text-[11px] text-slate-600">
-                <div className="flex flex-wrap gap-2">
-                  {stagedProposal.anonymizedPreview.studentMappings.map((m) => (
-                    <span key={m.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
-                      <strong>{m.anonId}</strong> = {m.realName} ({m.licenseClass})
-                    </span>
-                  ))}
-                  {stagedProposal.anonymizedPreview.vehicleMappings.map((v) => (
-                    <span key={v.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
-                      <strong>{v.anonId}</strong> = {v.code} ({v.transmission})
-                    </span>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {stagedProposal.anonymizedPreview.studentMappings.map((m) => (
+                      <span key={m.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                        <strong>{m.anonId}</strong> = {m.realName} ({m.licenseClass})
+                      </span>
+                    ))}
+                    {stagedProposal.anonymizedPreview.branchMappings.map((b) => (
+                      <span key={b.anonId} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                        <strong>{b.anonId}</strong> = {b.realName}
+                      </span>
+                    ))}
+                    {stagedProposal.anonymizedPreview.vehicleMappings.map((v) => (
+                      <span key={v.code} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                        <strong>{v.code}</strong> ({v.transmission})
+                      </span>
+                    ))}
+                  </div>
+                  <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setPromptPreviewMode('user')}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        promptPreviewMode === 'user'
+                          ? 'bg-teal-700 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      User-Prompt
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPromptPreviewMode('system')}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        promptPreviewMode === 'system'
+                          ? 'bg-teal-700 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      System-Prompt
+                    </button>
+                  </div>
                 </div>
-                <pre className="max-h-56 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] text-slate-100">
-                  {stagedProposal.anonymizedPreview.userPrompt}
+                <pre className="max-h-72 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] text-slate-100">
+                  {promptPreviewMode === 'system'
+                    ? stagedProposal.anonymizedPreview.systemPrompt
+                    : stagedProposal.anonymizedPreview.userPrompt}
                 </pre>
               </div>
             )}

@@ -276,4 +276,211 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
     expect(issues.some((i) => i.code === 'ABSENCE_CONFLICT')).toBe(true);
     expect(issues.some((i) => i.code === 'STUDENT_UNAVAILABLE')).toBe(true);
   });
+
+  it('allows zero-gap docking for the same student and same vehicle without errors or warnings', () => {
+    const lockedSame = makeRide({
+      id: 'locked-b-1',
+      studentId: 'stu-b',
+      startTime: '09:00',
+      endTime: '09:45',
+      status: 'locked',
+      source: 'manual',
+    });
+    const dockedAi = makeRide({
+      id: 'ai-docked-b',
+      studentId: 'stu-b',
+      startTime: '09:45',
+      endTime: '10:30',
+      status: 'draft',
+      source: 'ai',
+    });
+
+    const issues = validateSchedulePlan([dockedAi], [lockedSame], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: STUDENTS,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(issues).toEqual([]);
+  });
+
+  it('enforces the B197 4th/5th lesson transition, branch switch exception, and combined block limits', () => {
+    const b197At3: StudentDto = {
+      id: 'stu-b197',
+      instructorId: 'inst-1',
+      email: null,
+      hasLogin: false,
+      fullName: 'Ben B197',
+      shortCode: 'BB',
+      phone: null,
+      homeStreet: 'Weststraße 3',
+      homePostalCode: '80339',
+      homeCity: 'München',
+      homeLat: null,
+      homeLng: null,
+      defaultBranchId: 'br-1',
+      licenseClass: 'B197',
+      completedLessonsCount: 3, // Next is #4 (automatic RMB 833), then #5 (manual RMB 828)
+      vehicleOverrideId: null,
+      transmissionOverride: null,
+      desiredLessonsPerWeek: 3,
+      lessonDurationMin: 45,
+      studentStatus: 'active',
+      notes: null,
+      isActive: true,
+      availabilities: [],
+      nextLessonVehicle: {
+        transmission: 'automatic',
+        vehicleId: 'veh-auto',
+        vehicleCode: 'RMB 833',
+        vehicleLabel: 'RMB 833 (Automatik)',
+        reason: 'B197 Termin 4',
+        source: 'class_rule',
+      },
+    };
+
+    const lockedFourthHome = makeRide({
+      id: 'locked-b197-4',
+      studentId: 'stu-b197',
+      vehicleId: 'veh-auto',
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      startTime: '12:00',
+      endTime: '12:45',
+      pickupType: 'home',
+      dropoffType: 'home',
+      status: 'locked',
+      source: 'manual',
+    });
+
+    // Case A1: 5th lesson on RMB 828 directly after 4th (home->home, gap 0) -> INSUFFICIENT_VEHICLE_SWITCH_BUFFER
+    const fifthManualGap0 = makeRide({
+      id: 'ai-b197-5-gap0',
+      studentId: 'stu-b197',
+      vehicleId: 'veh-manual',
+      transmission: 'manual',
+      vehicleCode: 'RMB 828',
+      startTime: '12:45',
+      endTime: '13:30',
+      pickupType: 'home',
+      dropoffType: 'home',
+    });
+    const gap0Issues = validateSchedulePlan([fifthManualGap0], [lockedFourthHome], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [b197At3],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(
+      gap0Issues.some(
+        (i) => i.code === 'INSUFFICIENT_VEHICLE_SWITCH_BUFFER' && i.severity === 'error',
+      ),
+    ).toBe(true);
+
+    // Case A2: 5th lesson wrongly stays on RMB 833 -> TRANSMISSION_MISMATCH
+    const fifthWrongAuto = makeRide({
+      id: 'ai-b197-5-auto',
+      studentId: 'stu-b197',
+      vehicleId: 'veh-auto',
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      startTime: '12:45',
+      endTime: '13:30',
+    });
+    const mismatchIssues = validateSchedulePlan([fifthWrongAuto], [lockedFourthHome], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [b197At3],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(
+      mismatchIssues.some(
+        (i) => i.code === 'TRANSMISSION_MISMATCH' && i.severity === 'error',
+      ),
+    ).toBe(true);
+
+    // Case B: 4th ends at branch F1 and 5th starts at branch F1 -> 0 errors even with gap 0
+    const lockedFourthAtBranch = {
+      ...lockedFourthHome,
+      dropoffType: 'branch' as const,
+      dropoffLabel: 'Zentrum',
+    };
+    const fifthAtBranch = {
+      ...fifthManualGap0,
+      pickupType: 'branch' as const,
+      pickupLabel: 'Zentrum',
+    };
+    const branchIssues = validateSchedulePlan([fifthAtBranch], [lockedFourthAtBranch], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [b197At3],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(branchIssues).toEqual([]);
+
+    // Case C: 90-min combined block spanning 4th + 5th -> TRANSMISSION_MISMATCH
+    const combinedAcrossBoundary = makeRide({
+      id: 'ai-b197-4-5-combined',
+      studentId: 'stu-b197',
+      vehicleId: 'veh-auto',
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      startTime: '10:00',
+      endTime: '11:30',
+      durationMin: 90,
+      unitsCount: 2,
+      isCombinedBlock: true,
+    });
+    const splitIssues = validateSchedulePlan([combinedAcrossBoundary], [], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [b197At3],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(
+      splitIssues.some(
+        (i) => i.code === 'TRANSMISSION_MISMATCH' && i.severity === 'error',
+      ),
+    ).toBe(true);
+
+    // Case D: Valid 90-min combined block once completedLessonsCount === 4 (Termin 5-6 on RMB 828)
+    const b197At4: StudentDto = { ...b197At3, completedLessonsCount: 4 };
+    const validCombined = makeRide({
+      id: 'ai-b197-5-6-combined',
+      studentId: 'stu-b197',
+      vehicleId: 'veh-manual',
+      transmission: 'manual',
+      vehicleCode: 'RMB 828',
+      startTime: '10:00',
+      endTime: '11:30',
+      durationMin: 90,
+      unitsCount: 2,
+      isCombinedBlock: true,
+    });
+    const validCombinedIssues = validateSchedulePlan([validCombined], [], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [b197At4],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-11',
+    });
+    expect(validCombinedIssues).toEqual([]);
+  });
 });

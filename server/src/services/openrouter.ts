@@ -3,10 +3,14 @@ import { z } from 'zod';
 import { getPool } from '../db.js';
 import type {
   AiPlanProposal,
+  AiUnscheduledItem,
   BlockedPeriodDto,
   BranchDto,
+  LessonLocationType,
   PlannedRideDto,
   StudentDto,
+  TransmissionType,
+  ValidationIssue,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
@@ -15,15 +19,17 @@ import {
   deanonymizeText,
   findLeakedStudentPii,
   resolveRealBranchId,
+  resolveRealLockedRideId,
   resolveRealStudentId,
-  resolveRealVehicleFromAnon,
+  resolveVehicleFromCodeOrAnon,
 } from './anonymizer.js';
+import { getIsoWeekNumber, getWeekdayNumber, timeToMinutes } from './dateUtils.js';
 import {
   branchToLocation,
   estimateLocationTravel,
   formatAddress,
+  type LocationDescriptor,
   type RoadMatrix,
-  studentHomeToLocation,
 } from './distance.js';
 import { generateLocalHeuristicPlan } from './localOptimizer.js';
 import { buildRepairPrompt, buildSchedulingPrompts } from './promptBuilder.js';
@@ -34,9 +40,75 @@ import {
 } from './routing.js';
 import { getAiRuntimeConfig } from './settings.js';
 import { validateSchedulePlan } from './validator.js';
-import { resolveRequiredVehicle } from './vehicles.js';
+import {
+  findVehicleForTransmission,
+  getRideUnitsCount,
+  resolveRequiredVehicle,
+} from './vehicles.js';
 
-const aiRawLessonSchema = z.object({
+function optionalFiniteNumber(maxVal: number) {
+  return z.preprocess((val) => {
+    if (val === null || val === undefined || val === '') return undefined;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : undefined;
+  }, z.number().min(0).max(maxVal).optional());
+}
+
+function preprocessLocationType(fallback: LessonLocationType) {
+  return z.preprocess((val) => {
+    if (typeof val !== 'string' || !val.trim()) return fallback;
+    const norm = val.trim().toLowerCase();
+    if (norm === 'next_student' || norm === 'handoff') return 'handoff';
+    if (norm === 'home' || norm === 'branch' || norm === 'custom') return norm;
+    return 'custom';
+  }, z.enum(['home', 'branch', 'handoff', 'custom']));
+}
+
+const aiPlannedRideSchema = z.object({
+  student_id: z.string().min(1),
+  branch_id: z.string().nullable().optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  end_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  duration_min: optionalFiniteNumber(480),
+  units_count: optionalFiniteNumber(12),
+  is_combined_block: z.boolean().optional(),
+  attached_to_locked_ride_id: z.string().nullable().optional(),
+  lesson_number_from: optionalFiniteNumber(1000),
+  lesson_number_to: optionalFiniteNumber(1000),
+  license_class: z.string().optional(),
+  transmission: z.enum(['manual', 'automatic']).optional(),
+  vehicle_code: z.string().optional(),
+  vehicle_id: z.string().optional(),
+  pickup_type: preprocessLocationType('home'),
+  pickup_location: z.string().optional(),
+  pickup_address: z.string().optional(),
+  dropoff_type: preprocessLocationType('home'),
+  dropoff_location: z.string().optional(),
+  dropoff_address: z.string().optional(),
+  estimated_empty_drive_min: optionalFiniteNumber(240),
+  route_chain_reason: z.string().optional(),
+});
+
+const aiUnscheduledStudentSchema = z.object({
+  student_id: z.string().optional().default(''),
+  missing_lessons: optionalFiniteNumber(100),
+  reason: z.string().optional().default(''),
+});
+
+const aiSummaryObjectSchema = z.object({
+  total_rides_planned: optionalFiniteNumber(500),
+  estimated_total_empty_drive_min: optionalFiniteNumber(10_000),
+  vehicle_blocks_note: z.string().optional().default(''),
+});
+
+const aiNewResponseSchema = z.object({
+  planned_rides: z.array(aiPlannedRideSchema),
+  unscheduled_students: z.array(aiUnscheduledStudentSchema).optional().default([]),
+  summary: z.union([z.string(), aiSummaryObjectSchema]).optional(),
+});
+
+const aiLegacyLessonSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -44,20 +116,20 @@ const aiRawLessonSchema = z.object({
   branchId: z.string().optional(),
   vehicleId: z.string().optional(),
   transmission: z.enum(['manual', 'automatic']).optional(),
-  pickupType: z.enum(['home', 'branch', 'handoff', 'custom']).default('home'),
+  pickupType: preprocessLocationType('home'),
   pickupLabel: z.string().optional(),
   pickupAddress: z.string().optional(),
-  dropoffType: z.enum(['home', 'branch', 'handoff', 'custom']).default('branch'),
+  dropoffType: preprocessLocationType('branch'),
   dropoffLabel: z.string().optional(),
   dropoffAddress: z.string().optional(),
-  estimatedDeadheadMinutes: z.number().min(0).max(240).optional(),
-  estimatedDeadheadKm: z.number().min(0).max(400).optional(),
+  estimatedDeadheadMinutes: optionalFiniteNumber(240),
+  estimatedDeadheadKm: optionalFiniteNumber(400),
   optimizationNote: z.string().optional(),
 });
 
-const aiRawResponseSchema = z.object({
+const aiLegacyResponseSchema = z.object({
   summary: z.string().optional().default(''),
-  lessons: z.array(aiRawLessonSchema).default([]),
+  lessons: z.array(aiLegacyLessonSchema),
   unscheduled: z
     .array(
       z.object({
@@ -71,6 +143,27 @@ const aiRawResponseSchema = z.object({
     .optional()
     .default([]),
 });
+
+interface CanonicalRawRide {
+  studentId: string;
+  branchId?: string;
+  vehicleCodeOrAnon?: string;
+  transmission?: TransmissionType;
+  date: string;
+  startTime: string;
+  endTime: string;
+  unitsCount?: number;
+  isCombinedBlock?: boolean;
+  attachedToLockedRideId?: string | null;
+  pickupType: LessonLocationType;
+  pickupLocation?: string;
+  pickupAddress?: string;
+  dropoffType: LessonLocationType;
+  dropoffLocation?: string;
+  dropoffAddress?: string;
+  estimatedEmptyDriveMin?: number;
+  routeChainReason?: string;
+}
 
 export interface OpenRouterModelInfo {
   id: string;
@@ -162,7 +255,10 @@ export async function fetchOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
-    throw new OpenRouterError(`OpenRouter-Modellliste fehlgeschlagen (HTTP ${res.status}).`, res.status);
+    throw new OpenRouterError(
+      `OpenRouter-Modellliste fehlgeschlagen (HTTP ${res.status}).`,
+      res.status,
+    );
   }
 
   const parsed = (await res.json()) as { data?: Array<Record<string, unknown>> };
@@ -239,44 +335,150 @@ export async function testOpenRouterConnection(override?: {
   }
 }
 
-function hydrateAiLessons(
-  instructorId: string,
-  rawLessons: z.infer<typeof aiRawResponseSchema>['lessons'],
-  branches: BranchDto[],
-  vehicles: VehicleDto[],
-  students: StudentDto[],
-  workRules: WorkRulesDto,
-  session: AnonymizationSession,
-  roadMatrix?: RoadMatrix,
-): PlannedRideDto[] {
-  const scheduledOffset = new Map<string, number>();
+function findMatchingPickupOverrideAddress(
+  student: StudentDto,
+  date: string,
+  startMin: number,
+  endMin: number,
+): string | null {
+  const weekdayNum = getWeekdayNumber(date);
+  const candidates = student.availabilities.filter(
+    (a) =>
+      !a.isExclusion &&
+      Boolean(a.pickupOverrideAddress?.trim()) &&
+      (a.specificDate === date || (a.specificDate === null && a.dayOfWeek === weekdayNum)),
+  );
+  const exactFit = candidates.find(
+    (a) => startMin >= timeToMinutes(a.startTime) && endMin <= timeToMinutes(a.endTime),
+  );
+  return (exactFit ?? candidates[0])?.pickupOverrideAddress?.trim() || null;
+}
 
-  return rawLessons.map((raw) => {
+function hydrateAiLessons(params: {
+  instructorId: string;
+  rawRides: CanonicalRawRide[];
+  branches: BranchDto[];
+  vehicles: VehicleDto[];
+  students: StudentDto[];
+  workRules: WorkRulesDto;
+  lockedLessonsInRange: PlannedRideDto[];
+  session: AnonymizationSession;
+  roadMatrix?: RoadMatrix;
+}): PlannedRideDto[] {
+  const {
+    instructorId,
+    rawRides,
+    branches,
+    vehicles,
+    students,
+    workRules,
+    lockedLessonsInRange,
+    session,
+    roadMatrix,
+  } = params;
+
+  const defaultBranch =
+    branches.find((b) => b.isDefaultStart && b.isActive) ??
+    branches.find((b) => b.isActive) ??
+    branches[0];
+
+  const sortedProposed = [...rawRides].sort((a, b) =>
+    `${a.date}_${a.startTime}`.localeCompare(`${b.date}_${b.startTime}`),
+  );
+
+  // Assign chronological unit ranges across locked + proposed rides so B197 lesson numbering is exact
+  const timelineMeta = new Map<
+    CanonicalRawRide,
+    { from: number; to: number; unitsCount: number; durationMin: number }
+  >();
+  const combinedOrder: Array<{
+    date: string;
+    startTime: string;
+    isProposed: boolean;
+    locked?: PlannedRideDto;
+    proposed?: CanonicalRawRide;
+  }> = [
+    ...lockedLessonsInRange
+      .filter((l) => l.status !== 'cancelled')
+      .map((l) => ({ date: l.date, startTime: l.startTime, isProposed: false, locked: l })),
+    ...sortedProposed.map((p) => ({
+      date: p.date,
+      startTime: p.startTime,
+      isProposed: true,
+      proposed: p,
+    })),
+  ].sort((a, b) => {
+    const cmp = `${a.date}_${a.startTime}`.localeCompare(`${b.date}_${b.startTime}`);
+    if (cmp !== 0) return cmp;
+    return Number(a.isProposed) - Number(b.isProposed);
+  });
+
+  const runningUnitsByStudent = new Map<string, number>();
+  for (const item of combinedOrder) {
+    if (!item.isProposed && item.locked) {
+      const l = item.locked;
+      const stu = students.find((s) => s.id === l.studentId);
+      const base = runningUnitsByStudent.get(l.studentId) ?? (stu?.completedLessonsCount ?? 0);
+      const units = getRideUnitsCount(l, stu, workRules.defaultLessonDurationMin);
+      runningUnitsByStudent.set(l.studentId, base + units);
+      continue;
+    }
+    const raw = item.proposed!;
+    const realSid = resolveRealStudentId(raw.studentId, session);
+    const stu = students.find((s) => s.id === realSid);
+    const base = runningUnitsByStudent.get(realSid) ?? (stu?.completedLessonsCount ?? 0);
+    const startMin = timeToMinutes(raw.startTime);
+    const endMin = timeToMinutes(raw.endTime);
+    const durationMin = Math.max(15, endMin - startMin);
+    const unitsCount = getRideUnitsCount(
+      { durationMin, unitsCount: raw.unitsCount },
+      stu,
+      workRules.defaultLessonDurationMin,
+    );
+    timelineMeta.set(raw, {
+      from: base + 1,
+      to: base + unitsCount,
+      unitsCount,
+      durationMin,
+    });
+    runningUnitsByStudent.set(realSid, base + unitsCount);
+  }
+
+  const hydratedSoFar: PlannedRideDto[] = [];
+
+  for (const raw of sortedProposed) {
     const realStudentId = resolveRealStudentId(raw.studentId, session);
     const student = students.find((s) => s.id === realStudentId);
+    const meta = timelineMeta.get(raw) ?? {
+      from: (student?.completedLessonsCount ?? 0) + 1,
+      to: (student?.completedLessonsCount ?? 0) + 1,
+      unitsCount: 1,
+      durationMin: 45,
+    };
 
-    const realBranchId = resolveRealBranchId(raw.branchId, session);
+    const branchAnonMatch =
+      raw.branchId ||
+      (raw.pickupType === 'branch' ? raw.pickupLocation?.match(/\b(F\d+)\b/i)?.[1] : undefined) ||
+      (raw.dropoffType === 'branch' ? raw.dropoffLocation?.match(/\b(F\d+)\b/i)?.[1] : undefined);
+    const realBranchId = resolveRealBranchId(branchAnonMatch, session);
     const branch =
       branches.find((b) => b.id === realBranchId) ??
       (student?.defaultBranchId ? branches.find((b) => b.id === student.defaultBranchId) : undefined) ??
       branches.find((b) => b.isActive) ??
       branches[0];
 
-    const anonVeh = resolveRealVehicleFromAnon(raw.vehicleId, session);
-    const matchedVeh = anonVeh
-      ? vehicles.find((v) => v.id === anonVeh.realId)
-      : undefined;
+    const matchedVeh =
+      resolveVehicleFromCodeOrAnon(raw.vehicleCodeOrAnon, session, vehicles) ??
+      (raw.transmission ? findVehicleForTransmission(vehicles, raw.transmission) : undefined);
 
-    const offset = scheduledOffset.get(realStudentId) ?? 0;
-    scheduledOffset.set(realStudentId, offset + 1);
     const expectedVeh = student
       ? resolveRequiredVehicle({
           student,
-          lessonNumber: student.completedLessonsCount + 1 + offset,
+          lessonNumber: meta.from,
           vehicles,
           rules: workRules,
-          lessonOverrideVehicleId: matchedVeh?.id,
-          lessonOverrideTransmission: raw.transmission ?? matchedVeh?.transmission,
+          lessonOverrideVehicleId: matchedVeh?.id ?? null,
+          lessonOverrideTransmission: raw.transmission ?? matchedVeh?.transmission ?? null,
         })
       : {
           transmission: raw.transmission ?? matchedVeh?.transmission ?? 'manual',
@@ -285,11 +487,15 @@ function hydrateAiLessons(
           vehicleLabel: matchedVeh?.label ?? 'Schaltfahrzeug',
         };
 
+    const startMin = timeToMinutes(raw.startTime);
+    const endMin = timeToMinutes(raw.endTime);
+
     const resolveEndpoint = (
-      type: PlannedRideDto['pickupType'],
-      rawLabel: string | undefined,
+      type: LessonLocationType,
+      rawLocation: string | undefined,
       rawAddress: string | undefined,
       fallback: string,
+      isPickup: boolean,
     ): { label: string; address: string; lat: number | null; lng: number | null } => {
       if (type === 'home' && student) {
         return {
@@ -303,57 +509,163 @@ function hydrateAiLessons(
           lng: student.homeLng,
         };
       }
-      if (type === 'branch' && branch) {
-        return {
-          label: branch.name,
-          address: formatAddress({
-            street: branch.street,
-            postalCode: branch.postalCode,
-            city: branch.city,
-          }),
-          lat: branch.lat,
-          lng: branch.lng,
-        };
-      }
-      const tokenMatch = rawLabel?.match(/\b(X\d+)\b/i);
-      if (tokenMatch) {
-        const custom = session.customByAnonId[tokenMatch[1].toUpperCase()];
-        if (custom) {
-          return { label: custom.realLabel, address: custom.realAddress, lat: null, lng: null };
+
+      if (type === 'branch') {
+        const anonBranchToken = rawLocation?.match(/\b(F\d+)\b/i)?.[1]?.toUpperCase();
+        const resolvedBranch = anonBranchToken
+          ? branches.find((b) => b.id === session.branchByAnonId[anonBranchToken]?.realId) ?? branch
+          : branch;
+        if (resolvedBranch) {
+          return {
+            label: resolvedBranch.name,
+            address: formatAddress({
+              street: resolvedBranch.street,
+              postalCode: resolvedBranch.postalCode,
+              city: resolvedBranch.city,
+            }),
+            lat: resolvedBranch.lat,
+            lng: resolvedBranch.lng,
+          };
         }
       }
+
+      const customToken = rawLocation?.match(/\b(X\d+)\b/i)?.[1]?.toUpperCase();
+      if (customToken && session.customByAnonId[customToken]) {
+        const custom = session.customByAnonId[customToken];
+        return {
+          label: custom.realLabel,
+          address: custom.realAddress,
+          lat: null,
+          lng: null,
+        };
+      }
+
+      if (type === 'handoff') {
+        const branchToken = rawLocation?.match(/\b(F\d+)\b/i)?.[1]?.toUpperCase();
+        if (branchToken && session.branchByAnonId[branchToken]) {
+          const b = branches.find((x) => x.id === session.branchByAnonId[branchToken].realId);
+          if (b) {
+            return {
+              label: b.name,
+              address: formatAddress({ street: b.street, postalCode: b.postalCode, city: b.city }),
+              lat: b.lat,
+              lng: b.lng,
+            };
+          }
+        }
+        const studentToken = rawLocation?.match(/\b(S\d+)\b/i)?.[1]?.toUpperCase();
+        if (studentToken && session.studentByAnonId[studentToken]) {
+          const targetStu = students.find(
+            (x) => x.id === session.studentByAnonId[studentToken].realId,
+          );
+          if (targetStu) {
+            return {
+              label: `Wohnort ${targetStu.fullName}`,
+              address: formatAddress({
+                street: targetStu.homeStreet,
+                postalCode: targetStu.homePostalCode,
+                city: targetStu.homeCity,
+              }),
+              lat: targetStu.homeLat,
+              lng: targetStu.homeLng,
+            };
+          }
+        }
+      }
+
+      if (type === 'custom' && isPickup && student) {
+        const overrideAddr = findMatchingPickupOverrideAddress(
+          student,
+          raw.date,
+          startMin,
+          endMin,
+        );
+        if (overrideAddr) {
+          return {
+            label: overrideAddr,
+            address: overrideAddr,
+            lat: null,
+            lng: null,
+          };
+        }
+      }
+
+      const decodedLabel = rawLocation?.trim() ? deanonymizeText(rawLocation.trim(), session) : fallback;
+      const decodedAddress = rawAddress?.trim()
+        ? deanonymizeText(rawAddress.trim(), session)
+        : branch
+          ? formatAddress({ street: branch.street, postalCode: branch.postalCode, city: branch.city })
+          : '';
       return {
-        label: rawLabel?.trim() ? deanonymizeText(rawLabel.trim(), session) : fallback,
-        address: rawAddress?.trim()
-          ? deanonymizeText(rawAddress.trim(), session)
-          : branch
-            ? formatAddress({ street: branch.street, postalCode: branch.postalCode, city: branch.city })
-            : '',
+        label: decodedLabel,
+        address: decodedAddress,
         lat: null,
         lng: null,
       };
     };
 
-    const pickup = resolveEndpoint(raw.pickupType, raw.pickupLabel, raw.pickupAddress, 'Abholort');
-    const dropoff = resolveEndpoint(raw.dropoffType, raw.dropoffLabel, raw.dropoffAddress, 'Zielort');
+    const pickup = resolveEndpoint(
+      raw.pickupType,
+      raw.pickupLocation,
+      raw.pickupAddress,
+      'Abholort',
+      true,
+    );
+    const dropoff = resolveEndpoint(
+      raw.dropoffType,
+      raw.dropoffLocation,
+      raw.dropoffAddress,
+      'Zielort',
+      false,
+    );
 
-    const [sh, sm] = raw.startTime.split(':').map(Number);
-    const [eh, em] = raw.endTime.split(':').map(Number);
-    const durationMin = Math.max(15, eh * 60 + em - (sh * 60 + sm));
+    // Deadhead estimate along the chronological chain on raw.date
+    const priorSameDay = [
+      ...lockedLessonsInRange.filter((l) => l.status !== 'cancelled' && l.date === raw.date),
+      ...hydratedSoFar.filter((l) => l.date === raw.date),
+    ]
+      .filter((l) => timeToMinutes(l.endTime) <= startMin)
+      .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
 
-    let deadheadMin = raw.estimatedDeadheadMinutes;
-    let deadheadKm = raw.estimatedDeadheadKm;
-    if (deadheadMin === undefined && student && branch) {
-      const est = estimateLocationTravel(
-        branchToLocation(branch),
-        studentHomeToLocation(student),
-        roadMatrix,
+    const fromLoc: LocationDescriptor = priorSameDay
+      ? {
+          label: priorSameDay.dropoffLabel,
+          addressText: priorSameDay.dropoffAddress,
+          lat: priorSameDay.dropoffLat,
+          lng: priorSameDay.dropoffLng,
+        }
+      : defaultBranch
+        ? branchToLocation(defaultBranch)
+        : { label: 'Startpunkt', addressText: '' };
+
+    const toLoc: LocationDescriptor = {
+      label: pickup.label,
+      addressText: pickup.address,
+      lat: pickup.lat,
+      lng: pickup.lng,
+    };
+    const deadheadEst = estimateLocationTravel(fromLoc, toLoc, roadMatrix);
+
+    let attachedToLockedId = resolveRealLockedRideId(raw.attachedToLockedRideId, session);
+    if (!attachedToLockedId) {
+      const adjacentLockedSameStudent = lockedLessonsInRange.find(
+        (l) =>
+          l.status !== 'cancelled' &&
+          l.date === raw.date &&
+          l.studentId === realStudentId &&
+          l.transmission === expectedVeh.transmission &&
+          (l.endTime === raw.startTime || l.startTime === raw.endTime),
       );
-      deadheadMin = est.minutes;
-      deadheadKm = est.km;
+      if (adjacentLockedSameStudent) {
+        attachedToLockedId = adjacentLockedSameStudent.id;
+      }
     }
 
-    return {
+    const decodedNote = raw.routeChainReason?.trim()
+      ? deanonymizeText(raw.routeChainReason.trim(), session).slice(0, 1000)
+      : null;
+
+    hydratedSoFar.push({
       id: randomUUID(),
       instructorId,
       studentId: realStudentId,
@@ -365,7 +677,7 @@ function hydrateAiLessons(
       date: raw.date,
       startTime: raw.startTime,
       endTime: raw.endTime,
-      durationMin,
+      durationMin: meta.durationMin,
       pickupType: raw.pickupType,
       pickupLabel: pickup.label,
       pickupAddress: pickup.address,
@@ -376,13 +688,291 @@ function hydrateAiLessons(
       dropoffAddress: dropoff.address,
       dropoffLat: dropoff.lat,
       dropoffLng: dropoff.lng,
-      estimatedDeadheadMin: Math.round(deadheadMin ?? 0),
-      estimatedDeadheadKm: Math.round((deadheadKm ?? 0) * 10) / 10,
+      estimatedDeadheadMin:
+        raw.estimatedEmptyDriveMin !== undefined
+          ? Math.round(raw.estimatedEmptyDriveMin)
+          : deadheadEst.minutes,
+      estimatedDeadheadKm: deadheadEst.km,
+      unitsCount: meta.unitsCount,
+      isCombinedBlock: raw.isCombinedBlock ?? meta.unitsCount > 1,
+      attachedToLockedRideId: attachedToLockedId,
+      lessonNumberFrom: meta.from,
+      lessonNumberTo: meta.to,
       status: 'draft',
-      aiNote: raw.optimizationNote ? deanonymizeText(raw.optimizationNote, session) : null,
+      aiNote: decodedNote,
       source: 'ai',
+    });
+  }
+
+  return hydratedSoFar;
+}
+
+export function parseAndHydrateAiResponse(params: {
+  rawContent: string;
+  instructorId: string;
+  rangeStart: string;
+  rangeEnd: string;
+  branches: BranchDto[];
+  vehicles: VehicleDto[];
+  students: StudentDto[];
+  workRules: WorkRulesDto;
+  blockedPeriods: BlockedPeriodDto[];
+  lockedLessons: PlannedRideDto[];
+  session: AnonymizationSession;
+  roadMatrix?: RoadMatrix;
+}): {
+  summary: string;
+  summaryDetails?: AiPlanProposal['summaryDetails'];
+  lessons: PlannedRideDto[];
+  unscheduled: AiUnscheduledItem[];
+  validationIssues: ValidationIssue[];
+  parseError?: ValidationIssue[];
+} {
+  let jsonObj: unknown;
+  try {
+    jsonObj = extractJsonFromText(params.rawContent);
+  } catch (err) {
+    return {
+      summary: '',
+      lessons: [],
+      unscheduled: [],
+      validationIssues: [],
+      parseError: [
+        {
+          id: 'PARSE_ERR',
+          severity: 'error',
+          code: 'INVALID_JSON',
+          message: err instanceof Error ? err.message : 'Ungültiges JSON',
+        },
+      ],
     };
+  }
+
+  const lockedInRange = params.lockedLessons.filter(
+    (l) =>
+      l.status !== 'cancelled' &&
+      l.date >= params.rangeStart &&
+      l.date <= params.rangeEnd,
+  );
+
+  const isLegacyOnly =
+    typeof jsonObj === 'object' &&
+    jsonObj !== null &&
+    !('planned_rides' in jsonObj) &&
+    'lessons' in jsonObj;
+
+  let canonicalRides: CanonicalRawRide[] = [];
+  let summaryText = 'KI-Plan erstellt.';
+  let summaryDetails: AiPlanProposal['summaryDetails'] | undefined;
+  let unscheduled: AiUnscheduledItem[] = [];
+
+  if (isLegacyOnly) {
+    const legacyRes = aiLegacyResponseSchema.safeParse(jsonObj);
+    if (!legacyRes.success) {
+      return {
+        summary: '',
+        lessons: [],
+        unscheduled: [],
+        validationIssues: [],
+        parseError: legacyRes.error.issues.map((iss, idx) => ({
+          id: `SCHEMA_${idx}`,
+          severity: 'error' as const,
+          code: 'INVALID_JSON_SCHEMA',
+          message: `${iss.path.join('.') || 'json'}: ${iss.message}`,
+        })),
+      };
+    }
+    const d = legacyRes.data;
+    canonicalRides = d.lessons.map((l) => ({
+      studentId: l.studentId,
+      branchId: l.branchId,
+      vehicleCodeOrAnon: l.vehicleId,
+      transmission: l.transmission,
+      date: l.date,
+      startTime: l.startTime,
+      endTime: l.endTime,
+      pickupType: l.pickupType,
+      pickupLocation: l.pickupLabel,
+      pickupAddress: l.pickupAddress,
+      dropoffType: l.dropoffType,
+      dropoffLocation: l.dropoffLabel,
+      dropoffAddress: l.dropoffAddress,
+      estimatedEmptyDriveMin: l.estimatedDeadheadMinutes,
+      routeChainReason: l.optimizationNote,
+    }));
+    summaryText = deanonymizeText(d.summary || 'KI-Plan erstellt.', params.session);
+    unscheduled = d.unscheduled.map((u) => {
+      const realSid = resolveRealStudentId(u.studentId, params.session);
+      const s = params.students.find((x) => x.id === realSid);
+      return {
+        studentId: realSid,
+        studentName: s?.fullName || deanonymizeText(u.studentName || u.studentId, params.session),
+        requestedLessons: u.requestedLessons,
+        scheduledLessons: u.scheduledLessons,
+        reason: deanonymizeText(u.reason, params.session),
+      };
+    });
+  } else {
+    const newRes = aiNewResponseSchema.safeParse(jsonObj);
+    if (!newRes.success) {
+      return {
+        summary: '',
+        lessons: [],
+        unscheduled: [],
+        validationIssues: [],
+        parseError: newRes.error.issues.map((iss, idx) => ({
+          id: `SCHEMA_${idx}`,
+          severity: 'error' as const,
+          code: 'INVALID_JSON_SCHEMA',
+          message: `${iss.path.join('.') || 'json'}: ${iss.message}`,
+        })),
+      };
+    }
+    const d = newRes.data;
+    canonicalRides = d.planned_rides.map((r) => ({
+      studentId: r.student_id,
+      branchId: r.branch_id ?? undefined,
+      vehicleCodeOrAnon: r.vehicle_code ?? r.vehicle_id,
+      transmission: r.transmission,
+      date: r.date,
+      startTime: r.start_time,
+      endTime: r.end_time,
+      unitsCount: r.units_count,
+      isCombinedBlock: r.is_combined_block,
+      attachedToLockedRideId: r.attached_to_locked_ride_id,
+      pickupType: r.pickup_type,
+      pickupLocation: r.pickup_location,
+      pickupAddress: r.pickup_address,
+      dropoffType: r.dropoff_type,
+      dropoffLocation: r.dropoff_location,
+      dropoffAddress: r.dropoff_address,
+      estimatedEmptyDriveMin: r.estimated_empty_drive_min,
+      routeChainReason: r.route_chain_reason,
+    }));
+
+    const hydratedTemp = hydrateAiLessons({
+      instructorId: params.instructorId,
+      rawRides: canonicalRides,
+      branches: params.branches,
+      vehicles: params.vehicles,
+      students: params.students,
+      workRules: params.workRules,
+      lockedLessonsInRange: lockedInRange,
+      session: params.session,
+      roadMatrix: params.roadMatrix,
+    });
+
+    if (typeof d.summary === 'string') {
+      summaryText = deanonymizeText(d.summary.trim() || 'KI-Plan erstellt.', params.session);
+    } else if (d.summary && typeof d.summary === 'object') {
+      const note = deanonymizeText(d.summary.vehicle_blocks_note || '', params.session);
+      const totalRides =
+        d.summary.total_rides_planned !== undefined
+          ? Math.round(d.summary.total_rides_planned)
+          : hydratedTemp.length;
+      const totalEmpty =
+        d.summary.estimated_total_empty_drive_min !== undefined
+          ? Math.round(d.summary.estimated_total_empty_drive_min)
+          : hydratedTemp.reduce((sum, l) => sum + l.estimatedDeadheadMin, 0);
+      summaryDetails = {
+        totalRidesPlanned: totalRides,
+        estimatedTotalEmptyDriveMin: totalEmpty,
+        vehicleBlocksNote: note,
+      };
+      summaryText = `${totalRides} Fahrplan-Blöcke · ~${totalEmpty} Min. Leerfahrt${
+        note ? ` · ${note}` : ''
+      }`;
+    } else {
+      summaryText = `${hydratedTemp.length} Fahrplan-Blöcke erstellt.`;
+    }
+
+    // Count scheduled units per student across locked + proposed rides
+    unscheduled = d.unscheduled_students.map((u) => {
+      const realSid = resolveRealStudentId(u.student_id, params.session);
+      const stu = params.students.find((x) => x.id === realSid);
+      const missing = Math.max(0, Math.round(u.missing_lessons ?? 0));
+      let scheduledUnits = 0;
+      for (const l of lockedInRange) {
+        if (l.studentId === realSid) {
+          scheduledUnits += getRideUnitsCount(l, stu, params.workRules.defaultLessonDurationMin);
+        }
+      }
+      for (const p of hydratedTemp) {
+        if (p.studentId === realSid) {
+          scheduledUnits += getRideUnitsCount(p, stu, params.workRules.defaultLessonDurationMin);
+        }
+      }
+      const weekCount = Math.max(
+        1,
+        new Set(
+          params.lockedLessons.length >= 0
+            ? [
+                getIsoWeekNumber(params.rangeStart),
+                getIsoWeekNumber(params.rangeEnd),
+              ]
+            : [1],
+        ).size,
+      );
+      const requestedUnits = stu
+        ? Math.max(scheduledUnits + missing, stu.desiredLessonsPerWeek * weekCount)
+        : scheduledUnits + missing;
+      return {
+        studentId: realSid,
+        studentName: stu?.fullName || deanonymizeText(u.student_id, params.session),
+        requestedLessons: requestedUnits,
+        scheduledLessons: scheduledUnits,
+        reason: deanonymizeText(u.reason, params.session),
+      };
+    });
+
+    const validationIssues = validateSchedulePlan(hydratedTemp, params.lockedLessons, {
+      branches: params.branches,
+      vehicles: params.vehicles,
+      students: params.students,
+      workRules: params.workRules,
+      blockedPeriods: params.blockedPeriods,
+      rangeStart: params.rangeStart,
+      rangeEnd: params.rangeEnd,
+    });
+
+    return {
+      summary: summaryText,
+      summaryDetails,
+      lessons: hydratedTemp,
+      unscheduled,
+      validationIssues,
+    };
+  }
+
+  const hydrated = hydrateAiLessons({
+    instructorId: params.instructorId,
+    rawRides: canonicalRides,
+    branches: params.branches,
+    vehicles: params.vehicles,
+    students: params.students,
+    workRules: params.workRules,
+    lockedLessonsInRange: lockedInRange,
+    session: params.session,
+    roadMatrix: params.roadMatrix,
   });
+
+  const validationIssues = validateSchedulePlan(hydrated, params.lockedLessons, {
+    branches: params.branches,
+    vehicles: params.vehicles,
+    students: params.students,
+    workRules: params.workRules,
+    blockedPeriods: params.blockedPeriods,
+    rangeStart: params.rangeStart,
+    rangeEnd: params.rangeEnd,
+  });
+
+  return {
+    summary: summaryText,
+    summaryDetails,
+    lessons: hydrated,
+    unscheduled,
+    validationIssues,
+  };
 }
 
 async function callOpenRouterJson(
@@ -413,7 +1003,10 @@ async function callOpenRouterJson(
 
   const bodyText = await res.text();
   if (!res.ok) {
-    throw new OpenRouterError(`OpenRouter-Anfrage fehlgeschlagen (HTTP ${res.status}).`, res.status);
+    throw new OpenRouterError(
+      `OpenRouter-Anfrage fehlgeschlagen (HTTP ${res.status}).`,
+      res.status,
+    );
   }
   const parsed = JSON.parse(bodyText) as {
     choices?: Array<{ message?: { content?: unknown } }>;
@@ -502,12 +1095,11 @@ export async function generateAiSchedulePlan(params: {
     roadMatrix: routingResult.matrix,
   });
 
-  // Safety barrier: assert zero PII leaked into prompts
+  // Safety barrier: assert zero student/branch PII leaked into prompts
   const leaks = findLeakedStudentPii(
     `${systemPrompt}\n${userPrompt}`,
     params.students,
     params.branches,
-    params.vehicles,
   );
   if (leaks.length > 0) {
     throw new Error(`Datenschutz-Prüfung fehlgeschlagen (${leaks.join(', ')})`);
@@ -526,7 +1118,7 @@ export async function generateAiSchedulePlan(params: {
       realName: b.realName,
     })),
     vehicleMappings: session.vehicles.map((v) => ({
-      anonId: v.anonId,
+      anonId: v.realCode,
       code: v.realCode,
       transmission: v.transmission,
     })),
@@ -579,93 +1171,60 @@ export async function generateAiSchedulePlan(params: {
     totalCompletionTokens += first.completionTokens ?? 0;
 
     let rawContent = first.content;
-    let parsedRaw: z.infer<typeof aiRawResponseSchema> | null = null;
-    let parseIssues = [] as ReturnType<typeof validateSchedulePlan>;
+    let parseIssues: ValidationIssue[] = [];
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const jsonObj = extractJsonFromText(rawContent);
-        const schemaRes = aiRawResponseSchema.safeParse(jsonObj);
-        if (!schemaRes.success) {
-          parseIssues = schemaRes.error.issues.map((iss, idx) => ({
-            id: `SCHEMA_${idx}`,
-            severity: 'error' as const,
-            code: 'INVALID_JSON_SCHEMA',
-            message: `${iss.path.join('.') || 'json'}: ${iss.message}`,
-          }));
-        } else {
-          parsedRaw = schemaRes.data;
-          const hydrated = hydrateAiLessons(
-            params.instructorId,
-            parsedRaw.lessons,
-            params.branches,
-            params.vehicles,
-            params.students,
-            params.workRules,
-            session,
-            routingResult.matrix,
-          );
-          const issues = validateSchedulePlan(hydrated, lockedLessons, {
-            branches: params.branches,
-            vehicles: params.vehicles,
-            students: params.students,
-            workRules: params.workRules,
-            blockedPeriods: params.blockedPeriods,
-            rangeStart: params.rangeStart,
-            rangeEnd: params.rangeEnd,
-          });
-          const errors = issues.filter((i) => i.severity === 'error');
-          if (errors.length === 0) {
-            await fillMissingLessonCoordinates(
-              hydrated,
-              params.workRules.routingSettings.geocodingMode,
-            );
-            const result: AiPlanProposal = {
-              summary: deanonymizeText(parsedRaw.summary || 'KI-Plan erstellt.', session),
-              lessons: hydrated,
-              unscheduled: parsedRaw.unscheduled.map((u) => {
-                const realSid = resolveRealStudentId(u.studentId, session);
-                const s = params.students.find((x) => x.id === realSid);
-                return {
-                  studentId: realSid,
-                  studentName: s?.fullName || deanonymizeText(u.studentName || u.studentId, session),
-                  requestedLessons: u.requestedLessons,
-                  scheduledLessons: u.scheduledLessons,
-                  reason: deanonymizeText(u.reason, session),
-                };
-              }),
-              validationIssues: issues,
-              usedModel,
-              usedFallback: false,
-              anonymizedPreview,
-              routingSource: routingResult.source,
-              routingWarning: routingResult.warning,
-            };
+      const outcome = parseAndHydrateAiResponse({
+        rawContent,
+        instructorId: params.instructorId,
+        rangeStart: params.rangeStart,
+        rangeEnd: params.rangeEnd,
+        branches: params.branches,
+        vehicles: params.vehicles,
+        students: params.students,
+        workRules: params.workRules,
+        blockedPeriods: params.blockedPeriods,
+        lockedLessons,
+        session,
+        roadMatrix: routingResult.matrix,
+      });
 
-            await logAiPlanningRun({
-              instructorId: params.instructorId,
-              model: usedModel,
-              periodStart: params.rangeStart,
-              periodEnd: params.rangeEnd,
-              lessonsProposed: hydrated.length,
-              promptTokens: totalPromptTokens || undefined,
-              completionTokens: totalCompletionTokens || undefined,
-              durationMs: Date.now() - startedAt,
-              status: 'success',
-            });
-            return result;
-          }
-          parseIssues = errors;
+      if (outcome.parseError && outcome.parseError.length > 0) {
+        parseIssues = outcome.parseError;
+      } else {
+        const errors = outcome.validationIssues.filter((i) => i.severity === 'error');
+        if (errors.length === 0) {
+          await fillMissingLessonCoordinates(
+            outcome.lessons,
+            params.workRules.routingSettings.geocodingMode,
+          );
+          const result: AiPlanProposal = {
+            summary: outcome.summary,
+            summaryDetails: outcome.summaryDetails,
+            lessons: outcome.lessons,
+            unscheduled: outcome.unscheduled,
+            validationIssues: outcome.validationIssues,
+            usedModel,
+            usedFallback: false,
+            anonymizedPreview,
+            routingSource: routingResult.source,
+            routingWarning: routingResult.warning,
+          };
+
+          await logAiPlanningRun({
+            instructorId: params.instructorId,
+            model: usedModel,
+            periodStart: params.rangeStart,
+            periodEnd: params.rangeEnd,
+            lessonsProposed: outcome.lessons.length,
+            promptTokens: totalPromptTokens || undefined,
+            completionTokens: totalCompletionTokens || undefined,
+            durationMs: Date.now() - startedAt,
+            status: 'success',
+          });
+          return result;
         }
-      } catch (err) {
-        parseIssues = [
-          {
-            id: 'PARSE_ERR',
-            severity: 'error',
-            code: 'INVALID_JSON',
-            message: err instanceof Error ? err.message : 'Ungültiges JSON',
-          },
-        ];
+        parseIssues = errors;
       }
 
       if (attempt === 0) {

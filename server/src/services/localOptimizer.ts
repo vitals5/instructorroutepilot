@@ -29,8 +29,12 @@ import {
   studentHomeToLocation,
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
-import { isStudentAvailableForWindow, validateSchedulePlan } from './validator.js';
-import { resolveRequiredVehicle } from './vehicles.js';
+import {
+  isSameBranchVehicleSwitch,
+  isStudentAvailableForWindow,
+  validateSchedulePlan,
+} from './validator.js';
+import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export interface LocalPlannerInput {
   instructorId: string;
@@ -89,27 +93,67 @@ function getStudentPickupOverride(
 }
 
 function slotFreeWithVehicleBuffers(
+  candidate: Pick<
+    PlannedRideDto,
+    | 'studentId'
+    | 'branchId'
+    | 'vehicleId'
+    | 'transmission'
+    | 'pickupType'
+    | 'pickupLabel'
+    | 'dropoffType'
+    | 'dropoffLabel'
+  >,
   startMin: number,
   endMin: number,
-  transmission: PlannedRideDto['transmission'],
-  vehicleId: string | null,
   workRules: WorkRulesDto,
   dayLessons: PlannedRideDto[],
 ): boolean {
+  const candidateDummy = candidate as PlannedRideDto;
   for (const existing of dayLessons) {
     if (existing.status === 'cancelled') continue;
     const eStart = timeToMinutes(existing.startTime);
     const eEnd = timeToMinutes(existing.endTime);
 
-    const isSwitch =
-      existing.transmission !== transmission ||
-      (existing.vehicleId && vehicleId && existing.vehicleId !== vehicleId);
-    const reqGap = isSwitch
-      ? Math.max(workRules.bufferMinutes, workRules.vehicleSwitchBufferMinutes)
-      : workRules.bufferMinutes;
-
-    if (rangesOverlap(startMin, endMin, eStart - reqGap, eEnd + reqGap)) {
+    if (rangesOverlap(startMin, endMin, eStart, eEnd)) {
       return false;
+    }
+
+    const isSameStudent = existing.studentId === candidate.studentId;
+    const isSwitch =
+      existing.transmission !== candidate.transmission ||
+      Boolean(
+        existing.vehicleId && candidate.vehicleId && existing.vehicleId !== candidate.vehicleId,
+      );
+
+    if (eEnd <= startMin) {
+      const gap = startMin - eEnd;
+      if (isSameStudent && !isSwitch) continue;
+      if (isSwitch) {
+        const branchSwitch = isSameBranchVehicleSwitch(existing, candidateDummy);
+        const reqGap = branchSwitch
+          ? isSameStudent
+            ? 0
+            : workRules.bufferMinutes
+          : workRules.vehicleSwitchBufferMinutes;
+        if (gap < reqGap) return false;
+      } else if (gap < workRules.bufferMinutes) {
+        return false;
+      }
+    } else if (endMin <= eStart) {
+      const gap = eStart - endMin;
+      if (isSameStudent && !isSwitch) continue;
+      if (isSwitch) {
+        const branchSwitch = isSameBranchVehicleSwitch(candidateDummy, existing);
+        const reqGap = branchSwitch
+          ? isSameStudent
+            ? 0
+            : workRules.bufferMinutes
+          : workRules.vehicleSwitchBufferMinutes;
+        if (gap < reqGap) return false;
+      } else if (gap < workRules.bufferMinutes) {
+        return false;
+      }
     }
   }
   return true;
@@ -161,17 +205,23 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
   const weekBuckets = new Set(plannableDates.map((d) => getIsoWeekNumber(d)));
   const remainingByStudentWeek = new Map<string, number>();
-  const scheduledOffset = new Map<string, number>();
 
   for (const s of eligibleStudents) {
     for (const wk of weekBuckets) {
-      const anchored = input.lockedLessons.filter(
+      const lockedInWeek = input.lockedLessons.filter(
         (l) =>
           l.studentId === s.id &&
           l.status !== 'cancelled' &&
           getIsoWeekNumber(l.date) === wk,
-      ).length;
-      remainingByStudentWeek.set(`${s.id}_${wk}`, Math.max(0, s.desiredLessonsPerWeek - anchored));
+      );
+      let anchoredUnits = 0;
+      for (const l of lockedInWeek) {
+        anchoredUnits += getRideUnitsCount(l, s, input.workRules.defaultLessonDurationMin);
+      }
+      remainingByStudentWeek.set(
+        `${s.id}_${wk}`,
+        Math.max(0, s.desiredLessonsPerWeek - anchoredUnits),
+      );
     }
   }
 
@@ -204,6 +254,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       let bestCandidate: {
         score: number;
         student: StudentDto;
+        units: number;
         ride: PlannedRideDto;
       } | null = null;
 
@@ -212,32 +263,9 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         const rem = remainingByStudentWeek.get(remKey) ?? 0;
         if (rem <= 0) continue;
 
-        const duration = s.lessonDurationMin || input.workRules.defaultLessonDurationMin || 45;
-        const lessonNum = s.completedLessonsCount + 1 + (scheduledOffset.get(s.id) ?? 0);
-        const reqVehicle = resolveRequiredVehicle({
-          student: s,
-          lessonNumber: lessonNum,
-          vehicles: input.vehicles,
-          rules: input.workRules,
-        });
-
-        const candidateStarts = new Set<number>();
-        for (let t = dayStart; t + duration <= dayEnd; t += 15) {
-          candidateStarts.add(t);
-        }
-        for (const existing of dayLessons) {
-          const eStart = timeToMinutes(existing.startTime);
-          const eEnd = timeToMinutes(existing.endTime);
-          const isSwitch =
-            existing.transmission !== reqVehicle.transmission ||
-            (existing.vehicleId && reqVehicle.vehicleId && existing.vehicleId !== reqVehicle.vehicleId);
-          const gap = isSwitch
-            ? Math.max(input.workRules.bufferMinutes, input.workRules.vehicleSwitchBufferMinutes)
-            : input.workRules.bufferMinutes;
-
-          if (eStart - gap - duration >= dayStart) candidateStarts.add(eStart - gap - duration);
-          if (eEnd + gap + duration <= dayEnd) candidateStarts.add(eEnd + gap);
-        }
+        const unitDuration =
+          s.lessonDurationMin || input.workRules.defaultLessonDurationMin || 45;
+        const unitOptions = rem >= 2 ? [2, 1] : [1];
 
         const branch =
           input.branches.find((b) => b.id === s.defaultBranchId && b.isActive) ??
@@ -247,116 +275,192 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         const pickupLoc = pickupOverride ?? homeLoc;
         const pickupType = pickupOverride ? 'custom' : 'home';
 
-        const dropoffLoc =
-          branch && Math.random() >= 0
-            ? branchToLocation(branch)
-            : homeLoc;
-        const dropoffChoices = [
-          {
-            type: 'home' as const,
-            loc: homeLoc,
-            addr: formatAddress({
-              street: s.homeStreet,
-              postalCode: s.homePostalCode,
-              city: s.homeCity,
-            }),
-          },
-          ...(branch
-            ? [
+        const dropoffAddr = formatAddress({
+          street: s.homeStreet,
+          postalCode: s.homePostalCode,
+          city: s.homeCity,
+        });
+
+        for (const units of unitOptions) {
+          const duration = units * unitDuration;
+
+          const candidateStarts = new Set<number>();
+          for (let t = dayStart; t + duration <= dayEnd; t += 15) {
+            candidateStarts.add(t);
+          }
+          for (const existing of dayLessons) {
+            const eStart = timeToMinutes(existing.startTime);
+            const eEnd = timeToMinutes(existing.endTime);
+            if (existing.studentId === s.id) {
+              if (eStart - duration >= dayStart) candidateStarts.add(eStart - duration);
+              if (eEnd + duration <= dayEnd) candidateStarts.add(eEnd);
+            }
+            const buf = input.workRules.bufferMinutes;
+            const sw = input.workRules.vehicleSwitchBufferMinutes;
+            for (const g of [buf, sw]) {
+              if (eStart - g - duration >= dayStart) candidateStarts.add(eStart - g - duration);
+              if (eEnd + g + duration <= dayEnd) candidateStarts.add(eEnd + g);
+            }
+          }
+
+          for (const startMin of candidateStarts) {
+            const endMin = startMin + duration;
+            if (endMin > dayEnd) continue;
+
+            const avail = isStudentAvailableForWindow(s, date, startMin, endMin);
+            if (!avail.available) continue;
+
+            // Compute chronological lesson number before (date, startMin)
+            let unitsBefore = 0;
+            for (const existing of [...input.lockedLessons, ...proposed]) {
+              if (
+                existing.studentId === s.id &&
+                existing.status !== 'cancelled' &&
+                (existing.date < date ||
+                  (existing.date === date && timeToMinutes(existing.endTime) <= startMin))
+              ) {
+                unitsBefore += getRideUnitsCount(
+                  existing,
+                  s,
+                  input.workRules.defaultLessonDurationMin,
+                );
+              }
+            }
+            const lessonNum = s.completedLessonsCount + 1 + unitsBefore;
+            const reqVehicle = resolveRequiredVehicle({
+              student: s,
+              lessonNumber: lessonNum,
+              vehicles: input.vehicles,
+              rules: input.workRules,
+            });
+            if (units > 1) {
+              const secondVeh = resolveRequiredVehicle({
+                student: s,
+                lessonNumber: lessonNum + units - 1,
+                vehicles: input.vehicles,
+                rules: input.workRules,
+              });
+              if (
+                secondVeh.transmission !== reqVehicle.transmission ||
+                secondVeh.vehicleId !== reqVehicle.vehicleId
+              ) {
+                continue;
+              }
+            }
+
+            if (
+              !slotFreeWithVehicleBuffers(
                 {
-                  type: 'branch' as const,
-                  loc: branchToLocation(branch),
-                  addr: formatAddress({
-                    street: branch.street,
-                    postalCode: branch.postalCode,
-                    city: branch.city,
-                  }),
+                  studentId: s.id,
+                  branchId: branch?.id ?? null,
+                  vehicleId: reqVehicle.vehicleId,
+                  transmission: reqVehicle.transmission,
+                  pickupType,
+                  pickupLabel: pickupLoc.label,
+                  dropoffType: 'home',
+                  dropoffLabel: homeLoc.label,
                 },
-              ]
-            : []),
-        ];
+                startMin,
+                endMin,
+                input.workRules,
+                dayLessons,
+              )
+            ) {
+              continue;
+            }
 
-        for (const startMin of candidateStarts) {
-          const endMin = startMin + duration;
-          if (endMin > dayEnd) continue;
+            const prevRide = [...dayLessons]
+              .filter((l) => timeToMinutes(l.endTime) <= startMin)
+              .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
+            const nextRide = [...dayLessons]
+              .filter((l) => timeToMinutes(l.startTime) >= endMin)
+              .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))[0];
 
-          const avail = isStudentAvailableForWindow(s, date, startMin, endMin);
-          if (!avail.available) continue;
+            const prevEndLoc = prevRide
+              ? rideToEndLocation(prevRide, input.students, input.branches)
+              : defaultStartLoc;
+            const deadheadEst = estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
 
-          if (
-            !slotFreeWithVehicleBuffers(
-              startMin,
-              endMin,
-              reqVehicle.transmission,
-              reqVehicle.vehicleId,
-              input.workRules,
-              dayLessons,
-            )
-          ) {
-            continue;
-          }
+            const isSwitchPrev =
+              prevRide &&
+              (prevRide.transmission !== reqVehicle.transmission ||
+                (prevRide.vehicleId &&
+                  reqVehicle.vehicleId &&
+                  prevRide.vehicleId !== reqVehicle.vehicleId));
 
-          const prevRide = [...dayLessons]
-            .filter((l) => timeToMinutes(l.endTime) <= startMin)
-            .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
+            const dockedPrev =
+              prevRide &&
+              prevRide.studentId === s.id &&
+              prevRide.transmission === reqVehicle.transmission &&
+              timeToMinutes(prevRide.endTime) === startMin
+                ? prevRide
+                : undefined;
+            const dockedNext =
+              nextRide &&
+              nextRide.studentId === s.id &&
+              nextRide.transmission === reqVehicle.transmission &&
+              timeToMinutes(nextRide.startTime) === endMin
+                ? nextRide
+                : undefined;
+            const dockedAnchor = dockedPrev ?? dockedNext;
+            const dockedLocked =
+              dockedAnchor && input.lockedLessons.some((l) => l.id === dockedAnchor.id)
+                ? dockedAnchor.id
+                : null;
 
-          const prevEndLoc = prevRide
-            ? rideToEndLocation(prevRide, input.students, input.branches)
-            : defaultStartLoc;
-          const deadheadEst = estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
+            const gapAfterPrev = prevRide ? startMin - timeToMinutes(prevRide.endTime) : 0;
 
-          const isSwitch =
-            prevRide &&
-            (prevRide.transmission !== reqVehicle.transmission ||
-              (prevRide.vehicleId &&
-                reqVehicle.vehicleId &&
-                prevRide.vehicleId !== reqVehicle.vehicleId));
+            let score = deadheadEst.minutes * 4 + deadheadEst.km;
+            if (isSwitchPrev) score += 28;
+            if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
+            if (dockedAnchor) score -= 40;
+            if (units > 1) score -= 30;
 
-          const chosenDropoff = dropoffChoices[0];
-          const gapAfterPrev = prevRide ? startMin - timeToMinutes(prevRide.endTime) : 0;
+            const isCombinedBlock = units > 1;
+            const ride: PlannedRideDto = {
+              id: randomUUID(),
+              instructorId: input.instructorId,
+              studentId: s.id,
+              branchId: branch?.id ?? null,
+              vehicleId: reqVehicle.vehicleId,
+              transmission: reqVehicle.transmission,
+              vehicleCode: reqVehicle.vehicleCode,
+              vehicleLabel: reqVehicle.vehicleLabel,
+              date,
+              startTime: minutesToTime(startMin),
+              endTime: minutesToTime(endMin),
+              durationMin: duration,
+              pickupType,
+              pickupLabel: pickupLoc.label,
+              pickupAddress: pickupLoc.addressText,
+              pickupLat: pickupLoc.lat ?? null,
+              pickupLng: pickupLoc.lng ?? null,
+              dropoffType: 'home',
+              dropoffLabel: homeLoc.label,
+              dropoffAddress: dropoffAddr,
+              dropoffLat: homeLoc.lat ?? null,
+              dropoffLng: homeLoc.lng ?? null,
+              estimatedDeadheadMin: deadheadEst.minutes,
+              estimatedDeadheadKm: deadheadEst.km,
+              unitsCount: units,
+              isCombinedBlock,
+              attachedToLockedRideId: dockedLocked,
+              lessonNumberFrom: lessonNum,
+              lessonNumberTo: lessonNum + units - 1,
+              status: 'draft',
+              aiNote: `${reqVehicle.vehicleCode} (${
+                reqVehicle.transmission === 'manual' ? 'Schalter' : 'Automatik'
+              })${isCombinedBlock ? ` · Verbundblock (${units}×)` : ''}${
+                dockedAnchor ? ' · nahtlos angedockt' : ''
+              } · Anfahrt ca. ${deadheadEst.minutes} Min.${
+                isSwitchPrev ? ' · inkl. Fahrzeugwechsel' : ''
+              }`,
+              source: 'ai',
+            };
 
-          let score = deadheadEst.minutes * 4 + deadheadEst.km;
-          if (isSwitch) score += 28;
-          if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
-          if (dropoffChoices.length > 1) {
-            // Slight bonus for dropping at branch if pickup was home and another ride may follow
-            void dropoffLoc;
-          }
-
-          const ride: PlannedRideDto = {
-            id: randomUUID(),
-            instructorId: input.instructorId,
-            studentId: s.id,
-            branchId: branch?.id ?? null,
-            vehicleId: reqVehicle.vehicleId,
-            transmission: reqVehicle.transmission,
-            vehicleCode: reqVehicle.vehicleCode,
-            vehicleLabel: reqVehicle.vehicleLabel,
-            date,
-            startTime: minutesToTime(startMin),
-            endTime: minutesToTime(endMin),
-            durationMin: duration,
-            pickupType,
-            pickupLabel: pickupLoc.label,
-            pickupAddress: pickupLoc.addressText,
-            pickupLat: pickupLoc.lat ?? null,
-            pickupLng: pickupLoc.lng ?? null,
-            dropoffType: chosenDropoff.type,
-            dropoffLabel: chosenDropoff.loc.label,
-            dropoffAddress: chosenDropoff.addr,
-            dropoffLat: chosenDropoff.loc.lat ?? null,
-            dropoffLng: chosenDropoff.loc.lng ?? null,
-            estimatedDeadheadMin: deadheadEst.minutes,
-            estimatedDeadheadKm: deadheadEst.km,
-            status: 'draft',
-            aiNote: `${reqVehicle.vehicleCode} (${
-              reqVehicle.transmission === 'manual' ? 'Schalter' : 'Automatik'
-            }) · Anfahrt ca. ${deadheadEst.minutes} Min.${isSwitch ? ' · inkl. Fahrzeugwechsel' : ''}`,
-            source: 'ai',
-          };
-
-          if (!bestCandidate || score < bestCandidate.score) {
-            bestCandidate = { score, student: s, ride };
+            if (!bestCandidate || score < bestCandidate.score) {
+              bestCandidate = { score, student: s, units, ride };
+            }
           }
         }
       }
@@ -366,10 +470,9 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       proposed.push(bestCandidate.ride);
       dayLessons.push(bestCandidate.ride);
       const curRem = remainingByStudentWeek.get(`${bestCandidate.student.id}_${wk}`) ?? 0;
-      remainingByStudentWeek.set(`${bestCandidate.student.id}_${wk}`, Math.max(0, curRem - 1));
-      scheduledOffset.set(
-        bestCandidate.student.id,
-        (scheduledOffset.get(bestCandidate.student.id) ?? 0) + 1,
+      remainingByStudentWeek.set(
+        `${bestCandidate.student.id}_${wk}`,
+        Math.max(0, curRem - bestCandidate.units),
       );
     }
   }
@@ -437,7 +540,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         realName: b.realName,
       })),
       vehicleMappings: input.session.vehicles.map((v) => ({
-        anonId: v.anonId,
+        anonId: v.realCode,
         code: v.realCode,
         transmission: v.transmission,
       })),

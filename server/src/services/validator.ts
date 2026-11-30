@@ -9,6 +9,7 @@ import type {
 } from '../types.js';
 import {
   formatDateDe,
+  getIsoWeekNumber,
   getWeekday,
   getWeekdayNumber,
   isValidIsoDate,
@@ -18,7 +19,27 @@ import {
   WEEKDAY_LABELS_SHORT,
 } from './dateUtils.js';
 import { isDateBlocked } from './holidays.js';
-import { resolveRequiredVehicle } from './vehicles.js';
+import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+
+export function isSameBranchVehicleSwitch(
+  first: PlannedRideDto,
+  second: PlannedRideDto,
+): boolean {
+  if (first.dropoffType !== 'branch' || second.pickupType !== 'branch') {
+    return false;
+  }
+  if (first.branchId && second.branchId && first.branchId === second.branchId) {
+    return true;
+  }
+  if (
+    first.dropoffLabel.trim() &&
+    second.pickupLabel.trim() &&
+    first.dropoffLabel.trim() === second.pickupLabel.trim()
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export interface ValidationContext {
   branches: BranchDto[];
@@ -117,7 +138,7 @@ export function validateLessonAgainstRules(
   lesson: PlannedRideDto,
   otherLessons: PlannedRideDto[],
   context: ValidationContext,
-  studentLessonNumber?: number,
+  studentLessonRange?: number | { from: number; to: number },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
@@ -233,22 +254,56 @@ export function validateLessonAgainstRules(
       );
     }
 
-    const expectedVehicle = resolveRequiredVehicle({
-      student,
-      lessonNumber: studentLessonNumber,
-      vehicles: context.vehicles,
-      rules: context.workRules,
-    });
+    const fromNum =
+      typeof studentLessonRange === 'number'
+        ? studentLessonRange
+        : (studentLessonRange?.from ?? student.completedLessonsCount + 1);
+    const toNum = Math.max(
+      fromNum,
+      typeof studentLessonRange === 'number'
+        ? studentLessonRange
+        : (studentLessonRange?.to ?? fromNum),
+    );
 
-    if (lesson.transmission !== expectedVehicle.transmission) {
+    const expectedPerUnit = [];
+    for (let n = fromNum; n <= toNum; n += 1) {
+      expectedPerUnit.push(
+        resolveRequiredVehicle({
+          student,
+          lessonNumber: n,
+          vehicles: context.vehicles,
+          rules: context.workRules,
+        }),
+      );
+    }
+    const expectedFirst = expectedPerUnit[0];
+    const hasSplitTransmission = expectedPerUnit.some(
+      (item) => item.transmission !== expectedFirst.transmission,
+    );
+
+    if (hasSplitTransmission) {
       pushIssue(
         lesson.source === 'ai' ? 'error' : 'warning',
         'TRANSMISSION_MISMATCH',
-        `Fahrt für ${student.fullName} nutzt ${
+        `Fahrt für ${student.fullName} (Termin #${fromNum}–#${toNum}) überschreitet die B197-Getriebeschwelle (${expectedPerUnit
+          .map((e) => e.vehicleCode)
+          .join(' / ')}) und darf nicht als Verbundblock auf einem Fahrzeug gebündelt werden.`,
+      );
+    } else if (
+      lesson.transmission !== expectedFirst.transmission ||
+      (expectedFirst.source === 'student_override' &&
+        expectedFirst.vehicleId &&
+        lesson.vehicleId &&
+        lesson.vehicleId !== expectedFirst.vehicleId)
+    ) {
+      pushIssue(
+        lesson.source === 'ai' ? 'error' : 'warning',
+        'TRANSMISSION_MISMATCH',
+        `Fahrt für ${student.fullName} nutzt ${lesson.vehicleCode || (lesson.transmission === 'manual' ? 'Schalter' : 'Automatik')} (${
           lesson.transmission === 'manual' ? 'Schalter' : 'Automatik'
-        }, erwartet wird aber ${
-          expectedVehicle.transmission === 'manual' ? 'Schalter' : 'Automatik'
-        } (${expectedVehicle.reason}).`,
+        }), erwartet wird aber ${expectedFirst.vehicleCode} (${
+          expectedFirst.transmission === 'manual' ? 'Schalter' : 'Automatik'
+        } – ${expectedFirst.reason}).`,
       );
     }
   }
@@ -290,34 +345,61 @@ export function validateLessonAgainstRules(
     }
   }
 
-  // Check directly preceding and following lessons for buffer & vehicle-switch buffer
+  // Check directly preceding and following lessons for buffer, docking & vehicle-switch rules
+  const checkAdjacentGap = (
+    first: PlannedRideDto,
+    second: PlannedRideDto,
+    positionLabel: 'vor' | 'nach',
+    refTime: string,
+  ) => {
+    const gap = timeToMinutes(second.startTime) - timeToMinutes(first.endTime);
+    const isSameStudent = first.studentId === second.studentId;
+    const isVehicleSwitch =
+      first.transmission !== second.transmission ||
+      Boolean(first.vehicleId && second.vehicleId && first.vehicleId !== second.vehicleId);
+    const isBranchSwitch = isSameBranchVehicleSwitch(first, second);
+
+    if (isSameStudent && !isVehicleSwitch) {
+      // Combined block / direct docking onto a locked ride for the same student & vehicle: gap >= 0 allowed without warning.
+      return;
+    }
+
+    if (isVehicleSwitch) {
+      if (isBranchSwitch) {
+        if (!isSameStudent && gap < context.workRules.bufferMinutes) {
+          pushIssue(
+            'warning',
+            'INSUFFICIENT_BUFFER',
+            `Nur ${gap} Min. Pause ${positionLabel} ${refTime} beim Filial-Fahrzeugwechsel (empfohlen: ${context.workRules.bufferMinutes} Min.).`,
+          );
+        }
+        return;
+      }
+      if (gap < context.workRules.vehicleSwitchBufferMinutes) {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'INSUFFICIENT_VEHICLE_SWITCH_BUFFER',
+          `Fahrzeug-/Getriebewechsel (${first.vehicleCode} -> ${second.vehicleCode}) ${positionLabel} ${refTime} hat nur ${gap} Min. Puffer ohne Filialwechsel (benötigt: ${context.workRules.vehicleSwitchBufferMinutes} Min.).`,
+        );
+      }
+      return;
+    }
+
+    if (!isSameStudent && gap < context.workRules.bufferMinutes) {
+      pushIssue(
+        'warning',
+        'INSUFFICIENT_BUFFER',
+        `Nur ${gap} Min. Pause ${positionLabel} ${refTime} (empfohlen: ${context.workRules.bufferMinutes} Min.).`,
+      );
+    }
+  };
+
   const sortedBefore = sameDayActive
     .filter((o) => timeToMinutes(o.endTime) <= startMin)
     .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime));
   const prev = sortedBefore[0];
   if (prev) {
-    const gap = startMin - timeToMinutes(prev.endTime);
-    const isVehicleSwitch =
-      prev.transmission !== lesson.transmission ||
-      (prev.vehicleId && lesson.vehicleId && prev.vehicleId !== lesson.vehicleId);
-
-    if (isVehicleSwitch && gap < context.workRules.vehicleSwitchBufferMinutes) {
-      pushIssue(
-        lesson.source === 'ai' ? 'error' : 'warning',
-        'INSUFFICIENT_VEHICLE_SWITCH_BUFFER',
-        `Fahrzeug-/Getriebewechsel (${prev.vehicleCode} -> ${lesson.vehicleCode}) vor ${
-          lesson.startTime
-        } hat nur ${gap} Min. Puffer (benötigt: ${
-          context.workRules.vehicleSwitchBufferMinutes
-        } Min.).`,
-      );
-    } else if (gap < context.workRules.bufferMinutes) {
-      pushIssue(
-        'warning',
-        'INSUFFICIENT_BUFFER',
-        `Nur ${gap} Min. Pause vor ${lesson.startTime} (empfohlen: ${context.workRules.bufferMinutes} Min.).`,
-      );
-    }
+    checkAdjacentGap(prev, lesson, 'vor', lesson.startTime);
   }
 
   const sortedAfter = sameDayActive
@@ -325,28 +407,7 @@ export function validateLessonAgainstRules(
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
   const next = sortedAfter[0];
   if (next) {
-    const gap = timeToMinutes(next.startTime) - endMin;
-    const isVehicleSwitch =
-      next.transmission !== lesson.transmission ||
-      (next.vehicleId && lesson.vehicleId && next.vehicleId !== lesson.vehicleId);
-
-    if (isVehicleSwitch && gap < context.workRules.vehicleSwitchBufferMinutes) {
-      pushIssue(
-        lesson.source === 'ai' ? 'error' : 'warning',
-        'INSUFFICIENT_VEHICLE_SWITCH_BUFFER',
-        `Fahrzeug-/Getriebewechsel (${lesson.vehicleCode} -> ${next.vehicleCode}) nach ${
-          lesson.endTime
-        } hat nur ${gap} Min. Puffer (benötigt: ${
-          context.workRules.vehicleSwitchBufferMinutes
-        } Min.).`,
-      );
-    } else if (gap < context.workRules.bufferMinutes) {
-      pushIssue(
-        'warning',
-        'INSUFFICIENT_BUFFER',
-        `Nur ${gap} Min. Pause nach ${lesson.endTime} (empfohlen: ${context.workRules.bufferMinutes} Min.).`,
-      );
-    }
+    checkAdjacentGap(lesson, next, 'nach', lesson.endTime);
   }
 
   return issues;
@@ -357,22 +418,91 @@ export function validateSchedulePlan(
   lockedOrExistingLessons: PlannedRideDto[],
   context: ValidationContext,
 ): ValidationIssue[] {
-  const combined = [...lockedOrExistingLessons, ...proposedLessons];
+  const activeExisting = lockedOrExistingLessons.filter((l) => l.status !== 'cancelled');
+  const combined = [...activeExisting, ...proposedLessons];
   const issues: ValidationIssue[] = [];
 
-  // Track cumulative lesson numbers per student across existing + chronologically ordered proposed
-  const sortedProposed = [...proposedLessons].sort((a, b) =>
-    `${a.date}_${a.startTime}`.localeCompare(`${b.date}_${b.startTime}`),
+  const lockedInRange = activeExisting.filter(
+    (l) =>
+      (!context.rangeStart || l.date >= context.rangeStart) &&
+      (!context.rangeEnd || l.date <= context.rangeEnd),
   );
-  const scheduledOffsetByStudent = new Map<string, number>();
 
-  for (const lesson of sortedProposed) {
-    const student = context.students.find((s) => s.id === lesson.studentId);
-    const offset = scheduledOffsetByStudent.get(lesson.studentId) ?? 0;
-    const lessonNum = student ? student.completedLessonsCount + 1 + offset : undefined;
-    scheduledOffsetByStudent.set(lesson.studentId, offset + 1);
+  const timeline = [
+    ...lockedInRange.map((ride) => ({ ride, isProposed: false })),
+    ...proposedLessons.map((ride) => ({ ride, isProposed: true })),
+  ].sort((a, b) => {
+    const cmp = `${a.ride.date}_${a.ride.startTime}`.localeCompare(
+      `${b.ride.date}_${b.ride.startTime}`,
+    );
+    if (cmp !== 0) return cmp;
+    return Number(a.isProposed) - Number(b.isProposed);
+  });
 
-    issues.push(...validateLessonAgainstRules(lesson, combined, context, lessonNum));
+  const runningUnitsByStudent = new Map<string, number>();
+
+  for (const entry of timeline) {
+    const { ride, isProposed } = entry;
+    if (ride.status === 'cancelled') continue;
+
+    const student = context.students.find((s) => s.id === ride.studentId);
+    const baseUnits =
+      runningUnitsByStudent.get(ride.studentId) ?? (student?.completedLessonsCount ?? 0);
+    const units = getRideUnitsCount(ride, student, context.workRules.defaultLessonDurationMin);
+    const from = baseUnits + 1;
+    const to = baseUnits + units;
+    runningUnitsByStudent.set(ride.studentId, to);
+
+    if (isProposed) {
+      issues.push(
+        ...validateLessonAgainstRules(
+          ride,
+          combined,
+          context,
+          student ? { from, to } : undefined,
+        ),
+      );
+    }
+  }
+
+  // Non-blocking warning if a student exceeds desiredLessonsPerWeek in an ISO week touched by proposed rides
+  const proposedStudentWeeks = new Set<string>();
+  for (const ride of proposedLessons) {
+    if (ride.status !== 'cancelled' && isValidIsoDate(ride.date)) {
+      proposedStudentWeeks.add(`${ride.studentId}|${getIsoWeekNumber(ride.date)}`);
+    }
+  }
+
+  for (const key of proposedStudentWeeks) {
+    const [studentId, wkStr] = key.split('|');
+    const wk = Number(wkStr);
+    const student = context.students.find((s) => s.id === studentId);
+    if (!student || student.desiredLessonsPerWeek <= 0) continue;
+
+    let weeklyUnits = 0;
+    for (const r of combined) {
+      if (
+        r.studentId === studentId &&
+        r.status !== 'cancelled' &&
+        isValidIsoDate(r.date) &&
+        getIsoWeekNumber(r.date) === wk
+      ) {
+        weeklyUnits += getRideUnitsCount(
+          r,
+          student,
+          context.workRules.defaultLessonDurationMin,
+        );
+      }
+    }
+
+    if (weeklyUnits > student.desiredLessonsPerWeek) {
+      issues.push({
+        id: `WEEKLY_QUOTA_EXCEEDED_${studentId}_${wk}`,
+        severity: 'warning',
+        code: 'WEEKLY_QUOTA_EXCEEDED',
+        message: `${student.fullName} hat in KW ${wk} ${weeklyUnits} Einheiten geplant (Wochenwunsch: ${student.desiredLessonsPerWeek}).`,
+      });
+    }
   }
 
   return issues;

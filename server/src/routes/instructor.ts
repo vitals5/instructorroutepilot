@@ -148,7 +148,7 @@ const lessonSchema = z.object({
   estimatedDeadheadMin: z.number().int().min(0).max(300).default(0),
   estimatedDeadheadKm: z.number().min(0).max(500).default(0),
   status: z.enum(['draft', 'confirmed', 'locked', 'cancelled']).default('confirmed'),
-  aiNote: z.string().max(600).nullable().optional(),
+  aiNote: z.string().max(1200).nullable().optional(),
   source: z.enum(['manual', 'ai']).default('manual'),
 });
 

@@ -1,11 +1,51 @@
 import type pg from 'pg';
 import type {
   LicenseClass,
+  PlannedRideDto,
   ResolvedVehicleInfo,
+  StudentDto,
   TransmissionType,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
+
+export function normalizeVehicleCode(code: string): string {
+  return code.trim().toUpperCase().replace(/\s+/g, ' ');
+}
+
+export function matchVehicleByCode(
+  vehicles: VehicleDto[],
+  rawCode: string | undefined,
+): VehicleDto | undefined {
+  if (!rawCode?.trim()) return undefined;
+  const active = vehicles.filter((v) => v.isActive);
+  const pool = active.length > 0 ? active : vehicles;
+  const normalized = normalizeVehicleCode(rawCode);
+  const compact = normalized.replace(/\s+/g, '');
+
+  return (
+    pool.find((v) => normalizeVehicleCode(v.code) === normalized) ??
+    pool.find((v) => normalizeVehicleCode(v.code).replace(/\s+/g, '') === compact) ??
+    vehicles.find((v) => normalizeVehicleCode(v.code) === normalized) ??
+    vehicles.find((v) => normalizeVehicleCode(v.code).replace(/\s+/g, '') === compact)
+  );
+}
+
+export function getRideUnitsCount(
+  ride: Pick<PlannedRideDto, 'durationMin' | 'unitsCount'>,
+  student?: Pick<StudentDto, 'lessonDurationMin'>,
+  defaultUnitMin = 45,
+): number {
+  if (
+    typeof ride.unitsCount === 'number' &&
+    Number.isFinite(ride.unitsCount) &&
+    ride.unitsCount > 0
+  ) {
+    return Math.round(ride.unitsCount);
+  }
+  const baseUnit = student?.lessonDurationMin || defaultUnitMin || 45;
+  return Math.max(1, Math.round(ride.durationMin / baseUnit));
+}
 
 export interface ResolveVehicleStudentInput {
   licenseClass: LicenseClass;
