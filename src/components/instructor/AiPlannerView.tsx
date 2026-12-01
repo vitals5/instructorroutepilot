@@ -220,7 +220,7 @@ export const AiPlannerView: React.FC = () => {
         leadingVisual={
           <BrandBenefitBadge variant="ki-planung" className="h-11 w-11 shrink-0 drop-shadow-2xs" />
         }
-        title="KI-Routen- & Getriebeoptimierung starten"
+        title="KI-Routenoptimierung starten"
         subtitle="Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#)."
         action={
           <>

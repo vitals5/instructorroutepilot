@@ -20,7 +20,7 @@ export const HELP_CATEGORIES: HelpCategoryMeta[] = [
   {
     id: 'ai-planner',
     label: 'KI-Planung',
-    description: 'Routen- und Getriebeoptimierung, Sonderfahrten, Dunkelheit und EU-Proxy',
+    description: 'Routenoptimierung, Sonderfahrten, Dunkelheit und EU-Proxy',
     order: 3,
   },
   {
