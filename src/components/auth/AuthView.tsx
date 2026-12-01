@@ -464,39 +464,53 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-slate-50 via-teal-50/40 to-slate-100 p-4">
-      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl sm:p-8">
-        <div className="flex items-center gap-3">
-          <BrandLogo className="h-11 w-11 rounded-2xl" />
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">
-              InstructorRoutePilot
-            </h1>
-            <p className="text-xs text-slate-500">
-              KI-Fahrtenplanung für Fahrschulen
-            </p>
+    <div className="irp-auth-bg flex min-h-screen flex-col items-center justify-center p-4">
+      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-sm">
+        <div className="h-1.5 w-full bg-gradient-to-r from-teal-600 via-sky-500 to-indigo-500" />
+        <div className="p-6 sm:p-8">
+          <div className="flex items-center gap-3">
+            <BrandLogo className="h-11 w-11 rounded-2xl shadow-xs" />
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">
+                InstructorRoutePilot
+              </h1>
+              <p className="text-xs text-slate-500">
+                KI-Fahrtenplanung für Fahrschulen
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-          <span className="flex items-center gap-1.5 font-medium text-slate-700">
-            <ShieldCheck className="h-4 w-4 text-teal-700" />
-            EU-Cloud-Server
-          </span>
-          {apiOnline === true ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Verbunden
+          <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-200/80 bg-gradient-to-r from-slate-50 to-teal-50/40 px-3 py-2 text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-slate-700">
+              <ShieldCheck className="h-4 w-4 text-teal-700" />
+              EU-Cloud-Server
             </span>
-          ) : apiOnline === false ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
-              <WifiOff className="h-3.5 w-3.5" />
-              Nicht erreichbar
+            {apiOnline === true ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Verbunden
+              </span>
+            ) : apiOnline === false ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
+                <WifiOff className="h-3.5 w-3.5" />
+                Nicht erreichbar
+              </span>
+            ) : (
+              <span className="text-slate-400">Prüfe…</span>
+            )}
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10.5px] font-medium">
+            <span className="rounded-full border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-0.5 text-emerald-800">
+              DSGVO-konform
             </span>
-          ) : (
-            <span className="text-slate-400">Prüfe…</span>
-          )}
-        </div>
+            <span className="rounded-full border border-indigo-200/70 bg-indigo-50/70 px-2.5 py-0.5 text-indigo-800">
+              KI &amp; B197-Logik
+            </span>
+            <span className="rounded-full border border-sky-200/70 bg-sky-50/70 px-2.5 py-0.5 text-sky-800">
+              iCal (.ics) &amp; OSRM
+            </span>
+          </div>
 
         {urlVerifyToken ? (
           <div className="mt-5 space-y-4">
@@ -1050,14 +1064,15 @@ export const AuthView: React.FC = () => {
           </button>
         )}
 
-        <div
-          className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-400"
-          title={`${APP_VERSION_INFO.tooltip} · API: ${API_BASE_URL}`}
-        >
-          <span>DSGVO-EU-Backend</span>
-          <span className="font-mono text-[10.5px] text-slate-500">
-            {APP_VERSION_INFO.label}
-          </span>
+          <div
+            className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-400"
+            title={`${APP_VERSION_INFO.tooltip} · API: ${API_BASE_URL}`}
+          >
+            <span>DSGVO-EU-Backend</span>
+            <span className="font-mono text-[10.5px] text-slate-500">
+              {APP_VERSION_INFO.label}
+            </span>
+          </div>
         </div>
       </div>
       <div className="w-full max-w-2xl">

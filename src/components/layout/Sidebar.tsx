@@ -22,10 +22,20 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { ActiveInstructorTab } from '../../types/api';
 import { BrandLogo } from '../common/BrandLogo';
+import { UI_TONE_STYLES, type UiTone } from '../common/UiChrome';
 
 interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
+}
+
+interface NavGroupItem {
+  id: ActiveInstructorTab;
+  label: string;
+  icon: React.ReactNode;
+  tone: UiTone;
+  badge?: string | number;
+  badgeTone?: 'amber' | 'slate';
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
@@ -43,57 +53,73 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     workspace?.lessons.filter((l) => l.status === 'draft').length ?? 0;
   const stagedCount = stagedProposal?.lessons.length ?? 0;
 
-  const navItems: Array<{
-    id: ActiveInstructorTab;
-    label: string;
-    icon: React.ReactNode;
-    badge?: string | number;
-    badgeTone?: 'amber' | 'slate';
-  }> = [
+  const navGroups: Array<{ groupLabel: string; items: NavGroupItem[] }> = [
     {
-      id: 'calendar',
-      label: 'Terminkalender',
-      icon: <CalendarDays className="h-4 w-4" />,
-      badge: draftLessonsCount > 0 ? `${draftLessonsCount} Entw.` : undefined,
-      badgeTone: 'amber',
+      groupLabel: 'Tagesgeschäft',
+      items: [
+        {
+          id: 'calendar',
+          label: 'Terminkalender',
+          icon: <CalendarDays className="h-4 w-4" />,
+          tone: 'teal',
+          badge: draftLessonsCount > 0 ? `${draftLessonsCount} Entw.` : undefined,
+          badgeTone: 'amber',
+        },
+        {
+          id: 'planner',
+          label: 'KI-Planer',
+          icon: <Sparkles className="h-4 w-4" />,
+          tone: 'indigo',
+          badge: stagedCount > 0 ? stagedCount : undefined,
+          badgeTone: 'amber',
+        },
+      ],
     },
     {
-      id: 'planner',
-      label: 'KI-Planer',
-      icon: <Sparkles className="h-4 w-4" />,
-      badge: stagedCount > 0 ? stagedCount : undefined,
-      badgeTone: 'amber',
+      groupLabel: 'Stammdaten & Betrieb',
+      items: [
+        {
+          id: 'students',
+          label: 'Fahrschüler',
+          icon: <Users className="h-4 w-4" />,
+          tone: 'emerald',
+          badge: activeStudentsCount,
+          badgeTone: 'slate',
+        },
+        {
+          id: 'branches',
+          label: 'Filialen',
+          icon: <Building2 className="h-4 w-4" />,
+          tone: 'sky',
+          badge: activeBranchesCount,
+          badgeTone: 'slate',
+        },
+        {
+          id: 'rules',
+          label: 'Fahrzeuge & Regeln',
+          icon: <CarFront className="h-4 w-4" />,
+          tone: 'amber',
+          badge: activeVehiclesCount,
+          badgeTone: 'slate',
+        },
+      ],
     },
     {
-      id: 'students',
-      label: 'Fahrschüler',
-      icon: <Users className="h-4 w-4" />,
-      badge: activeStudentsCount,
-      badgeTone: 'slate',
-    },
-    {
-      id: 'branches',
-      label: 'Filialen',
-      icon: <Building2 className="h-4 w-4" />,
-      badge: activeBranchesCount,
-      badgeTone: 'slate',
-    },
-    {
-      id: 'rules',
-      label: 'Fahrzeuge & Regeln',
-      icon: <CarFront className="h-4 w-4" />,
-      badge: activeVehiclesCount,
-      badgeTone: 'slate',
-    },
-    {
-      id: 'settings',
-      label: 'Einstellungen & Export',
-      icon: <Settings className="h-4 w-4" />,
-    },
-    {
-      id: 'help',
-      label: 'Hilfe & Handbuch',
-      icon: <BookOpen className="h-4 w-4" />,
+      groupLabel: 'System & Hilfe',
+      items: [
+        {
+          id: 'settings',
+          label: 'Einstellungen & Export',
+          icon: <Settings className="h-4 w-4" />,
+          tone: 'slate',
+        },
+        {
+          id: 'help',
+          label: 'Hilfe & Handbuch',
+          icon: <BookOpen className="h-4 w-4" />,
+          tone: 'teal',
+        },
+      ],
     },
   ];
 
@@ -109,10 +135,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   };
 
   const content = (
-    <div className="flex h-full flex-col border-r border-slate-200 bg-white">
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+    <div className="flex h-full flex-col border-r border-slate-200/90 bg-white/95 backdrop-blur-xs">
+      <div className="flex items-center justify-between border-b border-slate-200/80 bg-gradient-to-br from-teal-50/75 via-white to-sky-50/40 px-5 py-4">
         <div className="flex items-center gap-3">
-          <BrandLogo className="h-9 w-9 rounded-xl" />
+          <BrandLogo className="h-9 w-9 rounded-xl shadow-xs" />
           <div className="min-w-0">
             <div className="truncate text-sm font-bold tracking-tight text-slate-900">
               InstructorRoutePilot
@@ -132,43 +158,65 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {navItems.map((item) => {
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveTab(item.id);
-                onCloseMobile();
-              }}
-              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${
-                isActive
-                  ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-600/20'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <span className={isActive ? 'text-teal-700' : 'text-slate-400'}>
-                  {item.icon}
-                </span>
-                <span>{item.label}</span>
-              </span>
-              {item.badge !== undefined && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    item.badgeTone === 'amber'
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+        {navGroups.map((group) => (
+          <div key={group.groupLabel}>
+            <div className="mb-1.5 px-3 text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
+              {group.groupLabel}
+            </div>
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const isActive = activeTab === item.id;
+                const palette = UI_TONE_STYLES[item.tone];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      onCloseMobile();
+                    }}
+                    className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-medium transition-all ${
+                      isActive
+                        ? `${palette.toggleActiveCard} text-slate-900 shadow-xs`
+                        : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute top-2 bottom-2 left-0.5 w-1 rounded-full ${palette.topBar}`}
+                      />
+                    )}
+                    <span className="flex items-center gap-2.5 pl-1">
+                      <span
+                        className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                          isActive
+                            ? `${palette.iconBg} ${palette.iconText}`
+                            : 'bg-slate-100/80 text-slate-400'
+                        }`}
+                      >
+                        {item.icon}
+                      </span>
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          item.badgeTone === 'amber'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
       <div className="space-y-2 border-t border-slate-200 p-4 text-xs">

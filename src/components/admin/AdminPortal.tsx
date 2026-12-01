@@ -68,6 +68,7 @@ function clampTemperature(value: number): number {
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
+import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { HelpManualView } from '../help/HelpManualView';
 import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
@@ -358,8 +359,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   }, [users, userSearch, roleFilter]);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="no-print border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen irp-shell-bg">
+      <header className="no-print border-b border-slate-200/80 bg-white/90 px-4 py-3.5 backdrop-blur-sm sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
@@ -410,109 +411,64 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-        <div className="no-print flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setTab('ai')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'ai'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Bot className="h-4 w-4" />
-            <span>OpenRouter API &amp; Modell</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('smtp')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'smtp'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Mail className="h-4 w-4" />
-            <span>E-Mail / SMTP</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('users')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'users'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Users className="h-4 w-4" />
-            <span>Fahrlehrer &amp; Schüler ({users.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('backups')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'backups'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <HardDrive className="h-4 w-4" />
-            <span>Backup &amp; Restore</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('stats')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'stats'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Activity className="h-4 w-4" />
-            <span>Metriken &amp; Passwort</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('legal')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'legal'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span>Recht &amp; DSGVO</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('help')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === 'help'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            <span>Hilfe &amp; Handbuch</span>
-          </button>
-        </div>
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            {
+              id: 'ai',
+              label: 'OpenRouter API & Modell',
+              icon: <Bot className="h-4 w-4" />,
+              tone: 'indigo',
+            },
+            {
+              id: 'smtp',
+              label: 'E-Mail / SMTP',
+              icon: <Mail className="h-4 w-4" />,
+              tone: 'sky',
+            },
+            {
+              id: 'users',
+              label: 'Fahrlehrer & Schüler',
+              icon: <Users className="h-4 w-4" />,
+              badge: users.length,
+              tone: 'emerald',
+            },
+            {
+              id: 'backups',
+              label: 'Backup & Restore',
+              icon: <HardDrive className="h-4 w-4" />,
+              tone: 'amber',
+            },
+            {
+              id: 'stats',
+              label: 'Metriken & Passwort',
+              icon: <Activity className="h-4 w-4" />,
+              tone: 'teal',
+            },
+            {
+              id: 'legal',
+              label: 'Recht & DSGVO',
+              icon: <ShieldCheck className="h-4 w-4" />,
+              tone: 'slate',
+            },
+            {
+              id: 'help',
+              label: 'Hilfe & Handbuch',
+              icon: <BookOpen className="h-4 w-4" />,
+              tone: 'teal',
+            },
+          ]}
+        />
 
         {tab === 'ai' && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-2.5">
-                <Cpu className="h-5 w-5 text-teal-700" />
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Zentrale OpenRouter-Konfiguration
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Der API-Key wird verschlüsselt in PostgreSQL auf dem EU-Server gespeichert
-                    und niemals an Browser-Clients übertragen.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
+          <SectionCard
+            tone="indigo"
+            icon={<Cpu className="h-4.5 w-4.5" />}
+            title="Zentrale OpenRouter-Konfiguration"
+            subtitle="Der API-Key wird verschlüsselt in PostgreSQL auf dem EU-Server gespeichert und niemals an Browser-Clients übertragen."
+            action={
+              <>
                 <ContextHelpLink
                   category="admin-portal"
                   entryId="admin-openrouter-config"
@@ -520,18 +476,18 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-semibold ${
                     settings?.hasApiKey
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border border-amber-200 bg-amber-50 text-amber-800'
                   }`}
                 >
                   {settings?.hasApiKey
                     ? `Key hinterlegt (${settings.apiKeyMasked})`
                     : 'Kein API-Key gesetzt'}
                 </span>
-              </div>
-            </div>
-
-            <form onSubmit={(e) => void handleSaveAiSettings(e)} className="mt-5 space-y-4">
+              </>
+            }
+          >
+            <form onSubmit={(e) => void handleSaveAiSettings(e)} className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   OpenRouter API-Key ersetzen (leer lassen, um aktuellen Key zu behalten)
@@ -741,7 +697,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                 </button>
               </div>
             </form>
-          </section>
+          </SectionCard>
         )}
 
         {tab === 'users' && (
@@ -949,41 +905,35 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         {tab === 'stats' && (
           <div className="space-y-6">
             {stats && (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                  <div className="text-xs font-medium text-slate-500">Fahrlehrer</div>
-                  <div className="mt-1 text-2xl font-bold text-slate-900">
-                    {stats.totalInstructors}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                  <div className="text-xs font-medium text-slate-500">Fahrschüler</div>
-                  <div className="mt-1 text-2xl font-bold text-slate-900">
-                    {stats.totalStudents}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                  <div className="text-xs font-medium text-slate-500">Geplante Fahrten</div>
-                  <div className="mt-1 text-2xl font-bold text-slate-900">
-                    {stats.totalLessons}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                  <div className="text-xs font-medium text-slate-500">
-                    KI-Läufe (Erfolg / Fallback)
-                  </div>
-                  <div className="mt-1 text-2xl font-bold text-slate-900">
-                    {stats.totalAiRuns}{' '}
-                    <span className="text-xs font-normal text-slate-500">
-                      ({stats.aiSuccessRuns} / {stats.aiFallbackRuns})
-                    </span>
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-500">
-                    Tokens: {stats.totalPromptTokens.toLocaleString('de-DE')} In ·{' '}
-                    {stats.totalCompletionTokens.toLocaleString('de-DE')} Out
-                  </div>
-                </div>
-              </div>
+              <SummaryStrip
+                items={[
+                  {
+                    label: 'Fahrlehrer',
+                    value: stats.totalInstructors,
+                    icon: <Users className="h-4 w-4" />,
+                    tone: 'teal',
+                  },
+                  {
+                    label: 'Fahrschüler',
+                    value: stats.totalStudents,
+                    icon: <UserCheck className="h-4 w-4" />,
+                    tone: 'emerald',
+                  },
+                  {
+                    label: 'Geplante Fahrten',
+                    value: stats.totalLessons,
+                    icon: <Activity className="h-4 w-4" />,
+                    tone: 'sky',
+                  },
+                  {
+                    label: 'KI-Läufe (Erfolg / Fallback)',
+                    value: `${stats.totalAiRuns} (${stats.aiSuccessRuns} / ${stats.aiFallbackRuns})`,
+                    hint: `Tokens: ${stats.totalPromptTokens.toLocaleString('de-DE')} In · ${stats.totalCompletionTokens.toLocaleString('de-DE')} Out`,
+                    icon: <Bot className="h-4 w-4" />,
+                    tone: 'indigo',
+                  },
+                ]}
+              />
             )}
 
             <ChangePasswordCard />

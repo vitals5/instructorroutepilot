@@ -9,8 +9,9 @@
 
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #f8fafc;
+    background-color: #f6f8fb;
     color: #0f172a;
+    -webkit-font-smoothing: antialiased;
   }
 
   button:not(:disabled),
@@ -18,6 +19,22 @@
   select:not(:disabled) {
     cursor: pointer;
   }
+}
+
+.irp-shell-bg {
+  background-color: #f6f8fb;
+  background-image:
+    radial-gradient(960px 440px at 8% -4%, rgba(13, 148, 136, 0.065), transparent 62%),
+    radial-gradient(820px 380px at 94% 0%, rgba(14, 165, 233, 0.055), transparent 60%);
+}
+
+.irp-auth-bg {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(900px 480px at 14% 12%, rgba(13, 148, 136, 0.09), transparent 62%),
+    radial-gradient(800px 460px at 86% 88%, rgba(79, 70, 229, 0.075), transparent 60%),
+    radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: auto, auto, 22px 22px;
 }
 
 @media print {

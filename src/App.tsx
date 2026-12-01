@@ -70,7 +70,7 @@ const InstructorShell: React.FC = () => {
 
   if (isLoading && !workspace) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
+      <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
         Lade Cloud-Arbeitsbereich…
       </div>
     );
@@ -78,7 +78,7 @@ const InstructorShell: React.FC = () => {
 
   if (loadError && !workspace) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-3 bg-slate-50 p-6 text-center">
+      <div className="irp-shell-bg flex h-screen flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-sm font-semibold text-rose-700">{loadError}</p>
         <button
           type="button"
@@ -102,7 +102,7 @@ const InstructorShell: React.FC = () => {
       }}
       onOpenFullManual={() => setActiveTab('help')}
     >
-      <div className="print-overflow-visible flex h-screen overflow-hidden bg-slate-50">
+      <div className="print-overflow-visible irp-shell-bg flex h-screen overflow-hidden">
         <Sidebar
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
@@ -179,7 +179,7 @@ const AppContent: React.FC = () => {
 
   if (!isAuthReady) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
+      <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
         InstructorRoutePilot wird geladen…
       </div>
     );

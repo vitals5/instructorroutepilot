@@ -10,7 +10,7 @@ import { registerLegalRoutes } from './routes/legal.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.5.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { apiChangePassword } from '../../services/apiClient';
 import { useToast } from '../../store/ToastContext';
+import { SectionCard } from './UiChrome';
 
 export const ChangePasswordCard: React.FC = () => {
   const { pushToast } = useToast();
@@ -38,18 +39,13 @@ export const ChangePasswordCard: React.FC = () => {
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-      <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-        <KeyRound className="h-5 w-5 text-teal-700" />
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Passwort ändern</h2>
-          <p className="text-xs text-slate-500">
-            Mindestens 10 Zeichen. Gilt ab dem nächsten Login.
-          </p>
-        </div>
-      </div>
-
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <SectionCard
+      tone="slate"
+      icon={<KeyRound className="h-4.5 w-4.5" />}
+      title="Passwort ändern"
+      subtitle="Mindestens 10 Zeichen. Gilt ab dem nächsten Login."
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">
             Aktuelles Passwort
@@ -98,6 +94,6 @@ export const ChangePasswordCard: React.FC = () => {
           </button>
         </div>
       </form>
-    </section>
+    </SectionCard>
   );
 };

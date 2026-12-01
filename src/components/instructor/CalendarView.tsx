@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Ban,
   CalendarDays,
+  CarFront,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Loader2,
   Lock,
   LockOpen,
@@ -37,6 +40,7 @@ import type { LessonStatus, PlannedRideDto } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
+import { SummaryStrip } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
@@ -199,6 +203,53 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
       {viewMode === 'day' && (
         <div className="space-y-3">
+          {(dayLessons.length > 0 || cancelledDayLessons.length > 0) && (() => {
+            const totalMinutes = dayLessons.reduce((acc, l) => acc + (l.durationMin || 0), 0);
+            const vehicleSwitches = dayLessons.reduce((acc, l, i) => {
+              if (i === 0) return 0;
+              const p = dayLessons[i - 1];
+              const switched =
+                p.transmission !== l.transmission ||
+                (p.vehicleId && l.vehicleId && p.vehicleId !== l.vehicleId);
+              return switched ? acc + 1 : acc;
+            }, 0);
+            return (
+              <SummaryStrip
+                className="no-print"
+                items={[
+                  {
+                    label: 'Aktive Fahrten',
+                    value: dayLessons.length,
+                    hint: formatDateDe(selectedDate),
+                    icon: <CalendarDays className="h-4 w-4" />,
+                    tone: 'teal',
+                  },
+                  {
+                    label: 'Ausbildungszeit',
+                    value: `${totalMinutes} Min.`,
+                    hint: `${(totalMinutes / 45).toFixed(1).replace('.0', '')} Einheiten à 45 Min.`,
+                    icon: <Clock3 className="h-4 w-4" />,
+                    tone: 'emerald',
+                  },
+                  {
+                    label: 'Fahrzeugwechsel',
+                    value: vehicleSwitches,
+                    hint: vehicleSwitches > 0 ? 'Wechselpuffer beachten' : 'Ohne Fahrzeugwechsel',
+                    icon: <CarFront className="h-4 w-4" />,
+                    tone: vehicleSwitches > 0 ? 'amber' : 'sky',
+                  },
+                  {
+                    label: 'Absagen am Tag',
+                    value: cancelledDayLessons.length,
+                    hint: cancelledDayLessons.length > 0 ? 'Unten protokolliert' : 'Keine Absagen',
+                    icon: <Ban className="h-4 w-4" />,
+                    tone: cancelledDayLessons.length > 0 ? 'rose' : 'slate',
+                  },
+                ]}
+              />
+            );
+          })()}
+
           {dayLessons.length === 0 && cancelledDayLessons.length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="h-6 w-6" />}
@@ -247,6 +298,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                   (prev.transmission !== lesson.transmission ||
                     (prev.vehicleId && lesson.vehicleId && prev.vehicleId !== lesson.vehicleId));
                 const isBusy = busyLessonId === lesson.id;
+                const lessonVeh = lesson.vehicleId
+                  ? workspace.vehicles.find((v) => v.id === lesson.vehicleId)
+                  : undefined;
 
                 return (
                   <React.Fragment key={lesson.id}>
@@ -272,7 +326,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
                     <div
                       onClick={() => onOpenLessonModal(lesson)}
-                      className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors hover:border-teal-300"
+                      className="cursor-pointer rounded-2xl border border-slate-200 border-l-4 bg-white p-4 shadow-xs transition-all hover:border-teal-300 hover:shadow-sm"
+                      style={{ borderLeftColor: lessonVeh?.color || '#0f766e' }}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -453,7 +508,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                       <div
                         key={lesson.id}
                         onClick={() => onOpenLessonModal(lesson)}
-                        className="cursor-pointer rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 opacity-85 transition-colors hover:border-slate-300"
+                        className="cursor-pointer rounded-2xl border border-slate-200 border-l-4 border-l-rose-400 bg-rose-50/35 p-3.5 opacity-90 transition-colors hover:border-rose-300"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">

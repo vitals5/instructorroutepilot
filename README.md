@@ -26,7 +26,7 @@ Fahrlehrer organisieren damit ihren variablen Fuhrpark (PKW Schalter & Automatik
    - [Wartung, Backups & Notfall-Skripte (Break-Glass)](#wartung-backups--notfall-skripte-break-glass)
 8. [API-Überblick](#api-überblick)
 9. [Tests & Qualitätssicherung](#tests--qualitätssicherung)
-10. [Pflege des integrierten Handbuchs](#pflege-des-integrierten-handbuchs)
+10. [Pflege des integrierten Handbuchs & UI/UX-Konzept](#pflege-des-integrierten-handbuchs--uiux-konzept)
 
 ---
 
@@ -171,6 +171,8 @@ instructorroutepilot/
 │   ├── docker-compose.yml        # PostgreSQL 17 + API-Container (Hetzner VPS)
 │   ├── deploy.sh                 # Zero-downtime Pull, Build & Healthcheck auf dem VPS
 │   └── scripts/                  # Server-CLI: backup-db.sh, restore-db.sh, recover-corrupt-db.sh, break-glass-admin.sh
+├── docs/
+│   └── UI_UX_KONZEPT.md          # Anzeige- & Bedienkonzept („Ruhiges Fahrschul-Cockpit“, ab v1.5.0)
 ├── electron/
 │   ├── main.ts                   # Electron Hauptprozess
 │   └── preload.ts                # Sichere IPC-Bridge
@@ -371,8 +373,8 @@ npm --prefix server run build
 
 ---
 
-## Pflege des integrierten Handbuchs
+## Pflege des integrierten Handbuchs & UI/UX-Konzept
 
-Die In-App-Dokumentation lebt als strukturierte TypeScript-Datenbank direkt im selben Repository unter [`src/help/manualEntries.ts`](src/help/manualEntries.ts) (Typen in [`src/help/manualTypes.ts`](src/help/manualTypes.ts), Suchmaschine in [`src/help/helpSearch.ts`](src/help/helpSearch.ts)).
+Die In-App-Dokumentation lebt als strukturierte TypeScript-Datenbank direkt im selben Repository unter [`src/help/manualEntries.ts`](src/help/manualEntries.ts) (Typen in [`src/help/manualTypes.ts`](src/help/manualTypes.ts), Suchmaschine in [`src/help/helpSearch.ts`](src/help/helpSearch.ts)). Das visuelle Anzeige- und Bedienkonzept („Ruhiges Fahrschul-Cockpit“, eingeführt mit **v1.5.0**) mit Farbsystem, Navigationsgruppierung und Tab-Strukturierung gegen Überladung ist in [`docs/UI_UX_KONZEPT.md`](docs/UI_UX_KONZEPT.md) festgehalten.
 
 Bei neuen Funktionen oder geänderten Sicherheitsregeln sollte der passende Eintrag in `src/help/manualEntries.ts` idealerweise im selben Commit ergänzt oder aktualisiert werden, sodass Software, README und In-App-Handbuch stets synchron bleiben.

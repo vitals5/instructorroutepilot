@@ -27,6 +27,7 @@ import {
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { PlannedRideDto, RideCategory } from '../../types/api';
+import { SectionCard } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
@@ -189,197 +190,214 @@ export const AiPlannerView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <form
-        onSubmit={(e) => void handleGenerate(e)}
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              KI-Routen- &amp; Getriebeoptimierung starten
-            </h2>
-            <p className="text-xs text-slate-500">
-              Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem
-              EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#).
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+      <SectionCard
+        tone="indigo"
+        icon={<Sparkles className="h-4.5 w-4.5" />}
+        title="KI-Routen- & Getriebeoptimierung starten"
+        subtitle="Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#)."
+        action={
+          <>
             <ContextHelpLink category="ai-planner" />
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
               <ShieldCheck className="h-3.5 w-3.5" /> EU-Proxy aktiv
             </span>
-          </div>
-        </div>
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleGenerate(e)} className="space-y-4">
+          <div className="space-y-4 rounded-xl border border-indigo-200/75 bg-indigo-50/35 p-4">
+            <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-indigo-900 uppercase">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
+                1
+              </span>
+              <span>Zeitraum &amp; Fahrten-Kategorien</span>
+            </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Zeitraum von
-            </label>
-            <input
-              type="date"
-              required
-              value={rangeStart}
-              onChange={(e) => setRangeStart(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Zeitraum bis
-            </label>
-            <input
-              type="date"
-              required
-              value={rangeEnd}
-              onChange={(e) => setRangeEnd(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="flex items-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const mon = getMondayOfWeek(todayIso());
-                setRangeStart(mon);
-                setRangeEnd(addDays(mon, 4));
-              }}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Diese Woche
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const nextMon = addDays(getMondayOfWeek(todayIso()), 7);
-                setRangeStart(nextMon);
-                setRangeEnd(addDays(nextMon, 4));
-              }}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Nächste Woche
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-700">
-              Fahrten-Kategorien für diese KI-Planung
-            </span>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                checked={preferSpecialBlocks}
-                onChange={(e) => setPreferSpecialBlocks(e.target.checked)}
-              />
-              <span>Sonderfahrten bevorzugt als Verbundblock bündeln</span>
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {ALL_RIDE_CATEGORIES.map((cat) => {
-              const checked = enabledCategories.includes(cat);
-              return (
-                <label
-                  key={cat}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    checked
-                      ? 'border-teal-600 bg-teal-50 text-teal-900'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Zeitraum von
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={rangeStart}
+                  onChange={(e) => setRangeStart(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Zeitraum bis
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={rangeEnd}
+                  onChange={(e) => setRangeEnd(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mon = getMondayOfWeek(todayIso());
+                    setRangeStart(mon);
+                    setRangeEnd(addDays(mon, 4));
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
+                  Diese Woche
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMon = addDays(getMondayOfWeek(todayIso()), 7);
+                    setRangeStart(nextMon);
+                    setRangeEnd(addDays(nextMon, 4));
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Nächste Woche
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  Fahrten-Kategorien für diese KI-Planung
+                </span>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
                   <input
                     type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleCategory(cat)}
+                    checked={preferSpecialBlocks}
+                    onChange={(e) => setPreferSpecialBlocks(e.target.checked)}
                   />
-                  <span>
-                    {RIDE_CATEGORY_LABELS[cat]}
-                    {cat === 'night' ? ' (nutzt saisonale Dunkelzeiten)' : ''}
-                  </span>
+                  <span>Sonderfahrten bevorzugt als Verbundblock bündeln</span>
                 </label>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="mt-4">
-          <div className="mb-1.5 text-xs font-semibold text-slate-700">
-            Fahrschüler-Auswahl (leer = alle {activeStudents.length} aktiven Schüler)
-          </div>
-          {missingGpsCount > 0 && (
-            <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Hinweis: {missingGpsCount}{' '}
-              {missingGpsCount === 1
-                ? 'aktiver Fahrschüler hat'
-                : 'aktive Fahrschüler haben'}{' '}
-              noch keine GPS-Koordinaten — diese werden beim Start der KI-Planung
-              automatisch über OSM ermittelt.
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {ALL_RIDE_CATEGORIES.map((cat) => {
+                  const checked = enabledCategories.includes(cat);
+                  return (
+                    <label
+                      key={cat}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        checked
+                          ? 'border-indigo-500 bg-indigo-50 text-indigo-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleCategory(cat)}
+                      />
+                      <span>
+                        {RIDE_CATEGORY_LABELS[cat]}
+                        {cat === 'night' ? ' (nutzt saisonale Dunkelzeiten)' : ''}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {activeStudents.map((s) => {
-              const checked = selectedStudentIds.includes(s.id);
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => toggleStudent(s.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    checked
-                      ? 'border-teal-600 bg-teal-50 text-teal-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>
-                    {s.fullName} ({s.licenseClass})
-                  </span>
-                  <VehicleBadge
-                    code={s.nextLessonVehicle.vehicleCode}
-                    secondaryCode={s.nextLessonVehicle.secondaryVehicleCode}
-                    transmission={s.nextLessonVehicle.transmission}
-                    compact
-                  />
-                </button>
-              );
-            })}
           </div>
-        </div>
 
-        <div className="mt-4">
-          <label className="mb-1 block text-xs font-semibold text-slate-700">
-            Optionaler Hinweis (wird vor KI-Übertragung anonymisiert)
-          </label>
-          <input
-            type="text"
-            value={customInstruction}
-            onChange={(e) => setCustomInstruction(e.target.value)}
-            placeholder="z. B. Nachmittags möglichst Prüfungsgebiet anfahren oder Schalt-Termine bündeln"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-
-        <div className="mt-4 flex justify-end">
-          <button
-            type="submit"
-            disabled={generating || activeStudents.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
-          >
-            {generating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
+          <div className="rounded-xl border border-teal-200/75 bg-teal-50/35 p-4">
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold tracking-wide text-teal-900 uppercase">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-teal-700 text-[11px] font-bold text-white">
+                2
+              </span>
+              <span>
+                Fahrschüler-Auswahl (leer = alle {activeStudents.length} aktiven Schüler)
+              </span>
+            </div>
+            {missingGpsCount > 0 && (
+              <div className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                Hinweis: {missingGpsCount}{' '}
+                {missingGpsCount === 1
+                  ? 'aktiver Fahrschüler hat'
+                  : 'aktive Fahrschüler haben'}{' '}
+                noch keine GPS-Koordinaten — diese werden beim Start der KI-Planung
+                automatisch über OSM ermittelt.
+              </div>
             )}
-            <span>
-              {generating ? 'Optimiere Fahrplan…' : 'KI-Fahrplan berechnen'}
-            </span>
-          </button>
-        </div>
-      </form>
+            <div className="flex flex-wrap gap-2">
+              {activeStudents.map((s) => {
+                const checked = selectedStudentIds.includes(s.id);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => toggleStudent(s.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      checked
+                        ? 'border-teal-600 bg-white text-teal-900 ring-1 ring-teal-500/30'
+                        : 'border-slate-200 bg-white/80 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <span>
+                      {s.fullName} ({s.licenseClass})
+                    </span>
+                    <VehicleBadge
+                      code={s.nextLessonVehicle.vehicleCode}
+                      secondaryCode={s.nextLessonVehicle.secondaryVehicleCode}
+                      transmission={s.nextLessonVehicle.transmission}
+                      compact
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold tracking-wide text-slate-800 uppercase">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-white">
+                3
+              </span>
+              <span>Optionaler Hinweis &amp; Berechnung starten</span>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  Regieanweisung an den KI-Planer (wird vor Übertragung anonymisiert)
+                </label>
+                <input
+                  type="text"
+                  value={customInstruction}
+                  onChange={(e) => setCustomInstruction(e.target.value)}
+                  placeholder="z. B. Nachmittags möglichst Prüfungsgebiet anfahren oder Schalt-Termine bündeln"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={generating || activeStudents.length === 0}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-indigo-800 disabled:opacity-50"
+              >
+                {generating ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                <span>
+                  {generating ? 'Optimiere Fahrplan…' : 'KI-Fahrplan berechnen'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </SectionCard>
 
       {stagedProposal && (
-        <div className="space-y-4 rounded-2xl border border-teal-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+        <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-xs">
+          <div className="h-[3px] w-full bg-gradient-to-r from-indigo-600 via-teal-600 to-emerald-500" />
+          <div className="space-y-4 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-base font-bold text-slate-900">
                 Planungsvorschlag ({stagedProposal.lessons.length} Fahrstunden)
@@ -822,6 +840,7 @@ export const AiPlannerView: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

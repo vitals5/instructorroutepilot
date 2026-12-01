@@ -36,8 +36,11 @@ import type {
   WorkRulesDto,
 } from '../../types/api';
 import { Modal } from '../common/Modal';
+import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+
+type RulesTabId = 'fleet' | 'hours_b197' | 'blocked';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
   if (vt === 'car_automatic') return ['B78', 'B197'];
@@ -70,6 +73,7 @@ export const ScheduleRulesView: React.FC = () => {
   } = useInstructor();
   const { pushToast } = useToast();
 
+  const [rulesTab, setRulesTab] = useState<RulesTabId>('fleet');
   const [rulesDraft, setRulesDraft] = useState<Omit<WorkRulesDto, 'instructorId'> | null>(
     null,
   );
@@ -311,461 +315,522 @@ export const ScheduleRulesView: React.FC = () => {
     }
   };
 
+  const activeVehiclesCount = workspace.vehicles.filter((v) => v.isActive).length;
+  const activeWeekdaysCount = WEEKDAYS.filter((wd) => rulesDraft.daySchedules[wd].enabled).length;
+
   return (
-    <div className="space-y-6">
-      {/* 0. Wohnort des Fahrlehrers (Start/Ende für Privatfahrzeuge) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Home className="h-5 w-5 text-indigo-600" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Wohnort des Fahrlehrers (für Privatfahrzeuge)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Wird ein Fahrzeug privat genutzt, startet die erste Fahrt des Tages ab diesem
-                Wohnort und der Feierabend wird bevorzugt wieder in diese Richtung geplant.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ContextHelpLink category="vehicles-classes" />
-            {hasInstructorHome && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                  hasInstructorCoords
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-amber-50 text-amber-800'
-                }`}
-              >
-                <MapPin className="h-3 w-3" />
-                {hasInstructorCoords ? 'GPS ermittelt' : 'GPS ausstehend'}
-              </span>
-            )}
-          </div>
-        </div>
+    <div className="space-y-5">
+      <SummaryStrip
+        items={[
+          {
+            label: 'Aktive Fahrzeuge',
+            value: `${activeVehiclesCount} / ${workspace.vehicles.length}`,
+            hint: hasInstructorHome ? 'Privat-Wohnort H1 gesetzt' : 'Start ab Filiale',
+            icon: <CarFront className="h-4 w-4" />,
+            tone: 'emerald',
+          },
+          {
+            label: 'Arbeitstage / Woche',
+            value: `${activeWeekdaysCount} Tage`,
+            hint: `Puffer ${rulesDraft.bufferMinutes} Min.`,
+            icon: <Clock3 className="h-4 w-4" />,
+            tone: 'teal',
+          },
+          {
+            label: 'B197-Wechselschwelle',
+            value: `Ab ${rulesDraft.b197ManualFromLesson}. Std.`,
+            hint: rulesDraft.b197ManualLessonCount
+              ? `${rulesDraft.b197ManualLessonCount} Schalt-Termine`
+              : 'Danach flexibel',
+            icon: <Save className="h-4 w-4" />,
+            tone: 'amber',
+          },
+          {
+            label: 'Urlaube & Sperrtage',
+            value: workspace.blockedPeriods.length,
+            hint: `Bundesland ${rulesDraft.federalState}`,
+            icon: <CalendarOff className="h-4 w-4" />,
+            tone: workspace.blockedPeriods.length > 0 ? 'rose' : 'slate',
+          },
+        ]}
+      />
 
-        <form
-          onSubmit={(e) => void handleSaveInstructorHome(e)}
-          className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
-        >
-          <input
-            type="text"
-            value={homeAddressInput}
-            onChange={(e) => setHomeAddressInput(e.target.value)}
-            placeholder="z. B. Musterstraße 12, 94315 Straubing"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <button
-            type="submit"
-            disabled={savingHome}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>{savingHome ? 'Ermittle & speichere…' : 'Wohnort speichern'}</span>
-          </button>
-        </form>
-        <p className="mt-2 text-[11px] text-slate-500">
-          Die GPS-Koordinaten werden beim Speichern automatisch bestimmt. Datenschutz: Der Wohnort
-          wird nur pseudonymisiert als <strong>H1</strong> an die KI übergeben und ist für
-          Fahrschüler nicht sichtbar.
-        </p>
-      </section>
+      <SegmentedTabs
+        value={rulesTab}
+        onChange={setRulesTab}
+        items={[
+          {
+            id: 'fleet',
+            label: 'Fuhrpark & Wohnort',
+            icon: <CarFront className="h-4 w-4" />,
+            badge: activeVehiclesCount,
+            tone: 'emerald',
+          },
+          {
+            id: 'hours_b197',
+            label: 'Arbeitszeit & B197',
+            icon: <Clock3 className="h-4 w-4" />,
+            tone: 'amber',
+          },
+          {
+            id: 'blocked',
+            label: 'Urlaub & Sperrtage',
+            icon: <CalendarOff className="h-4 w-4" />,
+            badge:
+              workspace.blockedPeriods.length > 0 ? workspace.blockedPeriods.length : undefined,
+            tone: 'rose',
+          },
+        ]}
+      />
 
-      {/* 1. Fahrzeuge */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <CarFront className="h-5 w-5 text-teal-700" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Fahrzeugpool (PKW, Zweirad, Anhänger &amp; Begleitfahrzeuge)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen
-                sowie Standort/Filial-Depot.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={openCreateVehicle}
-            className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Fahrzeug hinzufügen</span>
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {workspace.vehicles.map((v) => {
-            const depotBranch = v.homeBranchId
-              ? workspace.branches.find((b) => b.id === v.homeBranchId)
-              : undefined;
-            const effectiveStartBranchName =
-              depotBranch?.name || defaultStartBranch?.name || 'Standard-Filiale';
-            const privateWithHome = Boolean(v.usedPrivately && hasInstructorHome);
-            const privateMissingHome = Boolean(v.usedPrivately && !hasInstructorHome);
-            return (
-              <div
-                key={v.id}
-                className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
-                      style={{ backgroundColor: v.color || '#0f766e' }}
-                      title="Kartenfarbe"
-                    />
-                    <VehicleBadge code={v.code} transmission={v.transmission} />
-                  </div>
-                  <div className="mt-1.5 text-xs font-medium text-slate-800">{v.label}</div>
-                  <div className="text-[11px] text-slate-500">
-                    {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
-                    {v.isDefaultForTransmission ? ' · Standard' : ''}
-                    {!v.isActive ? ' · Deaktiviert' : ''}
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {(v.compatibleClasses ?? []).map((cls) => (
-                      <span
-                        key={cls}
-                        className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200"
-                      >
-                        {cls}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {privateWithHome ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
-                        <Home className="h-2.5 w-2.5" />
-                        Privatfahrzeug · Start: Wohnort
-                      </span>
-                    ) : privateMissingHome ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
-                        <AlertTriangle className="h-2.5 w-2.5" />
-                        Privatfahrzeug (Wohnort fehlt → {effectiveStartBranchName})
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200">
-                        Start-Filiale: {effectiveStartBranchName}
-                      </span>
-                    )}
-                  </div>
-                  {v.homeLocation && !depotBranch && (
-                    <div className="mt-1 truncate text-[11px] text-slate-500">
-                      Hinweis: {v.homeLocation}
-                    </div>
-                  )}
-                </div>
-                <div className="flex shrink-0 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEditVehicle(v)}
-                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+      {rulesTab === 'fleet' && (
+        <div className="space-y-5">
+          {/* 0. Wohnort des Fahrlehrers (Start/Ende für Privatfahrzeuge) */}
+          <SectionCard
+            tone="indigo"
+            icon={<Home className="h-4.5 w-4.5" />}
+            title="Wohnort des Fahrlehrers (für Privatfahrzeuge)"
+            subtitle="Wird ein Fahrzeug privat genutzt, startet die erste Fahrt des Tages ab diesem Wohnort und der Feierabend wird bevorzugt wieder in diese Richtung geplant."
+            action={
+              <>
+                <ContextHelpLink category="vehicles-classes" />
+                {hasInstructorHome && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                      hasInstructorCoords
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  {workspace.vehicles.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => void deleteVehicle(v.id)}
-                      className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 2. B197-Schwelle & Arbeitszeitkorridor */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Clock3 className="h-5 w-5 text-teal-700" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                B197-Getriebelogik, Arbeitszeitkorridor &amp; Feiertage
-              </h2>
-              <p className="text-xs text-slate-500">
-                Steuert automatische B197-Schaltwechsel, Wechselpuffer und Blockierung von
-                Feiertagen.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleSaveRules()}
-            disabled={savingRules}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                    <MapPin className="h-3 w-3" />
+                    {hasInstructorCoords ? 'GPS ermittelt' : 'GPS ausstehend'}
+                  </span>
+                )}
+              </>
+            }
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>{savingRules ? 'Speichere…' : 'Regeln speichern'}</span>
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              B197: Schalter ab Termin Nr.
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={rulesDraft.b197ManualFromLesson}
-              onChange={(e) =>
-                setRulesDraft((prev) =>
-                  prev ? { ...prev, b197ManualFromLesson: Number(e.target.value) || 1 } : prev,
-                )
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              B197: Anzahl Schalt-Termine (leer = ab dort offen)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              placeholder="z. B. 10"
-              value={rulesDraft.b197ManualLessonCount ?? ''}
-              onChange={(e) =>
-                setRulesDraft((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        b197ManualLessonCount: e.target.value ? Number(e.target.value) : null,
-                      }
-                    : prev,
-                )
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Standard-Puffer (Min.)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={90}
-              value={rulesDraft.bufferMinutes}
-              onChange={(e) =>
-                setRulesDraft((prev) =>
-                  prev ? { ...prev, bufferMinutes: Number(e.target.value) || 0 } : prev,
-                )
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Wechselpuffer Fahrzeugwechsel (Min.)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={120}
-              value={rulesDraft.vehicleSwitchBufferMinutes}
-              onChange={(e) =>
-                setRulesDraft((prev) =>
-                  prev
-                    ? { ...prev, vehicleSwitchBufferMinutes: Number(e.target.value) || 0 }
-                    : prev,
-                )
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Bundesland (gesetzliche Feiertage)
-            </label>
-            <select
-              value={rulesDraft.federalState}
-              onChange={(e) =>
-                setRulesDraft((prev) =>
-                  prev ? { ...prev, federalState: e.target.value as GermanState } : prev,
-                )
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            <form
+              onSubmit={(e) => void handleSaveInstructorHome(e)}
+              className="flex flex-col gap-2 sm:flex-row sm:items-center"
             >
-              {GERMAN_STATES.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {WEEKDAYS.map((wd) => {
-            const cfg = rulesDraft.daySchedules[wd];
-            return (
-              <div
-                key={wd}
-                className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+              <input
+                type="text"
+                value={homeAddressInput}
+                onChange={(e) => setHomeAddressInput(e.target.value)}
+                placeholder="z. B. Musterstraße 12, 94315 Straubing"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={savingHome}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
               >
-                <label className="flex items-center justify-between font-semibold text-slate-800">
-                  <span>{WEEKDAY_LABELS_LONG[wd]}</span>
-                  <input
-                    type="checkbox"
-                    checked={cfg.enabled}
-                    onChange={(e) =>
-                      setRulesDraft((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              daySchedules: {
-                                ...prev.daySchedules,
-                                [wd]: { ...cfg, enabled: e.target.checked },
-                              },
-                            }
-                          : prev,
-                      )
-                    }
-                  />
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="time"
-                    disabled={!cfg.enabled}
-                    value={cfg.start}
-                    onChange={(e) =>
-                      setRulesDraft((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              daySchedules: {
-                                ...prev.daySchedules,
-                                [wd]: { ...cfg, start: e.target.value },
-                              },
-                            }
-                          : prev,
-                      )
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 disabled:opacity-50"
-                  />
-                  <span>–</span>
-                  <input
-                    type="time"
-                    disabled={!cfg.enabled}
-                    value={cfg.end}
-                    onChange={(e) =>
-                      setRulesDraft((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              daySchedules: {
-                                ...prev.daySchedules,
-                                [wd]: { ...cfg, end: e.target.value },
-                              },
-                            }
-                          : prev,
-                      )
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 disabled:opacity-50"
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 3. Urlaube & Sperrzeiten */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <CalendarOff className="h-5 w-5 text-rose-600" />
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Urlaube &amp; individuelle Sperrtage
-            </h2>
-            <p className="text-xs text-slate-500">
-              Blockieren reguläre Planungen im Kalender und in der KI-Planung.
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingHome ? 'Ermittle & speichere…' : 'Wohnort speichern'}</span>
+              </button>
+            </form>
+            <p className="mt-2 text-[11px] text-slate-500">
+              Die GPS-Koordinaten werden beim Speichern automatisch bestimmt. Datenschutz: Der
+              Wohnort wird nur pseudonymisiert als <strong>H1</strong> an die KI übergeben und ist
+              für Fahrschüler nicht sichtbar.
             </p>
-          </div>
-        </div>
+          </SectionCard>
 
-        <form
-          onSubmit={(e) => void handleAddBlockedPeriod(e)}
-          className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-5"
-        >
-          <input
-            type="date"
-            required
-            value={bpStart}
-            onChange={(e) => {
-              setBpStart(e.target.value);
-              if (!bpEnd) setBpEnd(e.target.value);
-            }}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="date"
-            required
-            value={bpEnd}
-            onChange={(e) => setBpEnd(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <select
-            value={bpReason}
-            onChange={(e) => setBpReason(e.target.value as 'vacation' | 'holiday' | 'other')}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            <option value="vacation">Urlaub</option>
-            <option value="holiday">Eigener Feiertag</option>
-            <option value="other">Sonstige Abwesenheit</option>
-          </select>
-          <input
-            type="text"
-            placeholder="Bezeichnung (z. B. Sommerurlaub)"
-            value={bpLabel}
-            onChange={(e) => setBpLabel(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <button
-            type="submit"
-            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            Eintragen
-          </button>
-        </form>
-
-        <div className="mt-4 divide-y divide-slate-100 text-xs">
-          {workspace.blockedPeriods.map((bp) => (
-            <div key={bp.id} className="flex items-center justify-between py-2.5">
-              <div>
-                <span className="font-semibold text-slate-900">{bp.label}</span>{' '}
-                <span className="text-slate-500">
-                  ({formatDateDe(bp.startDate)}
-                  {bp.endDate !== bp.startDate ? ` – ${formatDateDe(bp.endDate)}` : ''})
-                </span>
-              </div>
+          {/* 1. Fahrzeuge */}
+          <SectionCard
+            tone="emerald"
+            icon={<CarFront className="h-4.5 w-4.5" />}
+            title="Fahrzeugpool (PKW, Zweirad, Anhänger & Begleitfahrzeuge)"
+            subtitle="Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen sowie Standort/Filial-Depot."
+            action={
               <button
                 type="button"
-                onClick={() => void deleteBlockedPeriod(bp.id)}
-                className="rounded-lg p-1 text-rose-600 hover:bg-rose-50"
+                onClick={openCreateVehicle}
+                className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
               >
-                <Trash2 className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
+                <span>Fahrzeug hinzufügen</span>
               </button>
+            }
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {workspace.vehicles.map((v) => {
+                const depotBranch = v.homeBranchId
+                  ? workspace.branches.find((b) => b.id === v.homeBranchId)
+                  : undefined;
+                const effectiveStartBranchName =
+                  depotBranch?.name || defaultStartBranch?.name || 'Standard-Filiale';
+                const privateWithHome = Boolean(v.usedPrivately && hasInstructorHome);
+                const privateMissingHome = Boolean(v.usedPrivately && !hasInstructorHome);
+                return (
+                  <div
+                    key={v.id}
+                    className={`flex items-start justify-between gap-2 rounded-xl border border-slate-200 border-l-4 p-3.5 transition-shadow hover:shadow-xs ${
+                      v.isActive ? 'bg-slate-50/65' : 'bg-slate-100/60 opacity-75'
+                    }`}
+                    style={{ borderLeftColor: v.color || '#0f766e' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
+                          style={{ backgroundColor: v.color || '#0f766e' }}
+                          title="Kartenfarbe"
+                        />
+                        <VehicleBadge code={v.code} transmission={v.transmission} />
+                      </div>
+                      <div className="mt-1.5 text-xs font-medium text-slate-800">{v.label}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
+                        {v.isDefaultForTransmission ? ' · Standard' : ''}
+                        {!v.isActive ? ' · Deaktiviert' : ''}
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {(v.compatibleClasses ?? []).map((cls) => (
+                          <span
+                            key={cls}
+                            className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200"
+                          >
+                            {cls}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {privateWithHome ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                            <Home className="h-2.5 w-2.5" />
+                            Privatfahrzeug · Start: Wohnort
+                          </span>
+                        ) : privateMissingHome ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            Privatfahrzeug (Wohnort fehlt → {effectiveStartBranchName})
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200">
+                            Start-Filiale: {effectiveStartBranchName}
+                          </span>
+                        )}
+                      </div>
+                      {v.homeLocation && !depotBranch && (
+                        <div className="mt-1 truncate text-[11px] text-slate-500">
+                          Hinweis: {v.homeLocation}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditVehicle(v)}
+                        className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      {workspace.vehicles.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteVehicle(v.id)}
+                          className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          </SectionCard>
         </div>
-      </section>
+      )}
+
+      {rulesTab === 'hours_b197' && (
+        <SectionCard
+          tone="amber"
+          icon={<Clock3 className="h-4.5 w-4.5" />}
+          title="B197-Getriebelogik, Arbeitszeitkorridor & Feiertage"
+          subtitle="Steuert automatische B197-Schaltwechsel, Wechselpuffer und Blockierung von Feiertagen."
+          action={
+            <button
+              type="button"
+              onClick={() => void handleSaveRules()}
+              disabled={savingRules}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{savingRules ? 'Speichere…' : 'Regeln speichern'}</span>
+            </button>
+          }
+        >
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-amber-200/70 bg-amber-50/35 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                B197: Schalter ab Termin Nr.
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={rulesDraft.b197ManualFromLesson}
+                onChange={(e) =>
+                  setRulesDraft((prev) =>
+                    prev ? { ...prev, b197ManualFromLesson: Number(e.target.value) || 1 } : prev,
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                B197: Anzahl Schalt-Termine (leer = ab dort offen)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                placeholder="z. B. 10"
+                value={rulesDraft.b197ManualLessonCount ?? ''}
+                onChange={(e) =>
+                  setRulesDraft((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          b197ManualLessonCount: e.target.value ? Number(e.target.value) : null,
+                        }
+                      : prev,
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Standard-Puffer (Min.)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={90}
+                value={rulesDraft.bufferMinutes}
+                onChange={(e) =>
+                  setRulesDraft((prev) =>
+                    prev ? { ...prev, bufferMinutes: Number(e.target.value) || 0 } : prev,
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Wechselpuffer Fahrzeugwechsel (Min.)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={rulesDraft.vehicleSwitchBufferMinutes}
+                onChange={(e) =>
+                  setRulesDraft((prev) =>
+                    prev
+                      ? { ...prev, vehicleSwitchBufferMinutes: Number(e.target.value) || 0 }
+                      : prev,
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Bundesland (gesetzliche Feiertage)
+              </label>
+              <select
+                value={rulesDraft.federalState}
+                onChange={(e) =>
+                  setRulesDraft((prev) =>
+                    prev ? { ...prev, federalState: e.target.value as GermanState } : prev,
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                {GERMAN_STATES.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {WEEKDAYS.map((wd) => {
+              const cfg = rulesDraft.daySchedules[wd];
+              return (
+                <div
+                  key={wd}
+                  className={`flex flex-col gap-2 rounded-xl border p-3 text-xs transition-colors ${
+                    cfg.enabled
+                      ? 'border-teal-200 bg-teal-50/45'
+                      : 'border-slate-200 bg-slate-50/80 opacity-75'
+                  }`}
+                >
+                  <label className="flex cursor-pointer items-center justify-between font-semibold text-slate-800">
+                    <span>{WEEKDAY_LABELS_LONG[wd]}</span>
+                    <input
+                      type="checkbox"
+                      checked={cfg.enabled}
+                      onChange={(e) =>
+                        setRulesDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                daySchedules: {
+                                  ...prev.daySchedules,
+                                  [wd]: { ...cfg, enabled: e.target.checked },
+                                },
+                              }
+                            : prev,
+                        )
+                      }
+                    />
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      disabled={!cfg.enabled}
+                      value={cfg.start}
+                      onChange={(e) =>
+                        setRulesDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                daySchedules: {
+                                  ...prev.daySchedules,
+                                  [wd]: { ...cfg, start: e.target.value },
+                                },
+                              }
+                            : prev,
+                        )
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 disabled:opacity-50"
+                    />
+                    <span>–</span>
+                    <input
+                      type="time"
+                      disabled={!cfg.enabled}
+                      value={cfg.end}
+                      onChange={(e) =>
+                        setRulesDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                daySchedules: {
+                                  ...prev.daySchedules,
+                                  [wd]: { ...cfg, end: e.target.value },
+                                },
+                              }
+                            : prev,
+                        )
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </SectionCard>
+      )}
+
+      {rulesTab === 'blocked' && (
+        <SectionCard
+          tone="rose"
+          icon={<CalendarOff className="h-4.5 w-4.5" />}
+          title="Urlaube & individuelle Sperrtage"
+          subtitle="Blockieren reguläre Planungen im Kalender und in der KI-Planung."
+        >
+          <form
+            onSubmit={(e) => void handleAddBlockedPeriod(e)}
+            className="grid grid-cols-1 gap-2.5 rounded-xl border border-rose-200/70 bg-rose-50/30 p-3.5 sm:grid-cols-5"
+          >
+            <input
+              type="date"
+              required
+              value={bpStart}
+              onChange={(e) => {
+                setBpStart(e.target.value);
+                if (!bpEnd) setBpEnd(e.target.value);
+              }}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+            <input
+              type="date"
+              required
+              value={bpEnd}
+              onChange={(e) => setBpEnd(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+            <select
+              value={bpReason}
+              onChange={(e) => setBpReason(e.target.value as 'vacation' | 'holiday' | 'other')}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="vacation">Urlaub</option>
+              <option value="holiday">Eigener Feiertag</option>
+              <option value="other">Sonstige Abwesenheit</option>
+            </select>
+            <input
+              type="text"
+              placeholder="Bezeichnung (z. B. Sommerurlaub)"
+              value={bpLabel}
+              onChange={(e) => setBpLabel(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"
+            >
+              Eintragen
+            </button>
+          </form>
+
+          <div className="mt-4 divide-y divide-slate-100 text-xs">
+            {workspace.blockedPeriods.length === 0 ? (
+              <p className="py-4 text-center text-slate-500">
+                Aktuell keine individuellen Sperrzeiten eingetragen.
+              </p>
+            ) : (
+              workspace.blockedPeriods.map((bp) => (
+                <div key={bp.id} className="flex items-center justify-between py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10.5px] font-semibold text-rose-800">
+                      {bp.reason === 'vacation'
+                        ? 'Urlaub'
+                        : bp.reason === 'holiday'
+                          ? 'Feiertag'
+                          : 'Abwesenheit'}
+                    </span>
+                    <span className="font-semibold text-slate-900">{bp.label}</span>
+                    <span className="text-slate-500">
+                      ({formatDateDe(bp.startDate)}
+                      {bp.endDate !== bp.startDate ? ` – ${formatDateDe(bp.endDate)}` : ''})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void deleteBlockedPeriod(bp.id)}
+                    className="rounded-lg p-1 text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </SectionCard>
+      )}
 
       <Modal
         isOpen={vehModalOpen}

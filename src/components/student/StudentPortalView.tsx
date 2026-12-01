@@ -58,6 +58,12 @@ import { BrandLogo } from '../common/BrandLogo';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
+import {
+  MiniProgressBar,
+  SectionCard,
+  SegmentedTabs,
+  ToggleOptionCard,
+} from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { HelpManualView } from '../help/HelpManualView';
@@ -255,8 +261,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
   const pastLessons = lessons.filter((l) => l.date < today).reverse();
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="no-print border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen irp-shell-bg">
+      <header className="no-print border-b border-slate-200/80 bg-white/90 px-4 py-3.5 backdrop-blur-sm sm:px-6">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BrandLogo className="h-10 w-10 rounded-xl" />
@@ -331,103 +337,97 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
 
       <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
         {profile && tab !== 'help' && (
-          <div className="no-print space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5 text-xs text-slate-600">
-                <div className="font-semibold text-slate-900">
-                  Nächste geplante Fahrzeugzuordnung (Allg. Std.{' '}
-                  {(profile.completedCounts?.regular ?? profile.completedLessonsCount) + 1})
+          <div className="no-print overflow-hidden rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/75 via-white to-sky-50/55 shadow-xs">
+            <div className="h-[3px] w-full bg-gradient-to-r from-teal-600 via-emerald-500 to-sky-500" />
+            <div className="space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 text-xs text-slate-600">
+                  <div className="font-semibold text-slate-900">
+                    Nächste geplante Fahrzeugzuordnung (Allg. Std.{' '}
+                    {(profile.completedCounts?.regular ?? profile.completedLessonsCount) + 1})
+                  </div>
+                  <div>{profile.nextLessonVehicle.reason}</div>
                 </div>
-                <div>{profile.nextLessonVehicle.reason}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ContextHelpLink category="student-portal" />
+                  <VehicleBadge
+                    code={profile.nextLessonVehicle.vehicleCode}
+                    secondaryCode={profile.nextLessonVehicle.secondaryVehicleCode}
+                    transmission={profile.nextLessonVehicle.transmission}
+                  />
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <ContextHelpLink category="student-portal" />
-                <VehicleBadge
-                  code={profile.nextLessonVehicle.vehicleCode}
-                  secondaryCode={profile.nextLessonVehicle.secondaryVehicleCode}
-                  transmission={profile.nextLessonVehicle.transmission}
-                />
-              </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px]">
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
-                Allg. Stunden: {profile.completedCounts?.regular ?? profile.completedLessonsCount}
-              </span>
-              {profile.requiredSpecialUnits?.overland > 0 && (
-                <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
-                  Überland {profile.completedCounts?.overland ?? 0}/{profile.requiredSpecialUnits.overland}
-                </span>
-              )}
-              {profile.requiredSpecialUnits?.highway > 0 && (
-                <span className="rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-800">
-                  Autobahn {profile.completedCounts?.highway ?? 0}/{profile.requiredSpecialUnits.highway}
-                </span>
-              )}
-              {profile.requiredSpecialUnits?.night > 0 && (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
-                  Nacht {profile.completedCounts?.night ?? 0}/{profile.requiredSpecialUnits.night}
-                </span>
-              )}
-              {profile.completedCounts?.specialClass > 0 && (
-                <span className="rounded-md bg-purple-50 px-2 py-0.5 font-semibold text-purple-800">
-                  Klassen-SF: {profile.completedCounts.specialClass}
-                </span>
-              )}
+              <div className="flex flex-wrap items-stretch gap-2 border-t border-teal-100/80 pt-3 text-[11px]">
+                <div className="flex items-center rounded-lg border border-slate-200 bg-white/90 px-3 py-1.5 font-semibold text-slate-800">
+                  Allg. Stunden: {profile.completedCounts?.regular ?? profile.completedLessonsCount}
+                </div>
+                {profile.requiredSpecialUnits?.overland > 0 && (
+                  <MiniProgressBar
+                    label="Überland"
+                    current={profile.completedCounts?.overland ?? 0}
+                    target={profile.requiredSpecialUnits.overland}
+                    tone="emerald"
+                  />
+                )}
+                {profile.requiredSpecialUnits?.highway > 0 && (
+                  <MiniProgressBar
+                    label="Autobahn"
+                    current={profile.completedCounts?.highway ?? 0}
+                    target={profile.requiredSpecialUnits.highway}
+                    tone="sky"
+                  />
+                )}
+                {profile.requiredSpecialUnits?.night > 0 && (
+                  <MiniProgressBar
+                    label="Nacht"
+                    current={profile.completedCounts?.night ?? 0}
+                    target={profile.requiredSpecialUnits.night}
+                    tone="indigo"
+                  />
+                )}
+                {profile.completedCounts?.specialClass > 0 && (
+                  <div className="flex items-center rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 font-semibold text-purple-800">
+                    Klassen-SF: {profile.completedCounts.specialClass}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        <div className="no-print grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => setTab('lessons')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
-              tab === 'lessons'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <CalendarDays className="h-4 w-4" />
-            <span>Fahrstunden ({upcomingLessons.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('availability')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
-              tab === 'availability'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Clock3 className="h-4 w-4" />
-            <span>Zeitfenster ({slots.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('profile')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
-              tab === 'profile'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <User className="h-4 w-4" />
-            <span>Profil</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('help')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold sm:text-sm ${
-              tab === 'help'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            <span>Handbuch</span>
-          </button>
-        </div>
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            {
+              id: 'lessons',
+              label: 'Fahrstunden',
+              icon: <CalendarDays className="h-4 w-4" />,
+              badge: upcomingLessons.length,
+              tone: 'teal',
+            },
+            {
+              id: 'availability',
+              label: 'Zeitfenster',
+              icon: <Clock3 className="h-4 w-4" />,
+              badge: slots.length,
+              tone: 'sky',
+            },
+            {
+              id: 'profile',
+              label: 'Profil',
+              icon: <User className="h-4 w-4" />,
+              tone: 'emerald',
+            },
+            {
+              id: 'help',
+              label: 'Handbuch',
+              icon: <BookOpen className="h-4 w-4" />,
+              tone: 'slate',
+            },
+          ]}
+        />
 
         {tab === 'lessons' && (
           <div className="space-y-4">
@@ -449,7 +449,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                     return (
                       <div
                         key={lesson.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                        className={`rounded-2xl border border-slate-200 border-l-4 ${
+                          lesson.status === 'locked'
+                            ? 'border-l-emerald-500'
+                            : lesson.status === 'draft'
+                              ? 'border-l-amber-400'
+                              : 'border-l-teal-600'
+                        } bg-white p-4 shadow-xs`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
@@ -870,41 +876,38 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                    {profile.reminderEmailsEnabled ? (
-                      <BellRing className="h-4 w-4 text-teal-700" />
-                    ) : (
-                      <BellOff className="h-4 w-4 text-slate-500" />
-                    )}
-                    <span>Terminerinnerungen per E-Mail</span>
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Erhalte rechtzeitig vor jeder geplanten Fahrstunde eine E-Mail mit Uhrzeit,
-                    Fahrzeug und Abholort.
+            <SectionCard
+              tone="sky"
+              icon={
+                profile.reminderEmailsEnabled ? (
+                  <BellRing className="h-4.5 w-4.5" />
+                ) : (
+                  <BellOff className="h-4.5 w-4.5" />
+                )
+              }
+              title="Terminerinnerungen per E-Mail"
+              subtitle="Erhalte rechtzeitig vor geplanten Fahrstunden eine E-Mail inkl. Kalenderdatei (.ics)."
+            >
+              <div className="space-y-2.5">
+                <ToggleOptionCard
+                  tone="sky"
+                  checked={profile.reminderEmailsEnabled}
+                  disabled={savingReminderPref}
+                  onChange={(checked) => void handleToggleStudentReminders(checked)}
+                  title={
+                    profile.reminderEmailsEnabled
+                      ? 'Terminerinnerungen aktiviert'
+                      : 'Terminerinnerungen deaktiviert'
+                  }
+                  description="Gilt sowohl für reguläre Erinnerungen vor dem Termin als auch für optionale Termin-E-Mails bei Neuanlage."
+                />
+                {!profile.instructorRemindersEnabled && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                    Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.
                   </p>
-                  {!profile.instructorRemindersEnabled && (
-                    <p className="mt-1 text-[11px] font-medium text-amber-800">
-                      Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.
-                    </p>
-                  )}
-                </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
-                  <input
-                    type="checkbox"
-                    disabled={savingReminderPref}
-                    checked={profile.reminderEmailsEnabled}
-                    onChange={(e) => void handleToggleStudentReminders(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  <span>
-                    {profile.reminderEmailsEnabled ? 'Aktiviert' : 'Deaktiviert'}
-                  </span>
-                </label>
+                )}
               </div>
-            </section>
+            </SectionCard>
 
             <ChangePasswordCard />
 
