@@ -808,6 +808,16 @@ describe('Auth & API Security Hardening (v1.3.0 acceptance criteria)', () => {
     expect(allowedHealth.headers['referrer-policy']).toBe('no-referrer');
     expect(allowedHealth.headers['strict-transport-security']).toContain('max-age=31536000');
 
+    const landingCorsHealth = await app.inject({
+      method: 'GET',
+      url: '/health',
+      headers: { origin: 'https://fahrschulen-routepilot.vs-net.uk' },
+    });
+    expect(landingCorsHealth.statusCode).toBe(200);
+    expect(landingCorsHealth.headers['access-control-allow-origin']).toBe(
+      'https://fahrschulen-routepilot.vs-net.uk',
+    );
+
     const evilCors = await app.inject({
       method: 'GET',
       url: '/health',

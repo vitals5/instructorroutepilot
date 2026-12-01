@@ -16,6 +16,7 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
+import { extractAuthModeFromLocation } from '../../domain/authRoute';
 import { getRoleBadgeClass, getRoleLabelDe } from '../../domain/roles';
 import { APP_VERSION_INFO } from '../../domain/version';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
@@ -141,7 +142,10 @@ export const AuthView: React.FC = () => {
   const [acceptStudentNotice, setAcceptStudentNotice] = useState(false);
   const [acceptStaffTerms, setAcceptStaffTerms] = useState(false);
 
-  const [mode, setMode] = useState<'login' | 'register' | 'verify'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'verify'>(() => {
+    if (typeof window === 'undefined') return 'login';
+    return extractAuthModeFromLocation(window.location) ?? 'login';
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -196,7 +200,7 @@ export const AuthView: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const syncInviteHash = () => {
+    const syncRouteHash = () => {
       const nextStaff = extractStaffInviteTokenFromUrl();
       const nextInvite = extractInviteTokenFromUrl();
       setStaffInviteToken(nextStaff);
@@ -209,9 +213,13 @@ export const AuthView: React.FC = () => {
         setInviteInfo(null);
         setInviteError(null);
       }
+      const nextMode = extractAuthModeFromLocation(window.location);
+      if (nextMode) {
+        setMode(nextMode);
+      }
     };
-    window.addEventListener('hashchange', syncInviteHash);
-    return () => window.removeEventListener('hashchange', syncInviteHash);
+    window.addEventListener('hashchange', syncRouteHash);
+    return () => window.removeEventListener('hashchange', syncRouteHash);
   }, []);
 
   useEffect(() => {
@@ -635,8 +643,16 @@ export const AuthView: React.FC = () => {
           <div className="h-1.5 w-full bg-gradient-to-r from-[#072f53] via-[#2a7787] to-[#13d3c6]" />
           <div className="p-6 sm:p-8">
             <div className="space-y-1">
-              <h1 className="sr-only">Fahrschulen RoutePilot</h1>
-              <BrandLogo variant="horizontal" className="h-11 w-auto" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="sr-only">Fahrschulen RoutePilot</h1>
+                <BrandLogo variant="horizontal" className="h-11 w-auto" />
+                <a
+                  href="./landing.html"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition hover:border-teal-300 hover:bg-teal-50"
+                >
+                  Produktübersicht
+                </a>
+              </div>
               <p className="text-xs font-medium text-slate-500">
                 KI-Fahrtenplanung für Fahrschulen
               </p>

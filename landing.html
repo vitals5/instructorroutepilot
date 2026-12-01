@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="de" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#072f53" />
+    <title>Fahrschulen RoutePilot – KI-Tourenplanung &amp; Disposition für Fahrschulen</title>
+    <meta
+      name="description"
+      content="Weniger Leerfahrten, mehr Fahrstunden: Fahrschulen RoutePilot plant Fahrstunden mit KI unter Berücksichtigung von Wohnorten, Filialen, B197, Sonderfahrten und Fuhrpark – auf PC &amp; Smartphone. Aktuell 0 € in der offenen Testphase."
+    />
+    <link rel="canonical" href="https://fahrschulen-routepilot.vs-net.uk" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:site_name" content="Fahrschulen RoutePilot" />
+    <meta property="og:url" content="https://fahrschulen-routepilot.vs-net.uk" />
+    <meta
+      property="og:title"
+      content="Fahrschulen RoutePilot – Weniger Leerfahrten. Mehr Fahrstunden."
+    />
+    <meta
+      property="og:description"
+      content="KI-gestützte Touren- und Terminplanung für Fahrschulen: B197, Sonderfahrten, gemeinsamer Fuhrpark und Fahrschüler-Portal auf PC &amp; Smartphone. Jetzt 0 € in der Testphase."
+    />
+    <meta
+      property="og:image"
+      content="https://instructorroutepilot.vs-net.uk/brands/landing-banner.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="Fahrschulen RoutePilot – KI-Tourenplanung für Fahrschulen auf PC &amp; Smartphone"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Fahrschulen RoutePilot – KI-Tourenplanung für Fahrschulen"
+    />
+    <meta
+      name="twitter:description"
+      content="Automatische Fahrstundenplanung ohne unnötige Leerfahrten – nahtlos auf PC &amp; Smartphone. Aktuell kostenlos in der Testphase."
+    />
+    <meta
+      name="twitter:image"
+      content="https://instructorroutepilot.vs-net.uk/brands/landing-banner.png"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('irp_landing_theme_v1');
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = saved === 'dark' || (saved !== 'light' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased dark:bg-[#071426] dark:text-slate-100">
+    <div id="landing-root"></div>
+    <script type="module" src="/src/landing-main.tsx"></script>
+  </body>
+</html>

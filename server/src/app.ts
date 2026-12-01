@@ -11,11 +11,12 @@ import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.0.3';
+export const APP_VERSION = '2.0.4';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
     'https://instructorroutepilot.vs-net.uk',
+    'https://fahrschulen-routepilot.vs-net.uk',
     'https://vitals5.github.io',
     'http://localhost',
     'http://127.0.0.1',

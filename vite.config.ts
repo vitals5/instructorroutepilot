@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -60,6 +61,7 @@ function instructorRoutePilotServiceWorkerPlugin(cacheVersion: string): Plugin {
       const staticShellFiles = [
         './',
         './index.html',
+        './landing.html',
         './manifest.webmanifest',
         './favicon.svg',
         './icons/icon-192.png',
@@ -172,7 +174,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, './index.html'));
+    const navFallback = url.pathname.endsWith('/landing.html') ? './landing.html' : './index.html';
+    event.respondWith(networkFirst(request, navFallback));
     return;
   }
 
@@ -210,5 +213,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        landing: fileURLToPath(new URL('./landing.html', import.meta.url)),
+      },
+    },
   },
 });
