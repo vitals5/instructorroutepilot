@@ -1118,6 +1118,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           desiredLessonsPerWeek: s.desiredLessonsPerWeek,
           primaryInstructorName: s.primaryInstructorName ?? null,
           alreadyFavoriteForSubstitute: subFavSet.has(s.id),
+          isFavoriteOfAbsent: Boolean(s.isFavorite),
+          hasPlannedRideInRange: rangeStudentSet.has(s.id),
         }));
 
       return reply.send({ affectedStudents: affected });

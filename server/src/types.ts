@@ -390,6 +390,8 @@ export interface HandoffAffectedStudentDto {
   desiredLessonsPerWeek: number;
   primaryInstructorName: string | null;
   alreadyFavoriteForSubstitute: boolean;
+  isFavoriteOfAbsent?: boolean;
+  hasPlannedRideInRange?: boolean;
 }
 
 export interface ValidationIssue {

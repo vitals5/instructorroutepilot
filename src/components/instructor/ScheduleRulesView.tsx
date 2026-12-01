@@ -337,10 +337,18 @@ export const ScheduleRulesView: React.FC = () => {
         endDate: endDate || undefined,
         substituteInstructorId: substituteInstructorId || undefined,
       });
+      const hasSelectionHints = res.affectedStudents.some(
+        (x) => Boolean(x.hasPlannedRideInRange || x.isFavoriteOfAbsent),
+      );
       setHandoffSuggestions(res.affectedStudents);
       setHandoffSelectedIds(
         res.affectedStudents
-          .filter((s) => (s.hasPlannedRideInRange || s.isFavoriteOfAbsent) && !s.alreadyFavoriteOfSubstitute)
+          .filter((s) =>
+            hasSelectionHints
+              ? Boolean(s.hasPlannedRideInRange || s.isFavoriteOfAbsent) &&
+                !s.alreadyFavoriteForSubstitute
+              : !s.alreadyFavoriteForSubstitute,
+          )
           .map((s) => s.id),
       );
     } catch (err) {
@@ -1396,7 +1404,7 @@ export const ScheduleRulesView: React.FC = () => {
                           Eigener Favorit
                         </span>
                       )}
-                      {stu.alreadyFavoriteOfSubstitute && (
+                      {stu.alreadyFavoriteForSubstitute && (
                         <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
                           Bereits bei Vertretung
                         </span>

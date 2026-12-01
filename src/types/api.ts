@@ -18,6 +18,7 @@ export type RideCategory = 'regular' | 'overland' | 'highway' | 'night' | 'speci
 export type StudentStatus = 'active' | 'paused' | 'completed';
 export type AccountStatus = 'pending_activation' | 'active' | 'disabled';
 export type InviteDeliveryStatus = 'not_sent' | 'sent' | 'failed';
+export type InstructorLiveStatus = 'active' | 'vacation' | 'sick' | 'holiday' | 'other';
 export type LessonStatus =
   | 'draft'
   | 'confirmed'
@@ -89,12 +90,9 @@ export interface SchoolInstructorSummaryDto {
   email: string | null;
   role: 'school_admin' | 'instructor';
   isActive: boolean;
-  absenceStatus: {
-    absent: boolean;
-    reason?: 'vacation' | 'sick' | 'other';
-    label?: string;
-  };
-  favoriteCount: number;
+  currentStatus: InstructorLiveStatus;
+  currentBlockLabel: string | null;
+  favoriteStudentsCount: number;
 }
 
 export interface SchoolStaffMemberDto {
@@ -123,9 +121,11 @@ export interface HandoffAffectedStudentDto {
   id: string;
   fullName: string;
   licenseClass: LicenseClass;
-  isFavoriteOfAbsent: boolean;
-  hasPlannedRideInRange: boolean;
-  alreadyFavoriteOfSubstitute: boolean;
+  desiredLessonsPerWeek: number;
+  primaryInstructorName: string | null;
+  alreadyFavoriteForSubstitute: boolean;
+  isFavoriteOfAbsent?: boolean;
+  hasPlannedRideInRange?: boolean;
 }
 
 export interface BranchDto {

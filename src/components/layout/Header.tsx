@@ -27,8 +27,63 @@ import { useAuth } from '../../store/AuthContext';
 import { useHelp } from '../../store/HelpContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { ActiveInstructorTab } from '../../types/api';
+import type {
+  ActiveInstructorTab,
+  SchoolInstructorSummaryDto,
+} from '../../types/api';
 import { UI_TONE_STYLES, type UiTone } from '../common/UiChrome';
+
+function getInstructorStatusMeta(
+  inst: Pick<SchoolInstructorSummaryDto, 'currentStatus' | 'currentBlockLabel'> | null | undefined,
+): {
+  absent: boolean;
+  badge: string;
+  pillClass: string;
+  dropdownPillClass: string;
+  bannerLabel: string;
+  blockLabel: string | null;
+} {
+  const status = inst?.currentStatus ?? 'active';
+  const blockLabel = inst?.currentBlockLabel ?? null;
+  if (status === 'sick') {
+    return {
+      absent: true,
+      badge: 'Krank',
+      pillClass: 'bg-rose-100 text-rose-800',
+      dropdownPillClass: 'bg-rose-100 text-rose-800',
+      bannerLabel: 'Krank gemeldet',
+      blockLabel,
+    };
+  }
+  if (status === 'vacation') {
+    return {
+      absent: true,
+      badge: 'Urlaub',
+      pillClass: 'bg-amber-200/80 text-amber-900',
+      dropdownPillClass: 'bg-amber-100 text-amber-800',
+      bannerLabel: 'Im Urlaub',
+      blockLabel,
+    };
+  }
+  if (status === 'holiday' || status === 'other') {
+    return {
+      absent: true,
+      badge: 'Abwesend',
+      pillClass: 'bg-amber-200/80 text-amber-900',
+      dropdownPillClass: 'bg-amber-100 text-amber-800',
+      bannerLabel: 'Abwesend',
+      blockLabel,
+    };
+  }
+  return {
+    absent: false,
+    badge: 'Aktiv',
+    pillClass: 'bg-emerald-100 text-emerald-800',
+    dropdownPillClass: 'bg-emerald-50 text-emerald-700',
+    bannerLabel: '',
+    blockLabel,
+  };
+}
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -189,23 +244,16 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="max-w-[150px] truncate">
                   {activeTarget?.fullName ?? workspace?.instructorProfile.fullName ?? 'Fahrlehrer wählen'}
                 </span>
-                {activeTarget && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                      activeTarget.absenceStatus.absent
-                        ? activeTarget.absenceStatus.reason === 'sick'
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-amber-200/80 text-amber-900'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {activeTarget.absenceStatus.absent
-                      ? activeTarget.absenceStatus.reason === 'sick'
-                        ? 'Krank'
-                        : 'Urlaub'
-                      : 'Aktiv'}
-                  </span>
-                )}
+                {activeTarget && (() => {
+                  const statusMeta = getInstructorStatusMeta(activeTarget);
+                  return (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${statusMeta.pillClass}`}
+                    >
+                      {statusMeta.badge}
+                    </span>
+                  );
+                })()}
                 <ChevronDown className="h-3.5 w-3.5 opacity-70" />
               </button>
 
@@ -243,25 +291,20 @@ export const Header: React.FC<HeaderProps> = ({
                           <div className="min-w-0">
                             <div className="truncate">{inst.fullName}</div>
                             <div className="text-[10.5px] text-slate-500">
-                              {getRoleLabelDe(inst.role)} · ★ {inst.favoriteCount} Favoriten
+                              {getRoleLabelDe(inst.role)} · ★ {inst.favoriteStudentsCount ?? 0} Favoriten
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
-                            <span
-                              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                                inst.absenceStatus.absent
-                                  ? inst.absenceStatus.reason === 'sick'
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                  : 'bg-emerald-50 text-emerald-700'
-                              }`}
-                            >
-                              {inst.absenceStatus.absent
-                                ? inst.absenceStatus.reason === 'sick'
-                                  ? 'Krank'
-                                  : 'Urlaub'
-                                : 'Aktiv'}
-                            </span>
+                            {(() => {
+                              const statusMeta = getInstructorStatusMeta(inst);
+                              return (
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.dropdownPillClass}`}
+                                >
+                                  {statusMeta.badge}
+                                </span>
+                              );
+                            })()}
                             {selected && <Check className="h-3.5 w-3.5 text-teal-700" />}
                           </div>
                         </button>
@@ -350,13 +393,17 @@ export const Header: React.FC<HeaderProps> = ({
               <strong>{workspace.instructorProfile.fullName}</strong> (
               {getRoleLabelDe(user?.role)}-Ansicht)
             </span>
-            {activeTarget?.absenceStatus.absent && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                <AlertTriangle className="h-3 w-3" />
-                {activeTarget.absenceStatus.reason === 'sick' ? 'Krank gemeldet' : 'Abwesend'}
-                {activeTarget.absenceStatus.label ? ` (${activeTarget.absenceStatus.label})` : ''}
-              </span>
-            )}
+            {(() => {
+              const statusMeta = getInstructorStatusMeta(activeTarget);
+              if (!statusMeta.absent) return null;
+              return (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                  <AlertTriangle className="h-3 w-3" />
+                  {statusMeta.bannerLabel}
+                  {statusMeta.blockLabel ? ` (${statusMeta.blockLabel})` : ''}
+                </span>
+              );
+            })()}
           </div>
           {user && user.role === 'school_admin' && (
             <button
