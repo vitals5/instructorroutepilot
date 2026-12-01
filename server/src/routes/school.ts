@@ -13,7 +13,7 @@ import {
 } from '../services/crypto.js';
 import { describeSmtpError, sendStaffInviteEmail } from '../services/mailer.js';
 import { extractClientIp } from '../services/rateLimit.js';
-import { isSchoolAdminRole } from '../services/roles.js';
+import { isInstructorCapableRole, isSchoolAdminRole } from '../services/roles.js';
 import { loadDrivingSchool } from '../services/workspace.js';
 import type { SchoolStaffMemberDto, StaffInviteDto } from '../types.js';
 
@@ -32,8 +32,47 @@ const createInviteSchema = z.object({
 const patchStaffSchema = z.object({
   role: z.enum(['school_admin', 'instructor', 'dispatcher']).optional(),
   isActive: z.boolean().optional(),
-  fullName: z.string().min(2).max(120).optional(),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Name muss mindestens 2 Zeichen lang sein.')
+    .max(120)
+    .optional(),
 });
+
+/** Returns true if the school has at least one other active `school_admin`. */
+export async function hasOtherActiveSchoolAdmin(
+  schoolId: string,
+  excludeUserId: string,
+): Promise<boolean> {
+  const res = await getPool().query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count
+       FROM users
+      WHERE school_id = $1
+        AND role = 'school_admin'
+        AND is_active = TRUE
+        AND id <> $2`,
+    [schoolId, excludeUserId],
+  );
+  return Number(res.rows[0]?.count ?? '0') >= 1;
+}
+
+/** Counts upcoming draft or confirmed rides currently assigned to the instructor. */
+export async function countUpcomingActiveInstructorRides(
+  instructorId: string,
+  schoolId: string,
+): Promise<number> {
+  const res = await getPool().query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count
+       FROM planned_rides
+      WHERE instructor_id = $1
+        AND school_id = $2
+        AND lesson_date >= CURRENT_DATE
+        AND status IN ('draft', 'confirmed')`,
+    [instructorId, schoolId],
+  );
+  return Number(res.rows[0]?.count ?? '0');
+}
 
 async function loadSchoolStaff(
   schoolId: string,
@@ -290,10 +329,12 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
     const pool = getPool();
     const targetRes = await pool.query<{
       id: string;
+      email: string | null;
+      full_name: string;
       role: 'school_admin' | 'instructor' | 'dispatcher';
       is_active: boolean;
     }>(
-      `SELECT id, role, is_active
+      `SELECT id, email, full_name, role, is_active
          FROM users
         WHERE id = $1
           AND school_id = $2
@@ -305,26 +346,21 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       return reply.code(404).send({ error: 'Mitarbeiter gehört nicht zu dieser Fahrschule.' });
     }
 
+    if (id === authUser.id && parsed.data.isActive === false) {
+      return reply.code(400).send({ error: 'Sie können sich nicht selbst deaktivieren.' });
+    }
+
+    const roleChanged = parsed.data.role !== undefined && parsed.data.role !== target.role;
     const willDemoteOrDisableAdmin =
       isSchoolAdminRole(target.role) &&
-      ((parsed.data.role && !isSchoolAdminRole(parsed.data.role)) ||
+      ((roleChanged && !isSchoolAdminRole(parsed.data.role)) ||
         parsed.data.isActive === false);
 
-    if (willDemoteOrDisableAdmin) {
-      const activeAdminsRes = await pool.query<{ count: string }>(
-        `SELECT COUNT(*)::text AS count
-           FROM users
-          WHERE school_id = $1
-            AND role = 'school_admin'
-            AND is_active = TRUE`,
-        [schoolId],
-      );
-      if (Number(activeAdminsRes.rows[0]?.count ?? '0') <= 1) {
-        return reply.code(400).send({
-          error:
-            'Es muss mindestens eine aktive Fahrschulleitung (school_admin) in dieser Fahrschule verbleiben.',
-        });
-      }
+    if (willDemoteOrDisableAdmin && !(await hasOtherActiveSchoolAdmin(schoolId, id))) {
+      return reply.code(400).send({
+        error:
+          'Es muss mindestens eine aktive Fahrschulleitung (school_admin) in dieser Fahrschule verbleiben.',
+      });
     }
 
     const fields: string[] = [];
@@ -353,7 +389,7 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
         } AND school_id = $${values.length}`,
         values,
       );
-      if (parsed.data.isActive === false) {
+      if (parsed.data.isActive === false || (roleChanged && id !== authUser.id)) {
         await client.query(
           'UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW()) WHERE user_id = $1',
           [id],
@@ -361,7 +397,27 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       }
     });
 
-    return reply.send({ staff: await loadSchoolStaff(schoolId) });
+    if (roleChanged) {
+      await recordSecurityAuditEvent({
+        eventType: 'STAFF_ROLE_CHANGED',
+        userId: id,
+        email: target.email,
+        ip: extractClientIp(request),
+        details: {
+          changedByUserId: authUser.id,
+          schoolId,
+          previousRole: target.role,
+          nextRole: parsed.data.role,
+        },
+      });
+    }
+
+    const upcomingRidesCount =
+      roleChanged && isInstructorCapableRole(target.role) && parsed.data.role === 'dispatcher'
+        ? await countUpcomingActiveInstructorRides(id, schoolId)
+        : 0;
+
+    return reply.send({ staff: await loadSchoolStaff(schoolId), upcomingRidesCount });
   });
 
   app.delete('/api/school/staff/:id', { preHandler: schoolAdminGuard }, async (request, reply) => {

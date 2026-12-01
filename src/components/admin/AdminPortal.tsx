@@ -12,6 +12,7 @@ import {
   KeyRound,
   LogOut,
   Mail,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -110,7 +111,7 @@ interface AdminPortalInnerProps {
 }
 
 const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshMe } = useAuth();
   const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
@@ -154,6 +155,10 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
 
   const [resetTarget, setResetTarget] = useState<AdminUserRow | null>(null);
   const [resetPasswordDraft, setResetPasswordDraft] = useState('');
+  const [editTarget, setEditTarget] = useState<AdminUserRow | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState<'school_admin' | 'instructor' | 'dispatcher'>('instructor');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -333,6 +338,70 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         'error',
         err instanceof Error ? err.message : 'Passwort konnte nicht gesetzt werden.',
       );
+    }
+  };
+
+  const openEditModal = (target: AdminUserRow) => {
+    setEditTarget(target);
+    setEditName(target.fullName);
+    setEditRole(
+      isSchoolStaffRole(target.role)
+        ? (target.role as 'school_admin' | 'instructor' | 'dispatcher')
+        : 'instructor',
+    );
+  };
+
+  const handleSaveEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    const trimmedName = editName.trim();
+    if (trimmedName.length < 2) {
+      pushToast('error', 'Bitte einen Namen mit mindestens 2 Zeichen eingeben.');
+      return;
+    }
+
+    const payload: {
+      fullName?: string;
+      role?: 'school_admin' | 'instructor' | 'dispatcher';
+    } = {};
+    if (trimmedName !== editTarget.fullName) {
+      payload.fullName = trimmedName;
+    }
+    if (isSchoolStaffRole(editTarget.role) && editRole !== editTarget.role) {
+      payload.role = editRole;
+    }
+    if (!payload.fullName && !payload.role) {
+      setEditTarget(null);
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await apiAdminPatchUser(editTarget.id, payload);
+      if (editTarget.id === user?.id) {
+        await refreshMe();
+      }
+      await loadAll();
+      if (payload.role === 'dispatcher' && (res.upcomingRidesCount ?? 0) > 0) {
+        const count = res.upcomingRidesCount ?? 0;
+        pushToast(
+          'warning',
+          `${trimmedName} ist jetzt Zuteiler / Büro. Im Kalender liegen noch ${count} offene künftige Fahrstunde${count === 1 ? '' : 'n'}.`,
+        );
+      } else {
+        pushToast(
+          'success',
+          `${trimmedName} wurde aktualisiert${payload.role ? ` (Rolle: ${getRoleLabelDe(payload.role)})` : ''}.`,
+        );
+      }
+      setEditTarget(null);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Benutzer konnte nicht aktualisiert werden.',
+      );
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -858,6 +927,14 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                                 <ShieldCheck className="h-3.5 w-3.5" />
                               </button>
                             )}
+                            <button
+                              type="button"
+                              title="Name / Rolle bearbeiten"
+                              onClick={() => openEditModal(u)}
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
                             {u.hasLogin && (
                               <button
                                 type="button"
@@ -1043,6 +1120,88 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>{creatingUser ? 'Lege an…' : 'Benutzer anlegen'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(editTarget)}
+        title="Benutzer bearbeiten"
+        subtitle={editTarget?.email || 'Kein Portal-Login'}
+        onClose={() => !savingEdit && setEditTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={(e) => void handleSaveEditUser(e)} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          {editTarget && isSchoolStaffRole(editTarget.role) ? (
+            <>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Rolle{editTarget.schoolName ? ` (${editTarget.schoolName})` : ''}
+                </label>
+                <select
+                  value={editRole}
+                  onChange={(e) =>
+                    setEditRole(e.target.value as 'school_admin' | 'instructor' | 'dispatcher')
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="school_admin">Fahrschulleitung</option>
+                  <option value="instructor">Fahrlehrer</option>
+                  <option value="dispatcher">Zuteiler / Büro</option>
+                </select>
+              </div>
+              {editTarget.role !== 'dispatcher' && editRole === 'dispatcher' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  Hinweis: Bestehende Fahrten bleiben im Kalender erhalten. Aktive Sitzungen des
+                  Benutzers werden beim Rollenwechsel zurückgesetzt.
+                </div>
+              )}
+            </>
+          ) : (
+            editTarget && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                <div className="mb-1.5 flex items-center gap-2">
+                  <span className="font-semibold text-slate-700">Aktuelle Rolle:</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(editTarget.role)}`}
+                  >
+                    {getRoleLabelDe(editTarget.role)}
+                  </span>
+                </div>
+                <p>
+                  Rollenwechsel ist nur zwischen Fahrschulleitung, Fahrlehrer und Zuteiler möglich.
+                </p>
+              </div>
+            )
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => setEditTarget(null)}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {savingEdit ? 'Speichere…' : 'Speichern'}
             </button>
           </div>
         </form>

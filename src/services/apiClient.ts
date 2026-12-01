@@ -581,7 +581,7 @@ export const apiAdminPatchUser = (
     role?: UserRole;
   },
 ) =>
-  apiRequest<{ ok: boolean }>(`/api/admin/users/${id}`, {
+  apiRequest<{ ok: boolean; upcomingRidesCount?: number }>(`/api/admin/users/${id}`, {
     method: 'PATCH',
     body: payload,
   });
@@ -898,10 +898,13 @@ export const apiUpdateSchoolStaff = (
     fullName?: string;
   },
 ) =>
-  apiRequest<{ staff: SchoolStaffMemberDto[] }>(`/api/school/staff/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: payload,
-  });
+  apiRequest<{ staff: SchoolStaffMemberDto[]; upcomingRidesCount?: number }>(
+    `/api/school/staff/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
 
 export const apiDeleteSchoolStaff = (id: string) =>
   apiRequest<{ staff: SchoolStaffMemberDto[] }>(`/api/school/staff/${encodeURIComponent(id)}`, {

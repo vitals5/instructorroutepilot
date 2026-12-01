@@ -180,7 +180,20 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(true);
       setLoadError(null);
       try {
-        const ws = await apiGetInstructorWorkspace();
+        let ws: InstructorWorkspaceDto;
+        try {
+          ws = await apiGetInstructorWorkspace();
+        } catch (firstErr) {
+          if (canSwitch && effectiveTarget !== null) {
+            if (typeof window !== 'undefined') {
+              window.sessionStorage.removeItem(targetStorageKey(user.id));
+            }
+            setTargetInstructorHeader(null);
+            ws = await apiGetInstructorWorkspace();
+          } else {
+            throw firstErr;
+          }
+        }
         setWorkspace(ws);
         const resolvedTarget = ws.targetInstructorId ?? ws.instructorProfile.id;
         setTargetInstructorIdState(resolvedTarget);
@@ -222,13 +235,14 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     if (user && isSchoolStaffRole(user.role)) {
       const canSwitch =
         isSchoolAdminRole(user.role) || isDispatcherRole(user.role);
-      let initialTarget: string | null = user.id;
+      let initialTarget: string | null = isDispatcherRole(user.role) ? null : user.id;
       if (canSwitch && typeof window !== 'undefined') {
         const stored = window.sessionStorage.getItem(targetStorageKey(user.id));
-        if (stored) {
-          initialTarget = stored;
-        } else if (isDispatcherRole(user.role)) {
+        if (isDispatcherRole(user.role) && stored === user.id) {
+          window.sessionStorage.removeItem(targetStorageKey(user.id));
           initialTarget = null;
+        } else if (stored) {
+          initialTarget = stored;
         }
       }
       setTargetInstructorIdState(initialTarget);

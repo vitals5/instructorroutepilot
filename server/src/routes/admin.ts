@@ -11,6 +11,7 @@ import { extractClientIp } from '../services/rateLimit.js';
 import {
   isInstructorCapableRole,
   isPlatformAdminRole,
+  isSchoolAdminRole,
   isSchoolStaffRole,
 } from '../services/roles.js';
 import {
@@ -22,6 +23,7 @@ import { getMaskedSmtpSettings, updateSmtpSettings } from '../services/smtpSetti
 import { cleanupExpiredUnverifiedAccounts } from '../services/unverifiedCleanup.js';
 import { seedInstructorDefaults } from '../services/vehicles.js';
 import type { LicenseClass, UserRole } from '../types.js';
+import { countUpcomingActiveInstructorRides, hasOtherActiveSchoolAdmin } from './school.js';
 
 const updateSettingsSchema = z.object({
   openrouterApiKey: z.string().max(400).optional(),
@@ -83,8 +85,11 @@ const patchUserSchema = z.object({
   isActive: z.boolean().optional(),
   emailVerified: z.boolean().optional(),
   adminApproved: z.boolean().optional(),
-  fullName: z.string().min(2).max(120).optional(),
+  fullName: z.string().trim().min(2).max(120).optional(),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH).optional(),
+  role: z
+    .enum(['admin', 'platform_admin', 'school_admin', 'instructor', 'dispatcher', 'student'])
+    .optional(),
 });
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
@@ -386,14 +391,49 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'Sie können sich nicht selbst deaktivieren.' });
     }
 
-    const targetRes = await getPool().query<{ id: string; email: string | null; full_name: string }>(
-      'SELECT id, email, full_name FROM users WHERE id = $1',
+    const targetRes = await getPool().query<{
+      id: string;
+      email: string | null;
+      full_name: string;
+      role: UserRole;
+      school_id: string | null;
+      is_active: boolean;
+    }>(
+      'SELECT id, email, full_name, role, school_id, is_active FROM users WHERE id = $1',
       [id],
     );
     if (targetRes.rowCount === 0) {
       return reply.code(404).send({ error: 'Benutzer nicht gefunden.' });
     }
     const target = targetRes.rows[0];
+
+    const roleChanged = parsed.data.role !== undefined && parsed.data.role !== target.role;
+    if (roleChanged) {
+      if (!isSchoolStaffRole(target.role)) {
+        return reply.code(400).send({
+          error:
+            'Die Rolle kann nur bei Fahrschul-Mitarbeitern (Fahrschulleitung, Fahrlehrer, Zuteiler) geändert werden.',
+        });
+      }
+      if (!isSchoolStaffRole(parsed.data.role)) {
+        return reply.code(400).send({
+          error: 'Zulässige Zielrollen sind nur Fahrschulleitung, Fahrlehrer oder Zuteiler.',
+        });
+      }
+      if (!target.school_id) {
+        return reply.code(400).send({ error: 'Benutzer ist keiner Fahrschule zugeordnet.' });
+      }
+      if (
+        isSchoolAdminRole(target.role) &&
+        !isSchoolAdminRole(parsed.data.role) &&
+        !(await hasOtherActiveSchoolAdmin(target.school_id, id))
+      ) {
+        return reply.code(400).send({
+          error:
+            'Es muss mindestens eine aktive Fahrschulleitung (school_admin) in dieser Fahrschule verbleiben.',
+        });
+      }
+    }
 
     const fields: string[] = [];
     const values: unknown[] = [];
@@ -419,6 +459,10 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       values.push(parsed.data.fullName.trim());
       fields.push(`full_name = $${values.length}`);
     }
+    if (roleChanged) {
+      values.push(parsed.data.role);
+      fields.push(`role = $${values.length}`);
+    }
     if (typeof parsed.data.password === 'string') {
       const policy = validatePasswordPolicy(parsed.data.password, {
         email: target.email,
@@ -433,6 +477,9 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     }
 
     if (fields.length === 0) {
+      if (parsed.data.role !== undefined) {
+        return reply.send({ ok: true, upcomingRidesCount: 0 });
+      }
       return reply.code(400).send({ error: 'Keine Änderungen übergeben.' });
     }
 
@@ -446,7 +493,8 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         typeof parsed.data.password === 'string' ||
         parsed.data.isActive === false ||
         parsed.data.adminApproved === false ||
-        parsed.data.emailVerified === false
+        parsed.data.emailVerified === false ||
+        roleChanged
       ) {
         await client.query(
           `UPDATE refresh_tokens
@@ -467,7 +515,30 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    return reply.send({ ok: true });
+    if (roleChanged) {
+      await recordSecurityAuditEvent({
+        eventType: 'STAFF_ROLE_CHANGED',
+        userId: id,
+        email: target.email,
+        ip: extractClientIp(request),
+        details: {
+          changedByAdminId: request.authUser!.id,
+          schoolId: target.school_id,
+          previousRole: target.role,
+          nextRole: parsed.data.role,
+        },
+      });
+    }
+
+    const upcomingRidesCount =
+      roleChanged &&
+      isInstructorCapableRole(target.role) &&
+      parsed.data.role === 'dispatcher' &&
+      target.school_id
+        ? await countUpcomingActiveInstructorRides(id, target.school_id)
+        : 0;
+
+    return reply.send({ ok: true, upcomingRidesCount });
   });
 
   app.delete('/api/admin/users/:id', { preHandler: adminGuard }, async (request, reply) => {

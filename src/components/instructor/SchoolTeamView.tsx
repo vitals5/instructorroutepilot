@@ -6,6 +6,7 @@ import {
   FileCheck2,
   Loader2,
   MailCheck,
+  Pencil,
   RefreshCw,
   Save,
   Send,
@@ -35,6 +36,7 @@ import type {
   StaffInviteDto,
 } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { Modal } from '../common/Modal';
 import { SectionCard, SummaryStrip, ToggleOptionCard } from '../common/UiChrome';
 
 export function buildStaffInviteLink(token: string): string {
@@ -45,7 +47,7 @@ export function buildStaffInviteLink(token: string): string {
 }
 
 export const SchoolTeamView: React.FC = () => {
-  const { user } = useAuth();
+  const { user, refreshMe } = useAuth();
   const { canManageSchool, reloadWorkspace } = useInstructor();
   const { pushToast } = useToast();
 
@@ -69,6 +71,10 @@ export const SchoolTeamView: React.FC = () => {
 
   const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SchoolStaffMemberDto | null>(null);
+  const [editTarget, setEditTarget] = useState<SchoolStaffMemberDto | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState<'school_admin' | 'instructor' | 'dispatcher'>('instructor');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadSchoolData = useCallback(async () => {
     setLoading(true);
@@ -184,16 +190,50 @@ export const SchoolTeamView: React.FC = () => {
     }
   };
 
+  const syncAfterStaffUpdate = async (
+    updatedStaff: SchoolStaffMemberDto[],
+    editedId: string,
+  ) => {
+    setStaff(updatedStaff);
+    if (editedId === user?.id) {
+      await refreshMe();
+    } else {
+      await reloadWorkspace();
+    }
+  };
+
+  const notifyRoleOrNameSuccess = (
+    displayName: string,
+    nextRole: 'school_admin' | 'instructor' | 'dispatcher' | undefined,
+    upcomingRidesCount: number | undefined,
+    fallbackSuccessMsg: string,
+  ) => {
+    if (nextRole === 'dispatcher' && (upcomingRidesCount ?? 0) > 0) {
+      const count = upcomingRidesCount ?? 0;
+      pushToast(
+        'warning',
+        `${displayName} ist jetzt Zuteiler / Büro. Im Kalender liegen noch ${count} offene künftige Fahrstunde${count === 1 ? '' : 'n'} — bitte bei Bedarf umplanen.`,
+      );
+      return;
+    }
+    pushToast('success', fallbackSuccessMsg);
+  };
+
   const handleChangeStaffRole = async (
     member: SchoolStaffMemberDto,
     nextRole: 'school_admin' | 'instructor' | 'dispatcher',
   ) => {
+    if (nextRole === member.role) return;
     setBusyStaffId(member.id);
     try {
       const res = await apiUpdateSchoolStaff(member.id, { role: nextRole });
-      setStaff(res.staff);
-      await reloadWorkspace();
-      pushToast('success', `Rolle von ${member.fullName} auf „${getRoleLabelDe(nextRole)}“ geändert.`);
+      await syncAfterStaffUpdate(res.staff, member.id);
+      notifyRoleOrNameSuccess(
+        member.fullName,
+        nextRole,
+        res.upcomingRidesCount,
+        `Rolle von ${member.fullName} auf „${getRoleLabelDe(nextRole)}“ geändert.`,
+      );
     } catch (err) {
       pushToast(
         'error',
@@ -201,6 +241,58 @@ export const SchoolTeamView: React.FC = () => {
       );
     } finally {
       setBusyStaffId(null);
+    }
+  };
+
+  const openEditModal = (member: SchoolStaffMemberDto) => {
+    setEditTarget(member);
+    setEditName(member.fullName);
+    setEditRole(member.role);
+  };
+
+  const handleSaveStaffEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    const trimmedName = editName.trim();
+    if (trimmedName.length < 2) {
+      pushToast('error', 'Bitte einen Namen mit mindestens 2 Zeichen eingeben.');
+      return;
+    }
+
+    const payload: {
+      fullName?: string;
+      role?: 'school_admin' | 'instructor' | 'dispatcher';
+    } = {};
+    if (trimmedName !== editTarget.fullName) {
+      payload.fullName = trimmedName;
+    }
+    if (editRole !== editTarget.role) {
+      payload.role = editRole;
+    }
+    if (!payload.fullName && !payload.role) {
+      setEditTarget(null);
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await apiUpdateSchoolStaff(editTarget.id, payload);
+      await syncAfterStaffUpdate(res.staff, editTarget.id);
+      const roleUpdatedLabel = payload.role ? ` (Rolle: ${getRoleLabelDe(payload.role)})` : '';
+      notifyRoleOrNameSuccess(
+        trimmedName,
+        payload.role,
+        res.upcomingRidesCount,
+        `${trimmedName} gespeichert${roleUpdatedLabel}.`,
+      );
+      setEditTarget(null);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Änderungen konnten nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -573,6 +665,15 @@ export const SchoolTeamView: React.FC = () => {
                     </td>
                     <td className="py-3 text-right">
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => openEditModal(m)}
+                          title="Name & Rolle bearbeiten"
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
                         {!isSelf && (
                           <>
                             <button
@@ -608,6 +709,74 @@ export const SchoolTeamView: React.FC = () => {
           </table>
         </div>
       </SectionCard>
+
+      <Modal
+        isOpen={Boolean(editTarget)}
+        title="Mitarbeiter bearbeiten"
+        subtitle={editTarget?.email ?? undefined}
+        onClose={() => !savingEdit && setEditTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={(e) => void handleSaveStaffEdit(e)} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Rolle</label>
+            <select
+              value={editRole}
+              onChange={(e) =>
+                setEditRole(e.target.value as 'school_admin' | 'instructor' | 'dispatcher')
+              }
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="school_admin">Fahrschulleitung</option>
+              <option value="instructor">Fahrlehrer</option>
+              <option value="dispatcher">Zuteiler / Büro</option>
+            </select>
+          </div>
+          {editTarget && editTarget.role !== 'dispatcher' && editRole === 'dispatcher' && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              Hinweis: Bestehende Fahrstunden dieses Mitarbeiters bleiben im Kalender erhalten und
+              sollten bei Bedarf manuell auf einen anderen Fahrlehrer umgeplant werden.
+            </div>
+          )}
+          {editTarget && editTarget.id === user?.id && editRole !== 'school_admin' && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              Achtung: Wenn Sie Ihre eigene Rolle von „Fahrschulleitung“ ändern, verlieren Sie
+              sofort den Zugriff auf diese Team-Verwaltung (nur zulässig, sofern noch eine weitere
+              aktive Fahrschulleitung existiert).
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => setEditTarget(null)}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {savingEdit ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              <span>{savingEdit ? 'Speichere…' : 'Speichern'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
