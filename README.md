@@ -1,8 +1,8 @@
-# InstructorRoutePilot
+# Fahrschulen RoutePilot
 
 **KI-Fahrtenplanung für Fahrschulen**
 
-`InstructorRoutePilot` ist eine spezialisierte Dispositions-, Routenplanungs- und Portal-Lösung für Fahrschulen — bestehend aus einem **statischen Web-/PWA-Frontend** (GitHub Pages), einem optionalen **Desktop-Client** (Electron) sowie einem **DSGVO-orientierten EU-Backend** (Node.js / Fastify / PostgreSQL).
+`Fahrschulen RoutePilot` (interner Paket-, Datenbank- und Infrastruktur-Bezeichner: `instructorroutepilot`) ist eine spezialisierte Dispositions-, Routenplanungs- und Portal-Lösung für Fahrschulen — bestehend aus einem **statischen Web-/PWA-Frontend** (GitHub Pages), einem optionalen **Desktop-Client** (Electron) sowie einem **DSGVO-orientierten EU-Backend** (Node.js / Fastify / PostgreSQL).
 
 Fahrlehrer organisieren damit ihren variablen Fuhrpark (PKW Schalter & Automatik, Motorräder, Anhänger/Gespanne, Begleitfahrzeuge), planen Fahrten und Sonderfahrten mit saisonaler Dunkelheitslogik und optimieren Routenketten automatisch über einen pseudonymisierten KI-Proxy. Fahrschüler sehen ihre Termine und ihren Ausbildungsstand in einem eigenen Portal und pflegen ihre Zeitfenster direkt selbst.
 
@@ -45,7 +45,7 @@ flowchart LR
 
   subgraph Backend["EU-Server (Docker Compose)"]
     API["Fastify API (:3000)<br/>Argon2id · JWT/Refresh · Multi-Tenant · EU-Proxy · SMTP · Queue"]
-    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–010)")]
+    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–011)")]
     BKP[("Backups (/backups)<br/>pg_dump · SHA-256")]
   end
 
@@ -204,7 +204,8 @@ instructorroutepilot/
 │   │   ├── 007_legal_consents_gdpr.sql
 │   │   ├── 008_onboarding_reminders_exports.sql
 │   │   ├── 009_lesson_creation_notifications.sql
-│   │   └── 010_driving_schools_multi_instructor.sql
+│   │   ├── 010_driving_schools_multi_instructor.sql
+│   │   └── 011_rebrand_fahrschulen_routepilot.sql
 │   └── src/
 │       ├── cli/breakGlassAdmin.ts
 │       ├── middleware/auth.ts
@@ -300,7 +301,7 @@ instructorroutepilot/
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | — / `~deepseek/deepseek-flash-latest` | Optionale Initialwerte für OpenRouter (überschreibbar in der Admin-Zentrale). |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | — / `587` (`465` bei TLS) / `starttls` | Optionaler `.env`-Fallback für SMTP (`starttls`, `tls`, `none`), solange in der DB kein Host gespeichert ist. |
 | `SMTP_USER` / `SMTP_PASSWORD` | — | Optionale SMTP-Zugangsdaten als `.env`-Fallback. |
-| `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | `InstructorRoutePilot` / `noreply@vs-net.uk` | Absendername und -E-Mail für den `.env`-Fallback. |
+| `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | `Fahrschulen RoutePilot` / `noreply@vs-net.uk` | Absendername und -E-Mail für den `.env`-Fallback. |
 | `EMAIL_VERIFICATION_TTL_MINUTES` | `60` | Gültigkeit neuer Verifizierungs-Tokens/-Codes (`5`–`10080` Minuten) als Fallback. |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Optionales Cloudflare Turnstile für adaptive Login-Challenges nach Fehlversuchen (Opt-In im Consent-Banner). |
 | `LEGAL_OPERATOR_*` | *(Defaults / Admin-UI)* | Optionale Initialwerte für Betreiberdaten nach § 5 DDG (`NAME`, `COMPANY`, `STREET`, `POSTAL_CODE`, `CITY`, `COUNTRY`, `EMAIL`, `PHONE`, `VAT_ID`, `RESPONSIBLE_PERSON`, `SUPERVISORY_AUTHORITY`), überschreibbar im Admin-Tab *„Recht & DSGVO“*. |

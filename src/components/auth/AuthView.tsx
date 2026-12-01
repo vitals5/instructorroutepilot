@@ -597,7 +597,7 @@ export const AuthView: React.FC = () => {
             <BrandLogo className="h-11 w-11 rounded-2xl shadow-xs" />
             <div>
               <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                InstructorRoutePilot
+                Fahrschulen RoutePilot
               </h1>
               <p className="text-xs text-slate-500">
                 KI-Fahrtenplanung für Fahrschulen
@@ -1024,7 +1024,7 @@ export const AuthView: React.FC = () => {
                     <strong>Datenschutzhinweis (Art. 13/14 DSGVO):</strong> Verantwortliche Stelle
                     für Ihre Ausbildungsplanung ist{' '}
                     <strong>{inviteInfo.instructorName || 'Ihr Fahrlehrer / Ihre Fahrschule'}</strong>.
-                    InstructorRoutePilot verarbeitet Ihre Daten im Auftrag Ihres Fahrlehrers
+                    Fahrschulen RoutePilot verarbeitet Ihre Daten im Auftrag Ihres Fahrlehrers
                     ausschließlich zur Termin- und Routenplanung auf EU-Servern.
                   </p>
                   <label className="flex cursor-pointer items-start gap-2">

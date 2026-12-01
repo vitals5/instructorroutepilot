@@ -130,7 +130,7 @@ export const HelpManualView: React.FC = () => {
             </span>
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                InstructorRoutePilot — Benutzerhandbuch
+                Fahrschulen RoutePilot — Benutzerhandbuch
               </h2>
               <p className="text-xs text-slate-500 sm:text-sm">
                 Vollständige Offline-/Bundle-Dokumentation passend zu Version{' '}

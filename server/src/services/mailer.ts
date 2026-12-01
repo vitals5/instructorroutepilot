@@ -179,7 +179,7 @@ function createSmtpTransporter(cfg: EffectiveSmtpConfig) {
 }
 
 function formatFromHeader(cfg: EffectiveSmtpConfig): string {
-  const cleanName = cfg.fromName.replace(/["\r\n]/g, '').trim() || 'InstructorRoutePilot';
+  const cleanName = cfg.fromName.replace(/["\r\n]/g, '').trim() || 'Fahrschulen RoutePilot';
   const cleanEmail = cfg.fromEmail.replace(/[\r\n<>]/g, '').trim();
   return `"${cleanName}" <${cleanEmail}>`;
 }
@@ -238,11 +238,11 @@ export async function sendVerificationEmail(params: {
       ? `${params.ttlMinutes / 60} Stunde(n)`
       : `${params.ttlMinutes} Minuten`;
 
-  const subject = 'InstructorRoutePilot: E-Mail-Adresse bestätigen';
+  const subject = 'Fahrschulen RoutePilot: E-Mail-Adresse bestätigen';
   const text = [
     `Hallo ${params.fullName},`,
     '',
-    'vielen Dank für Ihre Registrierung als Fahrlehrer bei InstructorRoutePilot.',
+    'vielen Dank für Ihre Registrierung als Fahrlehrer bei Fahrschulen RoutePilot.',
     'Bitte bestätigen Sie Ihre E-Mail-Adresse über einen der beiden Wege:',
     '',
     `1. Direktlink im Browser öffnen:`,
@@ -263,7 +263,7 @@ export async function sendVerificationEmail(params: {
       <h2 style="margin: 0 0 12px; color: #0f766e;">E-Mail-Adresse bestätigen</h2>
       <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeName}</strong>,</p>
       <p style="font-size: 14px; line-height: 1.6;">
-        vielen Dank für Ihre Registrierung als Fahrlehrer bei <strong>InstructorRoutePilot</strong>.
+        vielen Dank für Ihre Registrierung als Fahrlehrer bei <strong>Fahrschulen RoutePilot</strong>.
         Erst nach der Bestätigung wird Ihr Konto für die Anmeldung freigeschaltet.
       </p>
       <p style="margin: 22px 0;">
@@ -310,11 +310,11 @@ export async function sendDuplicateRegistrationNoticeEmail(params: {
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
-  const subject = 'InstructorRoutePilot: Registrierungsversuch mit Ihrer E-Mail-Adresse';
+  const subject = 'Fahrschulen RoutePilot: Registrierungsversuch mit Ihrer E-Mail-Adresse';
   const text = [
     `Hallo ${params.fullName},`,
     '',
-    'es wurde soeben versucht, ein neues Fahrlehrer-Konto mit Ihrer bereits bestätigten E-Mail-Adresse bei InstructorRoutePilot zu registrieren.',
+    'es wurde soeben versucht, ein neues Fahrlehrer-Konto mit Ihrer bereits bestätigten E-Mail-Adresse bei Fahrschulen RoutePilot zu registrieren.',
     'Ihr bestehendes Konto bleibt unverändert geschützt. Falls Sie das selbst waren, melden Sie sich bitte einfach mit Ihren gewohnten Zugangsdaten an.',
   ].join('\n');
 
@@ -366,7 +366,7 @@ export async function sendAdminTestEmail(params: {
       : saved.password;
   const fromName =
     ov?.fromName !== undefined
-      ? ov.fromName.trim() || 'InstructorRoutePilot'
+      ? ov.fromName.trim() || 'Fahrschulen RoutePilot'
       : saved.fromName;
   const fromEmail =
     ov?.fromEmail !== undefined ? ov.fromEmail.trim() : saved.fromEmail;
@@ -392,9 +392,9 @@ export async function sendAdminTestEmail(params: {
     };
   }
 
-  const subject = 'InstructorRoutePilot: SMTP-Test-E-Mail erfolgreich';
+  const subject = 'Fahrschulen RoutePilot: SMTP-Test-E-Mail erfolgreich';
   const text = [
-    'Dies ist eine Test-E-Mail aus der InstructorRoutePilot Admin-Zentrale.',
+    'Dies ist eine Test-E-Mail aus der Fahrschulen RoutePilot Admin-Zentrale.',
     `SMTP-Host: ${effective.host}:${effective.port} (${effective.secure.toUpperCase()})`,
     `Absender: ${effective.fromName} <${effective.fromEmail}>`,
     `Zeitstempel: ${new Date().toISOString()}`,
@@ -404,7 +404,7 @@ export async function sendAdminTestEmail(params: {
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
       <h2 style="margin: 0 0 10px; color: #0f766e;">SMTP-Test-E-Mail erfolgreich</h2>
       <p style="font-size: 14px; line-height: 1.6;">
-        Die SMTP-Verbindung von <strong>InstructorRoutePilot</strong> funktioniert ordnungsgemäß.
+        Die SMTP-Verbindung von <strong>Fahrschulen RoutePilot</strong> funktioniert ordnungsgemäß.
       </p>
       <ul style="font-size: 13px; color: #334155; line-height: 1.6;">
         <li><strong>Host:</strong> ${escapeHtml(effective.host)}:${effective.port} (${escapeHtml(effective.secure.toUpperCase())})</li>
@@ -487,11 +487,11 @@ export async function sendStudentInviteEmail(params: {
   const inviteUrl = buildStudentInviteUrl(params.inviteToken);
   const days = params.expiresInDays ?? 7;
 
-  const subject = `InstructorRoutePilot: Einladung von ${params.instructorName} (Fahrschüler-Zugang)`;
+  const subject = `Fahrschulen RoutePilot: Einladung von ${params.instructorName} (Fahrschüler-Zugang)`;
   const text = [
     `Hallo ${params.studentName},`,
     '',
-    `dein Fahrlehrer ${params.instructorName} hat für dich einen Zugang bei InstructorRoutePilot (${params.licenseClass}) eingerichtet.`,
+    `dein Fahrlehrer ${params.instructorName} hat für dich einen Zugang bei Fahrschulen RoutePilot (${params.licenseClass}) eingerichtet.`,
     'Aktiviere dein Konto, indem du den folgenden Link öffnest und ein eigenes Passwort vergibst:',
     '',
     inviteUrl,
@@ -507,7 +507,7 @@ export async function sendStudentInviteEmail(params: {
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #0f766e;">Einladung zu InstructorRoutePilot</h2>
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Einladung zu Fahrschulen RoutePilot</h2>
       <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeStudent}</strong>,</p>
       <p style="font-size: 14px; line-height: 1.6;">
         dein Fahrlehrer <strong>${safeInstructor}</strong> hat deinen Schüler-Zugang für Klasse <strong>${safeClass}</strong> vorbereitet.
@@ -832,11 +832,11 @@ export async function sendStaffInviteEmail(params: {
         ? 'Zuteiler / Bürokraft'
         : 'Fahrlehrer';
 
-  const subject = `Einladung in „${params.schoolName}“ als ${roleLabel} (InstructorRoutePilot)`;
+  const subject = `Einladung in „${params.schoolName}“ als ${roleLabel} (Fahrschulen RoutePilot)`;
   const text = [
     `Hallo ${params.fullName},`,
     '',
-    `${params.invitedByName} hat dich als „${roleLabel}“ in die Fahrschule „${params.schoolName}“ bei InstructorRoutePilot eingeladen.`,
+    `${params.invitedByName} hat dich als „${roleLabel}“ in die Fahrschule „${params.schoolName}“ bei Fahrschulen RoutePilot eingeladen.`,
     '',
     `Konto jetzt aktivieren & eigenes Passwort festlegen (gültig für ${params.expiresInDays} Tage):`,
     inviteUrl,

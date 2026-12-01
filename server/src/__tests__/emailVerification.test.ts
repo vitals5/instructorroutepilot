@@ -533,7 +533,7 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
         secure: 'tls',
         user: 'noreply@vs-net.uk',
         password: smtpSecret,
-        fromName: 'InstructorRoutePilot',
+        fromName: 'Fahrschulen RoutePilot',
         fromEmail: 'noreply@vs-net.uk',
         verificationTtlMinutes: 60,
         blockDisposableEmails: true,
@@ -607,7 +607,7 @@ describe('Instructor Registration Hardening, Email Verification & Admin SMTP', (
       smtp_host: 'smtp.strato.de',
       smtp_port: 587,
       smtp_secure: 'starttls',
-      smtp_from_name: 'InstructorRoutePilot',
+      smtp_from_name: 'Fahrschulen RoutePilot',
       smtp_from_email: 'noreply@vs-net.uk',
     };
 

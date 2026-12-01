@@ -38,7 +38,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
   const [passwordDraft, setPasswordDraft] = useState('');
   const [clearPassword, setClearPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [fromName, setFromName] = useState('InstructorRoutePilot');
+  const [fromName, setFromName] = useState('Fahrschulen RoutePilot');
   const [fromEmail, setFromEmail] = useState('');
 
   const [ttlMinutes, setTtlMinutes] = useState<number>(60);
@@ -63,7 +63,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
     setSmtpUser(res.user || '');
     setPasswordDraft('');
     setClearPassword(false);
-    setFromName(res.fromName || 'InstructorRoutePilot');
+    setFromName(res.fromName || 'Fahrschulen RoutePilot');
     setFromEmail(res.fromEmail || '');
     setTtlMinutes(res.verificationTtlMinutes || 60);
     setBlockDisposable(res.blockDisposableEmails);
@@ -102,7 +102,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
         user: smtpUser.trim(),
         ...(passwordDraft ? { password: passwordDraft } : {}),
         ...(clearPassword ? { clearPassword: true } : {}),
-        fromName: fromName.trim() || 'InstructorRoutePilot',
+        fromName: fromName.trim() || 'Fahrschulen RoutePilot',
         fromEmail: fromEmail.trim(),
         verificationTtlMinutes: ttlMinutes,
         blockDisposableEmails: blockDisposable,
@@ -133,7 +133,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
         user: smtpUser.trim(),
         ...(passwordDraft ? { password: passwordDraft } : {}),
         ...(clearPassword ? { clearPassword: true } : {}),
-        fromName: fromName.trim() || 'InstructorRoutePilot',
+        fromName: fromName.trim() || 'Fahrschulen RoutePilot',
         fromEmail: fromEmail.trim(),
       });
       setTestFeedback({ ok: res.ok, message: res.message });
@@ -346,7 +346,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                 type="text"
                 value={fromName}
                 onChange={(e) => setFromName(e.target.value)}
-                placeholder="InstructorRoutePilot"
+                placeholder="Fahrschulen RoutePilot"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-teal-600 focus:outline-none"
               />
             </div>

@@ -383,7 +383,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             </div>
             <div>
               <h1 className="text-lg font-bold text-slate-900">
-                InstructorRoutePilot · Admin-Zentrale
+                Fahrschulen RoutePilot · Admin-Zentrale
               </h1>
               <p className="text-xs text-slate-500">
                 Angemeldet als {user?.email} ·{' '}

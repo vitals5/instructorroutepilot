@@ -100,7 +100,7 @@ function createWindow(): void {
     height: 920,
     minWidth: 1024,
     minHeight: 680,
-    title: 'InstructorRoutePilot — KI-Fahrtenplanung & Portal',
+    title: 'Fahrschulen RoutePilot — KI-Fahrtenplanung & Portal',
     backgroundColor: '#F8FAFC',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

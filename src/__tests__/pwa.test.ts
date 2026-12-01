@@ -20,7 +20,7 @@ interface WebManifest {
   icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
 }
 
-describe('InstructorRoutePilot PWA helpers & manifest', () => {
+describe('Fahrschulen RoutePilot PWA helpers & manifest', () => {
   it('enables service worker only for HTTPS or localhost web builds', () => {
     expect(
       shouldRegisterServiceWorker({
@@ -75,7 +75,7 @@ describe('InstructorRoutePilot PWA helpers & manifest', () => {
     ).toBe(true);
   });
 
-  it('ships valid InstructorRoutePilot manifest and all referenced PNG icons', () => {
+  it('ships valid Fahrschulen RoutePilot manifest and all referenced PNG icons', () => {
     const publicDir = resolve(process.cwd(), 'public');
     const manifestPath = resolve(publicDir, 'manifest.webmanifest');
     expect(existsSync(manifestPath)).toBe(true);
@@ -84,7 +84,7 @@ describe('InstructorRoutePilot PWA helpers & manifest', () => {
     expect(manifest.id).toBe('./');
     expect(manifest.start_url).toBe('./');
     expect(manifest.scope).toBe('./');
-    expect(manifest.short_name).toBe('InstructorRoutePilot');
+    expect(manifest.short_name).toBe('Fahrschulen RoutePilot');
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 

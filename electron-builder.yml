@@ -1,6 +1,6 @@
 appId: de.vsnet.instructorroutepilot
-productName: InstructorRoutePilot
-copyright: Copyright © 2026 InstructorRoutePilot
+productName: Fahrschulen RoutePilot
+copyright: Copyright © 2026 Fahrschulen RoutePilot
 directories:
   output: release
 files:

@@ -272,10 +272,10 @@ export function exportLessonsToIcs(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//InstructorRoutePilot//Driving School Scheduler//DE',
+    'PRODID:-//Fahrschulen RoutePilot//Driving School Scheduler//DE',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:InstructorRoutePilot Fahrstunden',
+    'X-WR-CALNAME:Fahrschulen RoutePilot Fahrstunden',
     'X-WR-TIMEZONE:Europe/Berlin',
     ...BERLIN_VTIMEZONE_LINES,
   ];
@@ -379,7 +379,7 @@ export function exportStudentLessonsToIcs(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//InstructorRoutePilot//Student Portal//DE',
+    'PRODID:-//Fahrschulen RoutePilot//Student Portal//DE',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:Meine Fahrstunden (${escapeIcsText(studentName)})`,

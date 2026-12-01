@@ -1,4 +1,4 @@
-# Anzeige- & Bedienkonzept: „Ruhiges Fahrschul-Cockpit“ (`InstructorRoutePilot v1.5.0`)
+# Anzeige- & Bedienkonzept: „Ruhiges Fahrschul-Cockpit“ (`Fahrschulen RoutePilot v1.5.0`)
 
 ## 1. Ausgangslage & Diagnose
 

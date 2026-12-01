@@ -4,7 +4,7 @@ import { decryptSecret, encryptSecret } from './crypto.js';
 export type SmtpSecureMode = 'starttls' | 'tls' | 'none';
 
 export const DEFAULT_VERIFICATION_TTL_MINUTES = 60;
-export const DEFAULT_SMTP_FROM_NAME = 'InstructorRoutePilot';
+export const DEFAULT_SMTP_FROM_NAME = 'Fahrschulen RoutePilot';
 
 export interface EffectiveSmtpConfig {
   source: 'database' | 'env' | 'none';

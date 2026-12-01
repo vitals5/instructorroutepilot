@@ -113,8 +113,8 @@ function readOperatorEnvDefaults(): LegalOperatorConfig {
   return {
     name:
       process.env.LEGAL_OPERATOR_NAME?.trim() ||
-      'Betreiber von InstructorRoutePilot (Bitte im Admin-Bereich vervollständigen)',
-    company: process.env.LEGAL_OPERATOR_COMPANY?.trim() || 'InstructorRoutePilot',
+      'Betreiber von Fahrschulen RoutePilot (Bitte im Admin-Bereich vervollständigen)',
+    company: process.env.LEGAL_OPERATOR_COMPANY?.trim() || 'Fahrschulen RoutePilot',
     street:
       process.env.LEGAL_OPERATOR_STREET?.trim() || 'Musterstraße 1 (ladungsfähige Anschrift eintragen)',
     postalCode: process.env.LEGAL_OPERATOR_POSTAL_CODE?.trim() || '80331',
@@ -129,7 +129,7 @@ function readOperatorEnvDefaults(): LegalOperatorConfig {
     responsiblePerson:
       process.env.LEGAL_RESPONSIBLE_PERSON?.trim() ||
       process.env.LEGAL_OPERATOR_NAME?.trim() ||
-      'Betreiber von InstructorRoutePilot',
+      'Betreiber von Fahrschulen RoutePilot',
     supervisoryAuthority:
       process.env.LEGAL_SUPERVISORY_AUTHORITY?.trim() ||
       'Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach',
@@ -249,7 +249,7 @@ ${op.responsiblePerson || op.name}
 ${op.street}, ${op.postalCode} ${op.city}
 
 ## Zweck der Plattform
-**InstructorRoutePilot** ist eine Web-, PWA- und Desktop-Software zur Touren-, Fahrzeug- und Ausbildungsplanung für Fahrschulen.
+**Fahrschulen RoutePilot** ist eine Web-, PWA- und Desktop-Software zur Touren-, Fahrzeug- und Ausbildungsplanung für Fahrschulen.
 
 ## EU-Streitschlichtung / Verbraucherstreitbeilegung
 Wir sind nicht verpflichtet und grundsätzlich nicht bereit, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen, da sich das Angebot primär an Fahrschulen und Fahrlehrer richtet.`;
@@ -299,13 +299,13 @@ Zudem steht Ihnen ein Beschwerderecht bei der zuständigen Datenschutz-Aufsichts
       return `# AGB & Nutzungsbedingungen
 
 ## 1. Geltungsbereich, Vertragspartner & Zielgruppe
-1. Diese Nutzungsbedingungen regeln die Nutzung der Web- und Desktop-Anwendung **InstructorRoutePilot** (nachfolgend „Plattform“), betrieben von:
+1. Diese Nutzungsbedingungen regeln die Nutzung der Web- und Desktop-Anwendung **Fahrschulen RoutePilot** (nachfolgend „Plattform“), betrieben von:
    **{{BETREIBER_NAME}}**, {{BETREIBER_STRASSE}}, {{BETREIBER_PLZ}} {{BETREIBER_ORT}}, E-Mail: {{BETREIBER_EMAIL}} (nachfolgend „Betreiber“).
 2. Die Plattform richtet sich primär an Fahrschulen und selbstständige Fahrlehrer als Unternehmer im Sinne des § 14 BGB (nachfolgend „Fahrlehrer“) sowie an von diesen eingeladene Fahrschüler (nachfolgend „Fahrschüler“).
 3. Abweichende Geschäftsbedingungen von Fahrlehrern oder Fahrschulbetrieben finden keine Anwendung, es sei denn, der Betreiber stimmt ihrer Geltung ausdrücklich schriftlich zu.
 
 ## 2. Leistungsbeschreibung & Testbetrieb
-1. InstructorRoutePilot bietet Fahrlehrern Werkzeuge zur Termin- und Routenplanung, Fuhrparkdisposition, Dokumentation von Ausbildungs- und Sonderfahrten, KI-gestützte Planungsvorschläge sowie ein Zugangsportal für Fahrschüler zur Übermittlung von Zeitfenstern.
+1. Fahrschulen RoutePilot bietet Fahrlehrern Werkzeuge zur Termin- und Routenplanung, Fuhrparkdisposition, Dokumentation von Ausbildungs- und Sonderfahrten, KI-gestützte Planungsvorschläge sowie ein Zugangsportal für Fahrschüler zur Übermittlung von Zeitfenstern.
 2. **Unverbindlichkeit von KI-Vorschlägen:** KI-generierte Routen- und Terminvorschläge stellen ausschließlich unverbindliche Dispositionshilfen dar. Sie ersetzen nicht die fachliche und rechtliche Prüfung durch den Fahrlehrer. Die Verantwortung für die Einhaltung der gesetzlichen Ausbildungsvorschriften (insbesondere FahrschAusbO, StVO, Sonderfahrten- und B197-Anforderungen) sowie der Verkehrssicherheit liegt ausschließlich beim Fahrlehrer bzw. der Fahrschule.
 3. **Unentgeltliche Bereitstellung / Weiterentwicklung:** Soweit die Plattform im Rahmen einer Entwicklungs- oder Testphase unentgeltlich zur Verfügung gestellt wird, besteht kein Rechtsanspruch auf einen bestimmten Funktionsumfang, unbegrenzte KI-Planungsläufe oder eine dauerhaft kostenfreie Nutzung. Eine spätere Einführung kostenpflichtiger Tarife erfolgt niemals automatisch, sondern nur nach gesonderter Information und ausdrücklicher Buchung durch den Fahrlehrer.
 
@@ -343,10 +343,10 @@ Zudem steht Ihnen ein Beschwerderecht bei der zuständigen Datenschutz-Aufsichts
       return `# Vertrag zur Auftragsverarbeitung (AVV gemäß Art. 28 DSGVO)
 
 ## 1. Vertragsparteien, Gegenstand & Dauer
-1. Dieser Vertrag zur Auftragsverarbeitung (nachfolgend „AVV“) konkretisiert die datenschutzrechtlichen Verpflichtungen der Vertragsparteien im Rahmen der Nutzung der Plattform **InstructorRoutePilot**:
+1. Dieser Vertrag zur Auftragsverarbeitung (nachfolgend „AVV“) konkretisiert die datenschutzrechtlichen Verpflichtungen der Vertragsparteien im Rahmen der Nutzung der Plattform **Fahrschulen RoutePilot**:
    - **Auftragnehmer (Auftragsverarbeiter):** {{BETREIBER_NAME}}, {{BETREIBER_STRASSE}}, {{BETREIBER_PLZ}} {{BETREIBER_ORT}}, E-Mail: {{BETREIBER_EMAIL}}
-   - **Auftraggeber (Verantwortlicher):** Der bei InstructorRoutePilot registrierte Fahrlehrer bzw. der vertretene Fahrschulbetrieb.
-2. **Gegenstand & Dauer:** Gegenstand des Auftrags ist die Bereitstellung und der technische Betrieb der SaaS- und Desktop-Anwendung **InstructorRoutePilot** zur Fahrschul-Disposition, Terminplanung, Ausbildungsdokumentation und Kommunikation mit Fahrschülern. Die Laufzeit dieses AVV entspricht der Dauer des Hauptnutzungsverhältnisses und endet mit der vollständigen Löschung der beim Auftragnehmer gespeicherten personenbezogenen Daten.
+   - **Auftraggeber (Verantwortlicher):** Der bei Fahrschulen RoutePilot registrierte Fahrlehrer bzw. der vertretene Fahrschulbetrieb.
+2. **Gegenstand & Dauer:** Gegenstand des Auftrags ist die Bereitstellung und der technische Betrieb der SaaS- und Desktop-Anwendung **Fahrschulen RoutePilot** zur Fahrschul-Disposition, Terminplanung, Ausbildungsdokumentation und Kommunikation mit Fahrschülern. Die Laufzeit dieses AVV entspricht der Dauer des Hauptnutzungsverhältnisses und endet mit der vollständigen Löschung der beim Auftragnehmer gespeicherten personenbezogenen Daten.
 
 ## 2. Art, Zweck & Kategorien betroffener Personen und Daten
 1. **Art und Zweck der Verarbeitung:** Erhebung, Speicherung, Strukturierung, Übermittlung und Bereitstellung von Planungs- und Ausbildungsdaten im Rahmen der digitalen Fahrschulverwaltung sowie der KI-gestützten Routen- und Terminoptimierung.
@@ -389,7 +389,7 @@ Der Auftragnehmer setzt insbesondere folgende technische und organisatorische Ma
 2. Sollten im Einzelfall darüber hinausgehende Prüfungen oder Inspektionen durch den Auftraggeber oder einen von ihm beauftragten, zur Verschwiegenheit verpflichteten Prüfer erforderlich sein, erfolgen diese nach angemessener Vorankündigung (mindestens 14 Tage) während der üblichen Geschäftszeiten und ohne Störung des Betriebsablaufs.
 
 ## 8. Betroffenenrechte & Löschung nach Vertragsende
-1. InstructorRoutePilot stellt dem Auftraggeber technische Werkzeuge zur Erfüllung von Betroffenenrechten zur Verfügung, insbesondere **JSON-Datenexport (Art. 20 DSGVO)**, Berichtigung, Einzel-Löschung sowie **Anonymisierung** von Fahrschülern, konfigurierbare Aufbewahrungsfristen und eine **kaskadierende Gesamtlöschung (Art. 17 DSGVO)** des Fahrlehrer-Kontos.
+1. Fahrschulen RoutePilot stellt dem Auftraggeber technische Werkzeuge zur Erfüllung von Betroffenenrechten zur Verfügung, insbesondere **JSON-Datenexport (Art. 20 DSGVO)**, Berichtigung, Einzel-Löschung sowie **Anonymisierung** von Fahrschülern, konfigurierbare Aufbewahrungsfristen und eine **kaskadierende Gesamtlöschung (Art. 17 DSGVO)** des Fahrlehrer-Kontos.
 2. Nach Beendigung des Nutzungsverhältnisses oder auf Weisung des Auftraggebers löscht der Auftragnehmer sämtliche im Auftrag verarbeiteten personenbezogenen Daten unwiderruflich, sofern nicht nach Unionsrecht oder deutschem Recht eine gesetzliche Aufbewahrungspflicht besteht. In automatisierten Datenbanksicherungen verbleibende Restdaten werden bis zu ihrer turnusmäßigen Überschreibung im Rahmen des Backup-Rotationszyklus (maximal 30 Tage) gegen unbefugten Zugriff gesichert und nicht mehr aktiv verarbeitet.`;
   }
 }

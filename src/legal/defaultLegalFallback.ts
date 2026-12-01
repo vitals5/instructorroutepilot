@@ -1,8 +1,8 @@
 import type { LegalDocumentDto, LegalOperatorConfigDto } from '../types/api';
 
 export const FALLBACK_OPERATOR_CONFIG: LegalOperatorConfigDto = {
-  name: 'Betreiber von InstructorRoutePilot',
-  company: 'InstructorRoutePilot',
+  name: 'Betreiber von Fahrschulen RoutePilot',
+  company: 'Fahrschulen RoutePilot',
   street: 'Angaben werden geladen…',
   postalCode: '',
   city: '',
@@ -10,7 +10,7 @@ export const FALLBACK_OPERATOR_CONFIG: LegalOperatorConfigDto = {
   email: 'datenschutz@vs-net.uk',
   phone: '',
   vatId: '',
-  responsiblePerson: 'Betreiber von InstructorRoutePilot',
+  responsiblePerson: 'Betreiber von Fahrschulen RoutePilot',
   supervisoryAuthority:
     'Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach',
   updatedAt: null,
@@ -26,7 +26,7 @@ export const FALLBACK_LEGAL_DOCUMENTS: LegalDocumentDto[] = [
     contentMarkdown: `# Impressum (Angaben gemäß § 5 DDG)
 
 ## Anbieter / Betreiber
-- **Name / Unternehmen:** InstructorRoutePilot (Betreiberdaten werden über die Backend-API geladen bzw. im Admin-Bereich gepflegt)
+- **Name / Unternehmen:** Fahrschulen RoutePilot (Betreiberdaten werden über die Backend-API geladen bzw. im Admin-Bereich gepflegt)
 - **E-Mail:** datenschutz@vs-net.uk
 
 ## Hinweis zur Nutzung
@@ -41,7 +41,7 @@ Bei Nichterreichbarkeit des API-Servers stellt diese Ansicht die Mindestinformat
     contentMarkdown: `# Datenschutzerklärung (DSGVO & TDDDG)
 
 ## 1. Grundsätze & Speichermechanismen (§ 25 TDDDG)
-InstructorRoutePilot setzt **keine Tracking-, Analyse- oder Werbe-Cookies** ein. Technisch erforderlich im LocalStorage sind ausschließlich Sitzungstoken (\`irp_auth_token_v1\`, \`irp_refresh_token_v1\`) sowie Ihre Einwilligungsentscheidung (\`irp_consent_v1\`).
+Fahrschulen RoutePilot setzt **keine Tracking-, Analyse- oder Werbe-Cookies** ein. Technisch erforderlich im LocalStorage sind ausschließlich Sitzungstoken (\`irp_auth_token_v1\`, \`irp_refresh_token_v1\`) sowie Ihre Einwilligungsentscheidung (\`irp_consent_v1\`).
 
 Optionale Drittanbieter-Dienste (**OpenStreetMap / OSRM** für interaktive Karten/Routen sowie **Cloudflare Turnstile** zur Sicherheitsprüfung) werden erst nach ausdrücklicher Einwilligung im Banner oder über „Cookie- / Speicher-Einstellungen“ geladen.
 
@@ -64,11 +64,11 @@ Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränk
     contentMarkdown: `# AGB & Nutzungsbedingungen
 
 ## 1. Geltungsbereich, Vertragspartner & Zielgruppe
-1. Diese Nutzungsbedingungen regeln die Nutzung der Web- und Desktop-Anwendung **InstructorRoutePilot** (Betreiberdaten werden über die Backend-API geladen bzw. im Admin-Bereich gepflegt).
+1. Diese Nutzungsbedingungen regeln die Nutzung der Web- und Desktop-Anwendung **Fahrschulen RoutePilot** (Betreiberdaten werden über die Backend-API geladen bzw. im Admin-Bereich gepflegt).
 2. Die Plattform richtet sich primär an Fahrschulen und selbstständige Fahrlehrer (§ 14 BGB) sowie an von diesen eingeladene Fahrschüler.
 
 ## 2. Leistungsbeschreibung & Testbetrieb
-1. InstructorRoutePilot bietet Werkzeuge zur Termin- und Routenplanung, Fuhrparkdisposition, Ausbildungsdokumentation, KI-Planungsvorschläge sowie ein Fahrschüler-Portal.
+1. Fahrschulen RoutePilot bietet Werkzeuge zur Termin- und Routenplanung, Fuhrparkdisposition, Ausbildungsdokumentation, KI-Planungsvorschläge sowie ein Fahrschüler-Portal.
 2. KI-generierte Routen- und Terminvorschläge stellen ausschließlich unverbindliche Dispositionshilfen dar; die fachliche und rechtliche Verantwortung liegt beim Fahrlehrer.
 
 ## 3. Registrierung, Verifizierung & Kontosicherheit
@@ -87,7 +87,7 @@ Fahrlehrer und Fahrschüler können ihr Konto jederzeit im Einstellungsbereich u
     contentMarkdown: `# Vertrag zur Auftragsverarbeitung (AVV gemäß Art. 28 DSGVO)
 
 ## 1. Vertragsparteien & Gegenstand
-Dieser Auftragsverarbeitungsvertrag (AVV) konkretisiert die datenschutzrechtlichen Verpflichtungen zwischen dem Betreiber von InstructorRoutePilot (Auftragsverarbeiter) und dem registrierten Fahrlehrer bzw. Fahrschulbetrieb (Verantwortlicher) beim Betrieb der Plattform.
+Dieser Auftragsverarbeitungsvertrag (AVV) konkretisiert die datenschutzrechtlichen Verpflichtungen zwischen dem Betreiber von Fahrschulen RoutePilot (Auftragsverarbeiter) und dem registrierten Fahrlehrer bzw. Fahrschulbetrieb (Verantwortlicher) beim Betrieb der Plattform.
 
 ## 2. TOMs, Unterauftragsverarbeiter & Löschung
 - **Sicherheit (Art. 32 DSGVO):** TLS, Argon2id, AES-256-GCM, Mandantentrennung, serverseitige KI-Pseudonymisierung (\`S#\`, \`F#\`, \`X#\`, \`H1\`), EU-Datenbank (Hetzner Deutschland).

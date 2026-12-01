@@ -193,7 +193,7 @@ const AppContent: React.FC = () => {
   if (!isAuthReady) {
     return (
       <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
-        InstructorRoutePilot wird geladen…
+        Fahrschulen RoutePilot wird geladen…
       </div>
     );
   }

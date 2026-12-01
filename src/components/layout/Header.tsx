@@ -144,7 +144,7 @@ export const Header: React.FC<HeaderProps> = ({
   const handleMobileInstall = async () => {
     const outcome = await pwa.promptInstall();
     if (outcome === 'accepted') {
-      pushToast('success', 'InstructorRoutePilot wird als App installiert.');
+      pushToast('success', 'Fahrschulen RoutePilot wird als App installiert.');
     }
   };
 

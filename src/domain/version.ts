@@ -18,7 +18,7 @@ export function buildVersionInfo(
   const label = cleanCommit
     ? `v${cleanVersion} · ${cleanCommit}`
     : `v${cleanVersion}`;
-  const tooltip = `InstructorRoutePilot v${cleanVersion}${
+  const tooltip = `Fahrschulen RoutePilot v${cleanVersion}${
     cleanCommit ? ` · Build ${cleanCommit}` : ''
   } · Stand: ${cleanBuildTime}`;
 

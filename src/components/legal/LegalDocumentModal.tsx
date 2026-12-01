@@ -60,8 +60,8 @@ export const LegalDocumentModal: React.FC = () => {
   const handleDownloadMarkdown = async () => {
     const filename =
       activeDoc === 'personalized_dpa'
-        ? `InstructorRoutePilot-AVV-v${version}.md`
-        : `InstructorRoutePilot-${activeDoc}-v${version}.md`;
+        ? `Fahrschulen-RoutePilot-AVV-v${version}.md`
+        : `Fahrschulen-RoutePilot-${activeDoc}-v${version}.md`;
     await exportTextToFile(filename, markdown, 'text/markdown;charset=utf-8');
   };
 

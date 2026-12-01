@@ -426,7 +426,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
                     <h1 className="text-lg font-bold text-slate-900">
-                      InstructorRoutePilot —{' '}
+                      Fahrschulen RoutePilot —{' '}
                       {props.mode === 'instructor' ? 'Tourenzettel' : 'Fahrstunden-Übersicht'}
                     </h1>
                     <p className="text-xs text-slate-600">

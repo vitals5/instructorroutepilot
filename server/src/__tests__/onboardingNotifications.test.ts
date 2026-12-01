@@ -167,7 +167,7 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
           smtp_secure: 'starttls',
           smtp_user: 'user',
           smtp_password_encrypted: null,
-          smtp_from_name: 'InstructorRoutePilot',
+          smtp_from_name: 'Fahrschulen RoutePilot',
           smtp_from_email: 'noreply@vs-net.uk',
           verification_ttl_minutes: 60,
           block_disposable_emails: true,

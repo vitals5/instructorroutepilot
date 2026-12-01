@@ -143,7 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const handleInstallClick = async () => {
     const outcome = await pwa.promptInstall();
     if (outcome === 'accepted') {
-      pushToast('success', 'InstructorRoutePilot wird als App installiert.');
+      pushToast('success', 'Fahrschulen RoutePilot wird als App installiert.');
       onCloseMobile();
     }
   };
@@ -155,7 +155,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           <BrandLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
           <div className="min-w-0">
             <div className="truncate text-sm font-bold tracking-tight text-slate-900">
-              {workspace?.school?.name || user?.schoolName || 'InstructorRoutePilot'}
+              {workspace?.school?.name || user?.schoolName || 'Fahrschulen RoutePilot'}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span className="truncate text-[11px] font-medium text-slate-600">

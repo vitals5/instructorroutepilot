@@ -65,7 +65,7 @@ export const LegalFooter: React.FC<{ compact?: boolean }> = ({ compact = false }
         </div>
 
         <span className="text-[11px] text-slate-400">
-          InstructorRoutePilot · KI-Fahrtenplanung für Fahrschulen
+          Fahrschulen RoutePilot · KI-Fahrtenplanung für Fahrschulen
         </span>
       </div>
     </footer>

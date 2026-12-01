@@ -104,7 +104,7 @@ export const UnsubscribeRemindersView: React.FC = () => {
           <BrandLogo className="h-11 w-11 rounded-2xl" />
           <div>
             <h1 className="text-lg font-bold tracking-tight text-slate-900">
-              InstructorRoutePilot
+              Fahrschulen RoutePilot
             </h1>
             <p className="text-xs text-slate-500">E-Mail-Terminerinnerungen</p>
           </div>

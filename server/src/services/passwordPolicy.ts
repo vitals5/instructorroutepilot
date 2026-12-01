@@ -15,6 +15,7 @@ const COMMON_TRIVIAL_PASSWORDS = new Set([
   'routepilot',
   'routepilot1',
   'instructorroutepilot',
+  'fahrschulenroutepilot',
   'admin12345',
   'admin123456',
   'administrator',

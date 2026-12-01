@@ -76,11 +76,12 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   // =========================================================================
   {
     id: 'quickstart-overview',
-    title: 'Schnellstart: So richten Sie InstructorRoutePilot optimal ein',
+    title: 'Schnellstart: So richten Sie Fahrschulen RoutePilot optimal ein',
     roles: ['instructor'],
     category: 'quickstart',
     keywords: [
       'Schnellstart',
+      'Fahrschulen RoutePilot',
       'Einrichtung',
       'Onboarding',
       'Reihenfolge',
@@ -147,7 +148,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Update',
     ],
     summary:
-      'InstructorRoutePilot läuft als installierbare Progressive Web App (PWA) im Browser sowie als eigenständige Electron-Desktop-App.',
+      'Fahrschulen RoutePilot läuft als installierbare Progressive Web App (PWA) im Browser sowie als eigenständige Electron-Desktop-App.',
     steps: [
       'Öffnen Sie die Web-App auf Android/Desktop (Chrome/Edge) und klicken Sie auf „Als App installieren“ in der Seitenleiste oder Kopfzeile.',
       'Auf dem iPhone/iPad (Safari) tippen Sie auf „Teilen“ und anschließend auf „Zum Home-Bildschirm“.',
@@ -302,7 +303,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Puffer',
     ],
     summary:
-      'In der Ansicht „Tag & Kette“ zeigt InstructorRoutePilot die räumliche Reihenfolge aller Stopps vom Tagesstart bis zum Feierabend.',
+      'In der Ansicht „Tag & Kette“ zeigt Fahrschulen RoutePilot die räumliche Reihenfolge aller Stopps vom Tagesstart bis zum Feierabend.',
     steps: [
       'Wählen Sie im Kalender die Ansicht „Tag & Kette“ und das gewünschte Datum.',
       'Prüfen Sie pro Fahrt Abholort, Zielort, eingesetztes Fahrzeug (inkl. Anhänger/Begleitfahrzeug) und geschätzte Wegezeit zwischen zwei Terminen.',
@@ -810,7 +811,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Beim Speichern einer Adresse fragt die App automatisch die GPS-Koordinaten ab – fehlende Koordinaten lassen sich per Klick nachermitteln.',
     steps: [
       'Geben Sie die Adresse möglichst im einzeiligen Format „Straße Hausnummer, PLZ Ort“ ein.',
-      'Beim Speichern ermittelt InstructorRoutePilot die Position automatisch im Hintergrund, ohne dass Sie Koordinaten manuell eintippen müssen.',
+      'Beim Speichern ermittelt Fahrschulen RoutePilot die Position automatisch im Hintergrund, ohne dass Sie Koordinaten manuell eintippen müssen.',
       'Sollten bei importierten Schülern noch Koordinaten fehlen, klicken Sie in der Schüler-Toolbar oben auf „Fehlende GPS-Daten ermitteln“.',
     ],
     tip: 'Prüfen Sie in den „Einstellungen & Export“ den Geocoding-Datenschutzmodus (genaue Adresse vs. nur PLZ & Ort).',
@@ -1332,7 +1333,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'STRATO',
     ],
     summary:
-      'InstructorRoutePilot setzt DSGVO- und TDDDG-Vorgaben technisch um: Einwilligung vor externen Diensten (Karten/Turnstile), personalisierter AVV, JSON-Datenexport, Schüler-Anonymisierung, Löschfristen und Kontolöschung für Fahrlehrer sowie Fahrschüler.',
+      'Fahrschulen RoutePilot setzt DSGVO- und TDDDG-Vorgaben technisch um: Einwilligung vor externen Diensten (Karten/Turnstile), personalisierter AVV, JSON-Datenexport, Schüler-Anonymisierung, Löschfristen und Kontolöschung für Fahrlehrer sowie Fahrschüler.',
     steps: [
       'Über die Fußzeile (Footer) sind Impressum, Datenschutzerklärung, AGB, AVV und Cookie-/Speicher-Einstellungen jederzeit mit einem Klick erreichbar.',
       'Optionale Drittanbieter (OpenStreetMap/OSRM-Routing und Cloudflare Turnstile) werden erst nach aktiver Einwilligung geladen; ohne Einwilligung rechnet die App per Luftlinie.',
@@ -1400,7 +1401,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
     summary:
       'Beim Anlegen eines Fahrschülers wird kein Initialpasswort mehr vergeben. Optional versendet das System automatisch eine Einladungs-E-Mail — und auch ohne Aktivierung lässt sich der Schüler sofort verplanen.',
     steps: [
-      'Lege unter „Fahrschüler“ den neuen Schüler mit Name, Adresse, Klasse und optionaler E-Mail-Adresse an. Ist eine E-Mail hinterlegt, versendet InstructorRoutePilot direkt einen einmaligen Aktivierungslink (7 Tage gültig).',
+      'Lege unter „Fahrschüler“ den neuen Schüler mit Name, Adresse, Klasse und optionaler E-Mail-Adresse an. Ist eine E-Mail hinterlegt, versendet Fahrschulen RoutePilot direkt einen einmaligen Aktivierungslink (7 Tage gültig).',
       'Bis zur Aktivierung durch den Schüler trägt die Schülerkarte das gelbe Badge „Wartet auf Aktivierung“. Alle Planungs-, Kalender- und KI-Funktionen stehen trotzdem ohne Einschränkung zur Verfügung.',
       'Nutze auf der Schülerkarte jederzeit „Link kopieren“ (ohne eine bereits versendete E-Mail zu entwerten) für WhatsApp/Signal oder „Einladung erneut senden“ (erzeugt einen neuen Link und ersetzt ältere offene Tokens).',
       'Schlägt die E-Mail-Zustellung (z. B. Tippfehler in der E-Mail-Adresse oder Bounce) fehl, bleibt der Schülerdatensatz vollständig erhalten und auf der Karte erscheint ein entsprechender Warnhinweis.',

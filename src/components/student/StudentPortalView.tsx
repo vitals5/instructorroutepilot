@@ -271,7 +271,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                 {profile ? `Hallo, ${profile.fullName}` : 'Fahrschüler-Portal'}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span>{profile?.schoolName || 'InstructorRoutePilot'}</span>
+                <span>{profile?.schoolName || 'Fahrschulen RoutePilot'}</span>
                 {profile && (
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
                     Klasse {profile.licenseClass}

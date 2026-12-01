@@ -130,10 +130,10 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
   const rawLines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//InstructorRoutePilot//Driving School Scheduler//DE',
+    'PRODID:-//Fahrschulen RoutePilot//Driving School Scheduler//DE',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:InstructorRoutePilot Fahrstunde',
+    'X-WR-CALNAME:Fahrschulen RoutePilot Fahrstunde',
     'X-WR-TIMEZONE:Europe/Berlin',
     ...BERLIN_VTIMEZONE_LINES,
     'BEGIN:VEVENT',

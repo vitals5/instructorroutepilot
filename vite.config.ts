@@ -132,7 +132,7 @@ async function networkFirst(request, fallbackUrl) {
     if (cached) {
       return cached;
     }
-    return new Response('Offline — InstructorRoutePilot ist momentan nicht im Cache.', {
+    return new Response('Offline — Fahrschulen RoutePilot ist momentan nicht im Cache.', {
       status: 503,
       statusText: 'Service Unavailable',
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
