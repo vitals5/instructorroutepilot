@@ -1131,7 +1131,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'admin-openrouter-config',
-    title: 'OpenRouter API-Key, KI-Modell, Temperatur & Reasoning konfigurieren',
+    title: 'OpenRouter API-Key, KI-Modell, Temperatur, Reasoning & Systemprompt konfigurieren',
     roles: ['admin'],
     category: 'admin-portal',
     keywords: [
@@ -1143,19 +1143,24 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Temperature',
       'Reasoning',
       'Thinking',
+      'Systemprompt',
+      'System-Prompt',
+      'Prompt',
+      'Platzhalter',
       'Admin',
       'Verschlüsselt',
       'Verbindungstest',
     ],
     summary:
-      'Als Administrator hinterlegen Sie zentral den OpenRouter-API-Key, das verwendete Sprachmodell sowie Temperatur (0,00–2,00) und Reasoning-Tiefe für alle Fahrlehrer.',
+      'Als Administrator hinterlegen Sie zentral den OpenRouter-API-Key, das verwendete Sprachmodell, Temperatur (0,00–2,00), Reasoning-Tiefe sowie den editierbaren KI-Systemprompt für alle Fahrlehrer.',
     steps: [
       'Wechseln Sie in der Admin-Zentrale auf „OpenRouter API & Modell“.',
       'Tragen Sie bei Ersteinrichtung oder Wechsel einen gültigen API-Key (`sk-or-v1-…`) ein (leer lassen behält den bestehenden Key bei) und wählen Sie das gewünschte KI-Modell.',
       'Stellen Sie die KI-Temperatur ein (Standard: `0,20` – niedrigere Werte planen deterministischer, höhere Werte kreativer) und wählen Sie bei Bedarf die gewünschte Reasoning-Tiefe (`Modell-Standard`, `Aus`, `Minimal` bis `Sehr hoch`).',
-      'Prüfen und speichern Sie die Konfiguration – API-Key, Modell, Temperatur und Reasoning werden zentral in PostgreSQL gespeichert.',
+      'Passen Sie im Feld „KI-Systemprompt“ bei Bedarf die Planungsregeln und Hinweise an. Über die anklickbaren `{{…}}`-Platzhalter-Chips werden Laufzeitwerte wie `{{buffer_minutes}}`, `{{max_block_units}}` oder `{{first_vehicle_id}}` automatisch übernommen.',
+      'Mit „Auf Standard zurücksetzen“ laden Sie den mitgelieferten Standard-Systemprompt wieder in das Eingabefeld; erst nach „Einstellungen speichern“ wird jede Änderung aktiv.',
     ],
-    tip: 'Für deterministische Termin- und Routenplanung empfehlen sich niedrige Temperaturen (0,0–0,3). Bei aktivem Reasoning erhöht der Server automatisch das Timeout (bis zu 120 Sekunden). Prüfen Sie Modelländerungen vor dem Speichern direkt mit dem Test-Button.',
+    tip: 'Lassen Sie das JSON-Ausgabeformat (`planned_rides`, `unscheduled_students`, `summary`) und die pseudonymisierten IDs (`S#`, `V#`, `F#`, `H1`, `X#`) im Systemprompt erhalten, damit der Server die KI-Antwort weiterhin automatisch validieren kann.',
     deepLink: {
       role: 'admin',
       tab: 'ai',

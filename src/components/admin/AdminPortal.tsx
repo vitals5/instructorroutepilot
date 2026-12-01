@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
@@ -66,6 +68,41 @@ const REASONING_EFFORT_OPTIONS: Array<{
 ];
 
 const TEMPERATURE_PRESETS = [0.0, 0.2, 0.5, 0.8] as const;
+const SYSTEM_PROMPT_MAX_LENGTH = 30_000;
+
+const SYSTEM_PROMPT_PLACEHOLDERS: ReadonlyArray<{
+  token: string;
+  description: string;
+}> = [
+  {
+    token: '{{buffer_minutes}}',
+    description: 'Mindest-Pufferzeit zwischen verschiedenen Schülern (in Min.)',
+  },
+  {
+    token: '{{vehicle_switch_buffer_minutes}}',
+    description: 'Pause beim Fahrzeug-/Gespannwechsel ohne Filialwechsel (in Min.)',
+  },
+  {
+    token: '{{b197_manual_from_lesson}}',
+    description: 'B197-Standardschwelle (ab welcher Fahrstunde Schaltwagen genutzt wird)',
+  },
+  {
+    token: '{{b197_phase_end_hint}}',
+    description: 'Optionaler Zusatzhinweis zur Rückkehr auf Automatik nach erfüllter Schaltphase',
+  },
+  {
+    token: '{{max_block_units}}',
+    description: 'Ausgewählte maximale Blockgröße in Einheiten (z. B. 2, 3 oder 4 Std.)',
+  },
+  {
+    token: '{{max_block_minutes}}',
+    description: 'Ausgewählte maximale Blockgröße in Minuten (z. B. 90, 135 oder 180 Min.)',
+  },
+  {
+    token: '{{first_vehicle_id}}',
+    description: 'Pseudonymisierte ID des ersten Fahrzeugs (z. B. V1) für das JSON-Beispiel',
+  },
+];
 
 function clampTemperature(value: number): number {
   if (!Number.isFinite(value)) return 0.2;
@@ -127,6 +164,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const [temperatureText, setTemperatureText] = useState<string>('0.20');
   const [reasoningEffortDraft, setReasoningEffortDraft] =
     useState<OpenRouterReasoningEffort>('default');
+  const [systemPromptDraft, setSystemPromptDraft] = useState('');
+  const systemPromptRef = useRef<HTMLTextAreaElement | null>(null);
   const [models, setModels] = useState<OpenRouterModelInfo[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
@@ -173,6 +212,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       setModelDraft(sRes.openrouterModel);
       applyTemperatureValue(sRes.openrouterTemperature ?? 0.2);
       setReasoningEffortDraft(sRes.openrouterReasoningEffort ?? 'default');
+      setSystemPromptDraft(sRes.aiSystemPrompt ?? sRes.defaultAiSystemPrompt ?? '');
       setUsers(uRes.users);
       setStats(stRes);
     } catch (err) {
@@ -205,20 +245,82 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
     }
   };
 
+  const normalizedDefaultPrompt = (settings?.defaultAiSystemPrompt ?? '')
+    .replace(/\r\n/g, '\n')
+    .trim();
+  const normalizedSavedPrompt = (settings?.aiSystemPrompt ?? normalizedDefaultPrompt)
+    .replace(/\r\n/g, '\n')
+    .trim();
+  const normalizedDraftPrompt = systemPromptDraft.replace(/\r\n/g, '\n').trim();
+  const isDraftCustom =
+    normalizedDraftPrompt.length > 0 && normalizedDraftPrompt !== normalizedDefaultPrompt;
+  const hasUnsavedPromptChanges = normalizedDraftPrompt !== normalizedSavedPrompt;
+  const missingJsonContractWarning =
+    normalizedDraftPrompt.length > 0 &&
+    (!normalizedDraftPrompt.includes('planned_rides') ||
+      !normalizedDraftPrompt.includes('unscheduled_students'));
+
+  const handleInsertPlaceholder = (token: string) => {
+    const el = systemPromptRef.current;
+    if (!el) {
+      if (systemPromptDraft.length + token.length > SYSTEM_PROMPT_MAX_LENGTH) {
+        pushToast(
+          'error',
+          `Systemprompt überschreitet die maximale Länge von ${SYSTEM_PROMPT_MAX_LENGTH.toLocaleString('de-DE')} Zeichen.`,
+        );
+        return;
+      }
+      setSystemPromptDraft((prev) => (prev ? `${prev}${token}` : token));
+      return;
+    }
+    const start = el.selectionStart ?? systemPromptDraft.length;
+    const end = el.selectionEnd ?? systemPromptDraft.length;
+    const nextValue = `${systemPromptDraft.slice(0, start)}${token}${systemPromptDraft.slice(end)}`;
+    if (nextValue.length > SYSTEM_PROMPT_MAX_LENGTH) {
+      pushToast(
+        'error',
+        `Systemprompt überschreitet die maximale Länge von ${SYSTEM_PROMPT_MAX_LENGTH.toLocaleString('de-DE')} Zeichen.`,
+      );
+      return;
+    }
+    setSystemPromptDraft(nextValue);
+    const nextCursor = start + token.length;
+    requestAnimationFrame(() => {
+      if (!systemPromptRef.current) return;
+      systemPromptRef.current.focus();
+      systemPromptRef.current.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
+  const handleResetSystemPromptDraft = () => {
+    const fallbackDefault = settings?.defaultAiSystemPrompt ?? '';
+    setSystemPromptDraft(fallbackDefault);
+    pushToast(
+      'info',
+      'Standard-Systemprompt in das Eingabefeld geladen. Zum Übernehmen auf „Einstellungen speichern“ klicken.',
+    );
+  };
+
   const handleSaveAiSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingAi(true);
     setTestResult(null);
+    const shouldResetPrompt =
+      normalizedDraftPrompt.length === 0 || normalizedDraftPrompt === normalizedDefaultPrompt;
     try {
       const updated = await apiUpdateAdminSettings({
         openrouterModel: modelDraft.trim(),
         openrouterApiKey: apiKeyDraft.trim() || undefined,
         openrouterTemperature: clampTemperature(temperatureDraft),
         openrouterReasoningEffort: reasoningEffortDraft,
+        ...(shouldResetPrompt
+          ? { resetAiSystemPrompt: true }
+          : { aiSystemPrompt: systemPromptDraft }),
       });
       setSettings(updated);
       applyTemperatureValue(updated.openrouterTemperature);
       setReasoningEffortDraft(updated.openrouterReasoningEffort);
+      setSystemPromptDraft(updated.aiSystemPrompt);
       setApiKeyDraft('');
       pushToast('success', 'OpenRouter-Konfiguration gespeichert.');
     } catch (err) {
@@ -750,6 +852,102 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     Bei „Modell-Standard“ wird kein Reasoning-Parameter gesendet. Bei Modellen mit Reasoning erhöht sich ggf. die Antwortzeit (Server-Timeout bis 120 s).
                   </p>
                 </div>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="openrouter-system-prompt-textarea"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      KI-Systemprompt (Planungsregeln &amp; Ausgabeformat)
+                    </label>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        settings?.isCustomSystemPrompt
+                          ? 'border border-indigo-200 bg-indigo-50 text-indigo-800'
+                          : 'border border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      {settings?.isCustomSystemPrompt
+                        ? 'Angepasster Prompt aktiv'
+                        : 'Standard-Prompt aktiv'}
+                    </span>
+                    {hasUnsavedPromptChanges && (
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                        Ungespeichert
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetSystemPromptDraft}
+                    disabled={!isDraftCustom && normalizedDraftPrompt.length > 0}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Auf Standard zurücksetzen</span>
+                  </button>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[11px] font-medium text-slate-600">
+                    Dynamische Platzhalter – Klick fügt an Cursorposition ein:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SYSTEM_PROMPT_PLACEHOLDERS.map((item) => (
+                      <button
+                        key={item.token}
+                        type="button"
+                        title={item.description}
+                        onClick={() => handleInsertPlaceholder(item.token)}
+                        className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 transition hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800"
+                      >
+                        {item.token}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <textarea
+                  id="openrouter-system-prompt-textarea"
+                  ref={systemPromptRef}
+                  value={systemPromptDraft}
+                  onChange={(e) => setSystemPromptDraft(e.target.value)}
+                  rows={14}
+                  maxLength={SYSTEM_PROMPT_MAX_LENGTH}
+                  placeholder={settings?.defaultAiSystemPrompt ?? ''}
+                  className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-xs leading-relaxed text-slate-800 focus:border-teal-600 focus:outline-none"
+                />
+
+                <div className="flex flex-wrap items-start justify-between gap-2 text-[11px] text-slate-500">
+                  <p className="max-w-3xl">
+                    Hinweis: Das JSON-Schema (<code className="font-mono">planned_rides</code>,{' '}
+                    <code className="font-mono">unscheduled_students</code>,{' '}
+                    <code className="font-mono">summary</code>) und die pseudonymisierten IDs (
+                    <code className="font-mono">S#</code>, <code className="font-mono">V#</code>,{' '}
+                    <code className="font-mono">F#</code>, <code className="font-mono">H1</code>,{' '}
+                    <code className="font-mono">X#</code>) sollten erhalten bleiben. Ein leeres Feld
+                    stellt beim Speichern automatisch den Standard-Prompt wieder her.
+                  </p>
+                  <span className="shrink-0 font-mono text-slate-600">
+                    {systemPromptDraft.length.toLocaleString('de-DE')} /{' '}
+                    {SYSTEM_PROMPT_MAX_LENGTH.toLocaleString('de-DE')} Zeichen
+                  </span>
+                </div>
+
+                {missingJsonContractWarning && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <span>
+                      Hinweis: Im aktuellen Entwurf fehlen{' '}
+                      <code className="font-mono">planned_rides</code> oder{' '}
+                      <code className="font-mono">unscheduled_students</code>. Ohne dieses
+                      JSON-Ausgabeformat kann der Server den KI-Fahrplan nicht automatisch einlesen.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {testResult && (

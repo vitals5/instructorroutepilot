@@ -1286,6 +1286,7 @@ export async function generateAiSchedulePlan(params: {
     externalVehicleBusySlots: params.externalVehicleBusySlots,
     externalStudentBusySlots: params.externalStudentBusySlots,
     customInstruction: params.customInstruction,
+    customSystemPrompt: runtime.systemPrompt || undefined,
     planningOptions,
     roadMatrix: routingResult.matrix,
   });

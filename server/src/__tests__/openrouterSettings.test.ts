@@ -124,11 +124,18 @@ import {
   getOpenRouterTimeoutMs,
 } from '../services/openrouter.js';
 import {
+  AI_SYSTEM_PROMPT_MAX_LENGTH,
+  DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
+  buildSchedulingPrompts,
+} from '../services/promptBuilder.js';
+import {
   DEFAULT_OPENROUTER_REASONING_EFFORT,
   DEFAULT_OPENROUTER_TEMPERATURE,
+  getAiRuntimeConfig,
   normalizeOpenRouterReasoningEffort,
   normalizeOpenRouterTemperature,
 } from '../services/settings.js';
+import type { BranchDto, StudentDto, VehicleDto, WorkRulesDto } from '../types.js';
 
 describe('OpenRouter Temperature & Reasoning Settings', () => {
   const adminId = randomUUID();
@@ -163,6 +170,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     delete process.env.OPENROUTER_MODEL;
     delete process.env.OPENROUTER_TEMPERATURE;
     delete process.env.OPENROUTER_REASONING_EFFORT;
+    delete process.env.OPENROUTER_SYSTEM_PROMPT;
   });
 
   afterEach(() => {
@@ -170,6 +178,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     delete process.env.OPENROUTER_MODEL;
     delete process.env.OPENROUTER_TEMPERATURE;
     delete process.env.OPENROUTER_REASONING_EFFORT;
+    delete process.env.OPENROUTER_SYSTEM_PROMPT;
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -389,6 +398,244 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(resetRes.statusCode).toBe(200);
     expect(resetRes.json().openrouterTemperature).toBe(0);
     expect(resetRes.json().openrouterReasoningEffort).toBe('default');
+
+    await app.close();
+  });
+
+  it('persists, renders placeholders, validates and resets the custom AI system prompt via /api/admin/settings', async () => {
+    const app = await createApp();
+    const adminJwt = signJwt({ sub: adminId, role: 'admin', instructorId: null });
+    const instructorJwt = signJwt({ sub: instructorId, role: 'instructor', instructorId: null });
+
+    // 1) Initial default system prompt
+    const initialRes = await app.inject({
+      method: 'GET',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+    });
+    expect(initialRes.statusCode).toBe(200);
+    const initial = initialRes.json();
+    expect(initial.isCustomSystemPrompt).toBe(false);
+    expect(initial.defaultAiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE);
+    expect(initial.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE);
+
+    // 2) Non-admin forbidden
+    const forbiddenRes = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${instructorJwt}` },
+      payload: { aiSystemPrompt: 'Custom forbidden prompt' },
+    });
+    expect(forbiddenRes.statusCode).toBe(403);
+
+    // 3) Reject prompt longer than AI_SYSTEM_PROMPT_MAX_LENGTH
+    const tooLongRes = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiSystemPrompt: 'x'.repeat(AI_SYSTEM_PROMPT_MAX_LENGTH + 1) },
+    });
+    expect(tooLongRes.statusCode).toBe(400);
+
+    // 4) Save custom system prompt containing runtime placeholders
+    const customTemplate = [
+      'Eigener Systemprompt für Fahrschulen RoutePilot.',
+      'Puffer={{buffer_minutes}}, Wechsel={{vehicle_switch_buffer_minutes}}',
+      'B197={{b197_manual_from_lesson}}{{b197_phase_end_hint}}',
+      'Block={{max_block_units}}/{{max_block_minutes}}, Fahrzeug={{first_vehicle_id}}',
+      'Schema: planned_rides / unscheduled_students / summary',
+    ].join('\n');
+
+    const saveRes = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiSystemPrompt: `  ${customTemplate}  ` },
+    });
+    expect(saveRes.statusCode).toBe(200);
+    const saved = saveRes.json();
+    expect(saved.isCustomSystemPrompt).toBe(true);
+    expect(saved.aiSystemPrompt).toBe(customTemplate);
+    expect(saved.defaultAiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE);
+
+    const runtime = await getAiRuntimeConfig();
+    expect(runtime.systemPrompt).toBe(customTemplate);
+
+    // 5) buildSchedulingPrompts uses customSystemPrompt and substitutes placeholders
+    const branch: BranchDto = {
+      id: 'br-1',
+      instructorId,
+      name: 'Zentrum',
+      street: 'Hauptstraße 1',
+      postalCode: '80331',
+      city: 'München',
+      lat: 48.137,
+      lng: 11.575,
+      color: '#0f766e',
+      isDefaultStart: true,
+      isDefaultEnd: true,
+      isActive: true,
+    };
+    const vehicle: VehicleDto = {
+      id: 'veh-1',
+      instructorId,
+      code: 'M-RP 101',
+      label: 'Schaltwagen',
+      vehicleType: 'car_manual',
+      transmission: 'manual',
+      compatibleClasses: ['B', 'B197'],
+      homeLocation: '',
+      homeBranchId: 'br-1',
+      usedPrivately: false,
+      isDefaultForTransmission: true,
+      isActive: true,
+      color: '#0f766e',
+    };
+    const workRules: WorkRulesDto = {
+      instructorId,
+      activeDays: [1, 2, 3, 4, 5],
+      daySchedules: {
+        mon: { enabled: true, start: '08:00', end: '18:00' },
+        tue: { enabled: true, start: '08:00', end: '18:00' },
+        wed: { enabled: true, start: '08:00', end: '18:00' },
+        thu: { enabled: true, start: '08:00', end: '18:00' },
+        fri: { enabled: true, start: '08:00', end: '18:00' },
+        sat: { enabled: false, start: '08:00', end: '14:00' },
+        sun: { enabled: false, start: '08:00', end: '14:00' },
+      },
+      startTime: '08:00',
+      endTime: '18:00',
+      bufferMinutes: 15,
+      vehicleSwitchBufferMinutes: 25,
+      defaultLessonDurationMin: 45,
+      federalState: 'BY',
+      b197ManualFromLesson: 7,
+      b197ManualLessonCount: 10,
+      routingSettings: {
+        enableExternalRouting: false,
+        osrmBaseUrl: 'https://router.project-osrm.org',
+        geocodingMode: 'address',
+      },
+    };
+    const student: StudentDto = {
+      id: 'stu-1',
+      instructorId,
+      email: null,
+      hasLogin: false,
+      fullName: 'Lisa Test',
+      shortCode: 'LT',
+      phone: null,
+      homeStreet: 'Nordstraße 10',
+      homePostalCode: '80801',
+      homeCity: 'München',
+      homeLat: 48.152,
+      homeLng: 11.576,
+      defaultBranchId: 'br-1',
+      licenseClass: 'B',
+      completedLessonsCount: 0,
+      completedRegularUnits: 0,
+      completedOverlandUnits: 0,
+      completedHighwayUnits: 0,
+      completedNightUnits: 0,
+      completedSpecialUnits: 0,
+      b197SwitchAtLesson: null,
+      vehicleOverrideId: null,
+      secondaryVehicleOverrideId: null,
+      transmissionOverride: null,
+      desiredLessonsPerWeek: 2,
+      lessonDurationMin: 45,
+      studentStatus: 'active',
+      notes: null,
+      isActive: true,
+      availabilities: [
+        {
+          id: 'av-1',
+          studentId: 'stu-1',
+          dayOfWeek: 1,
+          specificDate: null,
+          startTime: '09:00',
+          endTime: '15:00',
+          pickupOverrideAddress: null,
+          isExclusion: false,
+          note: null,
+        },
+      ],
+      nextLessonVehicle: {
+        transmission: 'manual',
+        vehicleId: 'veh-1',
+        vehicleCode: 'M-RP 101',
+        vehicleLabel: 'Schaltwagen',
+        reason: 'Klasse B',
+      },
+    };
+
+    const built = buildSchedulingPrompts({
+      targetInstructorId: instructorId,
+      rangeStart: '2099-07-06',
+      rangeEnd: '2099-07-07',
+      branches: [branch],
+      vehicles: [vehicle],
+      students: [student],
+      workRules,
+      blockedPeriods: [],
+      lockedLessons: [],
+      customSystemPrompt: runtime.systemPrompt,
+      planningOptions: {
+        enabledCategories: ['regular'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 3,
+      },
+    });
+    expect(built.systemPrompt).toContain('Eigener Systemprompt für Fahrschulen RoutePilot.');
+    expect(built.systemPrompt).toContain('Puffer=15, Wechsel=25');
+    expect(built.systemPrompt).toContain('B197=7 (sofern `b197_manual_lesson_count` = 10 erfüllt ist');
+    expect(built.systemPrompt).toContain('Block=3/135, Fahrzeug=V1');
+    expect(built.systemPrompt).not.toContain('{{');
+
+    // 6) Reset via resetAiSystemPrompt: true
+    const resetFlagRes = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { resetAiSystemPrompt: true },
+    });
+    expect(resetFlagRes.statusCode).toBe(200);
+    expect(resetFlagRes.json().isCustomSystemPrompt).toBe(false);
+    expect(resetFlagRes.json().aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE);
+    expect((await getAiRuntimeConfig()).systemPrompt).toBe('');
+
+    // Save custom again, then reset via empty string and via identical default string
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiSystemPrompt: 'Temporärer Prompt' },
+    });
+    const resetEmptyRes = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiSystemPrompt: '' },
+    });
+    expect(resetEmptyRes.statusCode).toBe(200);
+    expect(resetEmptyRes.json().isCustomSystemPrompt).toBe(false);
+    expect(resetEmptyRes.json().aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE);
+
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiSystemPrompt: 'Zweiter Custom Prompt' },
+    });
+    const resetSameAsDefaultRes = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE },
+    });
+    expect(resetSameAsDefaultRes.statusCode).toBe(200);
+    expect(resetSameAsDefaultRes.json().isCustomSystemPrompt).toBe(false);
+    expect(resetSameAsDefaultRes.json().aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE);
 
     await app.close();
   });

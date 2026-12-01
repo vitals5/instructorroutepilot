@@ -456,6 +456,9 @@ export interface AdminSettingsDto {
   openrouterModel: string;
   openrouterTemperature: number;
   openrouterReasoningEffort: OpenRouterReasoningEffort;
+  aiSystemPrompt: string;
+  defaultAiSystemPrompt: string;
+  isCustomSystemPrompt: boolean;
   hasApiKey: boolean;
   apiKeyMasked: string;
   updatedAt: string | null;

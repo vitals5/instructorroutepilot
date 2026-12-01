@@ -6,6 +6,10 @@ import {
   hashPassword,
   maskApiKey,
 } from './crypto.js';
+import {
+  AI_SYSTEM_PROMPT_MAX_LENGTH,
+  DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
+} from './promptBuilder.js';
 
 export const DEFAULT_OPENROUTER_MODEL = '~deepseek/deepseek-flash-latest';
 export const DEFAULT_OPENROUTER_TEMPERATURE = 0.2;
@@ -25,6 +29,7 @@ const KEY_OPENROUTER_API_KEY = 'openrouter_api_key';
 const KEY_OPENROUTER_MODEL = 'openrouter_model';
 const KEY_OPENROUTER_TEMPERATURE = 'openrouter_temperature';
 const KEY_OPENROUTER_REASONING_EFFORT = 'openrouter_reasoning_effort';
+const KEY_AI_SYSTEM_PROMPT = 'openrouter_system_prompt';
 
 export function normalizeOpenRouterTemperature(
   value: unknown,
@@ -52,10 +57,24 @@ export function normalizeOpenRouterReasoningEffort(
     : fallback;
 }
 
+/**
+ * Normalizes a custom AI system prompt; empty or identical-to-default values return ''.
+ */
+export function normalizeAiSystemPrompt(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const normalized = value.replace(/\r\n/g, '\n').trim();
+  const defaultNormalized = DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE.replace(/\r\n/g, '\n').trim();
+  if (!normalized || normalized === defaultNormalized) return '';
+  return normalized.slice(0, AI_SYSTEM_PROMPT_MAX_LENGTH);
+}
+
 export interface MaskedAdminSettings {
   openrouterModel: string;
   openrouterTemperature: number;
   openrouterReasoningEffort: OpenRouterReasoningEffort;
+  aiSystemPrompt: string;
+  defaultAiSystemPrompt: string;
+  isCustomSystemPrompt: boolean;
   hasApiKey: boolean;
   apiKeyMasked: string;
   updatedAt: string | null;
@@ -66,6 +85,7 @@ export interface AiRuntimeConfig {
   model: string;
   temperature: number;
   reasoningEffort: OpenRouterReasoningEffort;
+  systemPrompt: string;
 }
 
 /**
@@ -149,6 +169,7 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
         KEY_OPENROUTER_MODEL,
         KEY_OPENROUTER_TEMPERATURE,
         KEY_OPENROUTER_REASONING_EFFORT,
+        KEY_AI_SYSTEM_PROMPT,
       ],
     ],
   );
@@ -157,6 +178,7 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
   let model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL;
   let temperature = normalizeOpenRouterTemperature(process.env.OPENROUTER_TEMPERATURE);
   let reasoningEffort = normalizeOpenRouterReasoningEffort(process.env.OPENROUTER_REASONING_EFFORT);
+  let systemPrompt = normalizeAiSystemPrompt(process.env.OPENROUTER_SYSTEM_PROMPT);
 
   for (const row of res.rows) {
     if (row.key === KEY_OPENROUTER_MODEL && row.value_text?.trim()) {
@@ -165,6 +187,8 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
       temperature = normalizeOpenRouterTemperature(row.value_text, temperature);
     } else if (row.key === KEY_OPENROUTER_REASONING_EFFORT && row.value_text !== null) {
       reasoningEffort = normalizeOpenRouterReasoningEffort(row.value_text, reasoningEffort);
+    } else if (row.key === KEY_AI_SYSTEM_PROMPT && row.value_text !== null) {
+      systemPrompt = normalizeAiSystemPrompt(row.value_text);
     } else if (row.key === KEY_OPENROUTER_API_KEY && row.value_encrypted) {
       try {
         const decrypted = decryptSecret(row.value_encrypted).trim();
@@ -177,7 +201,7 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     }
   }
 
-  return { apiKey, model, temperature, reasoningEffort };
+  return { apiKey, model, temperature, reasoningEffort, systemPrompt };
 }
 
 export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
@@ -193,6 +217,7 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
         KEY_OPENROUTER_MODEL,
         KEY_OPENROUTER_TEMPERATURE,
         KEY_OPENROUTER_REASONING_EFFORT,
+        KEY_AI_SYSTEM_PROMPT,
       ],
     ],
   );
@@ -211,6 +236,9 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
     openrouterModel: runtime.model,
     openrouterTemperature: runtime.temperature,
     openrouterReasoningEffort: runtime.reasoningEffort,
+    aiSystemPrompt: runtime.systemPrompt || DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
+    defaultAiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
+    isCustomSystemPrompt: runtime.systemPrompt.length > 0,
     hasApiKey: runtime.apiKey.length > 0,
     apiKeyMasked: runtime.apiKey ? maskApiKey(runtime.apiKey) : '',
     updatedAt: latestUpdate,
@@ -223,6 +251,8 @@ export async function updateAdminSettings(
     openrouterModel?: string;
     openrouterTemperature?: number;
     openrouterReasoningEffort?: OpenRouterReasoningEffort;
+    aiSystemPrompt?: string;
+    resetAiSystemPrompt?: boolean;
   },
   adminUserId: string,
 ): Promise<MaskedAdminSettings> {
@@ -259,6 +289,12 @@ export async function updateAdminSettings(
       KEY_OPENROUTER_REASONING_EFFORT,
       normalizeOpenRouterReasoningEffort(input.openrouterReasoningEffort),
     );
+  }
+
+  if (input.resetAiSystemPrompt === true) {
+    await upsertTextSetting(KEY_AI_SYSTEM_PROMPT, '');
+  } else if (typeof input.aiSystemPrompt === 'string') {
+    await upsertTextSetting(KEY_AI_SYSTEM_PROMPT, normalizeAiSystemPrompt(input.aiSystemPrompt));
   }
 
   if (typeof input.openrouterApiKey === 'string' && input.openrouterApiKey.trim()) {

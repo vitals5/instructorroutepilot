@@ -503,6 +503,8 @@ export const apiUpdateAdminSettings = (payload: {
   openrouterModel?: string;
   openrouterTemperature?: number;
   openrouterReasoningEffort?: OpenRouterReasoningEffort;
+  aiSystemPrompt?: string;
+  resetAiSystemPrompt?: boolean;
 }) =>
   apiRequest<AdminSettingsDto>('/api/admin/settings', {
     method: 'PUT',

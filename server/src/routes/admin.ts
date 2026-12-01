@@ -14,6 +14,7 @@ import {
   isSchoolAdminRole,
   isSchoolStaffRole,
 } from '../services/roles.js';
+import { AI_SYSTEM_PROMPT_MAX_LENGTH } from '../services/promptBuilder.js';
 import {
   OPENROUTER_REASONING_EFFORTS,
   getMaskedAdminSettings,
@@ -30,6 +31,8 @@ const updateSettingsSchema = z.object({
   openrouterModel: z.string().min(2).max(200).optional(),
   openrouterTemperature: z.number().min(0).max(2).optional(),
   openrouterReasoningEffort: z.enum(OPENROUTER_REASONING_EFFORTS).optional(),
+  aiSystemPrompt: z.string().max(AI_SYSTEM_PROMPT_MAX_LENGTH).optional(),
+  resetAiSystemPrompt: z.boolean().optional(),
 });
 
 const updateSmtpSchema = z.object({
