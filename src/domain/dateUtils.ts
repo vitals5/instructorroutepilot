@@ -106,6 +106,60 @@ export function getMondayOfWeek(iso: string): string {
   return addDays(iso, diffFromMonday);
 }
 
+/**
+ * Returns the 0-based weekday offset from Monday (`4` = Friday .. `6` = Sunday)
+ * for the end of the workweek, never earlier than Friday.
+ */
+export function getLastActiveWeekOffset(activeDays?: number[]): number {
+  const valid = (activeDays ?? [1, 2, 3, 4, 5]).filter((d) => d >= 1 && d <= 7);
+  if (valid.length === 0) return 4;
+  return Math.max(4, ...valid.map((d) => d - 1));
+}
+
+/**
+ * Computes the remaining workweek range starting tomorrow (`today + 1`),
+ * automatically rolling into next workweek when no active days remain this week.
+ */
+export function getRemainingCurrentWeekRange(
+  today: string = todayIso(),
+  activeDays?: number[],
+): { start: string; end: string; shiftedToNextWeek: boolean } {
+  const tomorrow = addDays(today, 1);
+  const monday = getMondayOfWeek(today);
+  const lastOffset = getLastActiveWeekOffset(activeDays);
+  const thisWeekEnd = addDays(monday, lastOffset);
+
+  if (tomorrow <= thisWeekEnd) {
+    return {
+      start: tomorrow,
+      end: thisWeekEnd,
+      shiftedToNextWeek: false,
+    };
+  }
+
+  const nextMonday = addDays(monday, 7);
+  return {
+    start: nextMonday,
+    end: addDays(nextMonday, lastOffset),
+    shiftedToNextWeek: true,
+  };
+}
+
+/**
+ * Computes the next full workweek range (Monday to end of workweek).
+ */
+export function getNextWorkWeekRange(
+  today: string = todayIso(),
+  activeDays?: number[],
+): { start: string; end: string } {
+  const nextMonday = addDays(getMondayOfWeek(today), 7);
+  const lastOffset = getLastActiveWeekOffset(activeDays);
+  return {
+    start: nextMonday,
+    end: addDays(nextMonday, lastOffset),
+  };
+}
+
 export function getWeekDates(mondayOrAnyIso: string): string[] {
   const monday = getMondayOfWeek(mondayOrAnyIso);
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i));

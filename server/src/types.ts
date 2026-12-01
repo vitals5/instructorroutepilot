@@ -229,9 +229,12 @@ export interface SpecialRideTargets {
   specialClass: number;
 }
 
+export type MaxBlockUnits = 2 | 3 | 4;
+
 export interface AiPlanningOptions {
   enabledCategories: RideCategory[];
   preferSpecialBlocks: boolean;
+  maxBlockUnits?: MaxBlockUnits;
 }
 
 export interface DarknessWindowDto {

@@ -793,5 +793,69 @@ export function validateSchedulePlan(
     }
   }
 
+  const maxBlockUnits = context.planningOptions?.maxBlockUnits;
+  if (maxBlockUnits) {
+    const maxBlockMinutes = maxBlockUnits * 45;
+    const breakThreshold = Math.max(1, context.workRules.bufferMinutes);
+    const proposedIdSet = new Set(proposedLessons.map((r) => r.id));
+
+    const byDateStudent = new Map<string, PlannedRideDto[]>();
+    for (const ride of combined) {
+      if (!isRideActiveStatus(ride.status) || !isValidIsoDate(ride.date)) continue;
+      const key = `${ride.date}|${ride.studentId}`;
+      const list = byDateStudent.get(key) ?? [];
+      list.push(ride);
+      byDateStudent.set(key, list);
+    }
+
+    for (const group of byDateStudent.values()) {
+      group.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      let block: PlannedRideDto[] = [];
+
+      const checkBlock = (rides: PlannedRideDto[]) => {
+        if (rides.length === 0) return;
+        const firstProposedAi = rides.find(
+          (r) => proposedIdSet.has(r.id) && r.source === 'ai',
+        );
+        if (!firstProposedAi) return;
+        const totalMin = rides.reduce(
+          (sum, r) =>
+            sum + Math.max(0, timeToMinutes(r.endTime) - timeToMinutes(r.startTime)),
+          0,
+        );
+        if (totalMin > maxBlockMinutes) {
+          const student = context.students.find((s) => s.id === firstProposedAi.studentId);
+          const studentLabel = student?.fullName ?? firstProposedAi.studentId;
+          issues.push({
+            id: `MAX_BLOCK_EXCEEDED_${firstProposedAi.id}_${issues.length}`,
+            severity: 'error',
+            code: 'MAX_BLOCK_EXCEEDED',
+            lessonId: firstProposedAi.id,
+            date: firstProposedAi.date,
+            message: `Verbundblock für ${studentLabel} am ${formatDateDe(
+              firstProposedAi.date,
+            )} dauert ${totalMin} Min. und überschreitet die gewählte maximale Blockgröße von ${maxBlockUnits} Std. (${maxBlockMinutes} Min.).`,
+          });
+        }
+      };
+
+      for (const r of group) {
+        if (block.length === 0) {
+          block = [r];
+          continue;
+        }
+        const prev = block[block.length - 1];
+        const gap = timeToMinutes(r.startTime) - timeToMinutes(prev.endTime);
+        if (gap < breakThreshold) {
+          block.push(r);
+        } else {
+          checkBlock(block);
+          block = [r];
+        }
+      }
+      checkBlock(block);
+    }
+  }
+
   return issues;
 }

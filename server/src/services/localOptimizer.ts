@@ -140,6 +140,7 @@ function slotFreeWithVehicleBuffers(
   endMin: number,
   workRules: WorkRulesDto,
   dayLessons: PlannedRideDto[],
+  maxBlockMinutes?: number,
 ): boolean {
   const candidateDummy = candidate as PlannedRideDto;
   for (const existing of dayLessons) {
@@ -189,6 +190,42 @@ function slotFreeWithVehicleBuffers(
       }
     }
   }
+
+  if (maxBlockMinutes && maxBlockMinutes > 0) {
+    const breakThreshold = Math.max(1, workRules.bufferMinutes);
+    const sameStudentIntervals = [
+      ...dayLessons
+        .filter((e) => isRideActiveStatus(e.status) && e.studentId === candidate.studentId)
+        .map((e) => ({
+          start: timeToMinutes(e.startTime),
+          end: timeToMinutes(e.endTime),
+          isCandidate: false,
+        })),
+      { start: startMin, end: endMin, isCandidate: true },
+    ].sort((a, b) => a.start - b.start);
+
+    let blockEnd = -1;
+    let blockSum = 0;
+    let blockHasCandidate = false;
+    for (const iv of sameStudentIntervals) {
+      if (blockEnd < 0) {
+        blockEnd = iv.end;
+        blockSum = iv.end - iv.start;
+        blockHasCandidate = iv.isCandidate;
+      } else if (iv.start - blockEnd < breakThreshold) {
+        blockEnd = Math.max(blockEnd, iv.end);
+        blockSum += iv.end - iv.start;
+        blockHasCandidate = blockHasCandidate || iv.isCandidate;
+      } else {
+        if (blockHasCandidate && blockSum > maxBlockMinutes) return false;
+        blockEnd = iv.end;
+        blockSum = iv.end - iv.start;
+        blockHasCandidate = iv.isCandidate;
+      }
+    }
+    if (blockHasCandidate && blockSum > maxBlockMinutes) return false;
+  }
+
   return true;
 }
 
@@ -215,6 +252,9 @@ function rideToEndLocation(
 
 export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProposal {
   const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+  const maxBlockUnits =
+    planningOptions.maxBlockUnits ?? DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2;
+  const maxBlockMinutes = maxBlockUnits * 45;
   const enabledCategories: RideCategory[] =
     planningOptions.enabledCategories.length > 0 ? planningOptions.enabledCategories : ['regular'];
   const darknessWindows =
@@ -329,6 +369,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         score: number;
         student: StudentDto;
         units: number;
+        consumedQuotaUnits: number;
         ride: PlannedRideDto;
       } | null = null;
 
@@ -337,9 +378,22 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         const rem = remainingByStudentWeek.get(remKey) ?? 0;
         if (rem <= 0) continue;
 
-        const unitDuration =
+        const rawUnitDuration =
           s.lessonDurationMin || input.workRules.defaultLessonDurationMin || 45;
-        const unitOptions = rem >= 2 ? [2, 1] : [1];
+        const effectiveUnitDuration = rawUnitDuration <= maxBlockMinutes ? rawUnitDuration : 45;
+        const maxUnitsByBlock = Math.max(1, Math.floor(maxBlockMinutes / effectiveUnitDuration));
+        const remMinutes = rem * rawUnitDuration;
+        const maxPossibleUnits = Math.min(
+          maxUnitsByBlock,
+          Math.floor(remMinutes / effectiveUnitDuration),
+        );
+        const unitOptions: number[] = [];
+        for (let u = maxPossibleUnits; u >= 1; u -= 1) {
+          if (u * effectiveUnitDuration <= maxBlockMinutes) {
+            unitOptions.push(u);
+          }
+        }
+        if (unitOptions.length === 0) continue;
 
         const branch =
           input.branches.find((b) => b.id === s.defaultBranchId && b.isActive) ??
@@ -356,7 +410,8 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         });
 
         for (const units of unitOptions) {
-          const duration = units * unitDuration;
+          const duration = units * effectiveUnitDuration;
+          const consumedQuotaUnits = Math.max(1, Math.round(duration / rawUnitDuration));
 
           const candidateStarts = new Set<number>();
           for (let t = dayStart; t + duration <= dayEnd; t += 15) {
@@ -521,18 +576,25 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               continue;
             }
             if (units > 1 && chosenCategory === 'regular') {
-              const secondVeh = resolveRequiredVehicle({
-                student: s,
-                lessonNumber: lessonNum + units - 1,
-                vehicles: input.vehicles,
-                rules: input.workRules,
-                targetInstructorId: targetInstrId,
-                busyVehicleIds: busyVehIdsForWindow,
-              });
-              if (
-                secondVeh.transmission !== reqVehicle.transmission ||
-                secondVeh.vehicleId !== reqVehicle.vehicleId
-              ) {
+              let b197Consistent = true;
+              for (let k = 1; k < units; k += 1) {
+                const nthVeh = resolveRequiredVehicle({
+                  student: s,
+                  lessonNumber: lessonNum + k,
+                  vehicles: input.vehicles,
+                  rules: input.workRules,
+                  targetInstructorId: targetInstrId,
+                  busyVehicleIds: busyVehIdsForWindow,
+                });
+                if (
+                  nthVeh.transmission !== reqVehicle.transmission ||
+                  nthVeh.vehicleId !== reqVehicle.vehicleId
+                ) {
+                  b197Consistent = false;
+                  break;
+                }
+              }
+              if (!b197Consistent) {
                 continue;
               }
             }
@@ -554,6 +616,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 endMin,
                 input.workRules,
                 dayLessons,
+                maxBlockMinutes,
               )
             ) {
               continue;
@@ -636,10 +699,10 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             if (isSwitchPrev) score += 28;
             if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
             if (dockedAnchor) score -= 40;
-            if (units > 1) score -= 30;
+            if (units > 1) score -= Math.min(60, 18 + (units - 1) * 12);
             if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) score -= 18;
 
-            const isCombinedBlock = units > 1;
+            const isCombinedBlock = units > 1 || duration >= 90;
             const vehComboLabel = reqVehicle.secondaryVehicleCode
               ? `${reqVehicle.vehicleCode} + ${reqVehicle.secondaryVehicleCode}`
               : reqVehicle.vehicleCode;
@@ -672,11 +735,12 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               dropoffLng: homeLoc.lng ?? null,
               estimatedDeadheadMin: deadheadEst.minutes,
               estimatedDeadheadKm: deadheadEst.km,
-              unitsCount: units,
+              unitsCount: consumedQuotaUnits,
               isCombinedBlock,
               attachedToLockedRideId: dockedLocked,
               lessonNumberFrom: lessonNum,
-              lessonNumberTo: chosenCategory === 'regular' ? lessonNum + units - 1 : lessonNum,
+              lessonNumberTo:
+                chosenCategory === 'regular' ? lessonNum + consumedQuotaUnits - 1 : lessonNum,
               status: 'draft',
               aiNote: `${vehComboLabel} (${formatTxLabel(reqVehicle.transmission)})${
                 chosenCategory !== 'regular' ? ` · ${RIDE_CATEGORY_LABELS[chosenCategory]}` : ''
@@ -689,7 +753,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             };
 
             if (!bestCandidate || score < bestCandidate.score) {
-              bestCandidate = { score, student: s, units, ride };
+              bestCandidate = { score, student: s, units, consumedQuotaUnits, ride };
             }
           }
         }
@@ -702,7 +766,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       const curRem = remainingByStudentWeek.get(`${bestCandidate.student.id}_${wk}`) ?? 0;
       remainingByStudentWeek.set(
         `${bestCandidate.student.id}_${wk}`,
-        Math.max(0, curRem - bestCandidate.units),
+        Math.max(0, curRem - bestCandidate.consumedQuotaUnits),
       );
     }
   }

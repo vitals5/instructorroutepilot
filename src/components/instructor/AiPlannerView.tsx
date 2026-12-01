@@ -13,9 +13,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  addDays,
   formatDateDe,
-  getMondayOfWeek,
+  getNextWorkWeekRange,
+  getRemainingCurrentWeekRange,
   timeToMinutes,
   todayIso,
 } from '../../domain/dateUtils';
@@ -23,6 +23,7 @@ import {
   ALL_RIDE_CATEGORIES,
   DEFAULT_AI_PLANNING_OPTIONS,
   isRideActiveStatus,
+  MAX_BLOCK_UNIT_OPTIONS,
   RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
@@ -44,8 +45,12 @@ export const AiPlannerView: React.FC = () => {
   } = useInstructor();
   const { pushToast } = useToast();
 
-  const [rangeStart, setRangeStart] = useState(() => getMondayOfWeek(todayIso()));
-  const [rangeEnd, setRangeEnd] = useState(() => addDays(getMondayOfWeek(todayIso()), 4));
+  const [rangeStart, setRangeStart] = useState(
+    () => getRemainingCurrentWeekRange(todayIso(), workspace?.workRules.activeDays).start,
+  );
+  const [rangeEnd, setRangeEnd] = useState(
+    () => getRemainingCurrentWeekRange(todayIso(), workspace?.workRules.activeDays).end,
+  );
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [studentPoolFilter, setStudentPoolFilter] = useState<'all' | 'favorites' | 'colleagues'>(
     'all',
@@ -55,6 +60,9 @@ export const AiPlannerView: React.FC = () => {
   );
   const [preferSpecialBlocks, setPreferSpecialBlocks] = useState<boolean>(
     DEFAULT_AI_PLANNING_OPTIONS.preferSpecialBlocks,
+  );
+  const [maxBlockUnits, setMaxBlockUnits] = useState<2 | 3 | 4>(
+    DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2,
   );
   const [customInstruction, setCustomInstruction] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -123,8 +131,18 @@ export const AiPlannerView: React.FC = () => {
     });
   };
 
+  const minDate = todayIso();
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const today = todayIso();
+    if (rangeStart < today || rangeEnd < today) {
+      pushToast(
+        'error',
+        'Die KI-Planung kann nicht für vergangene Tage erfolgen. Bitte ein Datum ab heute oder morgen wählen.',
+      );
+      return;
+    }
     if (rangeEnd < rangeStart) {
       pushToast('error', 'Das Enddatum darf nicht vor dem Startdatum liegen.');
       return;
@@ -140,6 +158,7 @@ export const AiPlannerView: React.FC = () => {
         planningOptions: {
           enabledCategories,
           preferSpecialBlocks,
+          maxBlockUnits,
         },
       });
       setMapDate(prop.lessons[0]?.date ?? rangeStart);
@@ -248,8 +267,15 @@ export const AiPlannerView: React.FC = () => {
                 <input
                   type="date"
                   required
+                  min={minDate}
                   value={rangeStart}
-                  onChange={(e) => setRangeStart(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setRangeStart(next);
+                    if (next && rangeEnd && next > rangeEnd) {
+                      setRangeEnd(next);
+                    }
+                  }}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
@@ -260,6 +286,7 @@ export const AiPlannerView: React.FC = () => {
                 <input
                   type="date"
                   required
+                  min={rangeStart >= minDate ? rangeStart : minDate}
                   value={rangeEnd}
                   onChange={(e) => setRangeEnd(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -269,9 +296,18 @@ export const AiPlannerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    const mon = getMondayOfWeek(todayIso());
-                    setRangeStart(mon);
-                    setRangeEnd(addDays(mon, 4));
+                    const res = getRemainingCurrentWeekRange(
+                      todayIso(),
+                      workspace.workRules.activeDays,
+                    );
+                    setRangeStart(res.start);
+                    setRangeEnd(res.end);
+                    if (res.shiftedToNextWeek) {
+                      pushToast(
+                        'info',
+                        'In dieser Woche liegen ab morgen keine aktiven Arbeitstage mehr — nächste Woche wurde ausgewählt.',
+                      );
+                    }
                   }}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
@@ -280,14 +316,61 @@ export const AiPlannerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    const nextMon = addDays(getMondayOfWeek(todayIso()), 7);
-                    setRangeStart(nextMon);
-                    setRangeEnd(addDays(nextMon, 4));
+                    const res = getNextWorkWeekRange(todayIso(), workspace.workRules.activeDays);
+                    setRangeStart(res.start);
+                    setRangeEnd(res.end);
                   }}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Nächste Woche
                 </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Hinweis: Keine Planung für vergangene Tage. „Diese Woche“ wählt die Restwoche ab
+              morgen.
+            </p>
+
+            <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="text-xs font-semibold text-slate-700">
+                    Maximale Blockgröße (nacheinander)
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Begrenzt einzelne und nahtlos gebündelte Fahrstunden (à 45 Min.) pro Schüler.
+                  </p>
+                </div>
+                <div
+                  className="inline-flex shrink-0 flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Maximale Blockgröße"
+                >
+                  {MAX_BLOCK_UNIT_OPTIONS.map((units) => {
+                    const active = maxBlockUnits === units;
+                    return (
+                      <button
+                        key={units}
+                        type="button"
+                        onClick={() => setMaxBlockUnits(units)}
+                        className={`rounded-xl border px-3 py-1.5 text-left transition-colors ${
+                          active
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{units} Std.</div>
+                        <div
+                          className={`text-[10px] ${
+                            active ? 'text-indigo-100' : 'text-slate-500'
+                          }`}
+                        >
+                          max. {units * 45} Min.
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

@@ -69,9 +69,12 @@ export const LICENSE_CLASS_LABELS: Record<LicenseClass, string> = {
   AM: 'Klasse AM (Moped/Roller)',
 };
 
+export const MAX_BLOCK_UNIT_OPTIONS = [2, 3, 4] as const;
+
 export const DEFAULT_AI_PLANNING_OPTIONS: AiPlanningOptions = {
   enabledCategories: ['regular'],
   preferSpecialBlocks: true,
+  maxBlockUnits: 2,
 };
 
 export function getRequiredSpecialUnits(licenseClass: LicenseClass): SpecialRideTargets {

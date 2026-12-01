@@ -16,7 +16,12 @@ import {
   INVITE_TOKEN_TTL_DAYS,
   verifyPassword,
 } from '../services/crypto.js';
-import { normalizePgTime, rangesOverlap, timeToMinutes } from '../services/dateUtils.js';
+import {
+  normalizePgTime,
+  rangesOverlap,
+  timeToMinutes,
+  todayBerlinIso,
+} from '../services/dateUtils.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
@@ -73,7 +78,7 @@ import {
   loadSchoolInstructors,
   loadSchoolLessons,
 } from '../services/workspace.js';
-import type { LicenseClass, VehicleType } from '../types.js';
+import type { AiPlanningOptions, LicenseClass, VehicleType } from '../types.js';
 
 const branchSchema = z
   .object({
@@ -304,6 +309,7 @@ const aiPlanRequestSchema = z.object({
         .array(z.enum(ALL_RIDE_CATEGORIES as ['regular', ...('overland' | 'highway' | 'night' | 'special_class')[]]))
         .min(1),
       preferSpecialBlocks: z.boolean().default(true),
+      maxBlockUnits: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
     })
     .optional(),
 });
@@ -2676,6 +2682,25 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!parsed.success || parsed.data.rangeEnd < parsed.data.rangeStart) {
       return reply.code(400).send({ error: 'Ungültiger Planungszeitraum.' });
     }
+    const todayIso = todayBerlinIso();
+    if (parsed.data.rangeStart < todayIso || parsed.data.rangeEnd < todayIso) {
+      return reply.code(400).send({
+        error:
+          'Die KI-Planung kann nicht für vergangene Tage erfolgen. Bitte wählen Sie einen Zeitraum ab heute oder morgen.',
+      });
+    }
+    const normalizedPlanningOptions: AiPlanningOptions = {
+      enabledCategories:
+        parsed.data.planningOptions?.enabledCategories ??
+        DEFAULT_AI_PLANNING_OPTIONS.enabledCategories,
+      preferSpecialBlocks:
+        parsed.data.planningOptions?.preferSpecialBlocks ??
+        DEFAULT_AI_PLANNING_OPTIONS.preferSpecialBlocks,
+      maxBlockUnits:
+        parsed.data.planningOptions?.maxBlockUnits ??
+        DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ??
+        2,
+    };
     const ctx = await resolveSchoolActionContext(request, reply);
     if (!ctx) return;
     const targetInstructorId = ctx.targetInstructorId!;
@@ -2708,7 +2733,6 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         .map((s) => s.id);
 
       if (effectiveSelectedIds.length === 0) {
-        const planningOptions = parsed.data.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
         return reply.send({
           summary:
             'Für diesen Fahrlehrer sind noch keine Favoriten markiert. Bitte markieren Sie Favoriten in der Schülerliste oder wählen Sie mindestens einen Fahrschüler manuell aus.',
@@ -2724,7 +2748,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             branchMappings: [],
             vehicleMappings: [],
           },
-          planningOptions,
+          planningOptions: normalizedPlanningOptions,
           routingSource: 'heuristic',
         });
       }
@@ -2774,7 +2798,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       externalVehicleBusySlots,
       externalStudentBusySlots,
       customInstruction: parsed.data.customInstruction,
-      planningOptions: parsed.data.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS,
+      planningOptions: normalizedPlanningOptions,
     });
 
     return reply.send(proposal);

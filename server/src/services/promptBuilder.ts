@@ -115,6 +115,9 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     });
 
   const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+  const maxBlockUnits =
+    planningOptions.maxBlockUnits ?? DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2;
+  const maxBlockMinutes = maxBlockUnits * 45;
   const darknessWindows =
     input.darknessWindows ??
     buildDarknessWindowsForRange(input.rangeStart, input.rangeEnd, input.branches, 30);
@@ -143,6 +146,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 2. **Pufferzeit (zwischen verschiedenen Schülern):**
    - Zwischen zwei aufeinanderfolgenden Fahrstunden **unterschiedlicher** Fahrschüler muss mindestens \`work_rules.buffer_minutes\` (${input.workRules.bufferMinutes} Min.) Pause/Übergangszeit liegen (plus notwendige Transferzeit).
    - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Mehrere direkt aufeinanderfolgende Einheiten desselben Schülers (oder direkt vor/nach einem \`existing_locked_ride\` desselben Schülers mit selbem Fahrzeug/Gespann und gleicher Kategorie) gelten als **zusammenhängender Verbundblock ohne Pufferunterbrechung**, sofern Zeitfenster und Fahrzeug-/Getrieberegel dies zulassen.
+   - **Maximale Blockgröße (\`max_block_units\`):** Eine einzelne Fahrstunde oder nahtlos aneinandergrenzende Termine desselben Schülers (Abstand < \`buffer_minutes\`) dürfen insgesamt **NIEMALS länger als \`planning_options.max_block_units\` Einheiten (${maxBlockUnits} Std. = ${maxBlockMinutes} Min.)** am Stück dauern.
 3. **Schüler-Verfügbarkeit, Ausschlusszeiten & Wochenkontingent:**
    - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Ausschlusszeiten (\`exclusions\`) eingeplant werden.
    - Beachte \`desired_lessons_per_week\`, \`already_locked_units_this_week\` und \`remaining_units_target\` sowie die Einheitendauer (\`lesson_duration_min\`).
@@ -168,7 +172,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
      - \`special_class\`: Klassenspezifische Sonderfahrten (z. B. BE-Gespann / Zweirad-Sonderübungen)
    - Deaktivierte Kategorien dürfen unter KEINEN Umständen eingeplant werden!
    - Prüfe \`completed_counts\` gegen \`required_special_units\`: Plane Sonderfahrten nur für noch offene Soll-Einheiten (Ist < Soll).
-   - Wenn \`planning_options.prefer_special_blocks\` true ist, bündele Sonderfahrten einer Kategorie nach Möglichkeit in praxisgerechten Blöcken (z. B. 2–3 Einheiten Überland/Autobahn am Stück).
+   - Wenn \`planning_options.prefer_special_blocks\` true ist, bündele Sonderfahrten einer Kategorie nach Möglichkeit in praxisgerechten Blöcken (bis maximal \`planning_options.max_block_units\` Einheiten = ${maxBlockUnits} Std. / ${maxBlockMinutes} Min. am Stück).
 6. **Saisonale Dunkelheit für Nachtfahrten (\`category: "night"\`):**
    - Nacht-/Dunkelheitsfahrten dürfen an jedem Tag **AUSSCHLIESSLICH** innerhalb der zugehörigen \`night_windows\` in \`darkness_windows\` (inkl. saisonaler Dämmerungsoffsets rund um Sonnenauf- und Sonnenuntergang) UND innerhalb von Arbeitszeit + Schülerverfügbarkeit geplant werden.
    - Gibt es am Tag oder bei den Schüler-Zeitfenstern keine Überschneidung mit \`darkness_windows[date].night_windows\`, darf **KEINE** Nachtfahrt geplant werden — weise dies dann mit \`"category": "night"\` in \`unscheduled_students\` aus.
@@ -600,6 +604,7 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
   const userPrompt = `Erstelle den optimalen Fahrstundenplan für den folgenden Zeitraum und Datensatz.
 Beachte insbesondere:
 - Plane ausschließlich Kategorien aus \`planning_options.enabled_categories\`: ${planningOptions.enabledCategories.join(', ')}.
+- Halte die maximale zusammenhängende Blockgröße je Schüler von **${maxBlockUnits} Std. (${maxBlockMinutes} Min.)** am Stück strikt ein.
 - Prüfe für Nachtfahrten (\`night\`) strikt die täglichen \`darkness_windows[date].night_windows\`.
 - Nutze nur passende Fahrzeuge/Gespanne (\`vehicle_id\` + ggf. \`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`completed_counts\` vs. \`required_special_units\` sowie pro B197-Schüler \`b197_switch_at_lesson\`.
 - Beachte pro Fahrzeug \`day_start_location\` und \`day_end_location\` (Privatfahrzeuge ab \`H1\`, Filialfahrzeuge ab zugeordneter Filiale; nicht-private Anhänger/Zweiräder am Depot).
@@ -615,6 +620,8 @@ ${JSON.stringify(
   {
     enabled_categories: planningOptions.enabledCategories,
     prefer_special_blocks: planningOptions.preferSpecialBlocks,
+    max_block_units: maxBlockUnits,
+    max_block_minutes: maxBlockMinutes,
   },
   null,
   2,
@@ -691,6 +698,7 @@ ${issueLines}
 
 Behebe alle genannten Probleme:
 - Plane ausschließlich Kategorien (\`category\`), die in \`planning_options.enabled_categories\` aktiviert sind.
+- Halte die maximale Blockgröße (\`planning_options.max_block_units\` / \`max_block_minutes\`) pro Einzel- oder Verbundtermin ein.
 - Plane Fahrten mit \`category: "night"\` ausschließlich innerhalb der \`darkness_windows[date].nightWindows\`.
 - Achte auf gültige Schüler-Zeitfenster (\`availabilities\` / \`exclusions\`), \`student_busy_slots\` (keine Parallelbuchung bei Kollegen), Arbeitszeiten und Sperrtage (\`blocked_periods\`).
 - Achte auf belegte Zeiträume geteilter Fahrzeuge (\`vehicle_busy_slots\`) inklusive Übergabe-Transferzeit (\`last_known_location\` / \`pickup_location_before\`) sowie exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle).

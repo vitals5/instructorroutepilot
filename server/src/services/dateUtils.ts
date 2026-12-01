@@ -192,3 +192,15 @@ export function formatWeekdayDateDe(iso: string): string {
   const weekdays = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
   return `${weekdays[dt.getDay()]}, ${formatDateDe(iso)}`;
 }
+
+const berlinDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Berlin',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Returns today's calendar date (`YYYY-MM-DD`) in `Europe/Berlin`. */
+export function todayBerlinIso(now: Date = new Date()): string {
+  return berlinDateFormatter.format(now);
+}
