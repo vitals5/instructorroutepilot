@@ -28,6 +28,7 @@ import {
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { PlannedRideDto, RideCategory } from '../../types/api';
+import { BrandBenefitBadge } from '../common/BrandLogo';
 import { SectionCard } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
@@ -216,7 +217,9 @@ export const AiPlannerView: React.FC = () => {
     <div className="space-y-6">
       <SectionCard
         tone="indigo"
-        icon={<Sparkles className="h-4.5 w-4.5" />}
+        leadingVisual={
+          <BrandBenefitBadge variant="ki-planung" className="h-11 w-11 shrink-0 drop-shadow-2xs" />
+        }
         title="KI-Routen- & Getriebeoptimierung starten"
         subtitle="Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#)."
         action={

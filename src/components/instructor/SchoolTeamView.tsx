@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Save,
   Send,
-  Shield,
   Trash2,
   UserCheck,
   UserPlus,
@@ -35,6 +34,7 @@ import type {
   SchoolStaffMemberDto,
   StaffInviteDto,
 } from '../../types/api';
+import { BrandBenefitBadge } from '../common/BrandLogo';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
 import { SectionCard, SummaryStrip, ToggleOptionCard } from '../common/UiChrome';
@@ -598,7 +598,12 @@ export const SchoolTeamView: React.FC = () => {
       {/* 3. Mitarbeiter-Liste */}
       <SectionCard
         tone="slate"
-        icon={<Shield className="h-4.5 w-4.5" />}
+        leadingVisual={
+          <BrandBenefitBadge
+            variant="fahrlehrer-entlastung"
+            className="h-11 w-11 shrink-0 drop-shadow-2xs"
+          />
+        }
         title={`Fahrschul-Team (${staff.length})`}
         subtitle="Verwalten Sie Rollen, aktiven Status und Zugriffe aller Mitarbeiter in Ihrem Betrieb."
       >

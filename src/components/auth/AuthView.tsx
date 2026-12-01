@@ -33,7 +33,12 @@ import {
 import { useAuth } from '../../store/AuthContext';
 import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
-import { BrandLogo } from '../common/BrandLogo';
+import {
+  BRAND_BENEFIT_ITEMS,
+  BrandBanner,
+  BrandBenefitBadge,
+  BrandLogo,
+} from '../common/BrandLogo';
 import { LegalFooter } from '../legal/LegalFooter';
 
 const processedVerifyTokens = new Set<string>();
@@ -589,53 +594,73 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="irp-auth-bg flex min-h-screen flex-col items-center justify-center p-4">
-      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-sm">
-        <div className="h-1.5 w-full bg-gradient-to-r from-teal-600 via-sky-500 to-indigo-500" />
-        <div className="p-6 sm:p-8">
-          <div className="flex items-center gap-3">
-            <BrandLogo className="h-11 w-11 rounded-2xl shadow-xs" />
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                Fahrschulen RoutePilot
-              </h1>
-              <p className="text-xs text-slate-500">
-                KI-Fahrtenplanung für Fahrschulen
-              </p>
-            </div>
-          </div>
+    <div className="irp-auth-bg flex min-h-screen flex-col items-center justify-center p-4 sm:p-6">
+      <div className="mb-4 w-full max-w-md lg:hidden">
+        <BrandBanner />
+      </div>
 
-          <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-200/80 bg-gradient-to-r from-slate-50 to-teal-50/40 px-3 py-2 text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-slate-700">
-              <ShieldCheck className="h-4 w-4 text-teal-700" />
-              EU-Cloud-Server
-            </span>
-            {apiOnline === true ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Verbunden
-              </span>
-            ) : apiOnline === false ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
-                <WifiOff className="h-3.5 w-3.5" />
-                Nicht erreichbar
-              </span>
-            ) : (
-              <span className="text-slate-400">Prüfe…</span>
-            )}
+      <div className="grid w-full max-w-5xl grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
+        <div className="hidden flex-col gap-4 lg:col-span-6 lg:flex">
+          <BrandBanner />
+          <div className="grid grid-cols-1 gap-3">
+            {BRAND_BENEFIT_ITEMS.map((item) => (
+              <div
+                key={item.variant}
+                className="flex items-center gap-3.5 rounded-2xl border border-slate-200/85 bg-white/90 px-4 py-3 shadow-xs backdrop-blur-xs"
+              >
+                <BrandBenefitBadge variant={item.variant} className="h-14 w-14 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#072f53]">{item.title}</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                    {item.description}
+                  </p>
+                </div>
+              </div>
+            ))}
           </div>
-
-          <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10.5px] font-medium">
-            <span className="rounded-full border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-0.5 text-emerald-800">
-              DSGVO-konform
+          <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+            <span className="rounded-full border border-emerald-200/80 bg-emerald-50/85 px-3 py-1 text-emerald-800">
+              DSGVO-konform (EU-Server)
             </span>
-            <span className="rounded-full border border-indigo-200/70 bg-indigo-50/70 px-2.5 py-0.5 text-indigo-800">
+            <span className="rounded-full border border-[#2a7787]/25 bg-[#13d3c6]/10 px-3 py-1 text-[#072f53]">
               KI &amp; B197-Logik
             </span>
-            <span className="rounded-full border border-sky-200/70 bg-sky-50/70 px-2.5 py-0.5 text-sky-800">
+            <span className="rounded-full border border-sky-200/80 bg-sky-50/85 px-3 py-1 text-sky-800">
               iCal (.ics) &amp; OSRM
             </span>
           </div>
+        </div>
+
+        <div className="mx-auto w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-sm lg:col-span-6">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#072f53] via-[#2a7787] to-[#13d3c6]" />
+          <div className="p-6 sm:p-8">
+            <div className="space-y-1">
+              <h1 className="sr-only">Fahrschulen RoutePilot</h1>
+              <BrandLogo variant="horizontal" className="h-11 w-auto" />
+              <p className="text-xs font-medium text-slate-500">
+                KI-Fahrtenplanung für Fahrschulen
+              </p>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200/80 bg-gradient-to-r from-slate-50 to-teal-50/40 px-3 py-2 text-xs">
+              <span className="flex items-center gap-1.5 font-medium text-slate-700">
+                <ShieldCheck className="h-4 w-4 text-teal-700" />
+                EU-Cloud-Server
+              </span>
+              {apiOnline === true ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Verbunden
+                </span>
+              ) : apiOnline === false ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
+                  <WifiOff className="h-3.5 w-3.5" />
+                  Nicht erreichbar
+                </span>
+              ) : (
+                <span className="text-slate-400">Prüfe…</span>
+              )}
+            </div>
 
         {urlVerifyToken ? (
           <div className="mt-5 space-y-4">
@@ -1416,8 +1441,24 @@ export const AuthView: React.FC = () => {
             </span>
           </div>
         </div>
+        </div>
       </div>
-      <div className="w-full max-w-2xl">
+
+      <div className="mt-5 grid w-full max-w-md grid-cols-3 gap-2 lg:hidden">
+        {BRAND_BENEFIT_ITEMS.map((item) => (
+          <div
+            key={item.variant}
+            className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white/90 px-2 py-2.5 text-center shadow-2xs"
+          >
+            <BrandBenefitBadge variant={item.variant} className="h-11 w-11" />
+            <span className="mt-1.5 text-[10.5px] font-bold leading-tight text-[#072f53]">
+              {item.title}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div className="w-full max-w-3xl">
         <LegalFooter compact />
       </div>
     </div>

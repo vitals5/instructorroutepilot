@@ -41,6 +41,7 @@ import type {
   VehicleType,
   WorkRulesDto,
 } from '../../types/api';
+import { BrandBenefitBadge } from '../common/BrandLogo';
 import { Modal } from '../common/Modal';
 import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
@@ -562,7 +563,12 @@ export const ScheduleRulesView: React.FC = () => {
           {/* 1. Fahrzeuge */}
           <SectionCard
             tone="emerald"
-            icon={<CarFront className="h-4.5 w-4.5" />}
+            leadingVisual={
+              <BrandBenefitBadge
+                variant="fahrzeugsharing"
+                className="h-11 w-11 shrink-0 drop-shadow-2xs"
+              />
+            }
             title="Fahrzeugpool (PKW, Zweirad, Anhänger & Begleitfahrzeuge)"
             subtitle="Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen sowie Standort/Filial-Depot."
             action={

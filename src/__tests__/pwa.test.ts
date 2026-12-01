@@ -92,5 +92,48 @@ describe('Fahrschulen RoutePilot PWA helpers & manifest', () => {
       expect(existsSync(resolve(publicDir, icon.src.replace(/^\.\//, '')))).toBe(true);
     }
     expect(existsSync(resolve(publicDir, 'icons/apple-touch-icon.png'))).toBe(true);
+    expect(existsSync(resolve(publicDir, 'favicon.svg'))).toBe(true);
+  });
+
+  it('ships complete brand PNGs in brands/ and public/brands/ with valid PNG signatures', () => {
+    const rootDir = process.cwd();
+    const brandsDir = resolve(rootDir, 'brands');
+    const publicBrandsDir = resolve(rootDir, 'public', 'brands');
+    const publicIconsDir = resolve(rootDir, 'public', 'icons');
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const runtimeBrandFiles = [
+      'logo-horizontal.png',
+      'logo-mark.png',
+      'landing-banner.png',
+      'app-icon.png',
+      'badge-ki-planung.png',
+      'badge-fahrzeugsharing.png',
+      'badge-fahrlehrer-entlastung.png',
+    ];
+
+    const sheetPath = resolve(brandsDir, 'fahrschulen-routepilot-brand-sheet.png');
+    expect(existsSync(sheetPath)).toBe(true);
+    expect(readFileSync(sheetPath).subarray(0, 8)).toEqual(pngMagic);
+
+    for (const fname of runtimeBrandFiles) {
+      const repoAsset = resolve(brandsDir, fname);
+      const publicAsset = resolve(publicBrandsDir, fname);
+      expect(existsSync(repoAsset)).toBe(true);
+      expect(existsSync(publicAsset)).toBe(true);
+      expect(readFileSync(repoAsset).subarray(0, 8)).toEqual(pngMagic);
+      expect(readFileSync(publicAsset).subarray(0, 8)).toEqual(pngMagic);
+    }
+
+    for (const iconName of [
+      'icon-192.png',
+      'icon-512.png',
+      'icon-maskable-512.png',
+      'apple-touch-icon.png',
+    ]) {
+      const iconPath = resolve(publicIconsDir, iconName);
+      expect(existsSync(iconPath)).toBe(true);
+      expect(readFileSync(iconPath).subarray(0, 8)).toEqual(pngMagic);
+    }
   });
 });

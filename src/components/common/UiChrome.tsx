@@ -121,6 +121,7 @@ export const UI_TONE_STYLES: Record<UiTone, TonePalette> = {
 export interface SectionCardProps {
   tone?: UiTone;
   icon?: React.ReactNode;
+  leadingVisual?: React.ReactNode;
   title: string;
   subtitle?: string;
   badge?: React.ReactNode;
@@ -132,6 +133,7 @@ export interface SectionCardProps {
 export const SectionCard: React.FC<SectionCardProps> = ({
   tone = 'teal',
   icon,
+  leadingVisual,
   title,
   subtitle,
   badge,
@@ -149,13 +151,15 @@ export const SectionCard: React.FC<SectionCardProps> = ({
         className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 ${palette.headerBg}`}
       >
         <div className="flex min-w-0 items-center gap-3">
-          {icon && (
-            <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${palette.iconBg} ${palette.iconText}`}
-            >
-              {icon}
-            </div>
-          )}
+          {leadingVisual
+            ? leadingVisual
+            : icon && (
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${palette.iconBg} ${palette.iconText}`}
+                >
+                  {icon}
+                </div>
+              )}
           <div className="min-w-0">
             <h2 className="text-base font-semibold tracking-tight text-slate-900">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}

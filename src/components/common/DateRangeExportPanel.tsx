@@ -33,6 +33,7 @@ import type {
   StudentPortalLesson,
   StudentPortalProfile,
 } from '../../types/api';
+import { BrandLogo } from './BrandLogo';
 
 type Props =
   | {
@@ -424,18 +425,21 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
 
               <div className="border-b border-slate-300 pb-3">
                 <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div>
-                    <h1 className="text-lg font-bold text-slate-900">
-                      Fahrschulen RoutePilot —{' '}
-                      {props.mode === 'instructor' ? 'Tourenzettel' : 'Fahrstunden-Übersicht'}
-                    </h1>
-                    <p className="text-xs text-slate-600">
-                      {props.mode === 'instructor'
-                        ? `Fahrlehrer: ${props.workspace.instructorProfile.fullName || '—'}`
-                        : `Fahrschüler: ${props.studentProfile?.fullName || '—'} (Klasse ${
-                            props.studentProfile?.licenseClass ?? ''
-                          })`}
-                    </p>
+                  <div className="flex items-center gap-2.5">
+                    <BrandLogo variant="mark" className="h-8 w-8 shrink-0" />
+                    <div>
+                      <h1 className="text-lg font-bold text-slate-900">
+                        Fahrschulen RoutePilot —{' '}
+                        {props.mode === 'instructor' ? 'Tourenzettel' : 'Fahrstunden-Übersicht'}
+                      </h1>
+                      <p className="text-xs text-slate-600">
+                        {props.mode === 'instructor'
+                          ? `Fahrlehrer: ${props.workspace.instructorProfile.fullName || '—'}`
+                          : `Fahrschüler: ${props.studentProfile?.fullName || '—'} (Klasse ${
+                              props.studentProfile?.licenseClass ?? ''
+                            })`}
+                      </p>
+                    </div>
                   </div>
                   <div className="text-right text-xs text-slate-700">
                     <div>

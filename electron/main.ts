@@ -95,6 +95,7 @@ function registerIpcHandlers(): void {
 }
 
 function createWindow(): void {
+  const iconPath = path.join(__dirname, '../dist/icons/icon-512.png');
   const mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -102,6 +103,7 @@ function createWindow(): void {
     minHeight: 680,
     title: 'Fahrschulen RoutePilot — KI-Fahrtenplanung & Portal',
     backgroundColor: '#F8FAFC',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

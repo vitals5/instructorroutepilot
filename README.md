@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./brands/landing-banner.png" alt="Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen" width="680" />
+</p>
+
 # Fahrschulen RoutePilot
 
 **KI-Fahrtenplanung für Fahrschulen**
@@ -5,6 +9,26 @@
 `Fahrschulen RoutePilot` (interner Paket-, Datenbank- und Infrastruktur-Bezeichner: `instructorroutepilot`) ist eine spezialisierte Dispositions-, Routenplanungs- und Portal-Lösung für Fahrschulen — bestehend aus einem **statischen Web-/PWA-Frontend** (GitHub Pages), einem optionalen **Desktop-Client** (Electron) sowie einem **DSGVO-orientierten EU-Backend** (Node.js / Fastify / PostgreSQL).
 
 Fahrlehrer organisieren damit ihren variablen Fuhrpark (PKW Schalter & Automatik, Motorräder, Anhänger/Gespanne, Begleitfahrzeuge), planen Fahrten und Sonderfahrten mit saisonaler Dunkelheitslogik und optimieren Routenketten automatisch über einen pseudonymisierten KI-Proxy. Fahrschüler sehen ihre Termine und ihren Ausbildungsstand in einem eigenen Portal und pflegen ihre Zeitfenster direkt selbst.
+
+<table width="100%">
+  <tr>
+    <td align="center" width="33%">
+      <img src="./brands/badge-ki-planung.png" alt="KI-Planung" width="88" /><br />
+      <strong>KI-Planung</strong><br />
+      <sub>Optimierte Tages- &amp; Wochenrouten inkl. Sonderfahrten- &amp; B197-Logik über DSGVO-EU-Proxy.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./brands/badge-fahrzeugsharing.png" alt="Fahrzeugsharing" width="88" /><br />
+      <strong>Fahrzeugsharing</strong><br />
+      <sub>Gemeinsamer Fuhrpark über alle Fahrlehrer mit atomarer Doppelbuchungs-Prüfung.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./brands/badge-fahrlehrer-entlastung.png" alt="Fahrlehrer-Entlastung" width="88" /><br />
+      <strong>Fahrlehrer-Entlastung</strong><br />
+      <sub>Zentrale Disposition, Erinnerungsmails mit <code>.ics</code>-Anhang &amp; papierloser Workflow.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -179,6 +203,7 @@ flowchart LR
 instructorroutepilot/
 ├── .github/workflows/
 │   └── deploy-pages.yml          # CI/CD: Typecheck, Tests & Build -> GitHub Pages
+├── brands/                       # Offizielle Markenressourcen (Logo, Banner, App-Icon, Benefit-Badges & Doku)
 ├── deploy/
 │   ├── docker-compose.yml        # PostgreSQL 17 + API-Container (Hetzner VPS)
 │   ├── deploy.sh                 # Zero-downtime Pull, Build & Healthcheck auf dem VPS
@@ -190,8 +215,9 @@ instructorroutepilot/
 │   └── preload.ts                # Sichere IPC-Bridge
 ├── public/
 │   ├── manifest.webmanifest      # PWA-Manifest
-│   ├── favicon.svg               # Lenkrad-Icon
-│   └── icons/                    # PWA- und Apple-Touch-Icons
+│   ├── favicon.svg               # Lenkrad-Navigation-Favicon
+│   ├── brands/                   # Web-/PWA- & UI-Brand-Grafiken (Logo, Banner, App-Icon, Badges)
+│   └── icons/                    # PWA-, Maskable- & Apple-Touch-Icons
 ├── server/
 │   ├── Dockerfile                # Multi-stage Alpine-Build inkl. postgresql17-client
 │   ├── migrations/

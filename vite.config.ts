@@ -66,6 +66,13 @@ function instructorRoutePilotServiceWorkerPlugin(cacheVersion: string): Plugin {
         './icons/icon-512.png',
         './icons/icon-maskable-512.png',
         './icons/apple-touch-icon.png',
+        './brands/logo-horizontal.png',
+        './brands/logo-mark.png',
+        './brands/landing-banner.png',
+        './brands/app-icon.png',
+        './brands/badge-ki-planung.png',
+        './brands/badge-fahrzeugsharing.png',
+        './brands/badge-fahrlehrer-entlastung.png',
       ];
       const bundleAssets = Object.keys(bundle)
         .filter((fileName) => fileName.startsWith('assets/'))

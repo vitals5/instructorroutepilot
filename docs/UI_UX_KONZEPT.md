@@ -1,4 +1,8 @@
-# Anzeige- & Bedienkonzept: „Ruhiges Fahrschul-Cockpit“ (`Fahrschulen RoutePilot v1.5.0`)
+<p>
+  <img src="../brands/logo-horizontal.png" alt="Fahrschulen RoutePilot" height="58" />
+</p>
+
+# Anzeige- & Bedienkonzept: „Ruhiges Fahrschul-Cockpit“ (`Fahrschulen RoutePilot v1.5.0+`)
 
 ## 1. Ausgangslage & Diagnose
 
@@ -61,3 +65,16 @@ Mit dem Ausbau der Plattform (KI-Planer, Fuhrpark & B197-Getriebelogik, Einladun
    - `SummaryStrip` + **4 Sub-Tabs:** *Benachrichtigungen* · *Export & Druck* · *Karten & App* · *Sicherheit & DSGVO*.
 6. **Admin-Zentrale (`AdminPortal`):** Ruhigere `SegmentedTabs` mit farbcodierten Icons, `SectionCard`-Layouts und Status-Orientierung.
 7. **Fahrschüler-Portal (`StudentPortalView`) & Login (`AuthView`):** Harmonischer Willkommens-Header mit Sonderfahrten-Fortschrittsbalken bzw. ruhiger, moderner Login-Karte auf atmosphärischem Hintergrund.
+
+---
+
+## 5. Brand Identity & Markenelemente (`brands/`)
+
+Ergänzend zum ruhigen Cockpit-System nutzt **Fahrschulen RoutePilot** konsistente Markenassets aus [`brands/`](../brands/README.md) (gespiegelt in [`public/brands/`](../public/brands/) und [`public/icons/`](../public/icons/)):
+
+- **Markenfarben:** Deep Navy (`#072F53`), Signal-Türkis (`#13D3C6`) und Ocean Teal (`#2A7787`).
+- **Einsatzorte im Frontend & System:**
+  - **Login & Einladungsseiten (`AuthView.tsx`):** Landing-Banner, drei Benefit-Badges (*KI-Planung*, *Fahrzeugsharing*, *Fahrlehrer-Entlastung*) sowie horizontales Logo.
+  - **App-Shell & Portale (`Sidebar.tsx`, `AdminPortal.tsx`, `StudentPortalView.tsx`, `UnsubscribeRemindersView.tsx`):** App-Icon im Header; gleiches Motiv als SVG-Favicon, PWA-Icons (inkl. Maskable/Apple-Touch) und Electron-Fenstericon.
+  - **Kernbereiche (`AiPlannerView.tsx`, `ScheduleRulesView.tsx`, `SchoolTeamView.tsx`):** Dezente thematische Benefit-Badges im Kartenkopf (`SectionCard.leadingVisual`).
+  - **Dokumentation & Druck (`HelpManualView.tsx`, `DateRangeExportPanel.tsx`, `README.md`):** Horizontales Logo und Feature-Übersicht im integrierten Handbuch sowie Marken-Signet auf gedruckten A4-Tourenzetteln.

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
-  BookOpen,
   Lightbulb,
   ListTree,
   Printer,
@@ -13,6 +12,11 @@ import { searchManualEntries } from '../../help/helpSearch';
 import { HELP_CATEGORIES, HELP_CATEGORY_MAP, MANUAL_ENTRIES } from '../../help/manualEntries';
 import type { HelpCategoryId, HelpRole } from '../../help/manualTypes';
 import { useHelp } from '../../store/HelpContext';
+import {
+  BRAND_BENEFIT_ITEMS,
+  BrandBenefitBadge,
+  BrandLogo,
+} from '../common/BrandLogo';
 import { HighlightText } from './HighlightText';
 
 const ROLE_LABELS: Record<HelpRole, string> = {
@@ -124,13 +128,11 @@ export const HelpManualView: React.FC = () => {
       {/* Header Banner (visible in both screen and print) */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white">
-              <BookOpen className="h-5 w-5" />
-            </span>
+          <div className="space-y-1.5">
+            <BrandLogo variant="horizontal" className="h-10 w-auto" />
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                Fahrschulen RoutePilot — Benutzerhandbuch
+              <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+                Benutzerhandbuch &amp; Betriebsdokumentation
               </h2>
               <p className="text-xs text-slate-500 sm:text-sm">
                 Vollständige Offline-/Bundle-Dokumentation passend zu Version{' '}
@@ -155,6 +157,23 @@ export const HelpManualView: React.FC = () => {
             <Printer className="h-4 w-4" />
             <span>Drucken / als PDF</span>
           </button>
+        </div>
+
+        <div className="no-print mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          {BRAND_BENEFIT_ITEMS.map((item) => (
+            <div
+              key={item.variant}
+              className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2"
+            >
+              <BrandBenefitBadge variant={item.variant} className="h-10 w-10 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#072f53]">{item.title}</div>
+                <p className="line-clamp-2 text-[11px] leading-snug text-slate-600">
+                  {item.description}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Search & Filter Controls */}

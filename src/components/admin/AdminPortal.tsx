@@ -16,7 +16,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Shield,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -72,6 +71,7 @@ function clampTemperature(value: number): number {
   if (!Number.isFinite(value)) return 0.2;
   return Math.round(Math.min(2, Math.max(0, value)) * 100) / 100;
 }
+import { BrandLogo } from '../common/BrandLogo';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
@@ -447,13 +447,14 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       <header className="no-print border-b border-slate-200/80 bg-white/90 px-4 py-3.5 backdrop-blur-sm sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-              <Shield className="h-5 w-5" />
-            </div>
+            <BrandLogo className="h-10 w-10 rounded-xl shadow-xs" />
             <div>
-              <h1 className="text-lg font-bold text-slate-900">
-                Fahrschulen RoutePilot · Admin-Zentrale
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-bold text-slate-900">Fahrschulen RoutePilot</h1>
+                <span className="rounded-full border border-[#072f53]/20 bg-[#072f53]/10 px-2 py-0.5 text-[11px] font-semibold text-[#072f53]">
+                  Admin-Zentrale
+                </span>
+              </div>
               <p className="text-xs text-slate-500">
                 Angemeldet als {user?.email} ·{' '}
                 <span className="font-mono">{APP_VERSION_INFO.label}</span>

@@ -150,12 +150,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const content = (
     <div className="flex h-full flex-col border-r border-slate-200/90 bg-white/95 backdrop-blur-xs">
-      <div className="flex items-center justify-between border-b border-slate-200/80 bg-gradient-to-br from-teal-50/75 via-white to-sky-50/40 px-5 py-4">
+      <div className="flex items-center justify-between border-b border-slate-200/80 bg-gradient-to-br from-[#072f53]/[0.06] via-white to-teal-50/50 px-5 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <BrandLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
           <div className="min-w-0">
+            <div className="truncate text-[10px] font-semibold tracking-wide text-[#2a7787] uppercase">
+              Fahrschulen RoutePilot
+            </div>
             <div className="truncate text-sm font-bold tracking-tight text-slate-900">
-              {workspace?.school?.name || user?.schoolName || 'Fahrschulen RoutePilot'}
+              {workspace?.school?.name || user?.schoolName || 'Fahrlehrer-Cockpit'}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span className="truncate text-[11px] font-medium text-slate-600">
