@@ -25,6 +25,7 @@ import type {
   LegalOperatorConfigDto,
   MyConsentsResponseDto,
   OpenRouterModelInfo,
+  OpenRouterReasoningEffort,
   PlannedRideDto,
   RegisterInstructorResponseDto,
   RideCategory,
@@ -437,6 +438,8 @@ export const apiGetAdminSettings = () =>
 export const apiUpdateAdminSettings = (payload: {
   openrouterApiKey?: string;
   openrouterModel?: string;
+  openrouterTemperature?: number;
+  openrouterReasoningEffort?: OpenRouterReasoningEffort;
 }) =>
   apiRequest<AdminSettingsDto>('/api/admin/settings', {
     method: 'PUT',
@@ -446,10 +449,14 @@ export const apiUpdateAdminSettings = (payload: {
 export const apiGetAdminOpenRouterModels = () =>
   apiRequest<{ models: OpenRouterModelInfo[] }>('/api/admin/openrouter/models');
 
-export const apiTestAdminOpenRouter = (payload: {
-  apiKey?: string;
-  model?: string;
-} = {}) =>
+export const apiTestAdminOpenRouter = (
+  payload: {
+    apiKey?: string;
+    model?: string;
+    temperature?: number;
+    reasoningEffort?: OpenRouterReasoningEffort;
+  } = {},
+) =>
   apiRequest<{ ok: boolean; model: string; message: string }>(
     '/api/admin/openrouter/test',
     {

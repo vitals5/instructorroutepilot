@@ -117,7 +117,7 @@ flowchart LR
 
 ### Admin-Zentrale
 
-- **OpenRouter API & Modell:** Hinterlegen und Testen des zentralen API-Keys (verschlüsselt in PostgreSQL) sowie Modellauswahl.
+- **OpenRouter API & Modell:** Hinterlegen und Testen des zentralen API-Keys (verschlüsselt in PostgreSQL), Modellauswahl sowie zentrale Konfiguration von **KI-Temperatur** (`0,00–2,00`, Standard `0,20`) und **Reasoning-Tiefe** (`Modell-Standard`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`).
 - **E-Mail / SMTP & Registrierungsschutz:**
   - Pflege der SMTP-Verbindung (`Host`, `Port`, `STARTTLS` / `SSL/TLS` / `None`, `Benutzername`, verschlüsseltes `Passwort`, `Absendername`, `Absender-E-Mail`) mit `.env`-Fallback.
   - Sofortiger Funktionstest über **„Test-E-Mail senden“** inklusive verständlicher SMTP-Fehlerdiagnose.

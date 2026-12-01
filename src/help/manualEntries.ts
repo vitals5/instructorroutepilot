@@ -1130,7 +1130,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'admin-openrouter-config',
-    title: 'OpenRouter API-Key & Standard-KI-Modell zentral konfigurieren',
+    title: 'OpenRouter API-Key, KI-Modell, Temperatur & Reasoning konfigurieren',
     roles: ['admin'],
     category: 'admin-portal',
     keywords: [
@@ -1138,18 +1138,23 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'API-Key',
       'Modell',
       'KI-Modell',
+      'Temperatur',
+      'Temperature',
+      'Reasoning',
+      'Thinking',
       'Admin',
       'Verschlüsselt',
       'Verbindungstest',
     ],
     summary:
-      'Als Administrator hinterlegen Sie zentral den OpenRouter-API-Key und das verwendete Sprachmodell für alle Fahrlehrer.',
+      'Als Administrator hinterlegen Sie zentral den OpenRouter-API-Key, das verwendete Sprachmodell sowie Temperatur (0,00–2,00) und Reasoning-Tiefe für alle Fahrlehrer.',
     steps: [
       'Wechseln Sie in der Admin-Zentrale auf „OpenRouter API & Modell“.',
-      'Tragen Sie bei Ersteinrichtung oder Wechsel einen gültigen API-Key (`sk-or-v1-…`) ein (leer lassen behält den bestehenden Key bei).',
-      'Wählen oder testen Sie das gewünschte KI-Modell und speichern Sie die Konfiguration – der Key wird verschlüsselt in PostgreSQL abgelegt.',
+      'Tragen Sie bei Ersteinrichtung oder Wechsel einen gültigen API-Key (`sk-or-v1-…`) ein (leer lassen behält den bestehenden Key bei) und wählen Sie das gewünschte KI-Modell.',
+      'Stellen Sie die KI-Temperatur ein (Standard: `0,20` – niedrigere Werte planen deterministischer, höhere Werte kreativer) und wählen Sie bei Bedarf die gewünschte Reasoning-Tiefe (`Modell-Standard`, `Aus`, `Minimal` bis `Sehr hoch`).',
+      'Prüfen und speichern Sie die Konfiguration – API-Key, Modell, Temperatur und Reasoning werden zentral in PostgreSQL gespeichert.',
     ],
-    tip: 'Prüfen Sie nach einem Key-Wechsel die KI-Funktion direkt über einen kurzen Testlauf mit dem Test-Button.',
+    tip: 'Für deterministische Termin- und Routenplanung empfehlen sich niedrige Temperaturen (0,0–0,3). Bei aktivem Reasoning erhöht der Server automatisch das Timeout (bis zu 120 Sekunden). Prüfen Sie Modelländerungen vor dem Speichern direkt mit dem Test-Button.',
     deepLink: {
       role: 'admin',
       tab: 'ai',

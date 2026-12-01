@@ -8,12 +8,54 @@ import {
 } from './crypto.js';
 
 export const DEFAULT_OPENROUTER_MODEL = '~deepseek/deepseek-flash-latest';
+export const DEFAULT_OPENROUTER_TEMPERATURE = 0.2;
+export const OPENROUTER_REASONING_EFFORTS = [
+  'default',
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+] as const;
+export type OpenRouterReasoningEffort = (typeof OPENROUTER_REASONING_EFFORTS)[number];
+export const DEFAULT_OPENROUTER_REASONING_EFFORT: OpenRouterReasoningEffort = 'default';
 
 const KEY_OPENROUTER_API_KEY = 'openrouter_api_key';
 const KEY_OPENROUTER_MODEL = 'openrouter_model';
+const KEY_OPENROUTER_TEMPERATURE = 'openrouter_temperature';
+const KEY_OPENROUTER_REASONING_EFFORT = 'openrouter_reasoning_effort';
+
+export function normalizeOpenRouterTemperature(
+  value: unknown,
+  fallback = DEFAULT_OPENROUTER_TEMPERATURE,
+): number {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value.trim())
+        : Number.NaN;
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.min(2, Math.max(0, num));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function normalizeOpenRouterReasoningEffort(
+  value: unknown,
+  fallback: OpenRouterReasoningEffort = DEFAULT_OPENROUTER_REASONING_EFFORT,
+): OpenRouterReasoningEffort {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim().toLowerCase();
+  return (OPENROUTER_REASONING_EFFORTS as readonly string[]).includes(trimmed)
+    ? (trimmed as OpenRouterReasoningEffort)
+    : fallback;
+}
 
 export interface MaskedAdminSettings {
   openrouterModel: string;
+  openrouterTemperature: number;
+  openrouterReasoningEffort: OpenRouterReasoningEffort;
   hasApiKey: boolean;
   apiKeyMasked: string;
   updatedAt: string | null;
@@ -22,6 +64,8 @@ export interface MaskedAdminSettings {
 export interface AiRuntimeConfig {
   apiKey: string;
   model: string;
+  temperature: number;
+  reasoningEffort: OpenRouterReasoningEffort;
 }
 
 /**
@@ -99,15 +143,28 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     value_encrypted: string | null;
   }>(
     'SELECT key, value_text, value_encrypted FROM system_settings WHERE key = ANY($1::text[])',
-    [[KEY_OPENROUTER_API_KEY, KEY_OPENROUTER_MODEL]],
+    [
+      [
+        KEY_OPENROUTER_API_KEY,
+        KEY_OPENROUTER_MODEL,
+        KEY_OPENROUTER_TEMPERATURE,
+        KEY_OPENROUTER_REASONING_EFFORT,
+      ],
+    ],
   );
 
   let apiKey = process.env.OPENROUTER_API_KEY?.trim() || '';
   let model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL;
+  let temperature = normalizeOpenRouterTemperature(process.env.OPENROUTER_TEMPERATURE);
+  let reasoningEffort = normalizeOpenRouterReasoningEffort(process.env.OPENROUTER_REASONING_EFFORT);
 
   for (const row of res.rows) {
     if (row.key === KEY_OPENROUTER_MODEL && row.value_text?.trim()) {
       model = row.value_text.trim();
+    } else if (row.key === KEY_OPENROUTER_TEMPERATURE && row.value_text !== null) {
+      temperature = normalizeOpenRouterTemperature(row.value_text, temperature);
+    } else if (row.key === KEY_OPENROUTER_REASONING_EFFORT && row.value_text !== null) {
+      reasoningEffort = normalizeOpenRouterReasoningEffort(row.value_text, reasoningEffort);
     } else if (row.key === KEY_OPENROUTER_API_KEY && row.value_encrypted) {
       try {
         const decrypted = decryptSecret(row.value_encrypted).trim();
@@ -120,7 +177,7 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     }
   }
 
-  return { apiKey, model };
+  return { apiKey, model, temperature, reasoningEffort };
 }
 
 export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
@@ -130,7 +187,14 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
     updated_at: Date | string;
   }>(
     'SELECT key, updated_at FROM system_settings WHERE key = ANY($1::text[])',
-    [[KEY_OPENROUTER_API_KEY, KEY_OPENROUTER_MODEL]],
+    [
+      [
+        KEY_OPENROUTER_API_KEY,
+        KEY_OPENROUTER_MODEL,
+        KEY_OPENROUTER_TEMPERATURE,
+        KEY_OPENROUTER_REASONING_EFFORT,
+      ],
+    ],
   );
   const runtime = await getAiRuntimeConfig();
 
@@ -145,6 +209,8 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
 
   return {
     openrouterModel: runtime.model,
+    openrouterTemperature: runtime.temperature,
+    openrouterReasoningEffort: runtime.reasoningEffort,
     hasApiKey: runtime.apiKey.length > 0,
     apiKeyMasked: runtime.apiKey ? maskApiKey(runtime.apiKey) : '',
     updatedAt: latestUpdate,
@@ -152,12 +218,17 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
 }
 
 export async function updateAdminSettings(
-  input: { openrouterApiKey?: string; openrouterModel?: string },
+  input: {
+    openrouterApiKey?: string;
+    openrouterModel?: string;
+    openrouterTemperature?: number;
+    openrouterReasoningEffort?: OpenRouterReasoningEffort;
+  },
   adminUserId: string,
 ): Promise<MaskedAdminSettings> {
   const pool = getPool();
 
-  if (typeof input.openrouterModel === 'string' && input.openrouterModel.trim()) {
+  const upsertTextSetting = async (key: string, valueText: string) => {
     await pool.query(
       `INSERT INTO system_settings (key, value_text, updated_at, updated_by)
        VALUES ($1, $2, NOW(), $3)
@@ -165,7 +236,28 @@ export async function updateAdminSettings(
          SET value_text = EXCLUDED.value_text,
              updated_at = NOW(),
              updated_by = EXCLUDED.updated_by`,
-      [KEY_OPENROUTER_MODEL, input.openrouterModel.trim(), adminUserId],
+      [key, valueText, adminUserId],
+    );
+  };
+
+  if (typeof input.openrouterModel === 'string' && input.openrouterModel.trim()) {
+    await upsertTextSetting(KEY_OPENROUTER_MODEL, input.openrouterModel.trim());
+  }
+
+  if (
+    typeof input.openrouterTemperature === 'number' &&
+    Number.isFinite(input.openrouterTemperature)
+  ) {
+    await upsertTextSetting(
+      KEY_OPENROUTER_TEMPERATURE,
+      String(normalizeOpenRouterTemperature(input.openrouterTemperature)),
+    );
+  }
+
+  if (typeof input.openrouterReasoningEffort === 'string') {
+    await upsertTextSetting(
+      KEY_OPENROUTER_REASONING_EFFORT,
+      normalizeOpenRouterReasoningEffort(input.openrouterReasoningEffort),
     );
   }
 

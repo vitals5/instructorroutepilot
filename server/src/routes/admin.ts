@@ -8,7 +8,11 @@ import { sendAdminTestEmail } from '../services/mailer.js';
 import { fetchOpenRouterModels, testOpenRouterConnection } from '../services/openrouter.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
-import { getMaskedAdminSettings, updateAdminSettings } from '../services/settings.js';
+import {
+  OPENROUTER_REASONING_EFFORTS,
+  getMaskedAdminSettings,
+  updateAdminSettings,
+} from '../services/settings.js';
 import { getMaskedSmtpSettings, updateSmtpSettings } from '../services/smtpSettings.js';
 import { cleanupExpiredUnverifiedAccounts } from '../services/unverifiedCleanup.js';
 import { seedInstructorDefaults } from '../services/vehicles.js';
@@ -17,6 +21,8 @@ import type { LicenseClass, UserRole } from '../types.js';
 const updateSettingsSchema = z.object({
   openrouterApiKey: z.string().max(400).optional(),
   openrouterModel: z.string().min(2).max(200).optional(),
+  openrouterTemperature: z.number().min(0).max(2).optional(),
+  openrouterReasoningEffort: z.enum(OPENROUTER_REASONING_EFFORTS).optional(),
 });
 
 const updateSmtpSchema = z.object({
@@ -53,6 +59,8 @@ const testSmtpSchema = z.object({
 const testOpenRouterSchema = z.object({
   apiKey: z.string().max(400).optional(),
   model: z.string().min(2).max(200).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  reasoningEffort: z.enum(OPENROUTER_REASONING_EFFORTS).optional(),
 });
 
 const createUserSchema = z.object({

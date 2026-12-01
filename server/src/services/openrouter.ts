@@ -43,7 +43,13 @@ import {
   fetchOsrmDistanceMatrix,
   fillMissingLessonCoordinates,
 } from './routing.js';
-import { getAiRuntimeConfig } from './settings.js';
+import {
+  type AiRuntimeConfig,
+  type OpenRouterReasoningEffort,
+  getAiRuntimeConfig,
+  normalizeOpenRouterReasoningEffort,
+  normalizeOpenRouterTemperature,
+} from './settings.js';
 import { DEFAULT_AI_PLANNING_OPTIONS, isRideActiveStatus } from './trainingRules.js';
 import { validateSchedulePlan } from './validator.js';
 import {
@@ -299,13 +305,65 @@ export async function fetchOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+export function buildOpenRouterReasoningParam(
+  effort: OpenRouterReasoningEffort,
+): { effort: Exclude<OpenRouterReasoningEffort, 'default'> } | undefined {
+  if (effort === 'default') return undefined;
+  return { effort };
+}
+
+export function getOpenRouterTimeoutMs(reasoningEffort: OpenRouterReasoningEffort): number {
+  if (reasoningEffort === 'high' || reasoningEffort === 'xhigh') {
+    return 120_000;
+  }
+  if (reasoningEffort === 'medium') {
+    return 90_000;
+  }
+  return 60_000;
+}
+
+export function buildOpenRouterChatRequestBody(params: {
+  model: string;
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  temperature: number;
+  reasoningEffort: OpenRouterReasoningEffort;
+  responseFormatJson?: boolean;
+  maxTokens?: number;
+}): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model: params.model,
+    temperature: normalizeOpenRouterTemperature(params.temperature),
+    messages: params.messages,
+  };
+  if (params.responseFormatJson) {
+    body.response_format = { type: 'json_object' };
+  }
+  if (typeof params.maxTokens === 'number') {
+    body.max_tokens = params.maxTokens;
+  }
+  const reasoning = buildOpenRouterReasoningParam(params.reasoningEffort);
+  if (reasoning) {
+    body.reasoning = reasoning;
+  }
+  return body;
+}
+
 export async function testOpenRouterConnection(override?: {
   apiKey?: string;
   model?: string;
+  temperature?: number;
+  reasoningEffort?: OpenRouterReasoningEffort;
 }): Promise<{ ok: boolean; model: string; message: string }> {
   const runtime = await getAiRuntimeConfig();
   const apiKey = override?.apiKey?.trim() || runtime.apiKey;
   const model = override?.model?.trim() || runtime.model;
+  const temperature =
+    typeof override?.temperature === 'number'
+      ? normalizeOpenRouterTemperature(override.temperature, runtime.temperature)
+      : runtime.temperature;
+  const reasoningEffort = override?.reasoningEffort
+    ? normalizeOpenRouterReasoningEffort(override.reasoningEffort, runtime.reasoningEffort)
+    : runtime.reasoningEffort;
 
   if (!apiKey) {
     return {
@@ -314,6 +372,9 @@ export async function testOpenRouterConnection(override?: {
       message: 'Kein OpenRouter API-Key auf dem Server hinterlegt.',
     };
   }
+
+  const reasoningActive = reasoningEffort !== 'default' && reasoningEffort !== 'none';
+  const testTimeoutMs = reasoningEffort === 'high' || reasoningEffort === 'xhigh' ? 45_000 : 20_000;
 
   try {
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -324,13 +385,16 @@ export async function testOpenRouterConnection(override?: {
         'HTTP-Referer': 'https://instructorroutepilot.vs-net.uk',
         'X-Title': 'InstructorRoutePilot',
       },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: 'Antworte nur mit OK.' }],
-        max_tokens: 12,
-        temperature: 0,
-      }),
-      signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify(
+        buildOpenRouterChatRequestBody({
+          model,
+          messages: [{ role: 'user', content: 'Antworte nur mit OK.' }],
+          temperature,
+          reasoningEffort,
+          maxTokens: reasoningActive ? 256 : 16,
+        }),
+      ),
+      signal: AbortSignal.timeout(testTimeoutMs),
     });
 
     if (!res.ok) {
@@ -345,7 +409,12 @@ export async function testOpenRouterConnection(override?: {
       return { ok: false, model, message: `OpenRouter-Fehler (${res.status}): ${detail}` };
     }
 
-    return { ok: true, model, message: `Verbindung zu ${model} erfolgreich getestet.` };
+    const reasoningLabel = reasoningEffort === 'default' ? 'Modell-Standard' : reasoningEffort;
+    return {
+      ok: true,
+      model,
+      message: `Verbindung zu ${model} erfolgreich getestet (Temp: ${temperature.toFixed(2)}, Reasoning: ${reasoningLabel}).`,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -1061,12 +1130,15 @@ async function callOpenRouterJson(
   apiKey: string,
   model: string,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  options?: Pick<AiRuntimeConfig, 'temperature' | 'reasoningEffort'>,
 ): Promise<{
   content: string;
   promptTokens?: number;
   completionTokens?: number;
   finishReason?: string;
 }> {
+  const temperature = options?.temperature ?? 0.2;
+  const reasoningEffort = options?.reasoningEffort ?? 'default';
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -1075,13 +1147,16 @@ async function callOpenRouterJson(
       'HTTP-Referer': 'https://instructorroutepilot.vs-net.uk',
       'X-Title': 'InstructorRoutePilot',
     },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages,
-    }),
-    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify(
+      buildOpenRouterChatRequestBody({
+        model,
+        messages,
+        temperature,
+        reasoningEffort,
+        responseFormatJson: true,
+      }),
+    ),
+    signal: AbortSignal.timeout(getOpenRouterTimeoutMs(reasoningEffort)),
   });
 
   const bodyText = await res.text();
@@ -1276,10 +1351,18 @@ export async function generateAiSchedulePlan(params: {
   let parseIssues: ValidationIssue[] = [];
 
   try {
-    const first = await callOpenRouterJson(runtime.apiKey, usedModel, [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ]);
+    const first = await callOpenRouterJson(
+      runtime.apiKey,
+      usedModel,
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      {
+        temperature: runtime.temperature,
+        reasoningEffort: runtime.reasoningEffort,
+      },
+    );
     attemptsDone = 1;
     firstRawResponse = first.content;
     latestRawResponse = first.content;
@@ -1371,12 +1454,20 @@ export async function generateAiSchedulePlan(params: {
           params.vehicles,
           params.instructorProfile,
         );
-        const repaired = await callOpenRouterJson(runtime.apiKey, usedModel, [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-          { role: 'assistant', content: rawContent },
-          { role: 'user', content: repairPrompt },
-        ]);
+        const repaired = await callOpenRouterJson(
+          runtime.apiKey,
+          usedModel,
+          [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+            { role: 'assistant', content: rawContent },
+            { role: 'user', content: repairPrompt },
+          ],
+          {
+            temperature: runtime.temperature,
+            reasoningEffort: runtime.reasoningEffort,
+          },
+        );
         attemptsDone = 2;
         totalPromptTokens += repaired.promptTokens ?? 0;
         totalCompletionTokens += repaired.completionTokens ?? 0;

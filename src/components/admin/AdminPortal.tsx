@@ -42,8 +42,29 @@ import type {
   AdminStatsDto,
   AdminUserRow,
   OpenRouterModelInfo,
+  OpenRouterReasoningEffort,
   UserRole,
 } from '../../types/api';
+
+const REASONING_EFFORT_OPTIONS: Array<{
+  value: OpenRouterReasoningEffort;
+  label: string;
+}> = [
+  { value: 'default', label: 'Modell-Standard (Parameter nicht senden)' },
+  { value: 'none', label: 'Aus (none – kein Reasoning)' },
+  { value: 'minimal', label: 'Minimal (minimal)' },
+  { value: 'low', label: 'Niedrig (low)' },
+  { value: 'medium', label: 'Mittel (medium)' },
+  { value: 'high', label: 'Hoch (high)' },
+  { value: 'xhigh', label: 'Sehr hoch (xhigh)' },
+];
+
+const TEMPERATURE_PRESETS = [0.0, 0.2, 0.5, 0.8] as const;
+
+function clampTemperature(value: number): number {
+  if (!Number.isFinite(value)) return 0.2;
+  return Math.round(Math.min(2, Math.max(0, value)) * 100) / 100;
+}
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
@@ -94,12 +115,22 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [modelDraft, setModelDraft] = useState('');
+  const [temperatureDraft, setTemperatureDraft] = useState<number>(0.2);
+  const [temperatureText, setTemperatureText] = useState<string>('0.20');
+  const [reasoningEffortDraft, setReasoningEffortDraft] =
+    useState<OpenRouterReasoningEffort>('default');
   const [models, setModels] = useState<OpenRouterModelInfo[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
   const [savingAi, setSavingAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const applyTemperatureValue = (nextValue: number) => {
+    const clamped = clampTemperature(nextValue);
+    setTemperatureDraft(clamped);
+    setTemperatureText(clamped.toFixed(2));
+  };
 
   // User filter & modals
   const [userSearch, setUserSearch] = useState('');
@@ -125,6 +156,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       ]);
       setSettings(sRes);
       setModelDraft(sRes.openrouterModel);
+      applyTemperatureValue(sRes.openrouterTemperature ?? 0.2);
+      setReasoningEffortDraft(sRes.openrouterReasoningEffort ?? 'default');
       setUsers(uRes.users);
       setStats(stRes);
     } catch (err) {
@@ -165,8 +198,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       const updated = await apiUpdateAdminSettings({
         openrouterModel: modelDraft.trim(),
         openrouterApiKey: apiKeyDraft.trim() || undefined,
+        openrouterTemperature: clampTemperature(temperatureDraft),
+        openrouterReasoningEffort: reasoningEffortDraft,
       });
       setSettings(updated);
+      applyTemperatureValue(updated.openrouterTemperature);
+      setReasoningEffortDraft(updated.openrouterReasoningEffort);
       setApiKeyDraft('');
       pushToast('success', 'OpenRouter-Konfiguration gespeichert.');
     } catch (err) {
@@ -186,6 +223,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       const res = await apiTestAdminOpenRouter({
         apiKey: apiKeyDraft.trim() || undefined,
         model: modelDraft.trim() || undefined,
+        temperature: clampTemperature(temperatureDraft),
+        reasoningEffort: reasoningEffortDraft,
       });
       setTestResult({ ok: res.ok, message: res.message });
     } catch (err) {
@@ -572,6 +611,104 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     </select>
                   </div>
                 )}
+              </div>
+
+              <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="openrouter-temperature-input"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      KI-Temperatur (0,00 – 2,00)
+                    </label>
+                    <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-xs font-semibold text-teal-800">
+                      {temperatureDraft.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      id="openrouter-temperature-range"
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={temperatureDraft}
+                      onChange={(e) => applyTemperatureValue(Number(e.target.value))}
+                      aria-label="KI-Temperatur Regler"
+                      className="h-2 w-full cursor-pointer accent-teal-700"
+                    />
+                    <input
+                      id="openrouter-temperature-input"
+                      type="number"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={temperatureText}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setTemperatureText(raw);
+                        if (raw.trim() !== '') {
+                          const parsed = Number(raw);
+                          if (Number.isFinite(parsed)) {
+                            setTemperatureDraft(clampTemperature(parsed));
+                          }
+                        }
+                      }}
+                      onBlur={() => setTemperatureText(temperatureDraft.toFixed(2))}
+                      aria-label="KI-Temperatur Wert"
+                      className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {TEMPERATURE_PRESETS.map((preset) => {
+                      const active = Math.abs(temperatureDraft - preset) < 0.001;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => applyTemperatureValue(preset)}
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition ${
+                            active
+                              ? 'border-teal-600 bg-teal-600 text-white'
+                              : 'border-slate-300 bg-white text-slate-600 hover:border-teal-500 hover:text-teal-700'
+                          }`}
+                        >
+                          {preset.toFixed(1)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Niedrige Werte (0,0–0,3) liefern reproduzierbare, regelstrenge Fahrtenpläne; höhere Werte variieren stärker.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="openrouter-reasoning-select"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Reasoning / Denk-Tiefe (OpenRouter)
+                  </label>
+                  <select
+                    id="openrouter-reasoning-select"
+                    value={reasoningEffortDraft}
+                    onChange={(e) =>
+                      setReasoningEffortDraft(e.target.value as OpenRouterReasoningEffort)
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-teal-600 focus:outline-none"
+                  >
+                    {REASONING_EFFORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    Bei „Modell-Standard“ wird kein Reasoning-Parameter gesendet. Bei Modellen mit Reasoning erhöht sich ggf. die Antwortzeit (Server-Timeout bis 120 s).
+                  </p>
+                </div>
               </div>
 
               {testResult && (

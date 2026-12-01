@@ -355,8 +355,19 @@ export interface InstructorWorkspaceDto {
   lessons: PlannedRideDto[];
 }
 
+export type OpenRouterReasoningEffort =
+  | 'default'
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh';
+
 export interface AdminSettingsDto {
   openrouterModel: string;
+  openrouterTemperature: number;
+  openrouterReasoningEffort: OpenRouterReasoningEffort;
   hasApiKey: boolean;
   apiKeyMasked: string;
   updatedAt: string | null;
