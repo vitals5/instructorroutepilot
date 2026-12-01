@@ -1415,13 +1415,16 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'ride-reminders-and-cancellations',
-    title: 'Automatische Terminerinnerungen, 1-Klick-Abmeldung & Schüler-Absagen',
+    title: 'Terminerinnerungen, Termin-E-Mail bei Erstellung (.ics) & Schüler-Absagen',
     roles: ['instructor', 'student'],
     category: 'calendar',
     keywords: [
       'Terminerinnerung',
       'Erinnerung',
       'Vorlaufzeit',
+      'Kalenderdatei',
+      'ics',
+      'Terminbestätigung',
       'Absage',
       'cancelled_by_student',
       'Absagegrund',
@@ -1430,14 +1433,15 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Kurzfristig',
     ],
     summary:
-      'Ein persistenter E-Mail-Queue-Worker verschickt automatische Terminerinnerungen vor Fahrstunden und alarmiert den Fahrlehrer sofort, wenn ein Fahrschüler im Portal absagt.',
+      'Ein persistenter E-Mail-Queue-Worker verschickt automatische Terminerinnerungen sowie optionale Sofort-E-Mails beim Anlegen neuer Fahrstunden inklusive passender .ics-Kalenderdatei im Anhang und alarmiert den Fahrlehrer sofort bei Schüler-Absagen.',
     steps: [
-      'Fahrlehrer legen unter „Einstellungen → E-Mail-Benachrichtigungen & Terminerinnerungen“ fest, ob Erinnerungen aktiv sind, wie viele Stunden vorab (z. B. 12 Std.) erinnert wird und ab welcher Vorlaufzeit (z. B. 24 Std.) eine Schüler-Absage als kurzfristig markiert wird.',
-      'Fahrschüler können Erinnerungs-E-Mails sowohl über den 1-Klick-Abmeldelink im Footer jeder Erinnerungs-E-Mail („/#/unsubscribe-reminders?token=…“) als auch im Schüler-Portal unter „Profil“ ein- und ausschalten.',
-      'Bei kurzfristigen Neuansetzungen (< 60 Minuten bis Fahrbeginn oder verstrichenem Vorlaufzeitfenster) werden keine verspäteten Erinnerungen verschickt.',
+      'Fahrlehrer legen unter „Einstellungen → E-Mail-Benachrichtigungen & Terminerinnerungen“ fest, ob automatische Erinnerungen aktiv sind, wie viele Stunden vorab (z. B. 12 Std.) erinnert wird, ob beim Anlegen bestätigter Termine (manuell oder über den KI-Planer) standardmäßig sofort eine Termin-E-Mail versendet wird und ab welcher Vorlaufzeit (z. B. 24 Std.) eine Schüler-Absage als kurzfristig markiert wird.',
+      'Sowohl beim manuellen Anlegen einer Fahrstunde als auch bei der verbindlichen Übernahme aus dem KI-Planer lässt sich direkt per Checkbox entscheiden, ob sofort eine Termin-E-Mail an die Fahrschüler versendet wird (Entwürfe lösen keine E-Mails aus).',
+      'Jede Terminerinnerungs- und Termin-Bestätigungs-E-Mail enthält als Anhang die passende .ics-Kalenderdatei (Europe/Berlin, inklusive 60-Minuten-Erinnerungsalarm), mit der Fahrschüler den Termin direkt in Apple Kalender, Google Kalender oder Outlook übernehmen können.',
+      'Fahrschüler können Termin-E-Mails sowohl über den 1-Klick-Abmeldelink im Footer jeder E-Mail („/#/unsubscribe-reminders?token=…“) als auch im Schüler-Portal unter „Profil“ ein- und ausschalten; kurzfristige Neuansetzungen (< 60 Min.) lösen keine reguläre Vorab-Erinnerung aus.',
       'Sagt ein Fahrschüler im Portal einen Termin ab, kann optional ein Grund angegeben werden; bei Unterschreitung der Absagefrist erscheint vorher eine Warnung. Der Status wechselt zu „Vom Schüler abgesagt“ (cancelled_by_student), ausstehende Erinnerungen werden storniert und der Fahrlehrer erhält sofort eine E-Mail mit direktem Kalendersprung.',
     ],
-    tip: 'Dank eindeutiger Idempotency-Keys pro Termin, Datum, Startzeit und Empfänger wird selbst bei Lastspitzen (z. B. 10 Schüler um 14:00 Uhr) jede Erinnerung genau einmal versendet.',
+    tip: 'Dank eindeutiger Idempotency-Keys pro Termin, Datum, Startzeit und Empfänger wird jede Erinnerung und Termin-Bestätigung genau einmal versendet – und Schüler-Opt-outs greifen für alle Termin-E-Mails.',
     deepLink: {
       role: 'instructor',
       tab: 'settings',

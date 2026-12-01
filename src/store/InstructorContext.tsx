@@ -79,7 +79,7 @@ interface InstructorContextValue {
     updatedBranches: number;
     updatedStudents: number;
   }>;
-  createLesson: (payload: UpsertLessonPayload) => Promise<void>;
+  createLesson: (payload: UpsertLessonPayload) => Promise<{ notificationsQueued: number }>;
   updateLesson: (id: string, payload: UpsertLessonPayload) => Promise<void>;
   updateLessonStatus: (
     id: string,
@@ -97,7 +97,8 @@ interface InstructorContextValue {
   acceptStagedProposal: (
     mode: 'draft' | 'confirmed',
     lessonsSubset?: PlannedRideDto[],
-  ) => Promise<void>;
+    options?: { sendCreationEmail?: boolean },
+  ) => Promise<{ notificationsQueued: number }>;
 }
 
 const InstructorContext = createContext<InstructorContextValue | null>(null);
@@ -308,6 +309,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspace((prev) =>
       prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
     );
+    return { notificationsQueued: res.notificationsQueued ?? 0 };
   }, []);
 
   const updateLesson = useCallback(async (id: string, payload: UpsertLessonPayload) => {
@@ -356,9 +358,13 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const acceptStagedProposal = useCallback(
-    async (mode: 'draft' | 'confirmed', lessonsSubset?: PlannedRideDto[]) => {
+    async (
+      mode: 'draft' | 'confirmed',
+      lessonsSubset?: PlannedRideDto[],
+      options?: { sendCreationEmail?: boolean },
+    ): Promise<{ notificationsQueued: number }> => {
       const sourceLessons = lessonsSubset ?? stagedProposal?.lessons ?? [];
-      if (sourceLessons.length === 0) return;
+      if (sourceLessons.length === 0) return { notificationsQueued: 0 };
 
       const batchPayload: UpsertLessonPayload[] = sourceLessons.map((l) => ({
         studentId: l.studentId,
@@ -387,12 +393,17 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         source: 'ai',
       }));
 
-      const res = await apiBatchCreateLessons({ lessons: batchPayload, status: mode });
+      const res = await apiBatchCreateLessons({
+        lessons: batchPayload,
+        status: mode,
+        sendCreationEmail: mode === 'confirmed' ? options?.sendCreationEmail : false,
+      });
       setWorkspace((prev) =>
         prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
       );
       setStagedProposal(null);
       setActiveTab('calendar');
+      return { notificationsQueued: res.notificationsQueued ?? 0 };
     },
     [stagedProposal],
   );

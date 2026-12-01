@@ -854,6 +854,7 @@ export interface UpsertInstructorProfilePayload {
   homeCity: string;
   homeLat?: number | null;
   homeLng?: number | null;
+  notifyStudentOnLessonCreated?: boolean;
 }
 
 export const apiUpdateInstructorProfile = (payload: UpsertInstructorProfilePayload) =>
@@ -867,6 +868,7 @@ export interface InstructorNotificationSettingsPayload {
   reminderOffsetHours: number;
   notifyOnStudentCancel: boolean;
   minCancelNoticeHours: number;
+  notifyStudentOnLessonCreated?: boolean;
 }
 
 export const apiUpdateInstructorNotificationSettings = (
@@ -945,19 +947,24 @@ export interface UpsertLessonPayload {
   status: PlannedRideDto['status'];
   aiNote?: string | null;
   source?: 'manual' | 'ai';
+  sendCreationEmail?: boolean;
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>('/api/instructor/lessons', {
-    method: 'POST',
-    body: payload,
-  });
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[]; notificationsQueued?: number }>(
+    '/api/instructor/lessons',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
 
 export const apiBatchCreateLessons = (payload: {
   lessons: UpsertLessonPayload[];
   status?: 'draft' | 'confirmed' | 'locked';
+  sendCreationEmail?: boolean;
 }) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
+  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[]; notificationsQueued?: number }>(
     '/api/instructor/lessons/batch',
     {
       method: 'POST',

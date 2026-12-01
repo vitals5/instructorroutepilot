@@ -1,5 +1,7 @@
 import { createTransport } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
+import { minutesToTime, timeToMinutes } from './dateUtils.js';
+import { buildSingleLessonIcs } from './icsBuilder.js';
 import {
   type EffectiveSmtpConfig,
   getEffectiveSmtpConfig,
@@ -12,7 +14,14 @@ export type OutgoingEmailKind =
   | 'admin_test'
   | 'student_invite'
   | 'ride_reminder'
+  | 'ride_created_notice'
   | 'student_cancellation_alert';
+
+export interface OutgoingEmailAttachment {
+  filename: string;
+  content: string;
+  contentType: string;
+}
 
 export interface OutgoingEmailPayload {
   to: string;
@@ -20,6 +29,7 @@ export interface OutgoingEmailPayload {
   text: string;
   html: string;
   kind: OutgoingEmailKind;
+  attachments?: OutgoingEmailAttachment[];
   meta?: {
     verificationToken?: string;
     verificationCode?: string;
@@ -196,6 +206,16 @@ async function dispatchEmail(
       subject: payload.subject,
       text: payload.text,
       html: payload.html,
+      ...(payload.attachments && payload.attachments.length > 0
+        ? {
+            attachments: payload.attachments.map((att) => ({
+              filename: att.filename,
+              content: Buffer.from(att.content, 'utf8'),
+              contentType: att.contentType,
+              contentDisposition: 'attachment' as const,
+            })),
+          }
+        : {}),
     });
   } finally {
     transporter.close();
@@ -521,12 +541,13 @@ export async function sendStudentInviteEmail(params: {
   );
 }
 
-export async function sendRideReminderEmail(params: {
+export interface StudentLessonEmailParams {
   to: string;
   studentId: string;
   lessonId: string;
   studentName: string;
   instructorName: string;
+  lessonDate?: string;
   dateLabel: string;
   startTime: string;
   endTime: string;
@@ -539,35 +560,80 @@ export async function sendRideReminderEmail(params: {
   dropoffAddress: string;
   unsubscribeToken: string;
   config?: EffectiveSmtpConfig;
-}): Promise<void> {
+}
+
+async function sendStudentLessonNoticeEmail(
+  mode: 'reminder' | 'created',
+  params: StudentLessonEmailParams,
+): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
   const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
   const portalUrl = `${getFrontendOrigin()}/`;
 
-  const subject = `Terminerinnerung: Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`;
+  const durationMin = Math.max(15, Number(params.durationMin) || 45);
+  const effectiveEndTime =
+    params.endTime.trim() || minutesToTime(timeToMinutes(params.startTime || '09:00') + durationMin);
+
+  const attachments: OutgoingEmailAttachment[] = [];
+  if (params.lessonDate && /^\d{4}-\d{2}-\d{2}$/.test(params.lessonDate.trim()) && params.startTime.trim()) {
+    attachments.push(
+      buildSingleLessonIcs({
+        lessonId: params.lessonId,
+        lessonDate: params.lessonDate.trim(),
+        startTime: params.startTime.trim(),
+        endTime: effectiveEndTime,
+        durationMin,
+        categoryLabel: params.categoryLabel,
+        vehicleLabel: params.vehicleLabel,
+        studentName: params.studentName,
+        instructorName: params.instructorName,
+        pickupLabel: params.pickupLabel,
+        pickupAddress: params.pickupAddress,
+        dropoffLabel: params.dropoffLabel,
+        dropoffAddress: params.dropoffAddress,
+      }),
+    );
+  }
+
+  const isCreated = mode === 'created';
+  const subject = isCreated
+    ? `Neue Fahrstunde geplant: ${params.dateLabel} um ${params.startTime} Uhr`
+    : `Terminerinnerung: Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`;
+  const heading = isCreated ? 'Neue Fahrstunde eingetragen' : 'Erinnerung an deine Fahrstunde';
+  const introText = isCreated
+    ? `dein Fahrlehrer ${params.instructorName} hat eine neue Fahrstunde für dich eingetragen:`
+    : 'hier ist eine Erinnerung an deine bevorstehende Fahrstunde:';
+  const introHtml = isCreated
+    ? `dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat eine neue Fahrstunde für dich geplant:`
+    : `deine nächste Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> steht bevor:`;
+  const icsHintText =
+    attachments.length > 0
+      ? 'Im Anhang findest du die passende Kalenderdatei (.ics), mit der du den Termin direkt in deinen Kalender (Apple, Google, Outlook) übernehmen kannst.'
+      : null;
+
   const text = [
     `Hallo ${params.studentName},`,
     '',
-    'hier ist eine Erinnerung an deine bevorstehende Fahrstunde:',
+    introText,
     `- Datum: ${params.dateLabel}`,
-    `- Uhrzeit: ${params.startTime} – ${params.endTime} Uhr (${params.durationMin} Min.)`,
+    `- Uhrzeit: ${params.startTime} – ${effectiveEndTime} Uhr (${durationMin} Min.)`,
     `- Fahrlehrer: ${params.instructorName}`,
     `- Ausbildungsart: ${params.categoryLabel}`,
     `- Fahrzeug: ${params.vehicleLabel}`,
     `- Treffpunkt / Abholort: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
     `- Ziel / Absetzort: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
+    ...(icsHintText ? ['', icsHintText] : []),
     '',
     `Im Schüler-Portal ansehen: ${portalUrl}`,
     '',
     '---',
-    `Keine Terminerinnerungen mehr per E-Mail erhalten? 1-Klick-Abmeldung:`,
+    'Keine Termin-E-Mails mehr erhalten? 1-Klick-Abmeldung:',
     unsubscribeUrl,
   ].join('\n');
 
   const safeStudent = escapeHtml(params.studentName);
-  const safeInstructor = escapeHtml(params.instructorName);
   const safeDate = escapeHtml(params.dateLabel);
-  const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)`;
+  const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(effectiveEndTime)} Uhr (${durationMin} Min.)`;
   const safeCategory = escapeHtml(params.categoryLabel);
   const safeVehicle = escapeHtml(params.vehicleLabel);
   const safePickup = escapeHtml(
@@ -581,9 +647,9 @@ export async function sendRideReminderEmail(params: {
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #0f766e;">Erinnerung an deine Fahrstunde</h2>
+      <h2 style="margin: 0 0 12px; color: #0f766e;">${escapeHtml(heading)}</h2>
       <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeStudent}</strong>,</p>
-      <p style="font-size: 14px; line-height: 1.6;">deine nächste Fahrstunde bei <strong>${safeInstructor}</strong> steht bevor:</p>
+      <p style="font-size: 14px; line-height: 1.6;">${introHtml}</p>
       <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 16px 0; font-size: 13px; line-height: 1.7;">
         <div><strong>Datum:</strong> ${safeDate}</div>
         <div><strong>Uhrzeit:</strong> ${safeTime}</div>
@@ -592,6 +658,13 @@ export async function sendRideReminderEmail(params: {
         <div><strong>Abholort:</strong> ${safePickup}</div>
         <div><strong>Absetzort:</strong> ${safeDropoff}</div>
       </div>
+      ${
+        icsHintText
+          ? `<p style="font-size: 12px; color: #334155; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 8px; padding: 10px 12px; margin: 14px 0;">
+              <strong>Kalenderdatei (.ics) im Anhang:</strong> ${escapeHtml(icsHintText)}
+            </p>`
+          : ''
+      }
       <p style="margin: 18px 0;">
         <a href="${safePortalUrl}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
           Schüler-Portal öffnen
@@ -599,7 +672,7 @@ export async function sendRideReminderEmail(params: {
       </p>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
       <p style="font-size: 11px; color: #64748b; line-height: 1.5;">
-        Du möchtest keine automatischen Terminerinnerungen per E-Mail erhalten?<br/>
+        Du möchtest keine automatischen Termin-E-Mails erhalten?<br/>
         <a href="${safeUnsubUrl}" style="color: #0f766e;">Terminerinnerungen mit 1 Klick abbestellen</a>
       </p>
     </div>
@@ -611,7 +684,8 @@ export async function sendRideReminderEmail(params: {
       subject,
       text,
       html,
-      kind: 'ride_reminder',
+      kind: isCreated ? 'ride_created_notice' : 'ride_reminder',
+      ...(attachments.length > 0 ? { attachments } : {}),
       meta: {
         lessonId: params.lessonId,
         studentId: params.studentId,
@@ -620,6 +694,16 @@ export async function sendRideReminderEmail(params: {
     },
     cfg,
   );
+}
+
+export async function sendRideReminderEmail(params: StudentLessonEmailParams): Promise<void> {
+  await sendStudentLessonNoticeEmail('reminder', params);
+}
+
+export async function sendRideCreatedEmail(
+  params: StudentLessonEmailParams & { lessonDate: string },
+): Promise<void> {
+  await sendStudentLessonNoticeEmail('created', params);
 }
 
 export async function sendStudentCancellationAlertEmail(params: {

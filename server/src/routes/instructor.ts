@@ -14,10 +14,13 @@ import {
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import { describeSmtpError, sendStudentInviteEmail } from '../services/mailer.js';
 import {
+  cancelPendingCreatedNoticeJobs,
   cancelPendingRemindersForStudent,
+  enqueueRideCreatedNotice,
   resyncUpcomingRemindersForInstructor,
   resyncUpcomingRemindersForStudent,
   syncRideReminderJob,
+  triggerNotificationWorkerSoon,
 } from '../services/notifications.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
@@ -107,6 +110,7 @@ const instructorProfileSchema = z.object({
   reminderOffsetHours: z.number().int().min(1).max(168).optional(),
   notifyOnStudentCancel: z.boolean().optional(),
   minCancelNoticeHours: z.number().int().min(0).max(168).optional(),
+  notifyStudentOnLessonCreated: z.boolean().optional(),
 });
 
 const notificationSettingsSchema = z.object({
@@ -114,6 +118,7 @@ const notificationSettingsSchema = z.object({
   reminderOffsetHours: z.number().int().min(1).max(168),
   notifyOnStudentCancel: z.boolean(),
   minCancelNoticeHours: z.number().int().min(0).max(168),
+  notifyStudentOnLessonCreated: z.boolean().optional(),
 });
 
 function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
@@ -262,6 +267,7 @@ const lessonSchema = z.object({
   status: z.enum(INSTRUCTOR_LESSON_STATUSES).default('confirmed'),
   aiNote: z.string().max(1200).nullable().optional(),
   source: z.enum(['manual', 'ai']).default('manual'),
+  sendCreationEmail: z.boolean().optional(),
 });
 
 const aiPlanRequestSchema = z.object({
@@ -407,6 +413,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            reminder_offset_hours = COALESCE($8, reminder_offset_hours),
            notify_on_student_cancel = COALESCE($9, notify_on_student_cancel),
            min_cancel_notice_hours = COALESCE($10, min_cancel_notice_hours),
+           notify_student_on_lesson_created = COALESCE($11, notify_student_on_lesson_created),
            updated_at = NOW()
        WHERE id = $6 AND role = 'instructor'`,
       [
@@ -420,6 +427,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         d.reminderOffsetHours ?? null,
         d.notifyOnStudentCancel ?? null,
         d.minCancelNoticeHours ?? null,
+        d.notifyStudentOnLessonCreated ?? null,
       ],
     );
 
@@ -452,13 +460,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                 reminder_offset_hours = $2,
                 notify_on_student_cancel = $3,
                 min_cancel_notice_hours = $4,
+                notify_student_on_lesson_created = COALESCE($5, notify_student_on_lesson_created),
                 updated_at = NOW()
-          WHERE id = $5 AND role = 'instructor'`,
+          WHERE id = $6 AND role = 'instructor'`,
         [
           d.remindersMasterEnabled,
           d.reminderOffsetHours,
           d.notifyOnStudentCancel,
           d.minCancelNoticeHours,
+          d.notifyStudentOnLessonCreated ?? null,
           instructorId,
         ],
       );
@@ -473,6 +483,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           reminderOffsetHours: d.reminderOffsetHours,
           notifyOnStudentCancel: d.notifyOnStudentCancel,
           minCancelNoticeHours: d.minCancelNoticeHours,
+          notifyStudentOnLessonCreated: d.notifyStudentOnLessonCreated,
         },
       });
 
@@ -1694,18 +1705,29 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     });
 
     await syncRideReminderJob(insertedId).catch(() => {});
+    const createdNotice = await enqueueRideCreatedNotice(insertedId, {
+      force: d.sendCreationEmail,
+    }).catch(() => ({ queued: false }));
+    if (createdNotice.queued) {
+      triggerNotificationWorkerSoon();
+    }
 
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
       loadInstructorStudents(instructorId),
     ]);
-    return reply.code(201).send({ lessons, students });
+    return reply.code(201).send({
+      lessons,
+      students,
+      notificationsQueued: createdNotice.queued ? 1 : 0,
+    });
   });
 
   app.post('/api/instructor/lessons/batch', { preHandler: instructorGuard }, async (request, reply) => {
     const batchSchema = z.object({
       lessons: z.array(lessonSchema).min(1).max(80),
       status: z.enum(['draft', 'confirmed', 'locked']).optional(),
+      sendCreationEmail: z.boolean().optional(),
     });
     const parsed = batchSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1736,15 +1758,25 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return ids;
     });
 
+    let notificationsQueued = 0;
     for (const lid of insertedIds) {
       await syncRideReminderJob(lid).catch(() => {});
+      const createdNotice = await enqueueRideCreatedNotice(lid, {
+        force: parsed.data.sendCreationEmail,
+      }).catch(() => ({ queued: false }));
+      if (createdNotice.queued) {
+        notificationsQueued += 1;
+      }
+    }
+    if (notificationsQueued > 0) {
+      triggerNotificationWorkerSoon();
     }
 
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
       loadInstructorStudents(instructorId),
     ]);
-    return reply.code(201).send({ lessons, students });
+    return reply.code(201).send({ lessons, students, notificationsQueued });
   });
 
   app.put('/api/instructor/lessons/:id', { preHandler: instructorGuard }, async (request, reply) => {
@@ -1829,6 +1861,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     if (!found) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     await syncRideReminderJob(id).catch(() => {});
+    if (d.status !== 'confirmed' && d.status !== 'locked') {
+      await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${d.status}`).catch(() => {});
+    }
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
       loadInstructorStudents(instructorId),
@@ -1905,6 +1940,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     }
     await syncRideReminderJob(id).catch(() => {});
+    if (parsed.data.status !== 'confirmed' && parsed.data.status !== 'locked') {
+      await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${parsed.data.status}`).catch(() => {});
+    }
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
       loadInstructorStudents(instructorId),

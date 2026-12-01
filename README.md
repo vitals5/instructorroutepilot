@@ -98,7 +98,7 @@ flowchart LR
   - Automatische Zähler-Inkrementierung bei `completed`-Fahrten **plus manuelle Korrekturmöglichkeit** (z. B. für Altdaten oder Fahrschulwechsel).
   - Wöchentliche oder datumsbezogene Zeitfenster sowie Ausschlusszeiten (inkl. optional abweichendem Abholort mit eigenen Koordinaten).
   - **Passwortloses Einladungs-Onboarding (`pending_activation`):** Schüler werden ohne Initialpasswort angelegt und erhalten automatisch (sofern E-Mail hinterlegt) einen Einmal-Aktivierungslink per SMTP (`/#/invite?token=…`); alternativ direkt über **„Link kopieren“** für Messenger oder **„Einladung erneut senden“** abrufbar. Auch nicht aktivierte Schüler lassen sich jederzeit voll verplanen; SMTP-Zustellfehler (`invite_delivery_status = 'failed'`) werden sichtbar auf der Schülerkarte angezeigt.
-  - **Automatische Terminerinnerungen & Absage-Benachrichtigungen:** Persistente PostgreSQL-Outbox (`notification_jobs`) mit 60-Sekunden-Worker, `FOR UPDATE SKIP LOCKED`, Zeitzonenkonvertierung `Europe/Berlin` (MEZ/MESZ), konfigurierbarer Vorlaufzeit (z. B. 12 Std.), Kurzfristig-Schutz (`< 60 Min.`), pro-Schüler Opt-out sowie sofortiger E-Mail-Benachrichtigung des Fahrlehrers bei Schüler-Absagen.
+  - **Automatische Terminerinnerungen, Sofort-Termin-E-Mails (`.ics`) & Absage-Benachrichtigungen:** Persistente PostgreSQL-Outbox (`notification_jobs`) mit Worker (`FOR UPDATE SKIP LOCKED`), Zeitzonenkonvertierung `Europe/Berlin` (MEZ/MESZ), konfigurierbarer Vorlaufzeit (z. B. 12 Std.), optionalem Sofort-Versand beim Anlegen bestätigter Termine (manuell & bei verbindlicher Übernahme aus dem KI-Planer), **passender `.ics`-Kalenderdatei im E-Mail-Anhang**, Kurzfristig-Schutz (`< 60 Min.`), pro-Schüler Opt-out sowie sofortiger E-Mail-Benachrichtigung des Fahrlehrers bei Schüler-Absagen.
 - **Filialen & Interaktive Routenkarte (Leaflet + OSRM)**
   - Filialverwaltung mit automatischem Hintergrund-Geocoding beim Speichern (ohne manuelle Koordinatenfelder im Filial-Formular).
   - **Dynamische Fahrzeugfarben & dynamische Kartenlegende:** Auf der Karte werden ausschließlich die am gewählten Tag tatsächlich eingesetzten Fahrzeuge und Routenabschnitte farbig dargestellt.
@@ -188,7 +188,8 @@ instructorroutepilot/
 │   │   ├── 005_auth_security.sql
 │   │   ├── 006_instructor_email_verification.sql
 │   │   ├── 007_legal_consents_gdpr.sql
-│   │   └── 008_onboarding_reminders_exports.sql
+│   │   ├── 008_onboarding_reminders_exports.sql
+│   │   └── 009_lesson_creation_notifications.sql
 │   └── src/
 │       ├── cli/breakGlassAdmin.ts
 │       ├── middleware/auth.ts

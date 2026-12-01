@@ -47,6 +47,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [dropoffAddress, setDropoffAddress] = useState('');
   const [status, setStatus] = useState<LessonStatus>('confirmed');
   const [aiNote, setAiNote] = useState('');
+  const [sendCreationEmail, setSendCreationEmail] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -68,6 +69,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setDropoffAddress(initialLesson.dropoffAddress);
       setStatus(initialLesson.status);
       setAiNote(initialLesson.aiNote ?? '');
+      setSendCreationEmail(false);
     } else {
       const firstStu = workspace.students[0];
       const dur = firstStu?.lessonDurationMin ?? workspace.workRules.defaultLessonDurationMin ?? 45;
@@ -86,6 +88,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setDropoffAddress('');
       setStatus('confirmed');
       setAiNote('');
+      setSendCreationEmail(Boolean(workspace.instructorProfile.notifyStudentOnLessonCreated));
     }
   }, [isOpen, initialLesson, prefillDate, prefillStartTime, workspace]);
 
@@ -157,14 +160,20 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         status,
         aiNote: aiNote.trim() || null,
         source: initialLesson?.source ?? ('manual' as const),
+        ...(!initialLesson ? { sendCreationEmail } : {}),
       };
 
       if (initialLesson) {
         await updateLesson(initialLesson.id, payload);
         pushToast('success', 'Fahrstunde aktualisiert.');
       } else {
-        await createLesson(payload);
-        pushToast('success', 'Fahrstunde angelegt.');
+        const res = await createLesson(payload);
+        pushToast(
+          'success',
+          res.notificationsQueued > 0
+            ? 'Fahrstunde angelegt und Termin-E-Mail (.ics) eingereiht.'
+            : 'Fahrstunde angelegt.',
+        );
       }
       onClose();
     } catch (err) {
@@ -426,6 +435,35 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             />
           </div>
         </div>
+
+        {!initialLesson && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={sendCreationEmail}
+                onChange={(e) => setSendCreationEmail(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span>
+                <strong className="block text-slate-900">
+                  Termin-E-Mail inkl. Kalenderdatei (.ics) sofort an Fahrschüler senden
+                </strong>
+                <span className="text-slate-600">
+                  {status !== 'confirmed' && status !== 'locked'
+                    ? 'Hinweis: Nur bestätigte oder fixierte künftige Termine lösen eine Termin-E-Mail aus.'
+                    : !selectedStudent?.isActive || selectedStudent?.accountStatus === 'disabled'
+                      ? 'Hinweis: Schülerkonto ist deaktiviert – es wird keine E-Mail versendet.'
+                      : !selectedStudent?.email?.trim()
+                        ? 'Hinweis: Für diesen Fahrschüler ist keine E-Mail-Adresse hinterlegt.'
+                        : selectedStudent?.reminderEmailsEnabled === false
+                          ? 'Hinweis: Der Fahrschüler hat Termin-E-Mails deaktiviert (Opt-out wird beachtet).'
+                          : 'Versendet nach dem Speichern eine Bestätigungs-E-Mail mit .ics-Kalenderdatei im Anhang.'}
+                </span>
+              </span>
+            </label>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           {initialLesson ? (

@@ -60,6 +60,7 @@ export const SettingsView: React.FC = () => {
   const [reminderOffsetDraft, setReminderOffsetDraft] = useState(12);
   const [notifyOnCancelDraft, setNotifyOnCancelDraft] = useState(true);
   const [minCancelNoticeDraft, setMinCancelNoticeDraft] = useState(24);
+  const [notifyOnLessonCreatedDraft, setNotifyOnLessonCreatedDraft] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
 
   const loadRetentionOverview = useCallback(async () => {
@@ -83,6 +84,9 @@ export const SettingsView: React.FC = () => {
     setReminderOffsetDraft(workspace.instructorProfile.reminderOffsetHours ?? 12);
     setNotifyOnCancelDraft(workspace.instructorProfile.notifyOnStudentCancel ?? true);
     setMinCancelNoticeDraft(workspace.instructorProfile.minCancelNoticeHours ?? 24);
+    setNotifyOnLessonCreatedDraft(
+      workspace.instructorProfile.notifyStudentOnLessonCreated ?? false,
+    );
     void loadRetentionOverview();
   }, [workspace, loadRetentionOverview]);
 
@@ -96,6 +100,7 @@ export const SettingsView: React.FC = () => {
         reminderOffsetHours: reminderOffsetDraft,
         notifyOnStudentCancel: notifyOnCancelDraft,
         minCancelNoticeHours: minCancelNoticeDraft,
+        notifyStudentOnLessonCreated: notifyOnLessonCreatedDraft,
       });
       pushToast(
         'success',
@@ -147,8 +152,9 @@ export const SettingsView: React.FC = () => {
                   Automatische Terminerinnerungen an Fahrschüler
                 </strong>
                 <span className="text-slate-600">
-                  Versendet rechtzeitig eine E-Mail-Erinnerung mit Fahrzeug, Zeit &amp; Abholort
-                  (sofern beim Schüler aktiviert; inkl. 1-Klick-Abmeldelink).
+                  Versendet rechtzeitig eine E-Mail-Erinnerung inkl. passender .ics-Kalenderdatei
+                  sowie Fahrzeug, Zeit &amp; Abholort (sofern beim Schüler aktiviert; inkl.
+                  1-Klick-Abmeldelink).
                 </span>
               </span>
             </label>
@@ -216,6 +222,25 @@ export const SettingsView: React.FC = () => {
               </p>
             </div>
           </div>
+
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+            <input
+              type="checkbox"
+              checked={notifyOnLessonCreatedDraft}
+              onChange={(e) => setNotifyOnLessonCreatedDraft(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+            />
+            <span>
+              <strong className="block text-slate-900">
+                Sofortige Termin-E-Mail beim Anlegen neuer Fahrstunden (inkl. .ics-Kalenderdatei)
+              </strong>
+              <span className="text-slate-600">
+                Standardvorgabe für manuell angelegte Termine und verbindliche Übernahmen aus dem
+                KI-Planer (direkt im jeweiligen Dialog an- oder abwählbar). Sendet sofort eine
+                Bestätigungs-E-Mail samt passender .ics-Kalenderdatei an aktivierte Fahrschüler.
+              </span>
+            </span>
+          </label>
 
           <div className="flex justify-end">
             <button

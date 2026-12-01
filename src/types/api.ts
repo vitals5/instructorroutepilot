@@ -109,6 +109,7 @@ export interface InstructorProfileDto {
   reminderOffsetHours?: number;
   notifyOnStudentCancel?: boolean;
   minCancelNoticeHours?: number;
+  notifyStudentOnLessonCreated?: boolean;
 }
 
 export interface DaySchedule {

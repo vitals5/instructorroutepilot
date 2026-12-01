@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bug,
@@ -53,12 +53,19 @@ export const AiPlannerView: React.FC = () => {
   const [customInstruction, setCustomInstruction] = useState('');
   const [generating, setGenerating] = useState(false);
   const [accepting, setAccepting] = useState(false);
+  const [sendCreationEmails, setSendCreationEmails] = useState(false);
   const [showPrivacyPreview, setShowPrivacyPreview] = useState(false);
   const [promptPreviewMode, setPromptPreviewMode] = useState<'response' | 'user' | 'system'>(
     'response',
   );
   const [mapDate, setMapDate] = useState('');
   const [includeExistingOnMap, setIncludeExistingOnMap] = useState(true);
+
+  useEffect(() => {
+    setSendCreationEmails(
+      Boolean(workspace?.instructorProfile.notifyStudentOnLessonCreated),
+    );
+  }, [stagedProposal, workspace?.instructorProfile.notifyStudentOnLessonCreated]);
 
   if (!workspace) return null;
 
@@ -129,11 +136,15 @@ export const AiPlannerView: React.FC = () => {
   const handleAccept = async (mode: 'draft' | 'confirmed') => {
     setAccepting(true);
     try {
-      await acceptStagedProposal(mode);
+      const res = await acceptStagedProposal(mode, undefined, {
+        sendCreationEmail: mode === 'confirmed' ? sendCreationEmails : false,
+      });
       pushToast(
         'success',
         mode === 'confirmed'
-          ? 'KI-Vorschlag verbindlich in den Kalender übernommen.'
+          ? res.notificationsQueued > 0
+            ? `KI-Vorschlag verbindlich übernommen (${res.notificationsQueued} Termin-E-Mail(s) inkl. .ics eingereiht).`
+            : 'KI-Vorschlag verbindlich in den Kalender übernommen.'
           : 'KI-Vorschlag als Entwürfe übernommen.',
       );
     } catch (err) {
@@ -745,33 +756,71 @@ export const AiPlannerView: React.FC = () => {
             })()}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-            <button
-              type="button"
-              onClick={() => setStagedProposal(null)}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Verwerfen</span>
-            </button>
-            <div className="flex flex-wrap gap-2">
+          <div className="space-y-3 border-t border-slate-100 pt-3">
+            {(() => {
+              const eligibleCount = stagedProposal.lessons.filter((l) => {
+                const stu = workspace.students.find((s) => s.id === l.studentId);
+                return (
+                  stu &&
+                  stu.isActive &&
+                  stu.accountStatus !== 'disabled' &&
+                  stu.reminderEmailsEnabled !== false &&
+                  Boolean(stu.email?.trim())
+                );
+              }).length;
+
+              return (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={sendCreationEmails}
+                    onChange={(e) => setSendCreationEmails(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>
+                    <strong className="block text-slate-900">
+                      Termin-E-Mails inkl. Kalenderdatei (.ics) bei verbindlicher Übernahme an
+                      Fahrschüler senden
+                    </strong>
+                    <span className="text-slate-600">
+                      Für {eligibleCount} von {stagedProposal.lessons.length} vorgeschlagenen
+                      Terminen ist eine aktive Schüler-E-Mail hinterlegt (Opt-outs werden
+                      respektiert). Bei „Als KI-Entwürfe übernehmen“ werden grundsätzlich keine
+                      E-Mails versendet.
+                    </span>
+                  </span>
+                </label>
+              );
+            })()}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                disabled={accepting}
-                onClick={() => void handleAccept('draft')}
-                className="rounded-xl border border-teal-600 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                onClick={() => setStagedProposal(null)}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
               >
-                Als KI-Entwürfe übernehmen
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Verwerfen</span>
               </button>
-              <button
-                type="button"
-                disabled={accepting}
-                onClick={() => void handleAccept('confirmed')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Verbindlich übernehmen</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={accepting}
+                  onClick={() => void handleAccept('draft')}
+                  className="rounded-xl border border-teal-600 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                >
+                  Als KI-Entwürfe übernehmen
+                </button>
+                <button
+                  type="button"
+                  disabled={accepting}
+                  onClick={() => void handleAccept('confirmed')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Verbindlich übernehmen</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

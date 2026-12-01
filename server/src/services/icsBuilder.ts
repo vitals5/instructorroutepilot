@@ -1,0 +1,165 @@
+import { minutesToTime, normalizePgTime, timeToMinutes } from './dateUtils.js';
+
+export interface SingleLessonIcsParams {
+  lessonId: string;
+  lessonDate: string;
+  startTime: string;
+  endTime?: string;
+  durationMin: number;
+  categoryLabel: string;
+  vehicleLabel: string;
+  studentName: string;
+  instructorName: string;
+  pickupLabel: string;
+  pickupAddress: string;
+  dropoffLabel: string;
+  dropoffAddress: string;
+  now?: Date;
+}
+
+export interface GeneratedIcsAttachment {
+  filename: string;
+  content: string;
+  contentType: string;
+}
+
+const BERLIN_VTIMEZONE_LINES = [
+  'BEGIN:VTIMEZONE',
+  'TZID:Europe/Berlin',
+  'X-LIC-LOCATION:Europe/Berlin',
+  'BEGIN:DAYLIGHT',
+  'TZOFFSETFROM:+0100',
+  'TZOFFSETTO:+0200',
+  'TZNAME:CEST',
+  'DTSTART:19700329T020000',
+  'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+  'END:DAYLIGHT',
+  'BEGIN:STANDARD',
+  'TZOFFSETFROM:+0200',
+  'TZOFFSETTO:+0100',
+  'TZNAME:CET',
+  'DTSTART:19701025T030000',
+  'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+  'END:STANDARD',
+  'END:VTIMEZONE',
+];
+
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function toBerlinIcsLocalStamp(dateIso: string, hhmm: string): string {
+  return `${dateIso.replace(/-/g, '')}T${normalizePgTime(hhmm).replace(':', '')}00`;
+}
+
+function toUtcDtstamp(date: Date): string {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function formatLocationDisplay(label: string, address: string): string {
+  const cleanLabel = label.trim();
+  const cleanAddr = address.trim();
+  if (cleanLabel && cleanAddr) {
+    return `${cleanLabel} (${cleanAddr})`;
+  }
+  return cleanAddr || cleanLabel || 'Nach Vereinbarung';
+}
+
+/**
+ * Folds a single RFC 5545 content line at max 75 UTF-8 octets without splitting
+ * multi-byte UTF-8 sequences. Continuation lines start with a single space.
+ */
+export function foldIcsLine(line: string): string {
+  if (Buffer.byteLength(line, 'utf8') <= 75) {
+    return line;
+  }
+  const folded: string[] = [];
+  let current = '';
+  let currentBytes = 0;
+
+  for (const ch of line) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (currentBytes + chBytes > 75 && current.length > 0) {
+      folded.push(current);
+      current = ` ${ch}`;
+      currentBytes = 1 + chBytes;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+
+  if (current.length > 0) {
+    folded.push(current);
+  }
+  return folded.join('\r\n');
+}
+
+export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIcsAttachment {
+  const durationMin = Math.max(15, Number(params.durationMin) || 45);
+  const startClean = normalizePgTime(params.startTime?.trim() || '09:00');
+  const endClean =
+    params.endTime && /^\d{2}:\d{2}/.test(params.endTime.trim())
+      ? normalizePgTime(params.endTime.trim())
+      : minutesToTime(timeToMinutes(startClean) + durationMin);
+
+  const dtStart = toBerlinIcsLocalStamp(params.lessonDate, startClean);
+  const dtEnd = toBerlinIcsLocalStamp(params.lessonDate, endClean);
+  const dtStamp = toUtcDtstamp(params.now ?? new Date());
+
+  const summary = `Fahrstunde (${params.categoryLabel}) · ${params.instructorName}`;
+  const location =
+    params.pickupAddress.trim() || params.pickupLabel.trim() || 'Treffpunkt laut Fahrschule';
+  const pickupDisplay = formatLocationDisplay(params.pickupLabel, params.pickupAddress);
+  const dropoffDisplay = formatLocationDisplay(params.dropoffLabel, params.dropoffAddress);
+
+  const descriptionLines = [
+    `Schüler: ${params.studentName}`,
+    `Fahrlehrer: ${params.instructorName}`,
+    `Ausbildungsart: ${params.categoryLabel}`,
+    `Fahrzeug: ${params.vehicleLabel}`,
+    `Dauer: ${durationMin} Min.`,
+    `Abholort: ${pickupDisplay}`,
+    `Absetzort: ${dropoffDisplay}`,
+  ];
+
+  const rawLines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//InstructorRoutePilot//Driving School Scheduler//DE',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:InstructorRoutePilot Fahrstunde',
+    'X-WR-TIMEZONE:Europe/Berlin',
+    ...BERLIN_VTIMEZONE_LINES,
+    'BEGIN:VEVENT',
+    `UID:${params.lessonId}@instructorroutepilot.local`,
+    `DTSTAMP:${dtStamp}`,
+    `DTSTART;TZID=Europe/Berlin:${dtStart}`,
+    `DTEND;TZID=Europe/Berlin:${dtEnd}`,
+    `SUMMARY:${escapeIcsText(summary)}`,
+    `LOCATION:${escapeIcsText(location)}`,
+    `DESCRIPTION:${escapeIcsText(descriptionLines.join('\n'))}`,
+    'STATUS:CONFIRMED',
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    'TRIGGER:-PT60M',
+    'DESCRIPTION:Erinnerung: Fahrstunde in 60 Minuten',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+
+  const content = `${rawLines.map(foldIcsLine).join('\r\n')}\r\n`;
+  const filename = `fahrstunde-${params.lessonDate}-${startClean.replace(':', '')}.ics`;
+
+  return {
+    filename,
+    content,
+    contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+  };
+}

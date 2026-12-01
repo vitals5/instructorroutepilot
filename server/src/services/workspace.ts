@@ -510,9 +510,11 @@ export async function loadInstructorProfile(
     reminder_offset_hours?: number;
     notify_on_student_cancel?: boolean;
     min_cancel_notice_hours?: number;
+    notify_student_on_lesson_created?: boolean;
   }>(
     `SELECT id, full_name, email, home_street, home_postal_code, home_city, home_lat, home_lng,
-            reminders_master_enabled, reminder_offset_hours, notify_on_student_cancel, min_cancel_notice_hours
+            reminders_master_enabled, reminder_offset_hours, notify_on_student_cancel,
+            min_cancel_notice_hours, notify_student_on_lesson_created
      FROM users
      WHERE id = $1 AND role = 'instructor'`,
     [instructorId],
@@ -533,6 +535,7 @@ export async function loadInstructorProfile(
       reminderOffsetHours: 12,
       notifyOnStudentCancel: true,
       minCancelNoticeHours: 24,
+      notifyStudentOnLessonCreated: false,
     };
   }
 
@@ -549,6 +552,7 @@ export async function loadInstructorProfile(
     reminderOffsetHours: row.reminder_offset_hours ?? 12,
     notifyOnStudentCancel: row.notify_on_student_cancel ?? true,
     minCancelNoticeHours: row.min_cancel_notice_hours ?? 24,
+    notifyStudentOnLessonCreated: row.notify_student_on_lesson_created ?? false,
   };
 }
 
