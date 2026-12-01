@@ -1,0 +1,720 @@
+import { getPool } from '../db.js';
+import type { LessonStatus, RideCategory } from '../types.js';
+import { recordSecurityAuditEvent } from './audit.js';
+import { signReminderUnsubscribeToken } from './crypto.js';
+import {
+  berlinLocalToUtcDate,
+  formatWeekdayDateDe,
+  normalizePgTime,
+} from './dateUtils.js';
+import { getBerlinTodayIso } from './lessonStatus.js';
+import {
+  describeSmtpError,
+  sendRideReminderEmail,
+  sendStudentCancellationAlertEmail,
+} from './mailer.js';
+import { getEffectiveSmtpConfig } from './smtpSettings.js';
+import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
+
+export interface QueryRunner {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+}
+
+interface PoolLike extends QueryRunner {
+  connect?: () => Promise<{
+    query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+    release: () => void;
+  }>;
+}
+
+const SHORT_NOTICE_REMINDER_MIN_MINUTES = 60;
+const PAST_LEAD_GRACE_MS = 2 * 60 * 1000;
+const WORKER_INTERVAL_MS = 60 * 1000;
+const DEFAULT_BATCH_LIMIT = 25;
+const DEFAULT_SEND_DELAY_MS = 120;
+
+let workerTimer: NodeJS.Timeout | null = null;
+let isWorkerRunning = false;
+
+function getDb(db?: QueryRunner): QueryRunner {
+  return db ?? getPool();
+}
+
+export function isPermanentSmtpBounceError(err: unknown): boolean {
+  const errObj = err as { responseCode?: number; code?: string; message?: string } | null;
+  const responseCode = Number(errObj?.responseCode ?? 0);
+  if ([550, 551, 553].includes(responseCode)) {
+    return true;
+  }
+  const msg = String(errObj?.message ?? err ?? '');
+  return /\b55[013]\b|5\.1\.[01]|user unknown|no such user|mailbox unavailable|recipient address rejected/i.test(
+    msg,
+  );
+}
+
+export function computeRetryBackoffMinutes(failedAttemptsCount: number): number {
+  const table = [5, 15, 60];
+  return table[Math.min(Math.max(0, failedAttemptsCount - 1), table.length - 1)] ?? 60;
+}
+
+function buildRideReminderIdempotencyKey(params: {
+  lessonId: string;
+  lessonDate: string;
+  startTime: string;
+  offsetHours: number;
+  recipientEmail: string;
+}): string {
+  return `ride_reminder:${params.lessonId}:${params.lessonDate}:${params.startTime}:${params.offsetHours}:${params.recipientEmail.toLowerCase()}`;
+}
+
+export async function cancelRideReminderJobs(
+  lessonId: string,
+  reason = 'Termin geändert oder storniert',
+  db?: QueryRunner,
+): Promise<void> {
+  await getDb(db).query(
+    `UPDATE notification_jobs
+        SET status = 'cancelled',
+            last_error = $2,
+            updated_at = NOW()
+      WHERE lesson_id = $1
+        AND job_type = 'ride_reminder'
+        AND status = 'pending'`,
+    [lessonId, reason],
+  );
+}
+
+export async function cancelPendingRemindersForStudent(
+  studentId: string,
+  reason = 'Terminerinnerungen für Fahrschüler deaktiviert',
+  db?: QueryRunner,
+): Promise<void> {
+  await getDb(db).query(
+    `UPDATE notification_jobs
+        SET status = 'cancelled',
+            last_error = $2,
+            updated_at = NOW()
+      WHERE student_id = $1
+        AND job_type = 'ride_reminder'
+        AND status = 'pending'`,
+    [studentId, reason],
+  );
+}
+
+export async function syncRideReminderJob(
+  lessonId: string,
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<{ action: 'scheduled' | 'cancelled' | 'skipped'; reason?: string; scheduledFor?: string }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+
+  const { rows } = await db.query(
+    `SELECT
+       r.id AS lesson_id,
+       r.instructor_id,
+       r.student_id,
+       to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+       r.start_time,
+       r.end_time,
+       r.duration_min,
+       r.category,
+       r.pickup_label,
+       r.pickup_address,
+       r.dropoff_label,
+       r.dropoff_address,
+       r.status AS lesson_status,
+       COALESCE(v.code, '') AS vehicle_code,
+       COALESCE(v.label, 'Ausbildungsfahrzeug') AS vehicle_label,
+       s.full_name AS student_name,
+       s.email AS student_email,
+       s.is_active AS student_is_active,
+       s.account_status AS student_account_status,
+       s.reminder_emails_enabled,
+       i.full_name AS instructor_name,
+       i.reminders_master_enabled,
+       i.reminder_offset_hours
+     FROM planned_rides r
+     JOIN users s ON s.id = r.student_id
+     JOIN users i ON i.id = r.instructor_id
+     LEFT JOIN vehicles v ON v.id = r.vehicle_id
+     WHERE r.id = $1
+     LIMIT 1`,
+    [lessonId],
+  );
+
+  if (rows.length === 0) {
+    await cancelRideReminderJobs(lessonId, 'Termin nicht mehr vorhanden', db);
+    return { action: 'skipped', reason: 'not_found' };
+  }
+
+  const row = rows[0];
+  const studentEmail = String(row.student_email ?? '').trim().toLowerCase();
+  const lessonStatus = row.lesson_status as LessonStatus;
+
+  if (!isRideActiveStatus(lessonStatus)) {
+    await cancelRideReminderJobs(lessonId, `Terminstatus ist ${lessonStatus}`, db);
+    return { action: 'cancelled', reason: 'inactive_lesson_status' };
+  }
+  if (!row.student_is_active || row.student_account_status === 'disabled') {
+    await cancelRideReminderJobs(lessonId, 'Schülerkonto deaktiviert', db);
+    return { action: 'cancelled', reason: 'student_disabled' };
+  }
+  if (!row.reminders_master_enabled || !row.reminder_emails_enabled || !studentEmail) {
+    await cancelRideReminderJobs(lessonId, 'E-Mail-Erinnerung deaktiviert oder keine E-Mail-Adresse', db);
+    return { action: 'cancelled', reason: 'reminders_disabled_or_no_email' };
+  }
+
+  const startTime = normalizePgTime(String(row.start_time));
+  const endTime = normalizePgTime(String(row.end_time));
+  const offsetHours = Math.min(168, Math.max(1, Number(row.reminder_offset_hours ?? 12)));
+  const lessonStartUtc = berlinLocalToUtcDate(String(row.lesson_date), startTime);
+
+  if (!lessonStartUtc) {
+    await cancelRideReminderJobs(lessonId, 'Ungültige Startzeit', db);
+    return { action: 'skipped', reason: 'invalid_time' };
+  }
+
+  const msUntilLesson = lessonStartUtc.getTime() - now.getTime();
+  if (msUntilLesson < SHORT_NOTICE_REMINDER_MIN_MINUTES * 60 * 1000) {
+    await cancelRideReminderJobs(lessonId, 'Weniger als 60 Minuten bis Terminbeginn', db);
+    return { action: 'skipped', reason: 'short_notice' };
+  }
+
+  const reminderAtUtc = new Date(lessonStartUtc.getTime() - offsetHours * 3600 * 1000);
+  if (reminderAtUtc.getTime() < now.getTime() - PAST_LEAD_GRACE_MS) {
+    await cancelRideReminderJobs(lessonId, 'Vorlaufzeitfenster bereits verstrichen', db);
+    return { action: 'skipped', reason: 'past_lead_window' };
+  }
+
+  const effectiveScheduledAt = reminderAtUtc.getTime() < now.getTime() ? now : reminderAtUtc;
+  const idempotencyKey = buildRideReminderIdempotencyKey({
+    lessonId: String(row.lesson_id),
+    lessonDate: String(row.lesson_date),
+    startTime,
+    offsetHours,
+    recipientEmail: studentEmail,
+  });
+
+  await db.query(
+    `UPDATE notification_jobs
+        SET status = 'cancelled',
+            last_error = 'Durch aktualisierte Terminplanung ersetzt',
+            updated_at = NOW()
+      WHERE lesson_id = $1
+        AND job_type = 'ride_reminder'
+        AND status = 'pending'
+        AND idempotency_key <> $2`,
+    [lessonId, idempotencyKey],
+  );
+
+  const vehicleDisplay = row.vehicle_code
+    ? `${row.vehicle_code} (${row.vehicle_label})`
+    : String(row.vehicle_label || 'Ausbildungsfahrzeug');
+
+  const payload = {
+    lessonId: String(row.lesson_id),
+    lessonDate: String(row.lesson_date),
+    dateLabel: formatWeekdayDateDe(String(row.lesson_date)),
+    startTime,
+    endTime,
+    durationMin: Number(row.duration_min),
+    category: row.category as RideCategory,
+    categoryLabel: RIDE_CATEGORY_LABELS[row.category as RideCategory] ?? 'Fahrstunde',
+    vehicleLabel: vehicleDisplay,
+    pickupLabel: String(row.pickup_label ?? ''),
+    pickupAddress: String(row.pickup_address ?? ''),
+    dropoffLabel: String(row.dropoff_label ?? ''),
+    dropoffAddress: String(row.dropoff_address ?? ''),
+    studentName: String(row.student_name ?? 'Fahrschüler'),
+    instructorName: String(row.instructor_name ?? 'Fahrlehrer'),
+    offsetHours,
+  };
+
+  await db.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('ride_reminder', $1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $7)
+     ON CONFLICT (idempotency_key) DO UPDATE
+       SET status = 'pending',
+           payload = EXCLUDED.payload,
+           scheduled_for = EXCLUDED.scheduled_for,
+           next_attempt_at = EXCLUDED.next_attempt_at,
+           last_error = NULL,
+           updated_at = NOW()
+     WHERE notification_jobs.status = 'cancelled'`,
+    [
+      idempotencyKey,
+      row.instructor_id,
+      row.student_id,
+      row.lesson_id,
+      studentEmail,
+      JSON.stringify(payload),
+      effectiveScheduledAt.toISOString(),
+    ],
+  );
+
+  return { action: 'scheduled', scheduledFor: effectiveScheduledAt.toISOString() };
+}
+
+export async function resyncUpcomingRemindersForInstructor(
+  instructorId: string,
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<number> {
+  const db = getDb(options?.db);
+  const todayIso = getBerlinTodayIso();
+  const { rows } = await db.query(
+    `SELECT id
+       FROM planned_rides
+      WHERE instructor_id = $1
+        AND lesson_date >= $2::date`,
+    [instructorId, todayIso],
+  );
+  for (const row of rows) {
+    await syncRideReminderJob(String(row.id), options);
+  }
+  return rows.length;
+}
+
+export async function resyncUpcomingRemindersForStudent(
+  studentId: string,
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<number> {
+  const db = getDb(options?.db);
+  const todayIso = getBerlinTodayIso();
+  const { rows } = await db.query(
+    `SELECT id
+       FROM planned_rides
+      WHERE student_id = $1
+        AND lesson_date >= $2::date`,
+    [studentId, todayIso],
+  );
+  for (const row of rows) {
+    await syncRideReminderJob(String(row.id), options);
+  }
+  return rows.length;
+}
+
+export async function enqueueStudentCancellationAlert(
+  params: {
+    lessonId: string;
+    reason: string | null;
+    isShortNotice: boolean;
+    minCancelNoticeHours: number;
+    cancelledAtIso: string;
+  },
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<{ queued: boolean }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+
+  const { rows } = await db.query(
+    `SELECT
+       r.id AS lesson_id,
+       r.instructor_id,
+       r.student_id,
+       to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+       r.start_time,
+       r.end_time,
+       r.pickup_address,
+       COALESCE(v.code, '') AS vehicle_code,
+       COALESCE(v.label, 'Ausbildungsfahrzeug') AS vehicle_label,
+       s.full_name AS student_name,
+       s.email AS student_email,
+       s.phone AS student_phone,
+       i.full_name AS instructor_name,
+       i.email AS instructor_email,
+       i.notify_on_student_cancel
+     FROM planned_rides r
+     JOIN users s ON s.id = r.student_id
+     JOIN users i ON i.id = r.instructor_id
+     LEFT JOIN vehicles v ON v.id = r.vehicle_id
+     WHERE r.id = $1
+     LIMIT 1`,
+    [params.lessonId],
+  );
+
+  if (rows.length === 0) {
+    return { queued: false };
+  }
+
+  const row = rows[0];
+  const instructorEmail = String(row.instructor_email ?? '').trim().toLowerCase();
+  if (!row.notify_on_student_cancel || !instructorEmail) {
+    return { queued: false };
+  }
+
+  const vehicleDisplay = row.vehicle_code
+    ? `${row.vehicle_code} (${row.vehicle_label})`
+    : String(row.vehicle_label || 'Ausbildungsfahrzeug');
+
+  const payload = {
+    lessonId: String(row.lesson_id),
+    instructorName: String(row.instructor_name ?? 'Fahrlehrer'),
+    studentName: String(row.student_name ?? 'Fahrschüler'),
+    studentEmail: row.student_email ? String(row.student_email) : null,
+    studentPhone: row.student_phone ? String(row.student_phone) : null,
+    lessonDate: String(row.lesson_date),
+    dateLabel: formatWeekdayDateDe(String(row.lesson_date)),
+    startTime: normalizePgTime(String(row.start_time)),
+    endTime: normalizePgTime(String(row.end_time)),
+    vehicleLabel: vehicleDisplay,
+    pickupAddress: String(row.pickup_address ?? ''),
+    reason: params.reason,
+    isShortNotice: params.isShortNotice,
+    minCancelNoticeHours: params.minCancelNoticeHours,
+  };
+
+  const idempotencyKey = `student_cancel:${row.lesson_id}:${params.cancelledAtIso}`;
+
+  await db.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('student_cancellation_alert', $1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $7)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [
+      idempotencyKey,
+      row.instructor_id,
+      row.student_id,
+      row.lesson_id,
+      instructorEmail,
+      JSON.stringify(payload),
+      now.toISOString(),
+    ],
+  );
+
+  return { queued: true };
+}
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function claimDueNotificationJobs(
+  db: QueryRunner,
+  nowIso: string,
+  limit: number,
+): Promise<any[]> {
+  const poolCandidate = db as PoolLike;
+  if (typeof poolCandidate.connect === 'function') {
+    const client = await poolCandidate.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE notification_jobs
+            SET status = 'pending',
+                updated_at = NOW()
+          WHERE status = 'processing'
+            AND updated_at < ($1::timestamptz - INTERVAL '10 minutes')`,
+        [nowIso],
+      );
+      const { rows } = await client.query(
+        `SELECT id, job_type, idempotency_key, instructor_id, student_id, lesson_id,
+                recipient_email, payload, scheduled_for, attempts, max_attempts
+           FROM notification_jobs
+          WHERE status = 'pending'
+            AND next_attempt_at <= $1::timestamptz
+          ORDER BY next_attempt_at ASC, created_at ASC
+          LIMIT $2
+          FOR UPDATE SKIP LOCKED`,
+        [nowIso, limit],
+      );
+      if (rows.length > 0) {
+        const ids = rows.map((r) => String(r.id));
+        await client.query(
+          `UPDATE notification_jobs
+              SET status = 'processing',
+                  updated_at = NOW()
+            WHERE id = ANY($1::uuid[])`,
+          [ids],
+        );
+      }
+      await client.query('COMMIT');
+      return rows;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Fallback for lightweight unit-test mock QueryRunners without connect()
+  const { rows } = await db.query(
+    `SELECT id, job_type, idempotency_key, instructor_id, student_id, lesson_id,
+            recipient_email, payload, scheduled_for, attempts, max_attempts
+       FROM notification_jobs
+      WHERE status = 'pending'
+        AND next_attempt_at <= $1::timestamptz
+      ORDER BY next_attempt_at ASC, created_at ASC
+      LIMIT $2
+      FOR UPDATE SKIP LOCKED`,
+    [nowIso, limit],
+  );
+  if (rows.length > 0) {
+    const ids = rows.map((r) => String(r.id));
+    await db.query(
+      `UPDATE notification_jobs
+          SET status = 'processing',
+              updated_at = NOW()
+        WHERE id = ANY($1::uuid[])`,
+      [ids],
+    );
+  }
+  return rows;
+}
+
+export async function processDueNotificationJobs(options?: {
+  db?: QueryRunner;
+  now?: Date;
+  limit?: number;
+  batchDelayMs?: number;
+}): Promise<{ claimed: number; sent: number; cancelled: number; retried: number; failed: number }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+  const limit = Math.max(1, Math.min(100, options?.limit ?? DEFAULT_BATCH_LIMIT));
+  const batchDelayMs = options?.batchDelayMs ?? DEFAULT_SEND_DELAY_MS;
+
+  const jobs = await claimDueNotificationJobs(db, now.toISOString(), limit);
+  const summary = {
+    claimed: jobs.length,
+    sent: 0,
+    cancelled: 0,
+    retried: 0,
+    failed: 0,
+  };
+
+  if (jobs.length === 0) {
+    return summary;
+  }
+
+  const smtpConfig = await getEffectiveSmtpConfig();
+
+  for (let idx = 0; idx < jobs.length; idx += 1) {
+    const job = jobs[idx];
+    const jobId = String(job.id);
+    const jobType = String(job.job_type);
+    const payload =
+      typeof job.payload === 'string'
+        ? JSON.parse(job.payload)
+        : ((job.payload ?? {}) as Record<string, any>);
+
+    try {
+      if (jobType === 'ride_reminder') {
+        const lessonId = String(job.lesson_id ?? payload.lessonId ?? '');
+        const check = await db.query(
+          `SELECT r.status AS lesson_status,
+                  to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  r.start_time,
+                  s.email AS student_email,
+                  s.is_active AS student_is_active,
+                  s.account_status AS student_account_status,
+                  s.reminder_emails_enabled,
+                  i.reminders_master_enabled
+             FROM planned_rides r
+             JOIN users s ON s.id = r.student_id
+             JOIN users i ON i.id = r.instructor_id
+            WHERE r.id = $1
+            LIMIT 1`,
+          [lessonId],
+        );
+
+        const live = check.rows[0];
+        if (!live) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Termin gelöscht', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+        if (
+          !isRideActiveStatus(live.lesson_status as LessonStatus) ||
+          !live.student_is_active ||
+          live.student_account_status === 'disabled' ||
+          !live.reminder_emails_enabled ||
+          !live.reminders_master_enabled ||
+          !String(live.student_email ?? '').trim()
+        ) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Deaktiviert oder abgesagt', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const lessonStartUtc = berlinLocalToUtcDate(
+          String(live.lesson_date),
+          normalizePgTime(String(live.start_time)),
+        );
+        if (
+          !lessonStartUtc ||
+          lessonStartUtc.getTime() - now.getTime() < SHORT_NOTICE_REMINDER_MIN_MINUTES * 60 * 1000
+        ) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Weniger als 60 Minuten bis Fahrbeginn', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        await sendRideReminderEmail({
+          to: String(live.student_email).trim().toLowerCase(),
+          studentId: String(job.student_id),
+          lessonId,
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(String(live.lesson_date))),
+          startTime: String(payload.startTime ?? normalizePgTime(String(live.start_time))),
+          endTime: String(payload.endTime ?? ''),
+          durationMin: Number(payload.durationMin ?? 45),
+          categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
+          pickupLabel: String(payload.pickupLabel ?? ''),
+          pickupAddress: String(payload.pickupAddress ?? ''),
+          dropoffLabel: String(payload.dropoffLabel ?? ''),
+          dropoffAddress: String(payload.dropoffAddress ?? ''),
+          unsubscribeToken,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'REMINDER_SENT',
+          userId: String(job.student_id),
+          email: String(live.student_email).trim().toLowerCase(),
+          details: { lessonId, instructorId: String(job.instructor_id) },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'student_cancellation_alert') {
+        await sendStudentCancellationAlertEmail({
+          to: String(job.recipient_email),
+          studentId: String(job.student_id),
+          lessonId: String(job.lesson_id ?? payload.lessonId ?? ''),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          studentEmail: payload.studentEmail ? String(payload.studentEmail) : null,
+          studentPhone: payload.studentPhone ? String(payload.studentPhone) : null,
+          lessonDate: String(payload.lessonDate ?? ''),
+          dateLabel: String(payload.dateLabel ?? ''),
+          startTime: String(payload.startTime ?? ''),
+          endTime: String(payload.endTime ?? ''),
+          vehicleLabel: String(payload.vehicleLabel ?? ''),
+          pickupAddress: String(payload.pickupAddress ?? ''),
+          reason: payload.reason ? String(payload.reason) : null,
+          isShortNotice: Boolean(payload.isShortNotice),
+          minCancelNoticeHours: Number(payload.minCancelNoticeHours ?? 24),
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        summary.sent += 1;
+      }
+
+      if (batchDelayMs > 0 && idx < jobs.length - 1) {
+        await sleep(batchDelayMs);
+      }
+    } catch (err) {
+      const nextAttempts = Number(job.attempts ?? 0) + 1;
+      const maxAttempts = Number(job.max_attempts ?? 3);
+      const permanentBounce = isPermanentSmtpBounceError(err);
+      const errInfo = describeSmtpError(err);
+      const errText = `${errInfo.errorCode}: ${errInfo.message}`.slice(0, 500);
+
+      if (permanentBounce || nextAttempts >= maxAttempts) {
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'failed',
+                  attempts = $2,
+                  last_error = $3,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId, nextAttempts, errText],
+        );
+        summary.failed += 1;
+      } else {
+        const delayMin = computeRetryBackoffMinutes(nextAttempts);
+        const nextRetryAt = new Date(now.getTime() + delayMin * 60 * 1000);
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'pending',
+                  attempts = $2,
+                  next_attempt_at = $3,
+                  last_error = $4,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId, nextAttempts, nextRetryAt.toISOString(), errText],
+        );
+        summary.retried += 1;
+      }
+    }
+  }
+
+  return summary;
+}
+
+export function triggerNotificationWorkerSoon(): void {
+  if (isWorkerRunning) return;
+  void (async () => {
+    if (isWorkerRunning) return;
+    isWorkerRunning = true;
+    try {
+      await processDueNotificationJobs({ limit: DEFAULT_BATCH_LIMIT });
+    } catch (err) {
+      console.error('[notification-worker] Sofortverarbeitung fehlgeschlagen:', err);
+    } finally {
+      isWorkerRunning = false;
+    }
+  })();
+}
+
+export function startNotificationWorker(): void {
+  if (workerTimer) return;
+  workerTimer = setInterval(async () => {
+    if (isWorkerRunning) return;
+    isWorkerRunning = true;
+    try {
+      const res = await processDueNotificationJobs({ limit: DEFAULT_BATCH_LIMIT });
+      if (res.sent > 0 || res.failed > 0 || res.retried > 0) {
+        console.log('[notification-worker] Verarbeitet:', JSON.stringify(res));
+      }
+    } catch (err) {
+      console.error('[notification-worker] Tick-Fehler:', err);
+    } finally {
+      isWorkerRunning = false;
+    }
+  }, WORKER_INTERVAL_MS);
+  workerTimer.unref();
+}
+
+export function stopNotificationWorker(): void {
+  if (workerTimer) {
+    clearInterval(workerTimer);
+    workerTimer = null;
+  }
+}

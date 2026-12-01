@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  BellOff,
+  BellRing,
   BookOpen,
   CalendarDays,
   CheckCircle2,
@@ -37,6 +40,7 @@ import {
   apiGetStudentProfile,
   apiSaveStudentAvailabilities,
   apiUpdateStudentLessonStatus,
+  apiUpdateStudentPreferences,
 } from '../../services/apiClient';
 import { exportTextToFile } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -51,7 +55,7 @@ import type {
 import { LegalFooter } from '../legal/LegalFooter';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { BrandLogo } from '../common/BrandLogo';
-import { ConfirmDialog } from '../common/ConfirmDialog';
+import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
@@ -107,6 +111,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
   const [savingSlots, setSavingSlots] = useState(false);
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<StudentPortalLesson | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [savingReminderPref, setSavingReminderPref] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -177,18 +183,23 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
   const handleStudentLessonStatus = async (
     lesson: StudentPortalLesson,
     nextStatus: 'confirmed' | 'cancelled',
+    reason?: string,
   ) => {
     if (busyLessonId === lesson.id) return;
     setBusyLessonId(lesson.id);
     try {
-      const res = await apiUpdateStudentLessonStatus(lesson.id, nextStatus);
+      const res = await apiUpdateStudentLessonStatus(lesson.id, nextStatus, reason);
       setLessons(res.lessons);
-      pushToast(
-        'success',
-        nextStatus === 'confirmed'
-          ? 'Termin bestätigt.'
-          : 'Termin wurde abgesagt.',
-      );
+      if (nextStatus === 'confirmed') {
+        pushToast('success', 'Termin bestätigt.');
+      } else if (res.isShortNotice) {
+        pushToast(
+          'warning',
+          `Termin abgesagt (kurzfristig < ${res.minCancelNoticeHours ?? 24} Std. — Fahrlehrer wurde informiert).`,
+        );
+      } else {
+        pushToast('success', 'Termin abgesagt. Dein Fahrlehrer wurde benachrichtigt.');
+      }
     } catch (err) {
       pushToast(
         'error',
@@ -199,6 +210,39 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
     } finally {
       setBusyLessonId((cur) => (cur === lesson.id ? null : cur));
     }
+  };
+
+  const handleToggleStudentReminders = async (nextEnabled: boolean) => {
+    setSavingReminderPref(true);
+    try {
+      const res = await apiUpdateStudentPreferences({ reminderEmailsEnabled: nextEnabled });
+      setProfile((prev) =>
+        prev ? { ...prev, reminderEmailsEnabled: res.reminderEmailsEnabled } : prev,
+      );
+      pushToast(
+        'success',
+        res.reminderEmailsEnabled
+          ? 'Automatische Terminerinnerungen aktiviert.'
+          : 'Automatische Terminerinnerungen deaktiviert.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Benachrichtigungseinstellung konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingReminderPref(false);
+    }
+  };
+
+  const isCancelShortNotice = (lesson: StudentPortalLesson): boolean => {
+    const minHours = profile?.minCancelNoticeHours ?? 24;
+    if (minHours <= 0) return false;
+    const startDt = new Date(`${lesson.date}T${lesson.startTime}:00`);
+    if (Number.isNaN(startDt.getTime())) return false;
+    return (startDt.getTime() - Date.now()) / 3600_000 < minHours;
   };
 
   const today = todayIso();
@@ -494,7 +538,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => setCancelTarget(lesson)}
+                              onClick={() => {
+                                setCancelReason('');
+                                setCancelTarget(lesson);
+                              }}
                               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                             >
                               <XCircle className="h-3.5 w-3.5" />
@@ -527,7 +574,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                               {lesson.startTime}–{lesson.endTime}
                             </span>
                             <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                              {lesson.status === 'no_show' ? 'Nicht erschienen' : 'Abgesagt'}
+                              {lesson.status === 'no_show'
+                                ? 'Nicht erschienen'
+                                : lesson.status === 'cancelled_by_student'
+                                  ? 'Von dir abgesagt'
+                                  : 'Abgesagt'}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                           </div>
@@ -538,6 +589,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                             compact
                           />
                         </div>
+                        {lesson.cancellationReason && (
+                          <div className="mt-1.5 text-xs text-slate-600">
+                            <strong>Grund:</strong> {lesson.cancellationReason}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -570,6 +626,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                 </div>
               </div>
             )}
+
+            <DateRangeExportPanel
+              mode="student"
+              studentLessons={lessons}
+              studentProfile={profile}
+            />
           </div>
         )}
 
@@ -808,6 +870,42 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
               )}
             </section>
 
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                    {profile.reminderEmailsEnabled ? (
+                      <BellRing className="h-4 w-4 text-teal-700" />
+                    ) : (
+                      <BellOff className="h-4 w-4 text-slate-500" />
+                    )}
+                    <span>Terminerinnerungen per E-Mail</span>
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Erhalte rechtzeitig vor jeder geplanten Fahrstunde eine E-Mail mit Uhrzeit,
+                    Fahrzeug und Abholort.
+                  </p>
+                  {!profile.instructorRemindersEnabled && (
+                    <p className="mt-1 text-[11px] font-medium text-amber-800">
+                      Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.
+                    </p>
+                  )}
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    disabled={savingReminderPref}
+                    checked={profile.reminderEmailsEnabled}
+                    onChange={(e) => void handleToggleStudentReminders(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>
+                    {profile.reminderEmailsEnabled ? 'Aktiviert' : 'Deaktiviert'}
+                  </span>
+                </label>
+              </div>
+            </section>
+
             <ChangePasswordCard />
 
             <StudentPrivacyExportCard />
@@ -819,24 +917,76 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
 
       <LegalFooter />
 
-      <ConfirmDialog
+      <Modal
         isOpen={Boolean(cancelTarget)}
         title="Fahrstunde absagen?"
-        message={
-          cancelTarget
-            ? `Möchtest du die Fahrstunde am ${formatDateDe(cancelTarget.date)} (${cancelTarget.startTime}–${cancelTarget.endTime}) wirklich absagen?`
-            : ''
-        }
-        confirmLabel="Termin absagen"
-        destructive
-        onConfirm={async () => {
-          if (!cancelTarget) return;
-          const target = cancelTarget;
+        onClose={() => {
           setCancelTarget(null);
-          await handleStudentLessonStatus(target, 'cancelled');
+          setCancelReason('');
         }}
-        onCancel={() => setCancelTarget(null)}
-      />
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setCancelTarget(null);
+                setCancelReason('');
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Zurück
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!cancelTarget) return;
+                const target = cancelTarget;
+                const reasonText = cancelReason.trim();
+                setCancelTarget(null);
+                setCancelReason('');
+                await handleStudentLessonStatus(target, 'cancelled', reasonText);
+              }}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
+            >
+              Termin verbindlich absagen
+            </button>
+          </>
+        }
+      >
+        {cancelTarget && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-700">
+              Möchtest du die Fahrstunde am{' '}
+              <strong>{formatDateDe(cancelTarget.date)}</strong> ({cancelTarget.startTime}–
+              {cancelTarget.endTime}) absagen? Dein Fahrlehrer wird automatisch benachrichtigt.
+            </p>
+            {isCancelShortNotice(cancelTarget) && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <span>
+                  <strong>Kurzfristige Absage:</strong> Dieser Termin liegt innerhalb von{' '}
+                  {profile?.minCancelNoticeHours ?? 24} Stunden vor Beginn. Bitte kontaktiere bei
+                  Bedarf zusätzlich direkt deinen Fahrlehrer.
+                </span>
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Grund für die Absage (optional)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={400}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="z. B. Krankheit, wichtiger Schultermin, berufliche Verhinderung…"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

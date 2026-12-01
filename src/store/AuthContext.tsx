@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
-  apiAcceptStudentInvite,
+  apiActivateStudentInvite,
   apiFetchMe,
   apiLogin,
   apiLogout,
@@ -122,7 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       password: string;
       acceptStudentNotice: boolean;
     }): Promise<AuthUser> => {
-      const res = await apiAcceptStudentInvite(payload);
+      const res = await apiActivateStudentInvite(payload);
       return persistSession(res);
     },
     [persistSession],

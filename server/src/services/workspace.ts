@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { getPool } from '../db.js';
 import type {
+  AccountStatus,
   AvailabilitySlotDto,
   BlockedPeriodDto,
   BranchDto,
@@ -8,6 +9,7 @@ import type {
   GermanState,
   InstructorProfileDto,
   InstructorWorkspaceDto,
+  InviteDeliveryStatus,
   LicenseClass,
   PlannedRideDto,
   RideCategory,
@@ -25,6 +27,7 @@ import {
   sanitizeLegacyCustomLabel,
   sanitizeLegacyCustomNote,
 } from './anonymizer.js';
+import { decryptSecret } from './crypto.js';
 import { normalizePgTime } from './dateUtils.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
 import { resolveRequiredVehicle } from './vehicles.js';
@@ -249,6 +252,12 @@ export async function loadInstructorStudents(
     desired_lessons_per_week: number;
     lesson_duration_min: number;
     student_status: StudentStatus;
+    account_status?: AccountStatus;
+    activated_at?: Date | string | null;
+    invite_delivery_status?: InviteDeliveryStatus | null;
+    invite_delivery_error?: string | null;
+    invite_last_sent_at?: Date | string | null;
+    reminder_emails_enabled?: boolean;
     notes: string | null;
     is_active: boolean;
   }>(
@@ -258,24 +267,40 @@ export async function loadInstructorStudents(
 
   const studentIds = stuRes.rows.map((s) => s.id);
   const availByStudent = new Map<string, AvailabilitySlotDto[]>();
+  const activeInviteByStudent = new Map<string, { token: string; expiresAt: string }>();
 
   if (studentIds.length > 0) {
-    const avRes = await db.query<{
-      id: string;
-      student_id: string;
-      day_of_week: number | null;
-      specific_date: string | null;
-      start_time: string;
-      end_time: string;
-      pickup_override_address: string | null;
-      pickup_override_lat: number | null;
-      pickup_override_lng: number | null;
-      is_exclusion: boolean;
-      note: string | null;
-    }>(
-      'SELECT * FROM student_availabilities WHERE student_id = ANY($1::uuid[]) ORDER BY specific_date ASC NULLS LAST, day_of_week ASC NULLS LAST, start_time ASC',
-      [studentIds],
-    );
+    const [avRes, invRes] = await Promise.all([
+      db.query<{
+        id: string;
+        student_id: string;
+        day_of_week: number | null;
+        specific_date: string | null;
+        start_time: string;
+        end_time: string;
+        pickup_override_address: string | null;
+        pickup_override_lat: number | null;
+        pickup_override_lng: number | null;
+        is_exclusion: boolean;
+        note: string | null;
+      }>(
+        'SELECT * FROM student_availabilities WHERE student_id = ANY($1::uuid[]) ORDER BY specific_date ASC NULLS LAST, day_of_week ASC NULLS LAST, start_time ASC',
+        [studentIds],
+      ),
+      db.query<{
+        student_id: string;
+        token_encrypted: string | null;
+        expires_at: Date | string;
+      }>(
+        `SELECT DISTINCT ON (student_id) student_id, token_encrypted, expires_at
+           FROM student_invites
+          WHERE student_id = ANY($1::uuid[])
+            AND used_at IS NULL
+            AND expires_at > NOW()
+          ORDER BY student_id, created_at DESC`,
+        [studentIds],
+      ),
+    ]);
 
     for (const a of avRes.rows) {
       const slot: AvailabilitySlotDto = {
@@ -294,6 +319,22 @@ export async function loadInstructorStudents(
       const arr = availByStudent.get(a.student_id) ?? [];
       arr.push(slot);
       availByStudent.set(a.student_id, arr);
+    }
+
+    for (const inv of invRes.rows) {
+      if (!inv.token_encrypted) continue;
+      try {
+        const plainToken = decryptSecret(inv.token_encrypted);
+        activeInviteByStudent.set(inv.student_id, {
+          token: plainToken,
+          expiresAt:
+            inv.expires_at instanceof Date
+              ? inv.expires_at.toISOString()
+              : String(inv.expires_at),
+        });
+      } catch {
+        // Legacy or unreadable token stays hidden; instructor can regenerate one
+      }
     }
   }
 
@@ -341,6 +382,16 @@ export async function loadInstructorStudents(
       desiredLessonsPerWeek: r.desired_lessons_per_week,
       lessonDurationMin: r.lesson_duration_min,
       studentStatus: r.student_status,
+      accountStatus:
+        r.account_status ??
+        (!r.is_active ? 'disabled' : r.password_hash ? 'active' : 'pending_activation'),
+      activatedAt: r.activated_at ? new Date(r.activated_at).toISOString() : null,
+      inviteDeliveryStatus: r.invite_delivery_status ?? null,
+      inviteDeliveryError: r.invite_delivery_error ?? null,
+      inviteLastSentAt: r.invite_last_sent_at ? new Date(r.invite_last_sent_at).toISOString() : null,
+      activeInviteToken: activeInviteByStudent.get(r.id)?.token ?? null,
+      activeInviteExpiresAt: activeInviteByStudent.get(r.id)?.expiresAt ?? null,
+      reminderEmailsEnabled: r.reminder_emails_enabled ?? true,
       notes: r.notes,
       isActive: r.is_active,
       availabilities: availByStudent.get(r.id) ?? [],
@@ -391,6 +442,8 @@ export async function loadInstructorLessons(
     estimated_deadhead_min: number;
     estimated_deadhead_km: number;
     status: PlannedRideDto['status'];
+    cancellation_reason?: string | null;
+    cancelled_at?: Date | string | null;
     ai_note: string | null;
     source: 'manual' | 'ai';
   }>(
@@ -432,6 +485,8 @@ export async function loadInstructorLessons(
       estimatedDeadheadMin: r.estimated_deadhead_min,
       estimatedDeadheadKm: r.estimated_deadhead_km,
       status: r.status,
+      cancellationReason: r.cancellation_reason ?? null,
+      cancelledAt: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
       aiNote: sanitizeLegacyCustomNote(r.ai_note, r.pickup_address, r.dropoff_address),
       source: r.source,
     };
@@ -445,13 +500,19 @@ export async function loadInstructorProfile(
   const res = await db.query<{
     id: string;
     full_name: string;
+    email: string | null;
     home_street: string;
     home_postal_code: string;
     home_city: string;
     home_lat: number | null;
     home_lng: number | null;
+    reminders_master_enabled?: boolean;
+    reminder_offset_hours?: number;
+    notify_on_student_cancel?: boolean;
+    min_cancel_notice_hours?: number;
   }>(
-    `SELECT id, full_name, home_street, home_postal_code, home_city, home_lat, home_lng
+    `SELECT id, full_name, email, home_street, home_postal_code, home_city, home_lat, home_lng,
+            reminders_master_enabled, reminder_offset_hours, notify_on_student_cancel, min_cancel_notice_hours
      FROM users
      WHERE id = $1 AND role = 'instructor'`,
     [instructorId],
@@ -462,22 +523,32 @@ export async function loadInstructorProfile(
     return {
       id: instructorId,
       fullName: '',
+      email: null,
       homeStreet: '',
       homePostalCode: '',
       homeCity: '',
       homeLat: null,
       homeLng: null,
+      remindersMasterEnabled: true,
+      reminderOffsetHours: 12,
+      notifyOnStudentCancel: true,
+      minCancelNoticeHours: 24,
     };
   }
 
   return {
     id: row.id,
     fullName: row.full_name ?? '',
+    email: row.email ?? null,
     homeStreet: row.home_street ?? '',
     homePostalCode: row.home_postal_code ?? '',
     homeCity: row.home_city ?? '',
     homeLat: row.home_lat ?? null,
     homeLng: row.home_lng ?? null,
+    remindersMasterEnabled: row.reminders_master_enabled ?? true,
+    reminderOffsetHours: row.reminder_offset_hours ?? 12,
+    notifyOnStudentCancel: row.notify_on_student_cancel ?? true,
+    minCancelNoticeHours: row.min_cancel_notice_hours ?? 24,
   };
 }
 

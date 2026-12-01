@@ -14,6 +14,7 @@ describe('Student lesson status transitions', () => {
       ok: true,
       nextStatus: 'confirmed',
       nextNote: 'KI-Planung',
+      cleanReason: null,
     });
 
     const futureRes = resolveStudentStatusChange({
@@ -27,6 +28,7 @@ describe('Student lesson status transitions', () => {
       ok: true,
       nextStatus: 'confirmed',
       nextNote: null,
+      cleanReason: null,
     });
   });
 
@@ -42,10 +44,11 @@ describe('Student lesson status transitions', () => {
       ok: true,
       nextStatus: 'locked',
       nextNote: 'Prüfungsvorbereitung',
+      cleanReason: null,
     });
   });
 
-  it('cancels draft/confirmed/locked lessons and records cancellation note without duplication', () => {
+  it('cancels draft/confirmed/locked lessons as cancelled_by_student with optional reason without duplication', () => {
     const firstCancel = resolveStudentStatusChange({
       currentStatus: 'confirmed',
       requestedStatus: 'cancelled',
@@ -55,8 +58,9 @@ describe('Student lesson status transitions', () => {
     });
     expect(firstCancel).toEqual({
       ok: true,
-      nextStatus: 'cancelled',
+      nextStatus: 'cancelled_by_student',
       nextNote: 'Vom Fahrschüler abgesagt · Abholung Bahnhof',
+      cleanReason: null,
     });
 
     const secondCancel = resolveStudentStatusChange({
@@ -68,8 +72,24 @@ describe('Student lesson status transitions', () => {
     });
     expect(secondCancel).toEqual({
       ok: true,
-      nextStatus: 'cancelled',
+      nextStatus: 'cancelled_by_student',
       nextNote: 'Vom Fahrschüler abgesagt · Abholung Bahnhof',
+      cleanReason: null,
+    });
+
+    const reasonCancel = resolveStudentStatusChange({
+      currentStatus: 'confirmed',
+      requestedStatus: 'cancelled',
+      lessonDate: '2026-12-01',
+      todayIso: '2026-11-30',
+      currentNote: null,
+      reason: '  Fieber / Krankmeldung  ',
+    });
+    expect(reasonCancel).toEqual({
+      ok: true,
+      nextStatus: 'cancelled_by_student',
+      nextNote: 'Vom Fahrschüler abgesagt (Grund: Fieber / Krankmeldung)',
+      cleanReason: 'Fieber / Krankmeldung',
     });
 
     const emptyNoteCancel = resolveStudentStatusChange({
@@ -81,12 +101,13 @@ describe('Student lesson status transitions', () => {
     });
     expect(emptyNoteCancel).toEqual({
       ok: true,
-      nextStatus: 'cancelled',
+      nextStatus: 'cancelled_by_student',
       nextNote: 'Vom Fahrschüler abgesagt',
+      cleanReason: null,
     });
   });
 
-  it('rejects re-confirming an already cancelled lesson by student', () => {
+  it('rejects re-confirming an already cancelled or cancelled_by_student lesson by student', () => {
     const res = resolveStudentStatusChange({
       currentStatus: 'cancelled',
       requestedStatus: 'confirmed',
@@ -95,6 +116,15 @@ describe('Student lesson status transitions', () => {
       currentNote: 'Vom Fahrschüler abgesagt',
     });
     expect(res.ok).toBe(false);
+
+    const resStudentCancelled = resolveStudentStatusChange({
+      currentStatus: 'cancelled_by_student',
+      requestedStatus: 'confirmed',
+      lessonDate: '2026-12-02',
+      todayIso: '2026-11-30',
+      currentNote: 'Vom Fahrschüler abgesagt',
+    });
+    expect(resStudentCancelled.ok).toBe(false);
   });
 
   it('rejects status changes on past, completed, or no_show lessons', () => {

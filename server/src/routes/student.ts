@@ -5,8 +5,16 @@ import { requireRole } from '../middleware/auth.js';
 import { sanitizeLegacyCustomLabel } from '../services/anonymizer.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import { verifyPassword } from '../services/crypto.js';
-import { normalizePgTime } from '../services/dateUtils.js';
+import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
+import {
+  cancelPendingRemindersForStudent,
+  cancelRideReminderJobs,
+  enqueueStudentCancellationAlert,
+  resyncUpcomingRemindersForStudent,
+  syncRideReminderJob,
+  triggerNotificationWorkerSoon,
+} from '../services/notifications.js';
 import { MAX_PASSWORD_LENGTH } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
 import {
@@ -80,10 +88,16 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       desired_lessons_per_week: number;
       lesson_duration_min: number;
       student_status: string;
+      account_status?: 'pending_activation' | 'active' | 'disabled';
+      reminder_emails_enabled?: boolean;
+      instructor_reminders_enabled?: boolean;
+      min_cancel_notice_hours?: number;
     }>(
       `SELECT
          u.id, u.email, u.full_name, u.phone, u.instructor_id,
          inst.full_name AS instructor_name,
+         inst.reminders_master_enabled AS instructor_reminders_enabled,
+         inst.min_cancel_notice_hours,
          u.home_street, u.home_postal_code, u.home_city,
          u.default_branch_id,
          b.name AS branch_name, b.street AS branch_street, b.postal_code AS branch_postal_code, b.city AS branch_city,
@@ -92,7 +106,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.completed_night_units, u.completed_special_units,
          u.b197_switch_at_lesson,
          u.vehicle_override_id, u.secondary_vehicle_override_id, u.transmission_override,
-         u.desired_lessons_per_week, u.lesson_duration_min, u.student_status
+         u.desired_lessons_per_week, u.lesson_duration_min, u.student_status,
+         u.account_status, u.reminder_emails_enabled
        FROM users u
        LEFT JOIN users inst ON inst.id = u.instructor_id
        LEFT JOIN branches b ON b.id = u.default_branch_id
@@ -163,6 +178,10 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         desiredLessonsPerWeek: row.desired_lessons_per_week,
         lessonDurationMin: row.lesson_duration_min,
         studentStatus: row.student_status,
+        accountStatus: row.account_status ?? 'active',
+        reminderEmailsEnabled: row.reminder_emails_enabled ?? true,
+        instructorRemindersEnabled: row.instructor_reminders_enabled ?? true,
+        minCancelNoticeHours: row.min_cancel_notice_hours ?? 24,
         nextLessonVehicle,
         b197Rule: {
           manualFromLesson: effectiveSwitchAt,
@@ -190,6 +209,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       dropoff_label: string;
       dropoff_address: string;
       status: LessonStatus;
+      cancellation_reason?: string | null;
+      cancelled_at?: Date | string | null;
     }>(
       `SELECT
          pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
@@ -199,7 +220,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          b.name AS branch_name,
          pr.pickup_label, pr.pickup_address,
          pr.dropoff_label, pr.dropoff_address,
-         pr.status
+         pr.status, pr.cancellation_reason, pr.cancelled_at
        FROM planned_rides pr
        LEFT JOIN vehicles v ON v.id = pr.vehicle_id
        LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
@@ -235,6 +256,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),
         dropoffAddress: r.dropoff_address,
         status: r.status,
+        cancellationReason: r.cancellation_reason ?? null,
+        cancelledAt: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
       };
     });
   };
@@ -243,10 +266,40 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     return { lessons: await loadStudentLessons(request.authUser!.id) };
   });
 
+  app.patch('/api/student/preferences', { preHandler: studentGuard }, async (request, reply) => {
+    const schema = z.object({
+      reminderEmailsEnabled: z.boolean(),
+    });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Ungültige Benachrichtigungseinstellung.' });
+    }
+    const studentId = request.authUser!.id;
+    await getPool().query(
+      `UPDATE users
+          SET reminder_emails_enabled = $1,
+              updated_at = NOW()
+        WHERE id = $2 AND role = 'student'`,
+      [parsed.data.reminderEmailsEnabled, studentId],
+    );
+
+    if (parsed.data.reminderEmailsEnabled) {
+      await resyncUpcomingRemindersForStudent(studentId).catch(() => {});
+    } else {
+      await cancelPendingRemindersForStudent(
+        studentId,
+        'Vom Fahrschüler im Portal deaktiviert',
+      ).catch(() => {});
+    }
+
+    return reply.send({ reminderEmailsEnabled: parsed.data.reminderEmailsEnabled });
+  });
+
   app.patch('/api/student/lessons/:id/status', { preHandler: studentGuard }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const statusSchema = z.object({
       status: z.enum(STUDENT_ACTION_STATUSES),
+      reason: z.string().max(400).optional(),
     });
     const parsed = statusSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
@@ -256,11 +309,20 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const studentId = request.authUser!.id;
     const curRes = await getPool().query<{
       id: string;
+      instructor_id: string;
       lesson_date: string;
+      start_time: string;
       status: LessonStatus;
       ai_note: string | null;
+      min_cancel_notice_hours: number | null;
     }>(
-      'SELECT id, lesson_date, status, ai_note FROM planned_rides WHERE id = $1 AND student_id = $2',
+      `SELECT pr.id, pr.instructor_id,
+              to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+              pr.start_time, pr.status, pr.ai_note,
+              inst.min_cancel_notice_hours
+         FROM planned_rides pr
+         LEFT JOIN users inst ON inst.id = pr.instructor_id
+        WHERE pr.id = $1 AND pr.student_id = $2`,
       [id, studentId],
     );
 
@@ -269,26 +331,79 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     }
 
     const row = curRes.rows[0];
+    const lessonDateIso = String(row.lesson_date).slice(0, 10);
     const decision = resolveStudentStatusChange({
       currentStatus: row.status,
       requestedStatus: parsed.data.status,
-      lessonDate: String(row.lesson_date).slice(0, 10),
+      lessonDate: lessonDateIso,
       todayIso: getBerlinTodayIso(),
       currentNote: row.ai_note,
+      reason: parsed.data.reason,
     });
 
     if (!decision.ok) {
       return reply.code(400).send({ error: decision.error });
     }
 
+    const cancelledAtIso = new Date().toISOString();
     await getPool().query(
       `UPDATE planned_rides
-       SET status = $1, ai_note = $2, updated_at = NOW()
-       WHERE id = $3 AND student_id = $4`,
-      [decision.nextStatus, decision.nextNote, id, studentId],
+       SET status = $1,
+           ai_note = $2,
+           cancellation_reason = CASE WHEN $3 = 'cancelled_by_student' THEN $4 ELSE cancellation_reason END,
+           cancelled_at = CASE WHEN $3 = 'cancelled_by_student' THEN $5::timestamptz ELSE cancelled_at END,
+           updated_at = NOW()
+       WHERE id = $6 AND student_id = $7`,
+      [
+        decision.nextStatus,
+        decision.nextNote,
+        decision.nextStatus,
+        decision.cleanReason,
+        cancelledAtIso,
+        id,
+        studentId,
+      ],
     );
 
-    return reply.send({ lessons: await loadStudentLessons(studentId) });
+    let isShortNotice = false;
+    const minCancelNoticeHours = Number(row.min_cancel_notice_hours ?? 24);
+    if (decision.nextStatus === 'cancelled_by_student') {
+      const lessonStartUtc = berlinLocalToUtcDate(lessonDateIso, normalizePgTime(row.start_time));
+      if (lessonStartUtc && minCancelNoticeHours > 0) {
+        const diffHours = (lessonStartUtc.getTime() - Date.now()) / 3600_000;
+        isShortNotice = diffHours < minCancelNoticeHours;
+      }
+
+      await cancelRideReminderJobs(id, 'Vom Fahrschüler abgesagt').catch(() => {});
+      await enqueueStudentCancellationAlert({
+        lessonId: id,
+        reason: decision.cleanReason,
+        isShortNotice,
+        minCancelNoticeHours,
+        cancelledAtIso,
+      }).catch(() => {});
+      triggerNotificationWorkerSoon();
+      await recordSecurityAuditEvent({
+        eventType: 'STUDENT_CANCELLED_LESSON',
+        userId: studentId,
+        email: request.authUser!.email,
+        ip: extractClientIp(request),
+        details: {
+          lessonId: id,
+          instructorId: row.instructor_id,
+          isShortNotice,
+          hasReason: Boolean(decision.cleanReason),
+        },
+      });
+    } else {
+      await syncRideReminderJob(id).catch(() => {});
+    }
+
+    return reply.send({
+      lessons: await loadStudentLessons(studentId),
+      isShortNotice,
+      minCancelNoticeHours,
+    });
   });
 
   const loadOwnAvailabilities = async (studentId: string): Promise<AvailabilitySlotDto[]> => {

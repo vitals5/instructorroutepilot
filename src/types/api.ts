@@ -10,12 +10,15 @@ export type VehicleType =
   | 'support_vehicle';
 export type RideCategory = 'regular' | 'overland' | 'highway' | 'night' | 'special_class';
 export type StudentStatus = 'active' | 'paused' | 'completed';
+export type AccountStatus = 'pending_activation' | 'active' | 'disabled';
+export type InviteDeliveryStatus = 'not_sent' | 'sent' | 'failed';
 export type LessonStatus =
   | 'draft'
   | 'confirmed'
   | 'locked'
   | 'completed'
   | 'cancelled'
+  | 'cancelled_by_student'
   | 'no_show';
 export type LessonLocationType =
   | 'home'
@@ -96,11 +99,16 @@ export interface VehicleDto {
 export interface InstructorProfileDto {
   id: string;
   fullName: string;
+  email?: string | null;
   homeStreet: string;
   homePostalCode: string;
   homeCity: string;
   homeLat: number | null;
   homeLng: number | null;
+  remindersMasterEnabled?: boolean;
+  reminderOffsetHours?: number;
+  notifyOnStudentCancel?: boolean;
+  minCancelNoticeHours?: number;
 }
 
 export interface DaySchedule {
@@ -225,6 +233,14 @@ export interface StudentDto {
   desiredLessonsPerWeek: number;
   lessonDurationMin: 45 | 90 | 135;
   studentStatus: StudentStatus;
+  accountStatus?: AccountStatus;
+  activatedAt?: string | null;
+  inviteDeliveryStatus?: InviteDeliveryStatus | null;
+  inviteDeliveryError?: string | null;
+  inviteLastSentAt?: string | null;
+  activeInviteToken?: string | null;
+  activeInviteExpiresAt?: string | null;
+  reminderEmailsEnabled?: boolean;
   notes: string | null;
   isActive: boolean;
   availabilities: AvailabilitySlotDto[];
@@ -267,6 +283,8 @@ export interface PlannedRideDto {
   lessonNumberFrom?: number;
   lessonNumberTo?: number;
   status: LessonStatus;
+  cancellationReason?: string | null;
+  cancelledAt?: string | null;
   aiNote: string | null;
   source: 'manual' | 'ai';
 }
@@ -464,6 +482,10 @@ export interface StudentPortalProfile {
   desiredLessonsPerWeek: number;
   lessonDurationMin: number;
   studentStatus: string;
+  accountStatus: AccountStatus;
+  reminderEmailsEnabled: boolean;
+  instructorRemindersEnabled: boolean;
+  minCancelNoticeHours: number;
   nextLessonVehicle: ResolvedVehicleInfo;
   b197Rule: {
     manualFromLesson: number;
@@ -488,6 +510,8 @@ export interface StudentPortalLesson {
   dropoffLabel: string;
   dropoffAddress: string;
   status: LessonStatus;
+  cancellationReason?: string | null;
+  cancelledAt?: string | null;
 }
 
 export type BackupTrigger = 'manual' | 'scheduled' | 'pre_restore' | 'upload' | 'cli';

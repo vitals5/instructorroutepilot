@@ -90,4 +90,32 @@
     overflow: visible !important;
     padding: 0 !important;
   }
+
+  body.tour-print-open .app-shell-print-hide {
+    display: none !important;
+  }
+
+  body.tour-print-open .tour-print-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.tour-print-open .tour-print-sheet {
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .tour-print-row {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

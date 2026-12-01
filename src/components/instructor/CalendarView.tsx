@@ -464,9 +464,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               {student?.fullName ?? 'Fahrschüler'}
                             </span>
                             <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                              {lesson.status === 'no_show' ? 'Nicht erschienen' : 'Abgesagt'}
+                              {lesson.status === 'no_show'
+                                ? 'Nicht erschienen'
+                                : lesson.status === 'cancelled_by_student'
+                                  ? 'Vom Schüler abgesagt'
+                                  : 'Abgesagt'}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
+                            {lesson.cancellationReason && (
+                              <span className="rounded-md bg-rose-50 px-2 py-0.5 text-xs text-rose-800">
+                                Grund: {lesson.cancellationReason}
+                              </span>
+                            )}
                             {lesson.aiNote && (
                               <span className="text-xs text-rose-700 italic">
                                 {lesson.aiNote}

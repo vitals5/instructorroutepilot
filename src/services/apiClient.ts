@@ -80,6 +80,10 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   RATE_LIMITED: 'Zu viele Anfragen. Bitte warten Sie einen Moment.',
   CAPTCHA_REQUIRED: 'Bitte bestätigen Sie die Sicherheitsprüfung (Turnstile).',
   ACCOUNT_DISABLED: 'Dieses Konto wurde vom Administrator deaktiviert.',
+  ACCOUNT_PENDING_ACTIVATION:
+    'Dein Fahrschüler-Konto wurde noch nicht aktiviert. Bitte öffne den Einladungslink deines Fahrlehrers.',
+  INVALID_UNSUBSCRIBE_TOKEN:
+    'Dieser Abmeldelink für Terminerinnerungen ist ungültig oder abgelaufen.',
   EMAIL_NOT_VERIFIED:
     'Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse über den Link oder Bestätigungscode.',
   ADMIN_APPROVAL_REQUIRED:
@@ -394,6 +398,36 @@ export const apiAcceptStudentInvite = (payload: {
     method: 'POST',
     auth: false,
     body: payload,
+  });
+
+export const apiActivateStudentInvite = (payload: {
+  token: string;
+  email?: string;
+  password: string;
+  acceptStudentNotice: boolean;
+}) =>
+  apiRequest<AuthSessionResponse>('/api/auth/activate-invite', {
+    method: 'POST',
+    auth: false,
+    body: payload,
+  });
+
+export const apiGetUnsubscribeReminderStatus = (token: string) =>
+  apiRequest<{ valid: boolean; studentName: string; reminderEmailsEnabled: boolean }>(
+    `/api/auth/unsubscribe-reminders?token=${encodeURIComponent(token)}`,
+    { auth: false },
+  );
+
+export const apiUnsubscribeReminders = (token: string, enabled?: boolean) =>
+  apiRequest<{
+    ok: boolean;
+    studentName: string;
+    reminderEmailsEnabled: boolean;
+    message: string;
+  }>('/api/auth/unsubscribe-reminders', {
+    method: 'POST',
+    auth: false,
+    body: enabled !== undefined ? { token, enabled } : { token },
   });
 
 // --- Admin ---
@@ -775,14 +809,27 @@ export interface UpsertStudentPayload {
   studentStatus: StudentDto['studentStatus'];
   notes?: string | null;
   isActive: boolean;
+  reminderEmailsEnabled?: boolean;
+  sendInviteEmail?: boolean;
   availabilities?: AvailabilitySlotDto[];
 }
 
+export interface StudentInviteIssueResult {
+  inviteToken: string;
+  expiresAt: string;
+  emailSent: boolean;
+  deliveryStatus: 'not_sent' | 'sent' | 'failed';
+  deliveryError: string | null;
+}
+
 export const apiCreateStudent = (payload: UpsertStudentPayload) =>
-  apiRequest<{ students: StudentDto[] }>('/api/instructor/students', {
-    method: 'POST',
-    body: payload,
-  });
+  apiRequest<{ students: StudentDto[]; inviteResult?: StudentInviteIssueResult | null }>(
+    '/api/instructor/students',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
 
 export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
   apiRequest<{ students: StudentDto[]; lessons?: PlannedRideDto[] }>(
@@ -808,6 +855,24 @@ export const apiUpdateInstructorProfile = (payload: UpsertInstructorProfilePaylo
     body: payload,
   });
 
+export interface InstructorNotificationSettingsPayload {
+  remindersMasterEnabled: boolean;
+  reminderOffsetHours: number;
+  notifyOnStudentCancel: boolean;
+  minCancelNoticeHours: number;
+}
+
+export const apiUpdateInstructorNotificationSettings = (
+  payload: InstructorNotificationSettingsPayload,
+) =>
+  apiRequest<{ instructorProfile: InstructorProfileDto }>(
+    '/api/instructor/notification-settings',
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
 export const apiGeocodeMissingCoordinates = () =>
   apiRequest<{
     updatedBranches: number;
@@ -829,15 +894,23 @@ export const apiDeleteStudent = (id: string) =>
     },
   );
 
-export const apiCreateStudentInvite = (studentId: string) =>
+export const apiCreateStudentInvite = (
+  studentId: string,
+  options?: { sendEmail?: boolean },
+) =>
   apiRequest<{
     inviteToken: string;
     expiresAt: string;
     studentId: string;
     studentName: string;
     studentEmail: string | null;
+    emailSent?: boolean;
+    deliveryStatus?: 'not_sent' | 'sent' | 'failed';
+    deliveryError?: string | null;
+    students?: StudentDto[];
   }>(`/api/instructor/students/${studentId}/invite`, {
     method: 'POST',
+    body: options?.sendEmail !== undefined ? { sendEmail: options.sendEmail } : {},
   });
 
 export interface UpsertLessonPayload {
@@ -937,14 +1010,22 @@ export const apiGetStudentLessons = () =>
 export const apiUpdateStudentLessonStatus = (
   id: string,
   status: 'confirmed' | 'cancelled',
+  reason?: string,
 ) =>
-  apiRequest<{ lessons: StudentPortalLesson[] }>(
-    `/api/student/lessons/${id}/status`,
-    {
-      method: 'PATCH',
-      body: { status },
-    },
-  );
+  apiRequest<{
+    lessons: StudentPortalLesson[];
+    isShortNotice?: boolean;
+    minCancelNoticeHours?: number;
+  }>(`/api/student/lessons/${id}/status`, {
+    method: 'PATCH',
+    body: reason?.trim() ? { status, reason: reason.trim() } : { status },
+  });
+
+export const apiUpdateStudentPreferences = (payload: { reminderEmailsEnabled: boolean }) =>
+  apiRequest<{ reminderEmailsEnabled: boolean }>('/api/student/preferences', {
+    method: 'PATCH',
+    body: payload,
+  });
 
 export const apiGetStudentAvailabilities = () =>
   apiRequest<{ availabilities: AvailabilitySlotDto[] }>('/api/student/availabilities');

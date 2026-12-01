@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
-import { RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
+import { RIDE_CATEGORY_LABELS, isRideActiveStatus } from '../../domain/trainingRules';
 import {
   coordKey,
   fetchOsrmRouteSegment,
@@ -202,7 +202,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   const dayLessons = useMemo(
     () =>
       lessons
-        .filter((l) => l.date === date && l.status !== 'cancelled' && l.status !== 'no_show')
+        .filter((l) => l.date === date && isRideActiveStatus(l.status))
         .slice()
         .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)),
     [lessons, date],

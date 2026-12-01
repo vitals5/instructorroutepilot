@@ -19,6 +19,7 @@ import {
   timingSafeHexEqual,
   verifyJwt,
   verifyPassword,
+  verifyReminderUnsubscribeToken,
 } from '../services/crypto.js';
 import { validateEmailDomainPolicy } from '../services/emailPolicy.js';
 import { getAllLegalDocuments, recordUserConsents } from '../services/legal.js';
@@ -27,6 +28,10 @@ import {
   sendDuplicateRegistrationNoticeEmail,
   sendVerificationEmail,
 } from '../services/mailer.js';
+import {
+  cancelPendingRemindersForStudent,
+  resyncUpcomingRemindersForStudent,
+} from '../services/notifications.js';
 import { MAX_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
 import {
   checkAuthIpRateLimit,
@@ -869,6 +874,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       `SELECT id, email, password_hash, role, full_name, instructor_id, license_class, is_active,
               COALESCE(email_verified, TRUE) AS email_verified,
               COALESCE(admin_approved, TRUE) AS admin_approved,
+              COALESCE(account_status, 'active') AS account_status,
               failed_login_attempts, last_failed_login_at, locked_until, lockout_count_24h, last_lockout_at
        FROM users
        WHERE LOWER(email) = $1`,
@@ -1015,7 +1021,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    if (!row.is_active) {
+    if (!row.is_active || (row as { account_status?: string }).account_status === 'disabled') {
       await recordSecurityAuditEvent({
         eventType: 'LOGIN_FAILED',
         userId: row.id,
@@ -1026,6 +1032,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(403).send({
         error: 'ACCOUNT_DISABLED',
         message: 'Dieses Konto wurde vom Administrator deaktiviert.',
+      });
+    }
+
+    if ((row as { account_status?: string }).account_status === 'pending_activation') {
+      return reply.code(403).send({
+        error: 'ACCOUNT_PENDING_ACTIVATION',
+        message:
+          'Dein Fahrschüler-Konto wurde noch nicht aktiviert. Bitte öffne den Einladungslink deines Fahrlehrers.',
       });
     }
 
@@ -1444,7 +1458,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.post('/api/auth/invite/accept', async (request, reply) => {
+  const handleAcceptStudentInvite = async (
+    request: import('fastify').FastifyRequest,
+    reply: import('fastify').FastifyReply,
+  ) => {
     const clientIp = extractClientIp(request);
     const rateRes = checkAuthIpRateLimit(clientIp, 'auth');
     if (!rateRes.allowed) {
@@ -1589,6 +1606,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
              email_verified = TRUE,
              email_verified_at = COALESCE(email_verified_at, NOW()),
              admin_approved = TRUE,
+             account_status = 'active',
+             activated_at = COALESCE(activated_at, NOW()),
+             reminder_emails_enabled = TRUE,
              failed_login_attempts = 0,
              last_failed_login_at = NULL,
              locked_until = NULL,
@@ -1627,6 +1647,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    await resyncUpcomingRemindersForStudent(outcome.session.user.id).catch(() => {});
     clearEmailFailures(outcome.email);
     await recordSecurityAuditEvent({
       eventType: 'INVITE_USED',
@@ -1636,5 +1657,109 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return reply.send(outcome.session);
+  };
+
+  app.post('/api/auth/invite/accept', handleAcceptStudentInvite);
+  app.post('/api/auth/activate-invite', handleAcceptStudentInvite);
+
+  app.get('/api/auth/unsubscribe-reminders', async (request, reply) => {
+    const query = (request.query ?? {}) as { token?: string };
+    const rawToken = String(query.token ?? '').trim();
+    const studentId = rawToken ? verifyReminderUnsubscribeToken(rawToken) : null;
+    if (!studentId) {
+      return reply.code(400).send({
+        error: 'INVALID_UNSUBSCRIBE_TOKEN',
+        message: 'Der Abmeldelink ist ungültig oder abgelaufen.',
+      });
+    }
+
+    const res = await getPool().query<{
+      id: string;
+      full_name: string;
+      reminder_emails_enabled: boolean;
+    }>(
+      "SELECT id, full_name, reminder_emails_enabled FROM users WHERE id = $1 AND role = 'student'",
+      [studentId],
+    );
+    if (res.rowCount === 0) {
+      return reply.code(404).send({
+        error: 'STUDENT_NOT_FOUND',
+        message: 'Zugehöriges Schüler-Konto nicht gefunden.',
+      });
+    }
+
+    return reply.send({
+      valid: true,
+      studentName: res.rows[0].full_name,
+      reminderEmailsEnabled: Boolean(res.rows[0].reminder_emails_enabled),
+    });
+  });
+
+  app.post('/api/auth/unsubscribe-reminders', async (request, reply) => {
+    const schema = z.object({
+      token: z.string().min(10).max(512),
+      enabled: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'INVALID_UNSUBSCRIBE_TOKEN',
+        message: 'Ungültiger Abmelde-Token.',
+      });
+    }
+
+    const studentId = verifyReminderUnsubscribeToken(parsed.data.token);
+    if (!studentId) {
+      return reply.code(400).send({
+        error: 'INVALID_UNSUBSCRIBE_TOKEN',
+        message: 'Der Abmeldelink ist ungültig oder abgelaufen.',
+      });
+    }
+
+    const targetEnabled = parsed.data.enabled === true;
+    const upd = await getPool().query<{
+      id: string;
+      email: string | null;
+      full_name: string;
+      reminder_emails_enabled: boolean;
+    }>(
+      `UPDATE users
+          SET reminder_emails_enabled = $1,
+              updated_at = NOW()
+        WHERE id = $2 AND role = 'student'
+        RETURNING id, email, full_name, reminder_emails_enabled`,
+      [targetEnabled, studentId],
+    );
+
+    if (upd.rowCount === 0) {
+      return reply.code(404).send({
+        error: 'STUDENT_NOT_FOUND',
+        message: 'Zugehöriges Schüler-Konto nicht gefunden.',
+      });
+    }
+
+    if (targetEnabled) {
+      await resyncUpcomingRemindersForStudent(studentId).catch(() => {});
+    } else {
+      await cancelPendingRemindersForStudent(
+        studentId,
+        'Über 1-Klick-Link in Erinnerungs-E-Mail abbestellt',
+      ).catch(() => {});
+      await recordSecurityAuditEvent({
+        eventType: 'REMINDER_UNSUBSCRIBED',
+        userId: studentId,
+        email: upd.rows[0].email,
+        ip: extractClientIp(request),
+      });
+    }
+
+    return reply.send({
+      ok: true,
+      studentName: upd.rows[0].full_name,
+      reminderEmailsEnabled: Boolean(upd.rows[0].reminder_emails_enabled),
+      message: targetEnabled
+        ? 'Terminerinnerungen per E-Mail wurden wieder aktiviert.'
+        : 'Du erhältst ab sofort keine automatischen Terminerinnerungen mehr per E-Mail.',
+    });
   });
 }

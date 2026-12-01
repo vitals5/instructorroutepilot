@@ -408,6 +408,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <option value="completed">Absolviert / wahrgenommen (zählt auf Konto)</option>
               <option value="draft">KI-Entwurf</option>
               <option value="cancelled">Abgesagt (blockiert nichts)</option>
+              <option value="cancelled_by_student">
+                Vom Schüler abgesagt (blockiert nichts)
+              </option>
               <option value="no_show">Nicht erschienen (blockiert nichts)</option>
             </select>
           </div>

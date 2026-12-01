@@ -1,23 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BellRing,
   Cookie,
   Download,
   FileCheck2,
-  FileSpreadsheet,
   Map as MapIcon,
   Printer,
   RefreshCw,
+  Save,
   ShieldAlert,
   Smartphone,
   Trash2,
   UserX,
 } from 'lucide-react';
 import { todayIso } from '../../domain/dateUtils';
-import {
-  exportLessonsToCsv,
-  exportLessonsToIcs,
-  exportWorkspaceJson,
-} from '../../domain/exporters';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
   apiDeleteInstructorAccount,
@@ -33,11 +29,13 @@ import { useToast } from '../../store/ToastContext';
 import type { InactiveStudentRetentionOverview } from '../../types/api';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
 import { Modal } from '../common/Modal';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 
 export const SettingsView: React.FC = () => {
-  const { workspace, updateWorkRules, reloadWorkspace } = useInstructor();
+  const { workspace, updateWorkRules, updateNotificationSettings, reloadWorkspace } =
+    useInstructor();
   const { logout } = useAuth();
   const { myConsents, openLegalDocument, openConsentSettings } = useLegal();
   const { pushToast } = useToast();
@@ -58,6 +56,12 @@ export const SettingsView: React.FC = () => {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
 
+  const [remindersMasterDraft, setRemindersMasterDraft] = useState(true);
+  const [reminderOffsetDraft, setReminderOffsetDraft] = useState(12);
+  const [notifyOnCancelDraft, setNotifyOnCancelDraft] = useState(true);
+  const [minCancelNoticeDraft, setMinCancelNoticeDraft] = useState(24);
+  const [savingNotifications, setSavingNotifications] = useState(false);
+
   const loadRetentionOverview = useCallback(async () => {
     try {
       const overview = await apiGetInactiveStudentRetention();
@@ -75,100 +79,159 @@ export const SettingsView: React.FC = () => {
         : '',
     );
     setAutoDeleteDraft(Boolean(workspace.workRules.autoDeleteInactiveStudents));
+    setRemindersMasterDraft(workspace.instructorProfile.remindersMasterEnabled ?? true);
+    setReminderOffsetDraft(workspace.instructorProfile.reminderOffsetHours ?? 12);
+    setNotifyOnCancelDraft(workspace.instructorProfile.notifyOnStudentCancel ?? true);
+    setMinCancelNoticeDraft(workspace.instructorProfile.minCancelNoticeHours ?? 24);
     void loadRetentionOverview();
   }, [workspace, loadRetentionOverview]);
 
   if (!workspace) return null;
 
-  const handleExportCsv = async () => {
-    const csv = exportLessonsToCsv(
-      workspace.lessons,
-      workspace.students,
-      workspace.branches,
-    );
-    await exportTextToFile(
-      `instructorroutepilot-plan-${todayIso()}.csv`,
-      csv,
-      'text/csv;charset=utf-8',
-    );
-    pushToast('success', 'CSV-Export erstellt.');
-  };
-
-  const handleExportIcs = async () => {
-    const ics = exportLessonsToIcs(workspace.lessons, workspace.students);
-    await exportTextToFile(
-      `instructorroutepilot-kalender-${todayIso()}.ics`,
-      ics,
-      'text/calendar;charset=utf-8',
-    );
-    pushToast('success', 'iCal (.ics)-Export erstellt.');
-  };
-
-  const handleExportJson = async () => {
-    const json = exportWorkspaceJson(workspace);
-    await exportTextToFile(
-      `instructorroutepilot-export-${todayIso()}.json`,
-      json,
-      'application/json;charset=utf-8',
-    );
-    pushToast('success', 'JSON-Export erstellt.');
+  const handleSaveNotificationSettings = async () => {
+    setSavingNotifications(true);
+    try {
+      await updateNotificationSettings({
+        remindersMasterEnabled: remindersMasterDraft,
+        reminderOffsetHours: reminderOffsetDraft,
+        notifyOnStudentCancel: notifyOnCancelDraft,
+        minCancelNoticeHours: minCancelNoticeDraft,
+      });
+      pushToast(
+        'success',
+        'E-Mail-Benachrichtigungen & Terminerinnerungen gespeichert (kommende Termine wurden neu geplant).',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Einstellungen konnten nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingNotifications(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       <ChangePasswordCard />
 
+      {/* E-Mail-Benachrichtigungen & Terminerinnerungen */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="h-5 w-5 text-teal-700" />
+            <BellRing className="h-5 w-5 text-teal-700" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Kalender- &amp; Daten-Exporte
+                E-Mail-Benachrichtigungen &amp; Terminerinnerungen
               </h2>
               <p className="text-xs text-slate-500">
-                Fahrstunden inklusive Fahrzeug- und Getriebeangabe als CSV, iCal (.ics), JSON
-                oder Druckansicht ausgeben.
+                Automatische Erinnerungen vor Fahrstunden sowie Sofort-Benachrichtigung bei
+                Schüler-Absagen.
               </p>
             </div>
           </div>
-          <ContextHelpLink category="security-backup" />
+          <ContextHelpLink category="students" />
         </div>
-        <div className="mt-4 flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => void handleExportCsv()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4" />
-            <span>CSV exportieren</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExportIcs()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4" />
-            <span>iCal (.ics)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExportJson()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4" />
-            <span>JSON-Export</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="h-4 w-4" />
-            <span>Drucken</span>
-          </button>
+
+        <div className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <input
+                type="checkbox"
+                checked={remindersMasterDraft}
+                onChange={(e) => setRemindersMasterDraft(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span>
+                <strong className="block text-slate-900">
+                  Automatische Terminerinnerungen an Fahrschüler
+                </strong>
+                <span className="text-slate-600">
+                  Versendet rechtzeitig eine E-Mail-Erinnerung mit Fahrzeug, Zeit &amp; Abholort
+                  (sofern beim Schüler aktiviert; inkl. 1-Klick-Abmeldelink).
+                </span>
+              </span>
+            </label>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Vorlaufzeit für Terminerinnerungen
+              </label>
+              <select
+                value={reminderOffsetDraft}
+                onChange={(e) => setReminderOffsetDraft(Number(e.target.value))}
+                disabled={!remindersMasterDraft}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+              >
+                <option value={2}>2 Stunden vor Termin</option>
+                <option value={6}>6 Stunden vor Termin</option>
+                <option value={12}>12 Stunden vor Termin (Standard)</option>
+                <option value={24}>24 Stunden (1 Tag) vor Termin</option>
+                <option value={48}>48 Stunden (2 Tage) vor Termin</option>
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Bei Änderung der Vorlaufzeit werden alle künftigen Erinnerungen automatisch neu
+                berechnet.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <input
+                type="checkbox"
+                checked={notifyOnCancelDraft}
+                onChange={(e) => setNotifyOnCancelDraft(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span>
+                <strong className="block text-slate-900">
+                  E-Mail-Alarm bei Schüler-Absagen
+                </strong>
+                <span className="text-slate-600">
+                  Benachrichtigt dich sofort an{' '}
+                  <strong>{workspace.instructorProfile.email || 'deine Kontoadresse'}</strong>, wenn
+                  ein Schüler eine Fahrstunde im Portal absagt.
+                </span>
+              </span>
+            </label>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Hinweisfrist für kurzfristige Absagen (Schüler-Portal)
+              </label>
+              <select
+                value={minCancelNoticeDraft}
+                onChange={(e) => setMinCancelNoticeDraft(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value={0}>Kein Kurzfristig-Hinweis (0 Std.)</option>
+                <option value={12}>12 Stunden vor Fahrbeginn</option>
+                <option value={24}>24 Stunden vor Fahrbeginn (Standard)</option>
+                <option value={48}>48 Stunden vor Fahrbeginn</option>
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Zeigt dem Fahrschüler vor der Absage einen deutlichen Hinweis und markiert
+                entsprechende Absagen in deiner E-Mail-Benachrichtigung.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={savingNotifications}
+              onClick={() => void handleSaveNotificationSettings()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{savingNotifications ? 'Speichere…' : 'Benachrichtigungen speichern'}</span>
+            </button>
+          </div>
         </div>
       </section>
+
+      <DateRangeExportPanel mode="instructor" workspace={workspace} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">

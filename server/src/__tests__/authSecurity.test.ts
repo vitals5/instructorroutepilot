@@ -35,6 +35,7 @@ interface DbInviteRow {
   id: string;
   student_id: string;
   token_hash: string;
+  token_encrypted: string | null;
   expires_at: Date;
   used_at: Date | null;
   created_at: Date;
@@ -133,6 +134,9 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
 
   if (
     sql.startsWith(
+      "SELECT id, full_name, email, license_class, is_active FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
+    ) ||
+    sql.startsWith(
       "SELECT id, full_name, email, is_active FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
     )
   ) {
@@ -145,10 +149,26 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
         id: u.id,
         full_name: u.full_name,
         email: u.email,
+        license_class: u.license_class,
         is_active: u.is_active,
       })),
       rowCount: hits.length,
     };
+  }
+
+  if (sql.startsWith("SELECT * FROM users WHERE instructor_id = $1 AND role = 'student'")) {
+    const instId = String(params[0]);
+    const hits = memDb.users.filter((u) => u.instructor_id === instId && u.role === 'student');
+    return { rows: hits.map((u) => ({ ...u })), rowCount: hits.length };
+  }
+
+  if (sql.startsWith('SELECT full_name FROM users WHERE id = $1')) {
+    const u = memDb.users.find((x) => x.id === String(params[0]));
+    return u ? { rows: [{ full_name: u.full_name }], rowCount: 1 } : { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('UPDATE users SET invite_delivery_status =')) {
+    return { rows: [], rowCount: 1 };
   }
 
   if (sql.startsWith('UPDATE users SET failed_login_attempts = $1, last_failed_login_at = $2')) {
@@ -300,16 +320,33 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     return { rows: [], rowCount: 1 };
   }
 
-  if (sql.startsWith('INSERT INTO student_invites (student_id, token_hash, expires_at)')) {
+  if (
+    sql.startsWith('INSERT INTO student_invites (student_id, token_hash, token_encrypted, expires_at)') ||
+    sql.startsWith('INSERT INTO student_invites (student_id, token_hash, expires_at)')
+  ) {
+    const hasEnc = sql.includes('token_encrypted');
     memDb.studentInvites.push({
       id: randomUUID(),
       student_id: String(params[0]),
       token_hash: String(params[1]),
-      expires_at: new Date(String(params[2])),
+      token_encrypted: hasEnc ? (params[2] ? String(params[2]) : null) : null,
+      expires_at: new Date(String(params[hasEnc ? 3 : 2])),
       used_at: null,
       created_at: new Date(),
     });
     return { rows: [], rowCount: 1 };
+  }
+
+  if (sql.startsWith('SELECT DISTINCT ON (student_id) student_id, token_encrypted, expires_at FROM student_invites')) {
+    const ids = (params[0] as string[]) ?? [];
+    const rows = memDb.studentInvites
+      .filter((i) => ids.includes(i.student_id) && !i.used_at && i.expires_at.getTime() > Date.now())
+      .map((i) => ({
+        student_id: i.student_id,
+        token_encrypted: i.token_encrypted,
+        expires_at: i.expires_at,
+      }));
+    return { rows, rowCount: rows.length };
   }
 
   if (
@@ -402,7 +439,21 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     return { rows: [], rowCount: 1 };
   }
 
-  // Seed/aux inserts
+  // Seed/aux inserts & workspace loader helpers
+  if (
+    sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT * FROM branches WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT * FROM student_availabilities WHERE student_id = ANY(') ||
+    sql.startsWith('SELECT id FROM planned_rides WHERE student_id = $1 AND lesson_date >=')
+  ) {
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1')) {
+    return { rows: [{ count: '0' }], rowCount: 1 };
+  }
+
   if (
     sql.startsWith('INSERT INTO branches') ||
     sql.startsWith('INSERT INTO vehicles') ||

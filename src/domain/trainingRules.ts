@@ -92,7 +92,7 @@ export function getRequiredSpecialUnits(licenseClass: LicenseClass): SpecialRide
 }
 
 export function isRideActiveStatus(status: LessonStatus): boolean {
-  return status !== 'cancelled' && status !== 'no_show';
+  return status !== 'cancelled' && status !== 'cancelled_by_student' && status !== 'no_show';
 }
 
 export interface B197PhaseInfo {

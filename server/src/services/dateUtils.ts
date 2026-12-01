@@ -139,3 +139,56 @@ export function getIsoWeekNumber(iso: string): number {
   const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
   return Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }
+
+const berlinWallFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Berlin',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+function getBerlinWallClockAsUtcMs(utcMs: number): number {
+  const parts = berlinWallFormatter.formatToParts(new Date(utcMs));
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      map[part.type] = part.value;
+    }
+  }
+  const year = Number(map.year);
+  const month = Number(map.month);
+  const day = Number(map.day);
+  const hour = Number(map.hour) % 24;
+  const minute = Number(map.minute);
+  const second = Number(map.second);
+  return Date.UTC(year, month - 1, day, hour, minute, second, 0);
+}
+
+/**
+ * Konvertiert ein lokales Datum + Uhrzeit in der Zeitzone Europe/Berlin (MEZ/MESZ)
+ * exakt in ein UTC-Date-Objekt.
+ */
+export function berlinLocalToUtcDate(dateIso: string, hhmm: string): Date | null {
+  if (!isValidIsoDate(dateIso) || !isValidTime(hhmm)) {
+    return null;
+  }
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const [hh, mm] = normalizePgTime(hhmm).split(':').map(Number);
+  const targetWallUtcMs = Date.UTC(y, m - 1, d, hh, mm, 0, 0);
+
+  const initialOffsetMs = getBerlinWallClockAsUtcMs(targetWallUtcMs) - targetWallUtcMs;
+  const firstCandidateMs = targetWallUtcMs - initialOffsetMs;
+  const refinedOffsetMs = getBerlinWallClockAsUtcMs(firstCandidateMs) - firstCandidateMs;
+  return new Date(targetWallUtcMs - refinedOffsetMs);
+}
+
+export function formatWeekdayDateDe(iso: string): string {
+  if (!isValidIsoDate(iso)) return iso;
+  const dt = parseIsoDate(iso);
+  const weekdays = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  return `${weekdays[dt.getDay()]}, ${formatDateDe(iso)}`;
+}

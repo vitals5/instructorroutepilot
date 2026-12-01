@@ -288,7 +288,10 @@ async function runMockQuery(
     return hit ? { rows: [hit], rowCount: 1 } : { rows: [], rowCount: 0 };
   }
 
-  if (sql.startsWith('SELECT id, full_name, home_street, home_postal_code, home_city')) {
+  if (
+    sql.startsWith('SELECT id, full_name, email, home_street') ||
+    sql.startsWith('SELECT id, full_name, home_street, home_postal_code, home_city')
+  ) {
     const hit = memDb.users.find(
       (u) => u.id === String(params[0]) && u.role === 'instructor',
     );
@@ -534,6 +537,18 @@ async function runMockQuery(
     return { rows: [], rowCount: 1 };
   }
 
+  if (sql.startsWith('SELECT DISTINCT ON (student_id) student_id, token_encrypted, expires_at FROM student_invites')) {
+    const ids = (params[0] as string[]) ?? [];
+    const rows = memDb.invites
+      .filter((i) => ids.includes(i.student_id) && !i.used_at && i.expires_at.getTime() > Date.now())
+      .map((i) => ({
+        student_id: i.student_id,
+        token_encrypted: null,
+        expires_at: i.expires_at,
+      }));
+    return { rows, rowCount: rows.length };
+  }
+
   // Work rules
   if (sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1')) {
     const row = memDb.workRules.get(String(params[0]));
@@ -595,6 +610,13 @@ async function runMockQuery(
 
   if (sql.startsWith('SELECT * FROM planned_rides WHERE instructor_id = $1')) {
     const rows = memDb.rides.filter((r) => r.instructor_id === String(params[0]));
+    return { rows, rowCount: rows.length };
+  }
+
+  if (sql.startsWith('SELECT id FROM planned_rides WHERE student_id = $1 AND lesson_date >=')) {
+    const rows = memDb.rides
+      .filter((r) => r.student_id === String(params[0]) && r.lesson_date >= String(params[1]))
+      .map((r) => ({ id: r.id }));
     return { rows, rowCount: rows.length };
   }
 

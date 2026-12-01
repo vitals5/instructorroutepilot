@@ -6,6 +6,7 @@ export const INSTRUCTOR_LESSON_STATUSES = [
   'locked',
   'completed',
   'cancelled',
+  'cancelled_by_student',
   'no_show',
 ] as const;
 
@@ -28,8 +29,9 @@ export function resolveStudentStatusChange(params: {
   lessonDate: string;
   todayIso: string;
   currentNote: string | null;
+  reason?: string | null;
 }):
-  | { ok: true; nextStatus: LessonStatus; nextNote: string | null }
+  | { ok: true; nextStatus: LessonStatus; nextNote: string | null; cleanReason: string | null }
   | { ok: false; error: string } {
   if (params.currentStatus === 'completed' || params.currentStatus === 'no_show') {
     return {
@@ -45,7 +47,10 @@ export function resolveStudentStatusChange(params: {
   }
 
   if (params.requestedStatus === 'confirmed') {
-    if (params.currentStatus === 'cancelled') {
+    if (
+      params.currentStatus === 'cancelled' ||
+      params.currentStatus === 'cancelled_by_student'
+    ) {
       return {
         ok: false,
         error:
@@ -57,26 +62,34 @@ export function resolveStudentStatusChange(params: {
         ok: true,
         nextStatus: 'locked',
         nextNote: params.currentNote,
+        cleanReason: null,
       };
     }
     return {
       ok: true,
       nextStatus: 'confirmed',
       nextNote: params.currentNote,
+      cleanReason: null,
     };
   }
 
-  const cancelPrefix = 'Vom Fahrschüler abgesagt';
+  const cleanReason = (params.reason ?? '').trim().slice(0, 400) || null;
+  const cancelLabel = cleanReason
+    ? `Vom Fahrschüler abgesagt (Grund: ${cleanReason})`
+    : 'Vom Fahrschüler abgesagt';
   const existingNote = (params.currentNote ?? '').trim();
-  const rawNext = existingNote.toLowerCase().includes(cancelPrefix.toLowerCase())
-    ? existingNote
+  const rawNext = existingNote.toLowerCase().includes('vom fahrschüler abgesagt')
+    ? cleanReason
+      ? `${cancelLabel}`
+      : existingNote
     : existingNote
-      ? `${cancelPrefix} · ${existingNote}`
-      : cancelPrefix;
+      ? `${cancelLabel} · ${existingNote}`
+      : cancelLabel;
 
   return {
     ok: true,
-    nextStatus: 'cancelled',
+    nextStatus: 'cancelled_by_student',
     nextNote: rawNext.slice(0, 600),
+    cleanReason,
   };
 }

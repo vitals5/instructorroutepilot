@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { AdminPortal } from './components/admin/AdminPortal';
 import { AuthView } from './components/auth/AuthView';
+import {
+  extractUnsubscribeTokenFromUrl,
+  UnsubscribeRemindersView,
+} from './components/auth/UnsubscribeRemindersView';
 import { ToastContainer } from './components/common/ToastContainer';
 import { HelpManualView } from './components/help/HelpManualView';
 import { HelpQuickDrawer } from './components/help/HelpQuickDrawer';
@@ -148,6 +152,30 @@ const InstructorShell: React.FC = () => {
 
 const AppContent: React.FC = () => {
   const { user, isAuthReady } = useAuth();
+  const [unsubscribeRouteActive, setUnsubscribeRouteActive] = useState<boolean>(() =>
+    Boolean(extractUnsubscribeTokenFromUrl()),
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const checkRoute = () => {
+      setUnsubscribeRouteActive(Boolean(extractUnsubscribeTokenFromUrl()));
+    };
+    window.addEventListener('hashchange', checkRoute);
+    return () => window.removeEventListener('hashchange', checkRoute);
+  }, []);
+
+  if (unsubscribeRouteActive) {
+    return (
+      <>
+        <div className="app-shell-print-hide">
+          <UnsubscribeRemindersView />
+        </div>
+        <LegalDocumentModal />
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (!isAuthReady) {
     return (

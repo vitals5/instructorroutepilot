@@ -17,12 +17,15 @@ import {
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiUpdateBranch,
+  apiUpdateInstructorNotificationSettings,
   apiUpdateInstructorProfile,
   apiUpdateLesson,
   apiUpdateLessonStatus,
   apiUpdateStudent,
   apiUpdateVehicle,
   apiUpdateWorkRules,
+  type InstructorNotificationSettingsPayload,
+  type StudentInviteIssueResult,
   type UpsertInstructorProfilePayload,
   type UpsertLessonPayload,
   type UpsertStudentPayload,
@@ -36,6 +39,7 @@ import type {
   InstructorWorkspaceDto,
   LessonStatus,
   PlannedRideDto,
+  StudentDto,
   VehicleDto,
   WorkRulesDto,
 } from '../types/api';
@@ -54,6 +58,10 @@ interface InstructorContextValue {
   setStagedProposal: (proposal: AiPlanProposal | null) => void;
   reloadWorkspace: () => Promise<void>;
   updateInstructorProfile: (payload: UpsertInstructorProfilePayload) => Promise<void>;
+  updateNotificationSettings: (
+    payload: InstructorNotificationSettingsPayload,
+  ) => Promise<void>;
+  syncStudents: (students: StudentDto[]) => void;
   createBranch: (payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
   updateBranch: (id: string, payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBranch: (id: string) => Promise<void>;
@@ -63,7 +71,7 @@ interface InstructorContextValue {
   updateWorkRules: (payload: Omit<WorkRulesDto, 'instructorId'>) => Promise<void>;
   createBlockedPeriod: (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBlockedPeriod: (id: string) => Promise<void>;
-  createStudent: (payload: UpsertStudentPayload) => Promise<void>;
+  createStudent: (payload: UpsertStudentPayload) => Promise<StudentInviteIssueResult | null>;
   updateStudent: (id: string, payload: UpsertStudentPayload) => Promise<void>;
   anonymizeStudent: (id: string) => Promise<void>;
   deleteStudent: (id: string) => Promise<void>;
@@ -94,6 +102,16 @@ interface InstructorContextValue {
 
 const InstructorContext = createContext<InstructorContextValue | null>(null);
 
+function extractCalendarDateFromHash(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (!hash.includes('/calendar')) return null;
+  const qIdx = hash.indexOf('?');
+  if (qIdx < 0) return null;
+  const dateParam = new URLSearchParams(hash.slice(qIdx + 1)).get('date')?.trim() ?? '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : null;
+}
+
 export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -103,8 +121,23 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveInstructorTab>('calendar');
-  const [selectedDate, setSelectedDate] = useState<string>(() => todayIso());
+  const [selectedDate, setSelectedDate] = useState<string>(
+    () => extractCalendarDateFromHash() ?? todayIso(),
+  );
   const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncFromHash = () => {
+      const target = extractCalendarDateFromHash();
+      if (target) {
+        setSelectedDate(target);
+        setActiveTab('calendar');
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
 
   const reloadWorkspace = useCallback(async () => {
     if (user?.role !== 'instructor') return;
@@ -197,6 +230,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const createStudent = useCallback(async (payload: UpsertStudentPayload) => {
     const res = await apiCreateStudent(payload);
     setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+    return res.inviteResult ?? null;
+  }, []);
+
+  const syncStudents = useCallback((students: StudentDto[]) => {
+    setWorkspace((prev) => (prev ? { ...prev, students } : prev));
   }, []);
 
   const updateStudent = useCallback(async (id: string, payload: UpsertStudentPayload) => {
@@ -215,6 +253,16 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const updateInstructorProfile = useCallback(
     async (payload: UpsertInstructorProfilePayload) => {
       const res = await apiUpdateInstructorProfile(payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, instructorProfile: res.instructorProfile } : prev,
+      );
+    },
+    [],
+  );
+
+  const updateNotificationSettings = useCallback(
+    async (payload: InstructorNotificationSettingsPayload) => {
+      const res = await apiUpdateInstructorNotificationSettings(payload);
       setWorkspace((prev) =>
         prev ? { ...prev, instructorProfile: res.instructorProfile } : prev,
       );
@@ -363,6 +411,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         setStagedProposal,
         reloadWorkspace,
         updateInstructorProfile,
+        updateNotificationSettings,
+        syncStudents,
         createBranch,
         updateBranch,
         deleteBranch,

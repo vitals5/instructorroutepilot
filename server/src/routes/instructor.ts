@@ -4,6 +4,7 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
+  encryptSecret,
   generateOpaqueToken,
   hashOpaqueToken,
   hashPassword,
@@ -11,6 +12,13 @@ import {
   verifyPassword,
 } from '../services/crypto.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
+import { describeSmtpError, sendStudentInviteEmail } from '../services/mailer.js';
+import {
+  cancelPendingRemindersForStudent,
+  resyncUpcomingRemindersForInstructor,
+  resyncUpcomingRemindersForStudent,
+  syncRideReminderJob,
+} from '../services/notifications.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
@@ -95,6 +103,17 @@ const instructorProfileSchema = z.object({
   homeCity: z.string().max(120).default(''),
   homeLat: z.number().finite().nullable().optional(),
   homeLng: z.number().finite().nullable().optional(),
+  remindersMasterEnabled: z.boolean().optional(),
+  reminderOffsetHours: z.number().int().min(1).max(168).optional(),
+  notifyOnStudentCancel: z.boolean().optional(),
+  minCancelNoticeHours: z.number().int().min(0).max(168).optional(),
+});
+
+const notificationSettingsSchema = z.object({
+  remindersMasterEnabled: z.boolean(),
+  reminderOffsetHours: z.number().int().min(1).max(168),
+  notifyOnStudentCancel: z.boolean(),
+  minCancelNoticeHours: z.number().int().min(0).max(168),
 });
 
 function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
@@ -213,6 +232,8 @@ const studentSchema = z.object({
   studentStatus: z.enum(['active', 'paused', 'completed']).default('active'),
   notes: z.string().max(1000).nullable().optional(),
   isActive: z.boolean().default(true),
+  reminderEmailsEnabled: z.boolean().optional(),
+  sendInviteEmail: z.boolean().optional(),
   availabilities: z.array(availabilitySlotSchema).optional(),
 });
 
@@ -381,7 +402,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     await getPool().query(
       `UPDATE users
        SET home_street = $1, home_postal_code = $2, home_city = $3,
-           home_lat = $4, home_lng = $5, updated_at = NOW()
+           home_lat = $4, home_lng = $5,
+           reminders_master_enabled = COALESCE($7, reminders_master_enabled),
+           reminder_offset_hours = COALESCE($8, reminder_offset_hours),
+           notify_on_student_cancel = COALESCE($9, notify_on_student_cancel),
+           min_cancel_notice_hours = COALESCE($10, min_cancel_notice_hours),
+           updated_at = NOW()
        WHERE id = $6 AND role = 'instructor'`,
       [
         normAddr.street,
@@ -390,12 +416,70 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         resolvedLat,
         resolvedLng,
         instructorId,
+        d.remindersMasterEnabled ?? null,
+        d.reminderOffsetHours ?? null,
+        d.notifyOnStudentCancel ?? null,
+        d.minCancelNoticeHours ?? null,
       ],
     );
+
+    if (
+      d.remindersMasterEnabled !== undefined ||
+      d.reminderOffsetHours !== undefined
+    ) {
+      await resyncUpcomingRemindersForInstructor(instructorId).catch(() => {});
+    }
 
     const instructorProfile = await loadInstructorProfile(instructorId);
     return reply.send({ instructorProfile });
   });
+
+  app.put(
+    '/api/instructor/notification-settings',
+    { preHandler: instructorGuard },
+    async (request, reply) => {
+      const parsed = notificationSettingsSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: parsed.error.issues[0]?.message || 'Ungültige Benachrichtigungseinstellungen.',
+        });
+      }
+      const instructorId = request.authUser!.id;
+      const d = parsed.data;
+      await getPool().query(
+        `UPDATE users
+            SET reminders_master_enabled = $1,
+                reminder_offset_hours = $2,
+                notify_on_student_cancel = $3,
+                min_cancel_notice_hours = $4,
+                updated_at = NOW()
+          WHERE id = $5 AND role = 'instructor'`,
+        [
+          d.remindersMasterEnabled,
+          d.reminderOffsetHours,
+          d.notifyOnStudentCancel,
+          d.minCancelNoticeHours,
+          instructorId,
+        ],
+      );
+
+      await resyncUpcomingRemindersForInstructor(instructorId).catch(() => {});
+      await recordSecurityAuditEvent({
+        eventType: 'NOTIFICATION_SETTINGS_UPDATED',
+        userId: instructorId,
+        ip: extractClientIp(request),
+        details: {
+          remindersMasterEnabled: d.remindersMasterEnabled,
+          reminderOffsetHours: d.reminderOffsetHours,
+          notifyOnStudentCancel: d.notifyOnStudentCancel,
+          minCancelNoticeHours: d.minCancelNoticeHours,
+        },
+      });
+
+      const instructorProfile = await loadInstructorProfile(instructorId);
+      return reply.send({ instructorProfile });
+    },
+  );
 
   // --- Branches ---
   app.post('/api/instructor/branches', { preHandler: instructorGuard }, async (request, reply) => {
@@ -522,13 +606,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND branch_id = $4 AND pickup_type = 'branch'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND branch_id = $4 AND dropoff_type = 'branch'
-             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
       }
@@ -735,7 +819,131 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return reply.send({ blockedPeriods: await loadInstructorBlockedPeriods(instructorId) });
   });
 
-  // --- Students (including license class, vehicle override, & optional login credentials) ---
+  // --- Students (including license class, vehicle override, passwordless onboarding & invites) ---
+  const issueAndMaybeSendStudentInvite = async (params: {
+    instructorId: string;
+    studentId: string;
+    studentName: string;
+    studentEmail: string | null;
+    licenseClass: LicenseClass;
+    sendEmail: boolean;
+    clientIp: string;
+  }): Promise<{
+    inviteToken: string;
+    expiresAt: string;
+    emailSent: boolean;
+    deliveryStatus: 'not_sent' | 'sent' | 'failed';
+    deliveryError: string | null;
+  }> => {
+    const inviteToken = generateOpaqueToken(32);
+    const tokenHash = hashOpaqueToken(inviteToken);
+    const tokenEncrypted = encryptSecret(inviteToken);
+    const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    await withTransaction(async (client) => {
+      await client.query(
+        'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
+        [params.studentId],
+      );
+      await client.query(
+        `INSERT INTO student_invites (student_id, token_hash, token_encrypted, expires_at)
+         VALUES ($1, $2, $3, $4)`,
+        [params.studentId, tokenHash, tokenEncrypted, expiresAt.toISOString()],
+      );
+    });
+
+    await recordSecurityAuditEvent({
+      eventType: 'INVITE_CREATED',
+      userId: params.instructorId,
+      ip: params.clientIp,
+      details: { studentId: params.studentId, sendEmail: params.sendEmail },
+    });
+
+    const cleanEmail = params.studentEmail?.trim().toLowerCase() || null;
+    if (!cleanEmail || !params.sendEmail) {
+      await getPool().query(
+        `UPDATE users
+            SET invite_delivery_status = CASE
+                  WHEN invite_delivery_status = 'sent' THEN invite_delivery_status
+                  ELSE 'not_sent'
+                END,
+                updated_at = NOW()
+          WHERE id = $1`,
+        [params.studentId],
+      );
+      return {
+        inviteToken,
+        expiresAt: expiresAt.toISOString(),
+        emailSent: false,
+        deliveryStatus: 'not_sent',
+        deliveryError: null,
+      };
+    }
+
+    const instRes = await getPool().query<{ full_name: string }>(
+      'SELECT full_name FROM users WHERE id = $1',
+      [params.instructorId],
+    );
+    const instructorName = instRes.rows[0]?.full_name || 'Dein Fahrlehrer';
+
+    try {
+      await sendStudentInviteEmail({
+        to: cleanEmail,
+        studentName: params.studentName,
+        instructorName,
+        licenseClass: params.licenseClass,
+        inviteToken,
+        expiresInDays: INVITE_TOKEN_TTL_DAYS,
+      });
+      await getPool().query(
+        `UPDATE users
+            SET invite_delivery_status = 'sent',
+                invite_delivery_error = NULL,
+                invite_last_sent_at = NOW(),
+                updated_at = NOW()
+          WHERE id = $1`,
+        [params.studentId],
+      );
+      return {
+        inviteToken,
+        expiresAt: expiresAt.toISOString(),
+        emailSent: true,
+        deliveryStatus: 'sent',
+        deliveryError: null,
+      };
+    } catch (err) {
+      const errInfo = describeSmtpError(err);
+      const errMsg = `${errInfo.message}`.slice(0, 400);
+      await getPool().query(
+        `UPDATE users
+            SET invite_delivery_status = 'failed',
+                invite_delivery_error = $2,
+                invite_last_sent_at = NOW(),
+                updated_at = NOW()
+          WHERE id = $1`,
+        [params.studentId, errMsg],
+      );
+      await recordSecurityAuditEvent({
+        eventType: 'STUDENT_INVITE_EMAIL_FAILED',
+        userId: params.instructorId,
+        email: cleanEmail,
+        ip: params.clientIp,
+        details: {
+          studentId: params.studentId,
+          errorCode: errInfo.errorCode,
+          error: errMsg,
+        },
+      });
+      return {
+        inviteToken,
+        expiresAt: expiresAt.toISOString(),
+        emailSent: false,
+        deliveryStatus: 'failed',
+        deliveryError: errMsg,
+      };
+    }
+  };
+
   app.post('/api/instructor/students', { preHandler: instructorGuard }, async (request, reply) => {
     const parsed = studentSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -768,6 +976,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
 
     const passwordHash = d.password ? await hashPassword(d.password) : null;
+    const initialAccountStatus = !d.isActive
+      ? 'disabled'
+      : passwordHash
+        ? 'active'
+        : 'pending_activation';
+    const initialReminderEmailsEnabled = d.reminderEmailsEnabled ?? true;
 
     const normAddr = normalizeIncomingAddress({
       address: d.homeAddress,
@@ -792,7 +1006,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const regularUnits = d.completedRegularUnits ?? d.completedLessonsCount ?? 0;
 
-    await withTransaction(async (client) => {
+    const createdStudentId = await withTransaction(async (client) => {
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
            email, password_hash, password_updated_at, role, full_name, short_code, phone, instructor_id,
@@ -802,7 +1016,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            completed_night_units, completed_special_units, b197_switch_at_lesson,
            vehicle_override_id, secondary_vehicle_override_id, transmission_override,
            desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active,
-           email_verified, email_verified_at, admin_approved
+           email_verified, email_verified_at, admin_approved,
+           account_status, activated_at, invite_delivery_status, reminder_emails_enabled
          ) VALUES (
            $1,$2,$3,'student',$4,$5,$6,$7,
            $8,$9,$10,$11,$12,
@@ -811,7 +1026,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            $19,$20,$21,
            $22,$23,$24,
            $25,$26,$27,$28,$29,
-           TRUE,NOW(),TRUE
+           TRUE,NOW(),TRUE,
+           $30,$31,$32,$33
          ) RETURNING id`,
         [
           cleanEmail,
@@ -843,6 +1059,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.studentStatus,
           d.notes?.trim() || null,
           d.isActive,
+          initialAccountStatus,
+          passwordHash ? new Date() : null,
+          passwordHash ? null : 'not_sent',
+          initialReminderEmailsEnabled,
         ],
       );
       const studentId = ins.rows[0].id;
@@ -869,9 +1089,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           );
         }
       }
+      return studentId;
     });
 
-    return reply.code(201).send({ students: await loadInstructorStudents(instructorId) });
+    let inviteResult: Awaited<ReturnType<typeof issueAndMaybeSendStudentInvite>> | null = null;
+    if (!passwordHash && d.isActive) {
+      inviteResult = await issueAndMaybeSendStudentInvite({
+        instructorId,
+        studentId: createdStudentId,
+        studentName: d.fullName.trim(),
+        studentEmail: cleanEmail,
+        licenseClass: d.licenseClass,
+        sendEmail: Boolean(cleanEmail) && d.sendInviteEmail !== false,
+        clientIp: extractClientIp(request),
+      });
+    }
+
+    return reply.code(201).send({
+      students: await loadInstructorStudents(instructorId),
+      inviteResult,
+    });
   });
 
   app.put('/api/instructor/students/:id', { preHandler: instructorGuard }, async (request, reply) => {
@@ -904,8 +1141,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       home_city: string | null;
       home_lat: number | null;
       home_lng: number | null;
+      reminder_emails_enabled: boolean | null;
     }>(
-      `SELECT id, password_hash, home_street, home_postal_code, home_city, home_lat, home_lng
+      `SELECT id, password_hash, home_street, home_postal_code, home_city, home_lat, home_lng,
+              reminder_emails_enabled
        FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'`,
       [id, instructorId],
     );
@@ -948,7 +1187,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       : cleanEmail
         ? cur.password_hash
         : null;
-    const revokeStudentSessions = Boolean(d.password) || !cleanEmail;
+    const nextAccountStatus = !d.isActive
+      ? 'disabled'
+      : nextPasswordHash
+        ? 'active'
+        : 'pending_activation';
+    const nextReminderEnabled =
+      d.reminderEmailsEnabled ?? cur.reminder_emails_enabled ?? true;
+    const revokeStudentSessions = Boolean(d.password) || !cleanEmail || !d.isActive;
 
     let updateOverrideCoords: Array<{ lat: number | null; lng: number | null }> = [];
     if (d.availabilities) {
@@ -1005,6 +1251,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            student_status = $25,
            notes = $26,
            is_active = $27,
+           account_status = $31,
+           activated_at = CASE WHEN $31 = 'active' THEN COALESCE(activated_at, NOW()) ELSE activated_at END,
+           reminder_emails_enabled = $32,
            updated_at = NOW()
          WHERE id = $28 AND instructor_id = $29`,
         [
@@ -1038,6 +1287,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           id,
           instructorId,
           Boolean(d.password),
+          nextAccountStatus,
+          nextReminderEnabled,
         ],
       );
 
@@ -1054,13 +1305,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND student_id = $4 AND pickup_type = 'home'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
            WHERE instructor_id = $3 AND student_id = $4 AND dropoff_type = 'home'
-             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'no_show')))`,
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
           [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
         );
       }
@@ -1091,6 +1342,27 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     });
 
+    if (nextReminderEnabled && d.isActive) {
+      await resyncUpcomingRemindersForStudent(id).catch(() => {});
+    } else {
+      await cancelPendingRemindersForStudent(
+        id,
+        !d.isActive ? 'Schülerkonto deaktiviert' : 'Erinnerungen deaktiviert',
+      ).catch(() => {});
+    }
+
+    if (d.sendInviteEmail && !nextPasswordHash && d.isActive) {
+      await issueAndMaybeSendStudentInvite({
+        instructorId,
+        studentId: id,
+        studentName: d.fullName.trim(),
+        studentEmail: cleanEmail,
+        licenseClass: d.licenseClass,
+        sendEmail: Boolean(cleanEmail),
+        clientIp: extractClientIp(request),
+      });
+    }
+
     if (d.password) {
       await recordSecurityAuditEvent({
         eventType: 'PASSWORD_CHANGED',
@@ -1116,15 +1388,22 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       if (!z.string().uuid().safeParse(id).success) {
         return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
       }
+      const inviteBodySchema = z
+        .object({
+          sendEmail: z.boolean().optional(),
+        })
+        .optional();
+      const parsedBody = inviteBodySchema.safeParse(request.body ?? {});
 
       const instructorId = request.authUser!.id;
       const stuRes = await getPool().query<{
         id: string;
         full_name: string;
         email: string | null;
+        license_class: LicenseClass;
         is_active: boolean;
       }>(
-        "SELECT id, full_name, email, is_active FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
+        "SELECT id, full_name, email, license_class, is_active FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
         [id, instructorId],
       );
       if (stuRes.rowCount === 0) {
@@ -1135,35 +1414,31 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         return reply.code(400).send({ error: 'Deaktivierter Fahrschüler kann nicht eingeladen werden.' });
       }
 
-      const inviteToken = generateOpaqueToken(32);
-      const tokenHash = hashOpaqueToken(inviteToken);
-      const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+      const sendEmailFlag =
+        parsedBody.success && parsedBody.data?.sendEmail !== undefined
+          ? parsedBody.data.sendEmail
+          : Boolean(student.email);
 
-      await withTransaction(async (client) => {
-        await client.query(
-          'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
-          [student.id],
-        );
-        await client.query(
-          `INSERT INTO student_invites (student_id, token_hash, expires_at)
-           VALUES ($1, $2, $3)`,
-          [student.id, tokenHash, expiresAt.toISOString()],
-        );
-      });
-
-      await recordSecurityAuditEvent({
-        eventType: 'INVITE_CREATED',
-        userId: instructorId,
-        ip: extractClientIp(request),
-        details: { studentId: student.id },
+      const res = await issueAndMaybeSendStudentInvite({
+        instructorId,
+        studentId: student.id,
+        studentName: student.full_name,
+        studentEmail: student.email,
+        licenseClass: student.license_class,
+        sendEmail: sendEmailFlag,
+        clientIp: extractClientIp(request),
       });
 
       return reply.code(201).send({
-        inviteToken,
-        expiresAt: expiresAt.toISOString(),
+        inviteToken: res.inviteToken,
+        expiresAt: res.expiresAt,
         studentId: student.id,
         studentName: student.full_name,
         studentEmail: student.email ?? null,
+        emailSent: res.emailSent,
+        deliveryStatus: res.deliveryStatus,
+        deliveryError: res.deliveryError,
+        students: await loadInstructorStudents(instructorId),
       });
     },
   );
@@ -1347,7 +1622,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     item: z.infer<typeof lessonSchema>,
     h: HydratedLesson,
     effectiveStatus: z.infer<typeof lessonSchema>['status'],
-  ): Promise<void> => {
+  ): Promise<string> => {
     const ins = await client.query<{ id: string }>(
       `INSERT INTO planned_rides (
          instructor_id, student_id, branch_id, vehicle_id, secondary_vehicle_id,
@@ -1388,9 +1663,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         item.source,
       ],
     );
+    const lessonId = ins.rows[0].id;
     if (effectiveStatus === 'completed') {
       await syncRideCompletionCounters(client, {
-        rideId: ins.rows[0].id,
+        rideId: lessonId,
         prevStudentId: null,
         prevCountedUnits: 0,
         prevCountedCategory: null,
@@ -1400,6 +1676,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         nextUnits: h.unitsCount,
       });
     }
+    return lessonId;
   };
 
   app.post('/api/instructor/lessons', { preHandler: instructorGuard }, async (request, reply) => {
@@ -1412,9 +1689,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const hydrated = await resolveLessonPayload(instructorId, d);
     if (!hydrated) return reply.code(400).send({ error: 'Fahrschüler gehört nicht zu diesem Fahrlehrer.' });
 
-    await withTransaction(async (client) => {
-      await insertLessonTx(client, instructorId, d, hydrated, d.status);
+    const insertedId = await withTransaction(async (client) => {
+      return insertLessonTx(client, instructorId, d, hydrated, d.status);
     });
+
+    await syncRideReminderJob(insertedId).catch(() => {});
 
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
@@ -1442,17 +1721,24 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       prepared.push({ item, h });
     }
 
-    await withTransaction(async (client) => {
+    const insertedIds = await withTransaction(async (client) => {
+      const ids: string[] = [];
       for (const { item, h } of prepared) {
-        await insertLessonTx(
+        const lid = await insertLessonTx(
           client,
           instructorId,
           item,
           h,
           parsed.data.status ?? item.status,
         );
+        ids.push(lid);
       }
+      return ids;
     });
+
+    for (const lid of insertedIds) {
+      await syncRideReminderJob(lid).catch(() => {});
+    }
 
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
@@ -1542,6 +1828,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     });
 
     if (!found) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    await syncRideReminderJob(id).catch(() => {});
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
       loadInstructorStudents(instructorId),
@@ -1617,6 +1904,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!found) {
       return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     }
+    await syncRideReminderJob(id).catch(() => {});
     const [lessons, students] = await Promise.all([
       loadInstructorLessons(instructorId),
       loadInstructorStudents(instructorId),

@@ -6,16 +6,29 @@ import {
   type UpdateSmtpSettingsInput,
 } from './smtpSettings.js';
 
+export type OutgoingEmailKind =
+  | 'verification'
+  | 'duplicate_notice'
+  | 'admin_test'
+  | 'student_invite'
+  | 'ride_reminder'
+  | 'student_cancellation_alert';
+
 export interface OutgoingEmailPayload {
   to: string;
   subject: string;
   text: string;
   html: string;
-  kind: 'verification' | 'duplicate_notice' | 'admin_test';
+  kind: OutgoingEmailKind;
   meta?: {
     verificationToken?: string;
     verificationCode?: string;
     verificationUrl?: string;
+    inviteToken?: string;
+    inviteUrl?: string;
+    unsubscribeUrl?: string;
+    lessonId?: string;
+    studentId?: string;
   };
 }
 
@@ -419,4 +432,294 @@ export async function sendAdminTestEmail(params: {
   } finally {
     transporter.close();
   }
+}
+
+export function describeSmtpError(err: unknown): { errorCode: string; message: string } {
+  return formatSmtpError(err);
+}
+
+export function buildStudentInviteUrl(inviteToken: string): string {
+  return `${getFrontendOrigin()}/#/invite?token=${encodeURIComponent(inviteToken)}`;
+}
+
+export function buildReminderUnsubscribeUrl(unsubscribeToken: string): string {
+  return `${getFrontendOrigin()}/#/unsubscribe-reminders?token=${encodeURIComponent(unsubscribeToken)}`;
+}
+
+export function buildInstructorCalendarUrl(lessonDate?: string): string {
+  if (lessonDate) {
+    return `${getFrontendOrigin()}/#/calendar?date=${encodeURIComponent(lessonDate)}`;
+  }
+  return `${getFrontendOrigin()}/`;
+}
+
+export async function sendStudentInviteEmail(params: {
+  to: string;
+  studentName: string;
+  instructorName: string;
+  licenseClass: string;
+  inviteToken: string;
+  expiresInDays?: number;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const inviteUrl = buildStudentInviteUrl(params.inviteToken);
+  const days = params.expiresInDays ?? 7;
+
+  const subject = `InstructorRoutePilot: Einladung von ${params.instructorName} (Fahrschüler-Zugang)`;
+  const text = [
+    `Hallo ${params.studentName},`,
+    '',
+    `dein Fahrlehrer ${params.instructorName} hat für dich einen Zugang bei InstructorRoutePilot (${params.licenseClass}) eingerichtet.`,
+    'Aktiviere dein Konto, indem du den folgenden Link öffnest und ein eigenes Passwort vergibst:',
+    '',
+    inviteUrl,
+    '',
+    `Der Einladungslink ist ${days} Tage gültig.`,
+    'Nach der Aktivierung kannst du geplante Fahrstunden einsehen, Zeitfenster pflegen und Termine per E-Mail-Erinnerung erhalten.',
+  ].join('\n');
+
+  const safeStudent = escapeHtml(params.studentName);
+  const safeInstructor = escapeHtml(params.instructorName);
+  const safeClass = escapeHtml(params.licenseClass);
+  const safeUrl = escapeHtml(inviteUrl);
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Einladung zu InstructorRoutePilot</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeStudent}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        dein Fahrlehrer <strong>${safeInstructor}</strong> hat deinen Schüler-Zugang für Klasse <strong>${safeClass}</strong> vorbereitet.
+        Bitte lege über den Button dein persönliches Passwort fest, um dein Portal zu aktivieren:
+      </p>
+      <p style="margin: 22px 0;">
+        <a href="${safeUrl}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 12px 20px; border-radius: 10px;">
+          Zugang jetzt aktivieren
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #475569; line-height: 1.5;">
+        Gültigkeit: <strong>${days} Tage</strong> (Einmal-Aktivierung).<br/>
+        Direktlink zum Kopieren:<br/>
+        <span style="word-break: break-all; color: #0f766e;">${safeUrl}</span>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'student_invite',
+      meta: {
+        inviteToken: params.inviteToken,
+        inviteUrl,
+      },
+    },
+    cfg,
+  );
+}
+
+export async function sendRideReminderEmail(params: {
+  to: string;
+  studentId: string;
+  lessonId: string;
+  studentName: string;
+  instructorName: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  categoryLabel: string;
+  vehicleLabel: string;
+  pickupLabel: string;
+  pickupAddress: string;
+  dropoffLabel: string;
+  dropoffAddress: string;
+  unsubscribeToken: string;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
+  const portalUrl = `${getFrontendOrigin()}/`;
+
+  const subject = `Terminerinnerung: Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`;
+  const text = [
+    `Hallo ${params.studentName},`,
+    '',
+    'hier ist eine Erinnerung an deine bevorstehende Fahrstunde:',
+    `- Datum: ${params.dateLabel}`,
+    `- Uhrzeit: ${params.startTime} – ${params.endTime} Uhr (${params.durationMin} Min.)`,
+    `- Fahrlehrer: ${params.instructorName}`,
+    `- Ausbildungsart: ${params.categoryLabel}`,
+    `- Fahrzeug: ${params.vehicleLabel}`,
+    `- Treffpunkt / Abholort: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
+    `- Ziel / Absetzort: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
+    '',
+    `Im Schüler-Portal ansehen: ${portalUrl}`,
+    '',
+    '---',
+    `Keine Terminerinnerungen mehr per E-Mail erhalten? 1-Klick-Abmeldung:`,
+    unsubscribeUrl,
+  ].join('\n');
+
+  const safeStudent = escapeHtml(params.studentName);
+  const safeInstructor = escapeHtml(params.instructorName);
+  const safeDate = escapeHtml(params.dateLabel);
+  const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)`;
+  const safeCategory = escapeHtml(params.categoryLabel);
+  const safeVehicle = escapeHtml(params.vehicleLabel);
+  const safePickup = escapeHtml(
+    params.pickupAddress ? `${params.pickupLabel} (${params.pickupAddress})` : params.pickupLabel,
+  );
+  const safeDropoff = escapeHtml(
+    params.dropoffAddress ? `${params.dropoffLabel} (${params.dropoffAddress})` : params.dropoffLabel,
+  );
+  const safePortalUrl = escapeHtml(portalUrl);
+  const safeUnsubUrl = escapeHtml(unsubscribeUrl);
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Erinnerung an deine Fahrstunde</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeStudent}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">deine nächste Fahrstunde bei <strong>${safeInstructor}</strong> steht bevor:</p>
+      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 16px 0; font-size: 13px; line-height: 1.7;">
+        <div><strong>Datum:</strong> ${safeDate}</div>
+        <div><strong>Uhrzeit:</strong> ${safeTime}</div>
+        <div><strong>Art:</strong> ${safeCategory}</div>
+        <div><strong>Fahrzeug:</strong> ${safeVehicle}</div>
+        <div><strong>Abholort:</strong> ${safePickup}</div>
+        <div><strong>Absetzort:</strong> ${safeDropoff}</div>
+      </div>
+      <p style="margin: 18px 0;">
+        <a href="${safePortalUrl}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Schüler-Portal öffnen
+        </a>
+      </p>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+      <p style="font-size: 11px; color: #64748b; line-height: 1.5;">
+        Du möchtest keine automatischen Terminerinnerungen per E-Mail erhalten?<br/>
+        <a href="${safeUnsubUrl}" style="color: #0f766e;">Terminerinnerungen mit 1 Klick abbestellen</a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'ride_reminder',
+      meta: {
+        lessonId: params.lessonId,
+        studentId: params.studentId,
+        unsubscribeUrl,
+      },
+    },
+    cfg,
+  );
+}
+
+export async function sendStudentCancellationAlertEmail(params: {
+  to: string;
+  studentId: string;
+  lessonId: string;
+  instructorName: string;
+  studentName: string;
+  studentEmail?: string | null;
+  studentPhone?: string | null;
+  lessonDate: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  vehicleLabel: string;
+  pickupAddress: string;
+  reason?: string | null;
+  isShortNotice: boolean;
+  minCancelNoticeHours: number;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const calendarUrl = buildInstructorCalendarUrl(params.lessonDate);
+
+  const subject = `Absage durch Fahrschüler: ${params.studentName} am ${params.dateLabel} (${params.startTime} Uhr)`;
+  const text = [
+    `Hallo ${params.instructorName},`,
+    '',
+    `der Fahrschüler ${params.studentName} hat folgende Fahrstunde abgesagt:`,
+    `- Datum: ${params.dateLabel}`,
+    `- Uhrzeit: ${params.startTime} – ${params.endTime} Uhr`,
+    `- Fahrzeug: ${params.vehicleLabel}`,
+    `- Abholort: ${params.pickupAddress}`,
+    `- Grund: ${params.reason?.trim() ? params.reason.trim() : 'Kein Grund angegeben'}`,
+    ...(params.isShortNotice
+      ? [
+          `- HINWEIS: Kurzfristige Absage unterhalb der eingestellten Vorlaufzeit (${params.minCancelNoticeHours} Stunden).`,
+        ]
+      : []),
+    ...(params.studentPhone ? [`- Telefon: ${params.studentPhone}`] : []),
+    ...(params.studentEmail ? [`- E-Mail: ${params.studentEmail}`] : []),
+    '',
+    `Direkt im Kalender prüfen / Lücke neu verplanen:`,
+    calendarUrl,
+  ].join('\n');
+
+  const safeInstructor = escapeHtml(params.instructorName);
+  const safeStudent = escapeHtml(params.studentName);
+  const safeDate = escapeHtml(params.dateLabel);
+  const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(params.endTime)} Uhr`;
+  const safeVehicle = escapeHtml(params.vehicleLabel);
+  const safePickup = escapeHtml(params.pickupAddress);
+  const safeReason = escapeHtml(
+    params.reason?.trim() ? params.reason.trim() : 'Kein Grund angegeben',
+  );
+  const safeUrl = escapeHtml(calendarUrl);
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #b91c1c;">Absage durch Fahrschüler</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeInstructor}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        <strong>${safeStudent}</strong> hat eine geplante Fahrstunde über das Schüler-Portal abgesagt:
+      </p>
+      ${
+        params.isShortNotice
+          ? `<div style="background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 10px; padding: 10px 14px; margin: 12px 0; font-size: 13px; font-weight: 600;">
+              Kurzfristige Absage (weniger als ${params.minCancelNoticeHours} Stunden vor Terminbeginn)
+            </div>`
+          : ''
+      }
+      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
+        <div><strong>Datum:</strong> ${safeDate}</div>
+        <div><strong>Uhrzeit:</strong> ${safeTime}</div>
+        <div><strong>Fahrzeug:</strong> ${safeVehicle}</div>
+        <div><strong>Abholort:</strong> ${safePickup}</div>
+        <div><strong>Begründung:</strong> ${safeReason}</div>
+        ${params.studentPhone ? `<div><strong>Telefon:</strong> ${escapeHtml(params.studentPhone)}</div>` : ''}
+        ${params.studentEmail ? `<div><strong>E-Mail:</strong> ${escapeHtml(params.studentEmail)}</div>` : ''}
+      </div>
+      <p style="margin: 18px 0;">
+        <a href="${safeUrl}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Im Kalender anzeigen &amp; neu verplanen
+        </a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'student_cancellation_alert',
+      meta: {
+        lessonId: params.lessonId,
+        studentId: params.studentId,
+      },
+    },
+    cfg,
+  );
 }

@@ -1,14 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  BellOff,
+  Clock,
   Copy,
   KeyRound,
   Link2,
   Loader2,
+  MailCheck,
   MapPin,
   Navigation,
   Pencil,
   Plus,
   Search,
+  Send,
   ShieldOff,
   Trash2,
   UserCheck,
@@ -55,11 +60,17 @@ const DAY_NAMES = [
   { num: 7, label: 'So' },
 ];
 
+export function buildStudentInviteLink(token: string): string {
+  if (typeof window === 'undefined') return `#/invite?token=${encodeURIComponent(token)}`;
+  return `${window.location.origin}${window.location.pathname}#/invite?token=${encodeURIComponent(token)}`;
+}
+
 export const StudentsView: React.FC = () => {
   const {
     workspace,
     createStudent,
     updateStudent,
+    syncStudents,
     anonymizeStudent,
     deleteStudent,
     geocodeMissingCoordinates,
@@ -78,8 +89,11 @@ export const StudentsView: React.FC = () => {
   const [creatingInviteId, setCreatingInviteId] = useState<string | null>(null);
   const [inviteModalData, setInviteModalData] = useState<{
     studentName: string;
+    studentEmail: string | null;
     inviteUrl: string;
     expiresAt: string;
+    emailSent?: boolean;
+    deliveryError?: string | null;
   } | null>(null);
 
   // Student form fields
@@ -88,6 +102,9 @@ export const StudentsView: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showManualPassword, setShowManualPassword] = useState(false);
+  const [reminderEmailsEnabled, setReminderEmailsEnabled] = useState(true);
+  const [sendInviteEmailOnSave, setSendInviteEmailOnSave] = useState(true);
   const [homeAddress, setHomeAddress] = useState('');
   const [initialHomeAddress, setInitialHomeAddress] = useState('');
   const [homeLat, setHomeLat] = useState('');
@@ -169,6 +186,9 @@ export const StudentsView: React.FC = () => {
     setPhone('');
     setEmail('');
     setPassword('');
+    setShowManualPassword(false);
+    setReminderEmailsEnabled(true);
+    setSendInviteEmailOnSave(true);
     setHomeAddress('');
     setInitialHomeAddress('');
     setHomeLat('');
@@ -209,6 +229,9 @@ export const StudentsView: React.FC = () => {
     setPhone(s.phone ?? '');
     setEmail(s.email ?? '');
     setPassword('');
+    setShowManualPassword(false);
+    setReminderEmailsEnabled(s.reminderEmailsEnabled ?? true);
+    setSendInviteEmailOnSave(false);
     const formattedHome = formatSingleLineAddress({
       street: s.homeStreet,
       postalCode: s.homePostalCode,
@@ -250,18 +273,51 @@ export const StudentsView: React.FC = () => {
     setPassword(out);
   };
 
-  const handleCreateInvite = async (stu: StudentDto) => {
+  const handleCopyActiveInvite = async (stu: StudentDto) => {
+    if (!stu.activeInviteToken) return;
+    const url = buildStudentInviteLink(stu.activeInviteToken);
+    try {
+      await navigator.clipboard.writeText(url);
+      pushToast('success', `Aktiver Einladungslink für ${stu.fullName} kopiert.`);
+    } catch {
+      setInviteModalData({
+        studentName: stu.fullName,
+        studentEmail: stu.email,
+        inviteUrl: url,
+        expiresAt: stu.activeInviteExpiresAt ?? '',
+      });
+    }
+  };
+
+  const handleCreateInvite = async (stu: StudentDto, sendEmail = Boolean(stu.email)) => {
     setCreatingInviteId(stu.id);
     try {
-      const res = await apiCreateStudentInvite(stu.id);
-      const basePath = `${window.location.origin}${window.location.pathname}`;
-      const inviteUrl = `${basePath}?invite=${encodeURIComponent(res.inviteToken)}`;
+      const res = await apiCreateStudentInvite(stu.id, { sendEmail });
+      if (res.students) {
+        syncStudents(res.students);
+      }
+      const inviteUrl = buildStudentInviteLink(res.inviteToken);
       setInviteModalData({
         studentName: res.studentName,
+        studentEmail: res.studentEmail,
         inviteUrl,
         expiresAt: res.expiresAt,
+        emailSent: res.emailSent,
+        deliveryError: res.deliveryError,
       });
-      pushToast('success', `Einladungslink für ${res.studentName} erstellt.`);
+      if (res.emailSent) {
+        pushToast(
+          'success',
+          `Einladungslink erstellt und per E-Mail an ${res.studentEmail} gesendet.`,
+        );
+      } else if (res.deliveryStatus === 'failed') {
+        pushToast(
+          'warning',
+          `Einladungslink erstellt, aber E-Mail-Versand fehlgeschlagen: ${res.deliveryError ?? 'SMTP-Fehler'}`,
+        );
+      } else {
+        pushToast('success', `Neuer Einladungslink für ${res.studentName} erstellt.`);
+      }
     } catch (err) {
       pushToast(
         'error',
@@ -330,7 +386,7 @@ export const StudentsView: React.FC = () => {
         shortCode: shortCode.trim() || null,
         phone: phone.trim() || null,
         email: email.trim() || null,
-        password: password || undefined,
+        password: editing && showManualPassword && password ? password : undefined,
         homeStreet: parsedAddr.street,
         homePostalCode: parsedAddr.postalCode,
         homeCity: parsedAddr.city,
@@ -353,14 +409,46 @@ export const StudentsView: React.FC = () => {
         studentStatus,
         notes: notes.trim() || null,
         isActive: true,
+        reminderEmailsEnabled,
+        sendInviteEmail: email.trim() ? sendInviteEmailOnSave : false,
         availabilities,
       };
       if (editing) {
         await updateStudent(editing.id, payload);
         pushToast('success', 'Fahrschüler aktualisiert.');
       } else {
-        await createStudent(payload);
-        pushToast('success', 'Fahrschüler angelegt.');
+        const inviteRes = await createStudent(payload);
+        if (inviteRes?.emailSent) {
+          pushToast(
+            'success',
+            `Fahrschüler angelegt und Einladungs-E-Mail an ${email.trim()} gesendet.`,
+          );
+        } else if (inviteRes?.deliveryStatus === 'failed') {
+          pushToast(
+            'warning',
+            `Fahrschüler angelegt (Status: wartet auf Aktivierung), E-Mail fehlgeschlagen: ${inviteRes.deliveryError ?? 'SMTP-Fehler'}`,
+          );
+          setInviteModalData({
+            studentName: fullName.trim(),
+            studentEmail: email.trim() || null,
+            inviteUrl: buildStudentInviteLink(inviteRes.inviteToken),
+            expiresAt: inviteRes.expiresAt,
+            emailSent: false,
+            deliveryError: inviteRes.deliveryError,
+          });
+        } else if (inviteRes?.inviteToken) {
+          pushToast('success', 'Fahrschüler angelegt. Einladungslink ist bereit.');
+          setInviteModalData({
+            studentName: fullName.trim(),
+            studentEmail: email.trim() || null,
+            inviteUrl: buildStudentInviteLink(inviteRes.inviteToken),
+            expiresAt: inviteRes.expiresAt,
+            emailSent: false,
+            deliveryError: null,
+          });
+        } else {
+          pushToast('success', 'Fahrschüler angelegt.');
+        }
       }
       setModalOpen(false);
     } catch (err) {
@@ -476,12 +564,31 @@ export const StudentsView: React.FC = () => {
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
                           Klasse {stu.licenseClass}
                         </span>
-                        {stu.hasLogin && (
+                        {stu.accountStatus === 'active' || stu.hasLogin ? (
                           <span
-                            title={`Portal-Login: ${stu.email}`}
+                            title={`Portal aktiv: ${stu.email}`}
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
                           >
                             <UserCheck className="h-3 w-3" /> Portal aktiv
+                          </span>
+                        ) : stu.accountStatus === 'disabled' || !stu.isActive ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                            Deaktiviert
+                          </span>
+                        ) : (
+                          <span
+                            title="Fahrschüler kann trotzdem vollständig verplant werden"
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+                          >
+                            <Clock className="h-3 w-3" /> Wartet auf Aktivierung
+                          </span>
+                        )}
+                        {!stu.reminderEmailsEnabled && (
+                          <span
+                            title="Automatische E-Mail-Terminerinnerungen für diesen Schüler deaktiviert"
+                            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                          >
+                            <BellOff className="h-3 w-3" /> Erinnerungen aus
                           </span>
                         )}
                       </div>
@@ -572,19 +679,45 @@ export const StudentsView: React.FC = () => {
                     Zeitfenster: {stu.availabilities.filter((a) => !a.isExclusion).length}{' '}
                     verfügbar · {stu.availabilities.filter((a) => a.isExclusion).length}{' '}
                     Ausschlüsse
+                    {stu.email ? ` · ${stu.email}` : ' · Ohne E-Mail-Adresse'}
                   </div>
+
+                  {stu.inviteDeliveryStatus === 'failed' && stu.accountStatus === 'pending_activation' && (
+                    <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Einladungs-E-Mail unzustellbar: {stu.inviteDeliveryError || 'SMTP-Fehler'}.
+                        Bitte E-Mail prüfen oder Einladungslink direkt per Messenger kopieren.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                  {stu.activeInviteToken && stu.accountStatus === 'pending_activation' && stu.isActive && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyActiveInvite(stu)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      title="Aktiven Einladungslink kopieren (ohne den gesendeten Link zu entwerten)"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Link kopieren</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={creatingInviteId === stu.id || !stu.isActive}
-                    onClick={() => void handleCreateInvite(stu)}
+                    onClick={() => void handleCreateInvite(stu, Boolean(stu.email))}
                     className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-50"
                   >
-                    <Link2 className="h-3.5 w-3.5" />
+                    {stu.email ? <Send className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
                     <span>
-                      {creatingInviteId === stu.id ? 'Erstelle…' : 'Einladungslink'}
+                      {creatingInviteId === stu.id
+                        ? 'Sende…'
+                        : stu.email
+                          ? 'Einladung erneut senden'
+                          : 'Neuen Link erzeugen'}
                     </span>
                   </button>
                   <button
@@ -969,41 +1102,92 @@ export const StudentsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Portal-Zugang */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          {/* Portal-Zugang (passwortloses Einladungs-Onboarding & Terminerinnerungen) */}
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
               <KeyRound className="h-4 w-4 text-teal-700" />
-              <span>Fahrschüler-Portal Login (optional)</span>
+              <span>Fahrschüler-Zugang &amp; Benachrichtigungen (kein Initialpasswort nötig)</span>
             </div>
-            <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <input
-                type="email"
-                placeholder="E-Mail-Adresse (leer = kein Portal-Zugang)"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              />
-              <div className="flex gap-1.5">
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  E-Mail-Adresse (optional für Einladung &amp; Erinnerungen)
+                </label>
                 <input
-                  type="text"
-                  placeholder={
-                    editing?.hasLogin
-                      ? 'Neues Passwort (leer = behalten, min. 10)'
-                      : 'Start-Passwort (min. 10 Zeichen)'
-                  }
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                  type="email"
+                  placeholder="schueler@beispiel.de"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
-                <button
-                  type="button"
-                  onClick={generateRandomStudentPass}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  Generieren
-                </button>
+              </div>
+
+              <div className="flex flex-col justify-end space-y-2 text-xs text-slate-700">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={reminderEmailsEnabled}
+                    onChange={(e) => setReminderEmailsEnabled(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>Automatische Terminerinnerungen per E-Mail</span>
+                </label>
+                {email.trim() && (
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={sendInviteEmailOnSave}
+                      onChange={(e) => setSendInviteEmailOnSave(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>
+                      {editing
+                        ? 'Neuen Einladungslink beim Speichern per E-Mail senden'
+                        : 'Einladungs-E-Mail beim Anlegen direkt versenden'}
+                    </span>
+                  </label>
+                )}
               </div>
             </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Der Fahrschüler vergibt bei der Aktivierung über seinen persönlichen Link selbst ein
+              sicheres Passwort. Bis zur Aktivierung bleibt das Konto im Status „Wartet auf
+              Aktivierung“ und kann bereits uneingeschränkt verplant werden.
+            </p>
+
+            {editing && (
+              <div className="border-t border-slate-200 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualPassword((v) => !v)}
+                  className="text-[11px] font-semibold text-teal-700 hover:underline"
+                >
+                  {showManualPassword
+                    ? 'Manuelles Passwort ausblenden'
+                    : 'Optional: Passwort manuell setzen / zurücksetzen'}
+                </button>
+                {showManualPassword && (
+                  <div className="mt-2 flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Neues Passwort (min. 10 Zeichen)"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={generateRandomStudentPass}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      Generieren
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Zeitfenster */}
@@ -1212,6 +1396,24 @@ export const StudentsView: React.FC = () => {
       >
         {inviteModalData && (
           <div className="space-y-4">
+            {inviteModalData.emailSent && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                <span>
+                  Einladungs-E-Mail wurde erfolgreich an{' '}
+                  <strong>{inviteModalData.studentEmail}</strong> gesendet.
+                </span>
+              </div>
+            )}
+            {inviteModalData.deliveryError && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                <span>
+                  E-Mail-Zustellung fehlgeschlagen: {inviteModalData.deliveryError}. Du kannst den
+                  Link direkt kopieren und z. B. per WhatsApp/Signal senden.
+                </span>
+              </div>
+            )}
             <p className="text-xs leading-relaxed text-slate-600">
               Dieser kryptografische Einladungslink ist <strong>7 Tage gültig</strong> und nach der
               einmaligen Passwort-Aktivierung durch den Fahrschüler sofort entwertet.

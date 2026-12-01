@@ -284,3 +284,65 @@ export function generateSecurePassword(length = 18): string {
   }
   return out;
 }
+
+export interface ReminderUnsubscribePayload {
+  sub: string;
+  scope: 'reminder_unsubscribe';
+  iat: number;
+  exp: number;
+}
+
+export function signReminderUnsubscribeToken(
+  studentId: string,
+  ttlSeconds = 365 * 24 * 60 * 60,
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload: ReminderUnsubscribePayload = {
+    sub: studentId,
+    scope: 'reminder_unsubscribe',
+    iat: now,
+    exp: now + ttlSeconds,
+  };
+  const payloadPart = toBase64Url(JSON.stringify(payload));
+  const sig = toBase64Url(
+    createHmac('sha256', getJwtSecret())
+      .update(`reminder-unsub-v1:${payloadPart}`)
+      .digest(),
+  );
+  return `ru1.${payloadPart}.${sig}`;
+}
+
+export function verifyReminderUnsubscribeToken(token: string): string | null {
+  const trimmed = token.trim();
+  const parts = trimmed.split('.');
+  if (parts.length !== 3 || parts[0] !== 'ru1') {
+    return null;
+  }
+  const [, payloadPart, sigPart] = parts;
+  const expectedSig = toBase64Url(
+    createHmac('sha256', getJwtSecret())
+      .update(`reminder-unsub-v1:${payloadPart}`)
+      .digest(),
+  );
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  const actualBuf = Buffer.from(sigPart, 'utf8');
+  if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fromBase64Url(payloadPart)) as Partial<ReminderUnsubscribePayload>;
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      parsed.scope !== 'reminder_unsubscribe' ||
+      typeof parsed.sub !== 'string' ||
+      !parsed.sub ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= now
+    ) {
+      return null;
+    }
+    return parsed.sub;
+  } catch {
+    return null;
+  }
+}

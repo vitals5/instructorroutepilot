@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Copy,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   LogIn,
   MailCheck,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   UserPlus,
   WifiOff,
 } from 'lucide-react';
@@ -44,6 +48,44 @@ function extractVerifyTokenFromUrl(): string | null {
     .get('verify_token')
     ?.trim();
   return searchTok || null;
+}
+
+function extractInviteTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (hash.includes('invite')) {
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
+      if (tok) return tok;
+    }
+  }
+  const searchTok = new URLSearchParams(window.location.search).get('invite')?.trim();
+  return searchTok || null;
+}
+
+function generateStrongInvitePassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%';
+  const all = upper + lower + digits + symbols;
+  const arr = new Uint8Array(14);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < arr.length; i += 1) arr[i] = Math.floor(Math.random() * 256);
+  }
+  const chars = [
+    upper[arr[0] % upper.length],
+    lower[arr[1] % lower.length],
+    digits[arr[2] % digits.length],
+    symbols[arr[3] % symbols.length],
+  ];
+  for (let i = 4; i < 14; i += 1) {
+    chars.push(all[arr[i] % all.length]);
+  }
+  return chars.join('');
 }
 
 declare global {
@@ -101,17 +143,27 @@ export const AuthView: React.FC = () => {
   const turnstileBoxRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
 
-  // Student one-time invite flow (?invite=<token>)
-  const [inviteToken, setInviteToken] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('invite')?.trim() || null;
-  });
+  // Student one-time invite flow (#/invite?token=<token> or ?invite=<token>)
+  const [inviteToken, setInviteToken] = useState<string | null>(() =>
+    extractInviteTokenFromUrl(),
+  );
   const [inviteLoading, setInviteLoading] = useState(Boolean(inviteToken));
   const [inviteInfo, setInviteInfo] = useState<StudentInviteInfo | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [invitePassword, setInvitePassword] = useState('');
   const [inviteConfirmPassword, setInviteConfirmPassword] = useState('');
+  const [showInvitePassword, setShowInvitePassword] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncInviteHash = () => {
+      const tok = extractInviteTokenFromUrl();
+      if (tok) setInviteToken(tok);
+    };
+    window.addEventListener('hashchange', syncInviteHash);
+    return () => window.removeEventListener('hashchange', syncInviteHash);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -248,8 +300,13 @@ export const AuthView: React.FC = () => {
     setInviteToken(null);
     setInviteInfo(null);
     setInviteError(null);
-    if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
-      window.history.replaceState({}, '', window.location.pathname);
+    if (typeof window !== 'undefined') {
+      if (window.location.hash.includes('invite')) {
+        window.location.hash = '';
+      }
+      if (window.location.search.includes('invite=')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
     }
   };
 
@@ -388,8 +445,13 @@ export const AuthView: React.FC = () => {
         password: invitePassword,
         acceptStudentNotice: true,
       });
-      if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
-        window.history.replaceState({}, '', window.location.pathname);
+      if (typeof window !== 'undefined') {
+        if (window.location.hash.includes('invite')) {
+          window.location.hash = '';
+        }
+        if (window.location.search.includes('invite=')) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
       }
       pushToast('success', `Zugang aktiviert — willkommen, ${loggedUser.fullName}!`);
     } catch (err) {
@@ -542,20 +604,64 @@ export const AuthView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Neues Passwort (mind. 10 Zeichen)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={10}
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={invitePassword}
-                    onChange={(e) => setInvitePassword(e.target.value)}
-                    placeholder="Mindestens 10 Zeichen"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
-                  />
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Neues Passwort (mind. 10 Zeichen)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pw = generateStrongInvitePassword();
+                        setInvitePassword(pw);
+                        setInviteConfirmPassword(pw);
+                        setShowInvitePassword(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Sicheres Passwort generieren</span>
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type={showInvitePassword ? 'text' : 'password'}
+                      required
+                      minLength={10}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      value={invitePassword}
+                      onChange={(e) => setInvitePassword(e.target.value)}
+                      placeholder="Mindestens 10 Zeichen"
+                      className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowInvitePassword((v) => !v)}
+                      title={showInvitePassword ? 'Verbergen' : 'Anzeigen'}
+                      className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
+                    >
+                      {showInvitePassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                    {invitePassword && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(invitePassword)
+                            .then(() => pushToast('success', 'Passwort in Zwischenablage kopiert.'))
+                            .catch(() => {});
+                        }}
+                        title="Passwort kopieren"
+                        className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -563,7 +669,7 @@ export const AuthView: React.FC = () => {
                     Passwort wiederholen
                   </label>
                   <input
-                    type="password"
+                    type={showInvitePassword ? 'text' : 'password'}
                     required
                     minLength={10}
                     maxLength={128}
