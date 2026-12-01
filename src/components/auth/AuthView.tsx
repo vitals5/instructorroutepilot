@@ -192,13 +192,18 @@ export const AuthView: React.FC = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const syncInviteHash = () => {
-      const staffTok = extractStaffInviteTokenFromUrl();
-      if (staffTok) {
-        setStaffInviteToken(staffTok);
-        return;
+      const nextStaff = extractStaffInviteTokenFromUrl();
+      const nextInvite = extractInviteTokenFromUrl();
+      setStaffInviteToken(nextStaff);
+      if (!nextStaff) {
+        setStaffInviteInfo(null);
+        setStaffInviteError(null);
       }
-      const tok = extractInviteTokenFromUrl();
-      if (tok) setInviteToken(tok);
+      setInviteToken(nextInvite);
+      if (!nextInvite) {
+        setInviteInfo(null);
+        setInviteError(null);
+      }
     };
     window.addEventListener('hashchange', syncInviteHash);
     return () => window.removeEventListener('hashchange', syncInviteHash);
