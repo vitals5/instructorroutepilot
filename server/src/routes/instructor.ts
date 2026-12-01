@@ -4,6 +4,11 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
+  ScheduleConflictError,
+  checkRideConflictsTx,
+  mapPgConflictError,
+} from '../services/conflicts.js';
+import {
   encryptSecret,
   generateOpaqueToken,
   hashOpaqueToken,
@@ -11,7 +16,10 @@ import {
   INVITE_TOKEN_TTL_DAYS,
   verifyPassword,
 } from '../services/crypto.js';
+import { normalizePgTime, rangesOverlap, timeToMinutes } from '../services/dateUtils.js';
+import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
+import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { describeSmtpError, sendStudentInviteEmail } from '../services/mailer.js';
 import {
   cancelPendingCreatedNoticeJobs,
@@ -22,8 +30,6 @@ import {
   syncRideReminderJob,
   triggerNotificationWorkerSoon,
 } from '../services/notifications.js';
-import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
-import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { generateAiSchedulePlan } from '../services/openrouter.js';
 import {
   MAX_PASSWORD_LENGTH,
@@ -36,11 +42,16 @@ import {
   syncRideCompletionCounters,
 } from '../services/rideCounters.js';
 import {
+  isInstructorCapableRole,
+  isSchoolAdminRole,
+} from '../services/roles.js';
+import {
   ensureMissingCoordinatesForInstructor,
   geocodeAddressServer,
   geocodeFreeformAddressServer,
   resolveAvailabilityOverrideCoords,
 } from '../services/routing.js';
+import { resolveSchoolActionContext } from '../services/schoolContext.js';
 import {
   ALL_LICENSE_CLASSES,
   ALL_RIDE_CATEGORIES,
@@ -49,14 +60,18 @@ import {
 } from '../services/trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
 import {
+  loadExternalBusySlots,
   loadInstructorBlockedPeriods,
   loadInstructorBranches,
+  loadInstructorFavoriteIds,
   loadInstructorLessons,
   loadInstructorProfile,
   loadInstructorStudents,
   loadInstructorVehicles,
   loadInstructorWorkRules,
   loadInstructorWorkspace,
+  loadSchoolInstructors,
+  loadSchoolLessons,
 } from '../services/workspace.js';
 import type { LicenseClass, VehicleType } from '../types.js';
 
@@ -93,6 +108,7 @@ const vehicleSchema = z.object({
   compatibleClasses: z.array(licenseClassEnum).min(1).optional(),
   homeLocation: z.string().max(250).default(''),
   homeBranchId: z.string().uuid().nullable().optional(),
+  defaultInstructorId: z.string().uuid().nullable().optional(),
   usedPrivately: z.boolean().default(false),
   isDefaultForTransmission: z.boolean().default(false),
   isActive: z.boolean().default(true),
@@ -126,6 +142,7 @@ function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
   compatibleClasses: LicenseClass[];
   homeLocation: string;
   homeBranchId: string | null;
+  defaultInstructorId: string | null;
 } {
   const vehicleType: VehicleType =
     d.vehicleType ??
@@ -154,6 +171,7 @@ function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
     compatibleClasses,
     homeLocation: d.homeLocation.trim(),
     homeBranchId: d.homeBranchId ?? null,
+    defaultInstructorId: d.defaultInstructorId ?? null,
   };
 }
 
@@ -194,7 +212,7 @@ const workRulesSchema = z.object({
 const blockedPeriodSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  reason: z.enum(['vacation', 'holiday', 'other']),
+  reason: z.enum(['vacation', 'sick', 'holiday', 'other']),
   label: z.string().max(150).default(''),
 });
 
@@ -214,6 +232,8 @@ const studentSchema = z.object({
   phone: z.string().max(50).nullable().optional(),
   email: z.union([z.string().email(), z.literal(''), z.null()]).optional(),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH).optional(),
+  primaryInstructorId: z.string().uuid().nullable().optional(),
+  addToFavorites: z.boolean().optional(),
   homeAddress: z.string().max(300).optional(),
   homeStreet: z.string().max(200).default(''),
   homePostalCode: z.string().max(20).default(''),
@@ -273,7 +293,10 @@ const lessonSchema = z.object({
 const aiPlanRequestSchema = z.object({
   rangeStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   rangeEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  targetInstructorId: z.string().uuid().optional(),
+  target_instructor_id: z.string().uuid().optional(),
   selectedStudentIds: z.array(z.string().uuid()).optional(),
+  selected_students: z.array(z.string().uuid()).optional(),
   customInstruction: z.string().max(1200).optional(),
   planningOptions: z
     .object({
@@ -360,21 +383,44 @@ async function resolveCoordsOnSave(params: {
   };
 }
 
-export async function registerInstructorRoutes(app: FastifyInstance): Promise<void> {
-  const instructorGuard = requireRole('instructor');
+async function validateSchoolInstructorId(
+  schoolId: string,
+  candidateId: string | null | undefined,
+): Promise<boolean> {
+  if (!candidateId) return true;
+  const res = await getPool().query<{ id: string }>(
+    `SELECT id FROM users
+      WHERE id = $1
+        AND school_id = $2
+        AND role IN ('school_admin', 'instructor')`,
+    [candidateId, schoolId],
+  );
+  return (res.rowCount ?? 0) > 0;
+}
 
-  app.get('/api/instructor/workspace', { preHandler: instructorGuard }, async (request) => {
-    return loadInstructorWorkspace(request.authUser!.id);
+export async function registerInstructorRoutes(app: FastifyInstance): Promise<void> {
+  const staffGuard = requireRole('school_admin', 'instructor', 'dispatcher');
+
+  app.get('/api/instructor/workspace', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    return loadInstructorWorkspace(ctx.targetInstructorId!, {
+      schoolId: ctx.schoolId,
+      currentUserRole: ctx.authUser.role,
+    });
   });
 
-  app.put('/api/instructor/profile', { preHandler: instructorGuard }, async (request, reply) => {
+  app.put('/api/instructor/profile', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+
     const parsed = instructorProfileSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply
         .code(400)
         .send({ error: parsed.error.issues[0]?.message || 'Ungültige Profildaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const normAddr = normalizeIncomingAddress({
       address: d.homeAddress,
@@ -415,7 +461,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            min_cancel_notice_hours = COALESCE($10, min_cancel_notice_hours),
            notify_student_on_lesson_created = COALESCE($11, notify_student_on_lesson_created),
            updated_at = NOW()
-       WHERE id = $6 AND role = 'instructor'`,
+       WHERE id = $6 AND role IN ('instructor', 'school_admin')`,
       [
         normAddr.street,
         normAddr.postalCode,
@@ -444,15 +490,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
   app.put(
     '/api/instructor/notification-settings',
-    { preHandler: instructorGuard },
+    { preHandler: staffGuard },
     async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
+
       const parsed = notificationSettingsSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.code(400).send({
           error: parsed.error.issues[0]?.message || 'Ungültige Benachrichtigungseinstellungen.',
         });
       }
-      const instructorId = request.authUser!.id;
       const d = parsed.data;
       await getPool().query(
         `UPDATE users
@@ -462,7 +511,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                 min_cancel_notice_hours = $4,
                 notify_student_on_lesson_created = COALESCE($5, notify_student_on_lesson_created),
                 updated_at = NOW()
-          WHERE id = $6 AND role = 'instructor'`,
+          WHERE id = $6 AND role IN ('instructor', 'school_admin')`,
         [
           d.remindersMasterEnabled,
           d.reminderOffsetHours,
@@ -476,9 +525,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       await resyncUpcomingRemindersForInstructor(instructorId).catch(() => {});
       await recordSecurityAuditEvent({
         eventType: 'NOTIFICATION_SETTINGS_UPDATED',
-        userId: instructorId,
+        userId: ctx.authUser.id,
         ip: extractClientIp(request),
         details: {
+          targetInstructorId: instructorId,
           remindersMasterEnabled: d.remindersMasterEnabled,
           reminderOffsetHours: d.reminderOffsetHours,
           notifyOnStudentCancel: d.notifyOnStudentCancel,
@@ -492,13 +542,19 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     },
   );
 
-  // --- Branches ---
-  app.post('/api/instructor/branches', { preHandler: instructorGuard }, async (request, reply) => {
+  // --- Branches (School-wide; managed by school_admin) ---
+  app.post('/api/instructor/branches', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    if (!isSchoolAdminRole(ctx.authUser.role)) {
+      return reply.code(403).send({
+        error: 'Nur die Fahrschulleitung darf Filialen anlegen, ändern oder löschen.',
+      });
+    }
     const parsed = branchSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.issues[0]?.message || 'Ungültige Filialdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const normAddr = normalizeIncomingAddress({
       address: d.address,
@@ -507,7 +563,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       city: d.city,
     });
     const resolved = await resolveCoordsOnSave({
-      instructorId,
+      instructorId: ctx.targetInstructorId!,
       address: normAddr,
       incomingLat: d.lat,
       incomingLng: d.lng,
@@ -516,17 +572,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     await withTransaction(async (client) => {
       if (d.isDefaultStart) {
         await client.query(
-          'UPDATE branches SET is_default_start = FALSE WHERE instructor_id = $1',
-          [instructorId],
+          'UPDATE branches SET is_default_start = FALSE WHERE (school_id = $1 OR instructor_id = $1)',
+          [ctx.schoolId],
         );
       }
       await client.query(
         `INSERT INTO branches (
-           instructor_id, name, street, postal_code, city, lat, lng, color,
+           school_id, instructor_id, name, street, postal_code, city, lat, lng, color,
            is_default_start, is_default_end, is_active
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
-          instructorId,
+          ctx.schoolId,
+          ctx.targetInstructorId,
           d.name.trim(),
           normAddr.street,
           normAddr.postalCode,
@@ -540,16 +597,22 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         ],
       );
     });
-    return reply.code(201).send({ branches: await loadInstructorBranches(instructorId) });
+    return reply.code(201).send({ branches: await loadInstructorBranches(ctx.schoolId) });
   });
 
-  app.put('/api/instructor/branches/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.put('/api/instructor/branches/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    if (!isSchoolAdminRole(ctx.authUser.role)) {
+      return reply.code(403).send({
+        error: 'Nur die Fahrschulleitung darf Filialen anlegen, ändern oder löschen.',
+      });
+    }
     const { id } = request.params as { id: string };
     const parsed = branchSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
       return reply.code(400).send({ error: 'Ungültige Filialdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const normAddr = normalizeIncomingAddress({
       address: d.address,
@@ -565,15 +628,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       lat: number | null;
       lng: number | null;
     }>(
-      'SELECT street, postal_code, city, lat, lng FROM branches WHERE id = $1 AND instructor_id = $2',
-      [id, instructorId],
+      'SELECT street, postal_code, city, lat, lng FROM branches WHERE id = $1 AND (school_id = $2 OR instructor_id = $2)',
+      [id, ctx.schoolId],
     );
     if (existingRes.rowCount === 0) {
       return reply.code(404).send({ error: 'Filiale nicht gefunden.' });
     }
     const prev = existingRes.rows[0];
     const resolved = await resolveCoordsOnSave({
-      instructorId,
+      instructorId: ctx.targetInstructorId!,
       address: normAddr,
       incomingLat: d.lat,
       incomingLng: d.lng,
@@ -589,15 +652,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     await withTransaction(async (client) => {
       if (d.isDefaultStart) {
         await client.query(
-          'UPDATE branches SET is_default_start = FALSE WHERE instructor_id = $1',
-          [instructorId],
+          'UPDATE branches SET is_default_start = FALSE WHERE (school_id = $1 OR instructor_id = $1)',
+          [ctx.schoolId],
         );
       }
       await client.query(
         `UPDATE branches
          SET name=$1, street=$2, postal_code=$3, city=$4, lat=$5, lng=$6,
              color=$7, is_default_start=$8, is_default_end=$9, is_active=$10
-         WHERE id=$11 AND instructor_id=$12`,
+         WHERE id=$11 AND (school_id=$12 OR instructor_id=$12)`,
         [
           d.name.trim(),
           normAddr.street,
@@ -610,69 +673,91 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.isDefaultEnd,
           d.isActive,
           id,
-          instructorId,
+          ctx.schoolId,
         ],
       );
       if (resolved.lat !== null && resolved.lng !== null) {
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
-           WHERE instructor_id = $3 AND branch_id = $4 AND pickup_type = 'branch'
+           WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND pickup_type = 'branch'
              AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
-          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+          [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
-           WHERE instructor_id = $3 AND branch_id = $4 AND dropoff_type = 'branch'
+           WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND dropoff_type = 'branch'
              AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
-          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+          [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
       }
     });
 
-    const [branches, lessons] = await Promise.all([
-      loadInstructorBranches(instructorId),
-      loadInstructorLessons(instructorId),
+    const [branches, lessons, schoolLessons] = await Promise.all([
+      loadInstructorBranches(ctx.schoolId),
+      loadInstructorLessons(ctx.targetInstructorId!, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
     ]);
-    return reply.send({ branches, lessons });
+    return reply.send({ branches, lessons, schoolLessons });
   });
 
-  app.delete('/api/instructor/branches/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.delete('/api/instructor/branches/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    if (!isSchoolAdminRole(ctx.authUser.role)) {
+      return reply.code(403).send({
+        error: 'Nur die Fahrschulleitung darf Filialen anlegen, ändern oder löschen.',
+      });
+    }
     const { id } = request.params as { id: string };
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(400).send({ error: 'Ungültige Filial-ID.' });
     }
-    const instructorId = request.authUser!.id;
     const res = await getPool().query(
-      'DELETE FROM branches WHERE id = $1 AND instructor_id = $2',
-      [id, instructorId],
+      'DELETE FROM branches WHERE id = $1 AND (school_id = $2 OR instructor_id = $2)',
+      [id, ctx.schoolId],
     );
     if (res.rowCount === 0) return reply.code(404).send({ error: 'Filiale nicht gefunden.' });
-    return reply.send({ branches: await loadInstructorBranches(instructorId) });
+    return reply.send({ branches: await loadInstructorBranches(ctx.schoolId) });
   });
 
-  // --- Vehicles (Variabler Fuhrpark: PKW, Motorrad, Anhänger, Begleitfahrzeug) ---
-  app.post('/api/instructor/vehicles', { preHandler: instructorGuard }, async (request, reply) => {
+  // --- Shared Fleet Vehicles (School-wide; managed by school_admin) ---
+  app.post('/api/instructor/vehicles', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    if (!isSchoolAdminRole(ctx.authUser.role)) {
+      return reply.code(403).send({
+        error: 'Nur die Fahrschulleitung darf den gemeinsamen Fuhrpark verwalten.',
+      });
+    }
     const parsed = vehicleSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.issues[0]?.message || 'Ungültige Fahrzeugdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const norm = normalizeVehicleInput(d);
+    if (norm.defaultInstructorId && !(await validateSchoolInstructorId(ctx.schoolId, norm.defaultInstructorId))) {
+      return reply.code(400).send({
+        error: 'Bevorzugter Stamm-Fahrlehrer gehört nicht zu dieser Fahrschule.',
+      });
+    }
+
     await withTransaction(async (client) => {
       if (d.isDefaultForTransmission) {
         await client.query(
-          'UPDATE vehicles SET is_default_for_transmission = FALSE WHERE instructor_id = $1 AND transmission = $2',
-          [instructorId, d.transmission],
+          'UPDATE vehicles SET is_default_for_transmission = FALSE WHERE (school_id = $1 OR instructor_id = $1) AND transmission = $2',
+          [ctx.schoolId, d.transmission],
         );
       }
       await client.query(
         `INSERT INTO vehicles (
-           instructor_id, code, label, vehicle_type, transmission, compatible_classes,
-           home_location, home_branch_id, used_privately, is_default_for_transmission, is_active, color
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+           school_id, instructor_id, default_instructor_id, code, label, vehicle_type,
+           transmission, compatible_classes, home_location, home_branch_id, used_privately,
+           is_default_for_transmission, is_active, color
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [
-          instructorId,
+          ctx.schoolId,
+          ctx.targetInstructorId,
+          norm.defaultInstructorId,
           d.code.trim(),
           d.label.trim(),
           norm.vehicleType,
@@ -687,30 +772,43 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         ],
       );
     });
-    return reply.code(201).send({ vehicles: await loadInstructorVehicles(instructorId) });
+    return reply.code(201).send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
   });
 
-  app.put('/api/instructor/vehicles/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.put('/api/instructor/vehicles/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    if (!isSchoolAdminRole(ctx.authUser.role)) {
+      return reply.code(403).send({
+        error: 'Nur die Fahrschulleitung darf den gemeinsamen Fuhrpark verwalten.',
+      });
+    }
     const { id } = request.params as { id: string };
     const parsed = vehicleSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
       return reply.code(400).send({ error: 'Ungültige Fahrzeugdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const norm = normalizeVehicleInput(d);
+    if (norm.defaultInstructorId && !(await validateSchoolInstructorId(ctx.schoolId, norm.defaultInstructorId))) {
+      return reply.code(400).send({
+        error: 'Bevorzugter Stamm-Fahrlehrer gehört nicht zu dieser Fahrschule.',
+      });
+    }
+
     const ok = await withTransaction(async (client) => {
       if (d.isDefaultForTransmission) {
         await client.query(
-          'UPDATE vehicles SET is_default_for_transmission = FALSE WHERE instructor_id = $1 AND transmission = $2',
-          [instructorId, d.transmission],
+          'UPDATE vehicles SET is_default_for_transmission = FALSE WHERE (school_id = $1 OR instructor_id = $1) AND transmission = $2',
+          [ctx.schoolId, d.transmission],
         );
       }
       const res = await client.query(
         `UPDATE vehicles
          SET code=$1, label=$2, vehicle_type=$3, transmission=$4, compatible_classes=$5,
-             home_location=$6, home_branch_id=$7, used_privately=$8, is_default_for_transmission=$9, is_active=$10, color=$11
-         WHERE id=$12 AND instructor_id=$13`,
+             home_location=$6, home_branch_id=$7, default_instructor_id=$8, used_privately=$9,
+             is_default_for_transmission=$10, is_active=$11, color=$12
+         WHERE id=$13 AND (school_id=$14 OR instructor_id=$14)`,
         [
           d.code.trim(),
           d.label.trim(),
@@ -719,41 +817,51 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           norm.compatibleClasses,
           norm.homeLocation,
           norm.homeBranchId,
+          norm.defaultInstructorId,
           d.usedPrivately,
           d.isDefaultForTransmission,
           d.isActive,
           d.color,
           id,
-          instructorId,
+          ctx.schoolId,
         ],
       );
       return (res.rowCount ?? 0) > 0;
     });
     if (!ok) return reply.code(404).send({ error: 'Fahrzeug nicht gefunden.' });
-    return reply.send({ vehicles: await loadInstructorVehicles(instructorId) });
+    return reply.send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
   });
 
-  app.delete('/api/instructor/vehicles/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.delete('/api/instructor/vehicles/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    if (!isSchoolAdminRole(ctx.authUser.role)) {
+      return reply.code(403).send({
+        error: 'Nur die Fahrschulleitung darf den gemeinsamen Fuhrpark verwalten.',
+      });
+    }
     const { id } = request.params as { id: string };
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(400).send({ error: 'Ungültige Fahrzeug-ID.' });
     }
-    const instructorId = request.authUser!.id;
     const res = await getPool().query(
-      'DELETE FROM vehicles WHERE id = $1 AND instructor_id = $2',
-      [id, instructorId],
+      'DELETE FROM vehicles WHERE id = $1 AND (school_id = $2 OR instructor_id = $2)',
+      [id, ctx.schoolId],
     );
     if (res.rowCount === 0) return reply.code(404).send({ error: 'Fahrzeug nicht gefunden.' });
-    return reply.send({ vehicles: await loadInstructorVehicles(instructorId) });
+    return reply.send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
   });
 
-  // --- Work Rules & B197 Settings ---
-  app.put('/api/instructor/work-rules', { preHandler: instructorGuard }, async (request, reply) => {
+  // --- Work Rules & B197 Settings (per targetInstructorId) ---
+  app.put('/api/instructor/work-rules', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+
     const parsed = workRulesSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Ungültige Arbeitszeit- oder B197-Einstellungen.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     await getPool().query(
       `INSERT INTO work_rules (
@@ -794,43 +902,281 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       ],
     );
 
-    const [workRules, students] = await Promise.all([
-      loadInstructorWorkRules(instructorId),
-      loadInstructorStudents(instructorId),
-    ]);
+    const workRules = await loadInstructorWorkRules(instructorId);
+    const students = await loadInstructorStudents(ctx.schoolId, undefined, workRules, undefined, {
+      targetInstructorId: instructorId,
+    });
     return reply.send({ workRules, students });
   });
 
-  // --- Blocked Periods ---
-  app.post('/api/instructor/blocked-periods', { preHandler: instructorGuard }, async (request, reply) => {
+  // --- Blocked Periods (per targetInstructorId) ---
+  app.post('/api/instructor/blocked-periods', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+
     const parsed = blockedPeriodSchema.safeParse(request.body);
     if (!parsed.success || parsed.data.endDate < parsed.data.startDate) {
       return reply.code(400).send({ error: 'Ungültiger Abwesenheitszeitraum.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     await getPool().query(
-      'INSERT INTO blocked_periods (instructor_id, start_date, end_date, reason, label) VALUES ($1,$2,$3,$4,$5)',
-      [instructorId, d.startDate, d.endDate, d.reason, d.label.trim()],
+      'INSERT INTO blocked_periods (school_id, instructor_id, start_date, end_date, reason, label) VALUES ($1,$2,$3,$4,$5,$6)',
+      [ctx.schoolId, instructorId, d.startDate, d.endDate, d.reason, d.label.trim()],
     );
-    return reply.code(201).send({ blockedPeriods: await loadInstructorBlockedPeriods(instructorId) });
+    const [blockedPeriods, schoolInstructors] = await Promise.all([
+      loadInstructorBlockedPeriods(instructorId),
+      loadSchoolInstructors(ctx.schoolId),
+    ]);
+    return reply.code(201).send({ blockedPeriods, schoolInstructors });
   });
 
-  app.delete('/api/instructor/blocked-periods/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.delete('/api/instructor/blocked-periods/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
     const { id } = request.params as { id: string };
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(400).send({ error: 'Ungültige Sperrzeit-ID.' });
     }
-    const instructorId = request.authUser!.id;
     const res = await getPool().query(
-      'DELETE FROM blocked_periods WHERE id = $1 AND instructor_id = $2',
-      [id, instructorId],
+      'DELETE FROM blocked_periods WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)',
+      [id, instructorId, ctx.schoolId],
     );
     if (res.rowCount === 0) return reply.code(404).send({ error: 'Eintrag nicht gefunden.' });
-    return reply.send({ blockedPeriods: await loadInstructorBlockedPeriods(instructorId) });
+    const [blockedPeriods, schoolInstructors] = await Promise.all([
+      loadInstructorBlockedPeriods(instructorId),
+      loadSchoolInstructors(ctx.schoolId),
+    ]);
+    return reply.send({ blockedPeriods, schoolInstructors });
   });
 
-  // --- Students (including license class, vehicle override, passwordless onboarding & invites) ---
+  // --- Personal Student Favorites per Instructor ---
+  app.put(
+    '/api/instructor/favorites/:studentId',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
+      const { studentId } = request.params as { studentId: string };
+      const bodySchema = z.object({ isFavorite: z.boolean() });
+      const parsed = bodySchema.safeParse(request.body ?? {});
+      if (!z.string().uuid().safeParse(studentId).success || !parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Favoriten-Anfrage.' });
+      }
+
+      const stuCheck = await getPool().query<{ id: string }>(
+        `SELECT id FROM users
+          WHERE id = $1
+            AND (school_id = $2 OR instructor_id = $2)
+            AND role = 'student'`,
+        [studentId, ctx.schoolId],
+      );
+      if (stuCheck.rowCount === 0) {
+        return reply.code(404).send({ error: 'Fahrschüler gehört nicht zu dieser Fahrschule.' });
+      }
+
+      if (parsed.data.isFavorite) {
+        await getPool().query(
+          `INSERT INTO instructor_student_favorites (instructor_id, student_id)
+           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+          [instructorId, studentId],
+        );
+      } else {
+        await getPool().query(
+          `DELETE FROM instructor_student_favorites
+            WHERE instructor_id = $1 AND student_id = $2`,
+          [instructorId, studentId],
+        );
+      }
+
+      const [favoriteStudentIds, students, schoolInstructors] = await Promise.all([
+        loadInstructorFavoriteIds(instructorId),
+        loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: instructorId,
+        }),
+        loadSchoolInstructors(ctx.schoolId),
+      ]);
+      return reply.send({ favoriteStudentIds, students, schoolInstructors });
+    },
+  );
+
+  app.post(
+    '/api/instructor/favorites/bulk',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
+      const bulkSchema = z.object({
+        studentIds: z.array(z.string().uuid()).max(200),
+        isFavorite: z.boolean(),
+      });
+      const parsed = bulkSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Favoriten-Auswahl.' });
+      }
+
+      if (parsed.data.studentIds.length > 0) {
+        const validStu = await getPool().query<{ id: string }>(
+          `SELECT id FROM users
+            WHERE id = ANY($1::uuid[])
+              AND (school_id = $2 OR instructor_id = $2)
+              AND role = 'student'`,
+          [parsed.data.studentIds, ctx.schoolId],
+        );
+        const allowedIds = validStu.rows.map((r) => r.id);
+
+        if (allowedIds.length > 0) {
+          if (parsed.data.isFavorite) {
+            await getPool().query(
+              `INSERT INTO instructor_student_favorites (instructor_id, student_id)
+               SELECT $1, UNNEST($2::uuid[]) ON CONFLICT DO NOTHING`,
+              [instructorId, allowedIds],
+            );
+          } else {
+            await getPool().query(
+              `DELETE FROM instructor_student_favorites
+                WHERE instructor_id = $1 AND student_id = ANY($2::uuid[])`,
+              [instructorId, allowedIds],
+            );
+          }
+        }
+      }
+
+      const [favoriteStudentIds, students, schoolInstructors] = await Promise.all([
+        loadInstructorFavoriteIds(instructorId),
+        loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: instructorId,
+        }),
+        loadSchoolInstructors(ctx.schoolId),
+      ]);
+      return reply.send({ favoriteStudentIds, students, schoolInstructors });
+    },
+  );
+
+  // --- Substitution / Handover Assistant (on vacation / sick blocked period) ---
+  app.get(
+    '/api/instructor/handoff-suggestions',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const absentInstructorId = ctx.targetInstructorId!;
+      const query = (request.query ?? {}) as {
+        startDate?: string;
+        endDate?: string;
+        substituteInstructorId?: string;
+      };
+      const substituteId =
+        query.substituteInstructorId && z.string().uuid().safeParse(query.substituteInstructorId).success
+          ? query.substituteInstructorId
+          : null;
+
+      if (substituteId && !(await validateSchoolInstructorId(ctx.schoolId, substituteId))) {
+        return reply.code(403).send({
+          error: 'Vertretungs-Fahrlehrer gehört nicht zu dieser Fahrschule.',
+        });
+      }
+
+      const [allStudents, subFavs, rangeRidesRes] = await Promise.all([
+        loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: absentInstructorId,
+        }),
+        substituteId ? loadInstructorFavoriteIds(substituteId) : Promise.resolve([]),
+        query.startDate && query.endDate
+          ? getPool().query<{ student_id: string }>(
+              `SELECT DISTINCT student_id
+                 FROM planned_rides
+                WHERE school_id = $1
+                  AND instructor_id = $2
+                  AND lesson_date >= $3::date
+                  AND lesson_date <= $4::date`,
+              [ctx.schoolId, absentInstructorId, query.startDate, query.endDate],
+            )
+          : Promise.resolve({ rows: [] as Array<{ student_id: string }> }),
+      ]);
+
+      const rangeStudentSet = new Set(rangeRidesRes.rows.map((r) => r.student_id));
+      const subFavSet = new Set(subFavs);
+
+      const affected = allStudents
+        .filter(
+          (s) =>
+            s.isActive &&
+            s.studentStatus === 'active' &&
+            s.desiredLessonsPerWeek > 0 &&
+            (s.primaryInstructorId === absentInstructorId ||
+              s.instructorId === absentInstructorId ||
+              rangeStudentSet.has(s.id)),
+        )
+        .map((s) => ({
+          id: s.id,
+          fullName: s.fullName,
+          licenseClass: s.licenseClass,
+          desiredLessonsPerWeek: s.desiredLessonsPerWeek,
+          primaryInstructorName: s.primaryInstructorName ?? null,
+          alreadyFavoriteForSubstitute: subFavSet.has(s.id),
+        }));
+
+      return reply.send({ affectedStudents: affected });
+    },
+  );
+
+  app.post(
+    '/api/instructor/handoff-apply',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const schema = z.object({
+        substituteInstructorId: z.string().uuid(),
+        studentIds: z.array(z.string().uuid()).min(1).max(200),
+      });
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Vertretungs-Auswahl.' });
+      }
+      if (!(await validateSchoolInstructorId(ctx.schoolId, parsed.data.substituteInstructorId))) {
+        return reply.code(403).send({
+          error: 'Vertretungs-Fahrlehrer gehört nicht zu dieser Fahrschule.',
+        });
+      }
+
+      const validStu = await getPool().query<{ id: string }>(
+        `SELECT id FROM users
+          WHERE id = ANY($1::uuid[])
+            AND (school_id = $2 OR instructor_id = $2)
+            AND role = 'student'`,
+        [parsed.data.studentIds, ctx.schoolId],
+      );
+      const validIds = validStu.rows.map((r) => r.id);
+      if (validIds.length > 0) {
+        await getPool().query(
+          `INSERT INTO instructor_student_favorites (instructor_id, student_id)
+           SELECT $1, UNNEST($2::uuid[]) ON CONFLICT DO NOTHING`,
+          [parsed.data.substituteInstructorId, validIds],
+        );
+      }
+
+      const [schoolInstructors, favoriteStudentIds, students] = await Promise.all([
+        loadSchoolInstructors(ctx.schoolId),
+        loadInstructorFavoriteIds(ctx.targetInstructorId!),
+        loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: ctx.targetInstructorId!,
+        }),
+      ]);
+      return reply.send({
+        addedCount: validIds.length,
+        schoolInstructors,
+        favoriteStudentIds,
+        students,
+      });
+    },
+  );
+
+  // --- Shared Student Pool (School-wide; primary_instructor_id optional) ---
   const issueAndMaybeSendStudentInvite = async (params: {
     instructorId: string;
     studentId: string;
@@ -895,7 +1241,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       'SELECT full_name FROM users WHERE id = $1',
       [params.instructorId],
     );
-    const instructorName = instRes.rows[0]?.full_name || 'Dein Fahrlehrer';
+    const instructorName = instRes.rows[0]?.full_name || 'Deine Fahrschule';
 
     try {
       await sendStudentInviteEmail({
@@ -955,14 +1301,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
   };
 
-  app.post('/api/instructor/students', { preHandler: instructorGuard }, async (request, reply) => {
+  app.post('/api/instructor/students', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+
     const parsed = studentSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({
         error: parsed.error.issues[0]?.message || 'Ungültige Fahrschülerdaten.',
       });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const cleanEmail = d.email ? d.email.trim().toLowerCase() : null;
 
@@ -974,6 +1323,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       if (dup.rowCount && dup.rowCount > 0) {
         return reply.code(409).send({ error: 'Diese Schüler-E-Mail ist bereits vergeben.' });
       }
+    }
+
+    const primaryInstructorId =
+      d.primaryInstructorId === undefined ? instructorId : d.primaryInstructorId;
+    if (
+      primaryInstructorId &&
+      !(await validateSchoolInstructorId(ctx.schoolId, primaryInstructorId))
+    ) {
+      return reply.code(400).send({
+        error: 'Hauptfahrlehrer gehört nicht zu dieser Fahrschule.',
+      });
     }
 
     if (d.password) {
@@ -1020,7 +1380,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const createdStudentId = await withTransaction(async (client) => {
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
-           email, password_hash, password_updated_at, role, full_name, short_code, phone, instructor_id,
+           email, password_hash, password_updated_at, role, full_name, short_code, phone,
+           school_id, instructor_id, primary_instructor_id,
            home_street, home_postal_code, home_city, home_lat, home_lng,
            default_branch_id, license_class, completed_lessons_count,
            completed_regular_units, completed_overland_units, completed_highway_units,
@@ -1030,15 +1391,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            email_verified, email_verified_at, admin_approved,
            account_status, activated_at, invite_delivery_status, reminder_emails_enabled
          ) VALUES (
-           $1,$2,$3,'student',$4,$5,$6,$7,
-           $8,$9,$10,$11,$12,
-           $13,$14,$15,
-           $16,$17,$18,
-           $19,$20,$21,
-           $22,$23,$24,
-           $25,$26,$27,$28,$29,
+           $1,$2,$3,'student',$4,$5,$6,$7,$8,$9,
+           $10,$11,$12,$13,$14,
+           $15,$16,$17,
+           $18,$19,$20,
+           $21,$22,$23,
+           $24,$25,$26,
+           $27,$28,$29,$30,$31,
            TRUE,NOW(),TRUE,
-           $30,$31,$32,$33
+           $32,$33,$34,$35
          ) RETURNING id`,
         [
           cleanEmail,
@@ -1047,7 +1408,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.fullName.trim(),
           d.shortCode?.trim() || null,
           d.phone?.trim() || null,
+          ctx.schoolId,
           instructorId,
+          primaryInstructorId ?? null,
           normAddr.street,
           normAddr.postalCode,
           normAddr.city,
@@ -1077,6 +1440,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         ],
       );
       const studentId = ins.rows[0].id;
+      if (d.addToFavorites !== false) {
+        const favOwner = primaryInstructorId ?? instructorId;
+        await client.query(
+          `INSERT INTO instructor_student_favorites (instructor_id, student_id)
+           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+          [favOwner, studentId],
+        );
+      }
       if (d.availabilities && d.availabilities.length > 0) {
         for (const [idx, av] of d.availabilities.entries()) {
           await client.query(
@@ -1106,7 +1477,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     let inviteResult: Awaited<ReturnType<typeof issueAndMaybeSendStudentInvite>> | null = null;
     if (!passwordHash && d.isActive) {
       inviteResult = await issueAndMaybeSendStudentInvite({
-        instructorId,
+        instructorId: primaryInstructorId ?? instructorId,
         studentId: createdStudentId,
         studentName: d.fullName.trim(),
         studentEmail: cleanEmail,
@@ -1116,13 +1487,25 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       });
     }
 
+    const [students, favoriteStudentIds, schoolInstructors] = await Promise.all([
+      loadInstructorStudents(ctx.schoolId, undefined, createRules, undefined, {
+        targetInstructorId: instructorId,
+      }),
+      loadInstructorFavoriteIds(instructorId),
+      loadSchoolInstructors(ctx.schoolId),
+    ]);
     return reply.code(201).send({
-      students: await loadInstructorStudents(instructorId),
+      students,
+      favoriteStudentIds,
+      schoolInstructors,
       inviteResult,
     });
   });
 
-  app.put('/api/instructor/students/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.put('/api/instructor/students/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
     const { id } = request.params as { id: string };
     const parsed = studentSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
@@ -1130,7 +1513,6 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         error: parsed.success ? 'Ungültige Schüler-ID.' : parsed.error.issues[0]?.message || 'Ungültige Schülerdaten.',
       });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
     const cleanEmail = d.email ? d.email.trim().toLowerCase() : null;
 
@@ -1147,6 +1529,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const curRes = await getPool().query<{
       id: string;
       password_hash: string | null;
+      primary_instructor_id?: string | null;
       home_street: string | null;
       home_postal_code: string | null;
       home_city: string | null;
@@ -1154,15 +1537,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       home_lng: number | null;
       reminder_emails_enabled: boolean | null;
     }>(
-      `SELECT id, password_hash, home_street, home_postal_code, home_city, home_lat, home_lng,
+      `SELECT id, password_hash, primary_instructor_id,
+              home_street, home_postal_code, home_city, home_lat, home_lng,
               reminder_emails_enabled
-       FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'`,
-      [id, instructorId],
+       FROM users
+       WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'`,
+      [id, ctx.schoolId],
     );
     if (curRes.rowCount === 0) {
       return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
     }
     const cur = curRes.rows[0];
+    const nextPrimaryInstructorId =
+      d.primaryInstructorId === undefined ? cur.primary_instructor_id ?? null : d.primaryInstructorId;
+    if (
+      nextPrimaryInstructorId &&
+      !(await validateSchoolInstructorId(ctx.schoolId, nextPrimaryInstructorId))
+    ) {
+      return reply.code(400).send({
+        error: 'Hauptfahrlehrer gehört nicht zu dieser Fahrschule.',
+      });
+    }
+
     const normAddr = normalizeIncomingAddress({
       address: d.homeAddress,
       street: d.homeStreet,
@@ -1240,6 +1636,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            full_name = $3,
            short_code = $4,
            phone = $5,
+           primary_instructor_id = $33,
            home_street = $6,
            home_postal_code = $7,
            home_city = $8,
@@ -1266,7 +1663,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            activated_at = CASE WHEN $31 = 'active' THEN COALESCE(activated_at, NOW()) ELSE activated_at END,
            reminder_emails_enabled = $32,
            updated_at = NOW()
-         WHERE id = $28 AND instructor_id = $29`,
+         WHERE id = $28 AND (school_id = $29 OR instructor_id = $29)`,
         [
           cleanEmail,
           nextPasswordHash,
@@ -1296,10 +1693,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.notes?.trim() || null,
           d.isActive,
           id,
-          instructorId,
+          ctx.schoolId,
           Boolean(d.password),
           nextAccountStatus,
           nextReminderEnabled,
+          nextPrimaryInstructorId,
         ],
       );
 
@@ -1315,15 +1713,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       if (resolved.lat !== null && resolved.lng !== null) {
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
-           WHERE instructor_id = $3 AND student_id = $4 AND pickup_type = 'home'
+           WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND pickup_type = 'home'
              AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
-          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+          [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
-           WHERE instructor_id = $3 AND student_id = $4 AND dropoff_type = 'home'
+           WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND dropoff_type = 'home'
              AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
-          [resolved.lat, resolved.lng, instructorId, id, resolved.addressChanged],
+          [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
       }
 
@@ -1364,7 +1762,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     if (d.sendInviteEmail && !nextPasswordHash && d.isActive) {
       await issueAndMaybeSendStudentInvite({
-        instructorId,
+        instructorId: nextPrimaryInstructorId ?? instructorId,
         studentId: id,
         studentName: d.fullName.trim(),
         studentEmail: cleanEmail,
@@ -1380,21 +1778,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         userId: id,
         email: cleanEmail,
         ip: extractClientIp(request),
-        details: { changedByInstructorId: instructorId },
+        details: { changedByUserId: ctx.authUser.id, schoolId: ctx.schoolId },
       });
     }
 
-    const [students, lessons] = await Promise.all([
-      loadInstructorStudents(instructorId),
-      loadInstructorLessons(instructorId),
+    const [students, lessons, schoolLessons] = await Promise.all([
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
     ]);
-    return reply.send({ students, lessons });
+    return reply.send({ students, lessons, schoolLessons });
   });
 
   app.post(
     '/api/instructor/students/:id/invite',
-    { preHandler: instructorGuard },
+    { preHandler: staffGuard },
     async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
       const { id } = request.params as { id: string };
       if (!z.string().uuid().safeParse(id).success) {
         return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
@@ -1406,7 +1809,6 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         .optional();
       const parsedBody = inviteBodySchema.safeParse(request.body ?? {});
 
-      const instructorId = request.authUser!.id;
       const stuRes = await getPool().query<{
         id: string;
         full_name: string;
@@ -1414,8 +1816,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         license_class: LicenseClass;
         is_active: boolean;
       }>(
-        "SELECT id, full_name, email, license_class, is_active FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
-        [id, instructorId],
+        `SELECT id, full_name, email, license_class, is_active
+           FROM users
+          WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'`,
+        [id, ctx.schoolId],
       );
       if (stuRes.rowCount === 0) {
         return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
@@ -1431,7 +1835,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           : Boolean(student.email);
 
       const res = await issueAndMaybeSendStudentInvite({
-        instructorId,
+        instructorId: ctx.targetInstructorId!,
         studentId: student.id,
         studentName: student.full_name,
         studentEmail: student.email,
@@ -1449,50 +1853,100 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         emailSent: res.emailSent,
         deliveryStatus: res.deliveryStatus,
         deliveryError: res.deliveryError,
-        students: await loadInstructorStudents(instructorId),
+        students: await loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: ctx.targetInstructorId!,
+        }),
       });
     },
   );
 
-  app.delete('/api/instructor/students/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.delete('/api/instructor/students/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
     const { id } = request.params as { id: string };
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
     }
-    const instructorId = request.authUser!.id;
     const res = await getPool().query(
-      "DELETE FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
-      [id, instructorId],
+      "DELETE FROM users WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'",
+      [id, ctx.schoolId],
     );
     if (res.rowCount === 0) return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
-    return reply.send({
-      students: await loadInstructorStudents(instructorId),
-      lessons: await loadInstructorLessons(instructorId),
-    });
+    const [students, lessons, schoolLessons] = await Promise.all([
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: ctx.targetInstructorId!,
+      }),
+      loadInstructorLessons(ctx.targetInstructorId!, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+    ]);
+    return reply.send({ students, lessons, schoolLessons });
   });
 
   // --- Lessons / Planned Rides ---
   const resolveLessonPayload = async (
+    schoolId: string,
     instructorId: string,
     d: z.infer<typeof lessonSchema>,
   ) => {
-    const [branches, vehicles, workRules, students] = await Promise.all([
-      loadInstructorBranches(instructorId),
-      loadInstructorVehicles(instructorId),
+    const [branches, vehicles, workRules, students, busyVehRes] = await Promise.all([
+      loadInstructorBranches(schoolId),
+      loadInstructorVehicles(schoolId),
       loadInstructorWorkRules(instructorId),
-      loadInstructorStudents(instructorId),
+      loadInstructorStudents(schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
+      getPool()
+        .query<{
+          vehicle_id: string | null;
+          secondary_vehicle_id: string | null;
+          start_time: string;
+          end_time: string;
+        }>(
+          `SELECT vehicle_id, secondary_vehicle_id, start_time, end_time
+             FROM planned_rides
+            WHERE school_id = $1
+              AND lesson_date = $2::date
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')`,
+          [schoolId, d.date],
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            vehicle_id: string | null;
+            secondary_vehicle_id: string | null;
+            start_time: string;
+            end_time: string;
+          }>,
+        })),
     ]);
     const student = students.find((s) => s.id === d.studentId);
     if (!student) return null;
+
+    const busyVehicleIds = new Set<string>();
+    const reqStart = timeToMinutes(d.startTime);
+    const reqEnd = timeToMinutes(d.endTime);
+    for (const r of busyVehRes.rows) {
+      const sMin = timeToMinutes(normalizePgTime(r.start_time));
+      const eMin = timeToMinutes(normalizePgTime(r.end_time));
+      if (rangesOverlap(reqStart, reqEnd, sMin, eMin)) {
+        if (r.vehicle_id) busyVehicleIds.add(r.vehicle_id);
+        if (r.secondary_vehicle_id) busyVehicleIds.add(r.secondary_vehicle_id);
+      }
+    }
 
     const resolvedVeh = resolveRequiredVehicle({
       student,
       vehicles,
       rules: workRules,
+      targetInstructorId: instructorId,
+      busyVehicleIds,
       lessonOverrideVehicleId: d.vehicleId ?? null,
       lessonOverrideSecondaryVehicleId: d.secondaryVehicleId,
       lessonOverrideTransmission: d.transmission ?? null,
     });
+
+    if (d.vehicleId && !vehicles.some((v) => v.id === d.vehicleId)) {
+      return null;
+    }
 
     let secondaryVehicleId = resolvedVeh.secondaryVehicleId ?? null;
     if (d.secondaryVehicleId === null) {
@@ -1629,24 +2083,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
   const insertLessonTx = async (
     client: import('pg').PoolClient,
+    schoolId: string,
     instructorId: string,
+    createdByUserId: string,
     item: z.infer<typeof lessonSchema>,
     h: HydratedLesson,
     effectiveStatus: z.infer<typeof lessonSchema>['status'],
   ): Promise<string> => {
     const ins = await client.query<{ id: string }>(
       `INSERT INTO planned_rides (
-         instructor_id, student_id, branch_id, vehicle_id, secondary_vehicle_id,
-         transmission, category,
+         school_id, instructor_id, created_by_user_id, student_id, branch_id,
+         vehicle_id, secondary_vehicle_id, transmission, category,
          lesson_date, start_time, end_time, duration_min,
          pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
          dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
          estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source
        ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
        ) RETURNING id`,
       [
+        schoolId,
         instructorId,
+        createdByUserId,
         item.studentId,
         h.branchId,
         h.vehicleId,
@@ -1690,19 +2148,71 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return lessonId;
   };
 
-  app.post('/api/instructor/lessons', { preHandler: instructorGuard }, async (request, reply) => {
+  const sendConflictIfAny = (err: unknown, reply: import('fastify').FastifyReply): boolean => {
+    if (err instanceof ScheduleConflictError) {
+      void reply.code(409).send({ error: err.message, code: err.code });
+      return true;
+    }
+    const mapped = mapPgConflictError(err);
+    if (mapped) {
+      void reply.code(409).send({ error: mapped.message, code: mapped.code });
+      return true;
+    }
+    return false;
+  };
+
+  app.post('/api/instructor/lessons', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+
     const parsed = lessonSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.issues[0]?.message || 'Ungültige Fahrtdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
-    const hydrated = await resolveLessonPayload(instructorId, d);
-    if (!hydrated) return reply.code(400).send({ error: 'Fahrschüler gehört nicht zu diesem Fahrlehrer.' });
+    if (d.endTime <= d.startTime) {
+      return reply.code(400).send({ error: 'Endzeit muss nach Startzeit liegen.' });
+    }
+    const hydrated = await resolveLessonPayload(ctx.schoolId, instructorId, d);
+    if (!hydrated) {
+      return reply.code(400).send({
+        error: 'Fahrschüler oder Fahrzeug gehört nicht zu dieser Fahrschule.',
+      });
+    }
 
-    const insertedId = await withTransaction(async (client) => {
-      return insertLessonTx(client, instructorId, d, hydrated, d.status);
-    });
+    let insertedId: string;
+    try {
+      insertedId = await withTransaction(async (client) => {
+        await checkRideConflictsTx(client, {
+          schoolId: ctx.schoolId,
+          candidates: [
+            {
+              instructorId,
+              studentId: d.studentId,
+              vehicleId: hydrated.vehicleId,
+              secondaryVehicleId: hydrated.secondaryVehicleId,
+              date: d.date,
+              startTime: d.startTime,
+              endTime: d.endTime,
+              status: d.status,
+            },
+          ],
+        });
+        return insertLessonTx(
+          client,
+          ctx.schoolId,
+          instructorId,
+          ctx.authUser.id,
+          d,
+          hydrated,
+          d.status,
+        );
+      });
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
 
     await syncRideReminderJob(insertedId).catch(() => {});
     const createdNotice = await enqueueRideCreatedNotice(insertedId, {
@@ -1712,18 +2222,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       triggerNotificationWorkerSoon();
     }
 
-    const [lessons, students] = await Promise.all([
-      loadInstructorLessons(instructorId),
-      loadInstructorStudents(instructorId),
+    const [lessons, schoolLessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
     ]);
     return reply.code(201).send({
       lessons,
+      schoolLessons,
       students,
       notificationsQueued: createdNotice.queued ? 1 : 0,
     });
   });
 
-  app.post('/api/instructor/lessons/batch', { preHandler: instructorGuard }, async (request, reply) => {
+  app.post('/api/instructor/lessons/batch', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+
     const batchSchema = z.object({
       lessons: z.array(lessonSchema).min(1).max(80),
       status: z.enum(['draft', 'confirmed', 'locked']).optional(),
@@ -1733,30 +2251,55 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Ungültige Batch-Fahrtdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const items = parsed.data.lessons;
 
     const prepared: Array<{ item: z.infer<typeof lessonSchema>; h: HydratedLesson }> = [];
     for (const item of items) {
-      const h = await resolveLessonPayload(instructorId, item);
-      if (!h) return reply.code(400).send({ error: 'Ungültiger Fahrschüler in Auswahl.' });
+      const h = await resolveLessonPayload(ctx.schoolId, instructorId, item);
+      if (!h) {
+        return reply.code(400).send({
+          error: 'Ungültiger Fahrschüler oder Fahrzeug in Auswahl.',
+        });
+      }
       prepared.push({ item, h });
     }
 
-    const insertedIds = await withTransaction(async (client) => {
-      const ids: string[] = [];
-      for (const { item, h } of prepared) {
-        const lid = await insertLessonTx(
-          client,
-          instructorId,
-          item,
-          h,
-          parsed.data.status ?? item.status,
-        );
-        ids.push(lid);
-      }
-      return ids;
-    });
+    let insertedIds: string[];
+    try {
+      insertedIds = await withTransaction(async (client) => {
+        await checkRideConflictsTx(client, {
+          schoolId: ctx.schoolId,
+          candidates: prepared.map(({ item, h }) => ({
+            instructorId,
+            studentId: item.studentId,
+            vehicleId: h.vehicleId,
+            secondaryVehicleId: h.secondaryVehicleId,
+            date: item.date,
+            startTime: item.startTime,
+            endTime: item.endTime,
+            status: parsed.data.status ?? item.status,
+          })),
+        });
+
+        const ids: string[] = [];
+        for (const { item, h } of prepared) {
+          const lid = await insertLessonTx(
+            client,
+            ctx.schoolId,
+            instructorId,
+            ctx.authUser.id,
+            item,
+            h,
+            parsed.data.status ?? item.status,
+          );
+          ids.push(lid);
+        }
+        return ids;
+      });
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
 
     let notificationsQueued = 0;
     for (const lid of insertedIds) {
@@ -1772,106 +2315,149 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       triggerNotificationWorkerSoon();
     }
 
-    const [lessons, students] = await Promise.all([
-      loadInstructorLessons(instructorId),
-      loadInstructorStudents(instructorId),
+    const [lessons, schoolLessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
     ]);
-    return reply.code(201).send({ lessons, students, notificationsQueued });
+    return reply.code(201).send({ lessons, schoolLessons, students, notificationsQueued });
   });
 
-  app.put('/api/instructor/lessons/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.put('/api/instructor/lessons/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
     const { id } = request.params as { id: string };
     const parsed = lessonSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
       return reply.code(400).send({ error: 'Ungültige Fahrtdaten.' });
     }
-    const instructorId = request.authUser!.id;
     const d = parsed.data;
-    const h = await resolveLessonPayload(instructorId, d);
-    if (!h) return reply.code(400).send({ error: 'Fahrschüler nicht gefunden.' });
-
-    const found = await withTransaction(async (client) => {
-      const curRes = await client.query<{
-        student_id: string;
-        counted_units: number;
-        counted_category: string | null;
-      }>(
-        `SELECT student_id, counted_units, counted_category
-         FROM planned_rides
-         WHERE id = $1 AND instructor_id = $2
-         FOR UPDATE`,
-        [id, instructorId],
-      );
-      if (curRes.rowCount === 0) return false;
-      const cur = curRes.rows[0];
-
-      await client.query(
-        `UPDATE planned_rides SET
-           student_id=$1, branch_id=$2, vehicle_id=$3, secondary_vehicle_id=$4,
-           transmission=$5, category=$6,
-           lesson_date=$7, start_time=$8, end_time=$9, duration_min=$10,
-           pickup_type=$11, pickup_label=$12, pickup_address=$13, pickup_lat=$14, pickup_lng=$15,
-           dropoff_type=$16, dropoff_label=$17, dropoff_address=$18, dropoff_lat=$19, dropoff_lng=$20,
-           estimated_deadhead_min=$21, estimated_deadhead_km=$22, status=$23, ai_note=$24, source=$25,
-           updated_at=NOW()
-         WHERE id=$26 AND instructor_id=$27`,
-        [
-          d.studentId,
-          h.branchId,
-          h.vehicleId,
-          h.secondaryVehicleId,
-          h.transmission,
-          h.category,
-          d.date,
-          d.startTime,
-          d.endTime,
-          h.durationMin,
-          d.pickupType,
-          h.pickupLabel,
-          h.pickupAddress,
-          h.pickupLat,
-          h.pickupLng,
-          d.dropoffType,
-          h.dropoffLabel,
-          h.dropoffAddress,
-          h.dropoffLat,
-          h.dropoffLng,
-          d.estimatedDeadheadMin,
-          d.estimatedDeadheadKm,
-          d.status,
-          d.aiNote ?? null,
-          d.source,
-          id,
-          instructorId,
-        ],
-      );
-
-      await syncRideCompletionCounters(client, {
-        rideId: id,
-        prevStudentId: cur.student_id,
-        prevCountedUnits: cur.counted_units ?? 0,
-        prevCountedCategory: cur.counted_category ? normalizeRideCategory(cur.counted_category) : null,
-        nextStudentId: d.studentId,
-        nextStatus: d.status,
-        nextCategory: h.category,
-        nextUnits: h.unitsCount,
+    if (d.endTime <= d.startTime) {
+      return reply.code(400).send({ error: 'Endzeit muss nach Startzeit liegen.' });
+    }
+    const h = await resolveLessonPayload(ctx.schoolId, instructorId, d);
+    if (!h) {
+      return reply.code(400).send({
+        error: 'Fahrschüler oder Fahrzeug nicht gefunden.',
       });
-      return true;
-    });
+    }
+
+    let found: boolean;
+    try {
+      found = await withTransaction(async (client) => {
+        const curRes = await client.query<{
+          student_id: string;
+          instructor_id: string;
+          counted_units: number;
+          counted_category: string | null;
+        }>(
+          `SELECT student_id, instructor_id, counted_units, counted_category
+           FROM planned_rides
+           WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
+           FOR UPDATE`,
+          [id, instructorId, ctx.schoolId],
+        );
+        if (curRes.rowCount === 0) return false;
+        const cur = curRes.rows[0];
+
+        await checkRideConflictsTx(client, {
+          schoolId: ctx.schoolId,
+          excludeLessonId: id,
+          candidates: [
+            {
+              id,
+              instructorId,
+              studentId: d.studentId,
+              vehicleId: h.vehicleId,
+              secondaryVehicleId: h.secondaryVehicleId,
+              date: d.date,
+              startTime: d.startTime,
+              endTime: d.endTime,
+              status: d.status,
+            },
+          ],
+        });
+
+        await client.query(
+          `UPDATE planned_rides SET
+             student_id=$1, branch_id=$2, vehicle_id=$3, secondary_vehicle_id=$4,
+             transmission=$5, category=$6,
+             lesson_date=$7, start_time=$8, end_time=$9, duration_min=$10,
+             pickup_type=$11, pickup_label=$12, pickup_address=$13, pickup_lat=$14, pickup_lng=$15,
+             dropoff_type=$16, dropoff_label=$17, dropoff_address=$18, dropoff_lat=$19, dropoff_lng=$20,
+             estimated_deadhead_min=$21, estimated_deadhead_km=$22, status=$23, ai_note=$24, source=$25,
+             updated_at=NOW()
+           WHERE id=$26 AND instructor_id=$27`,
+          [
+            d.studentId,
+            h.branchId,
+            h.vehicleId,
+            h.secondaryVehicleId,
+            h.transmission,
+            h.category,
+            d.date,
+            d.startTime,
+            d.endTime,
+            h.durationMin,
+            d.pickupType,
+            h.pickupLabel,
+            h.pickupAddress,
+            h.pickupLat,
+            h.pickupLng,
+            d.dropoffType,
+            h.dropoffLabel,
+            h.dropoffAddress,
+            h.dropoffLat,
+            h.dropoffLng,
+            d.estimatedDeadheadMin,
+            d.estimatedDeadheadKm,
+            d.status,
+            d.aiNote ?? null,
+            d.source,
+            id,
+            instructorId,
+          ],
+        );
+
+        await syncRideCompletionCounters(client, {
+          rideId: id,
+          prevStudentId: cur.student_id,
+          prevCountedUnits: cur.counted_units ?? 0,
+          prevCountedCategory: cur.counted_category ? normalizeRideCategory(cur.counted_category) : null,
+          nextStudentId: d.studentId,
+          nextStatus: d.status,
+          nextCategory: h.category,
+          nextUnits: h.unitsCount,
+        });
+        return true;
+      });
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
 
     if (!found) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     await syncRideReminderJob(id).catch(() => {});
     if (d.status !== 'confirmed' && d.status !== 'locked') {
       await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${d.status}`).catch(() => {});
     }
-    const [lessons, students] = await Promise.all([
-      loadInstructorLessons(instructorId),
-      loadInstructorStudents(instructorId),
+    const [lessons, schoolLessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
     ]);
-    return reply.send({ lessons, students });
+    return reply.send({ lessons, schoolLessons, students });
   });
 
-  app.patch('/api/instructor/lessons/:id/status', { preHandler: instructorGuard }, async (request, reply) => {
+  app.patch('/api/instructor/lessons/:id/status', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
     const { id } = request.params as { id: string };
     const statusSchema = z.object({
       status: z.enum(INSTRUCTOR_LESSON_STATUSES),
@@ -1881,60 +2467,93 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
       return reply.code(400).send({ error: 'Ungültiger Termin-Status.' });
     }
-    const instructorId = request.authUser!.id;
     const [workRules, studentsBefore] = await Promise.all([
       loadInstructorWorkRules(instructorId),
-      loadInstructorStudents(instructorId),
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
     ]);
     const studentById = new Map(studentsBefore.map((s) => [s.id, s]));
 
-    const found = await withTransaction(async (client) => {
-      const curRes = await client.query<{
-        student_id: string;
-        duration_min: number;
-        category: string | null;
-        counted_units: number;
-        counted_category: string | null;
-      }>(
-        `SELECT student_id, duration_min, category, counted_units, counted_category
-         FROM planned_rides
-         WHERE id = $1 AND instructor_id = $2
-         FOR UPDATE`,
-        [id, instructorId],
-      );
-      if (curRes.rowCount === 0) return false;
-      const cur = curRes.rows[0];
+    let found: boolean;
+    try {
+      found = await withTransaction(async (client) => {
+        const curRes = await client.query<{
+          student_id: string;
+          instructor_id: string;
+          vehicle_id: string | null;
+          secondary_vehicle_id: string | null;
+          lesson_date: string;
+          start_time: string;
+          end_time: string;
+          duration_min: number;
+          category: string | null;
+          counted_units: number;
+          counted_category: string | null;
+        }>(
+          `SELECT student_id, instructor_id, vehicle_id, secondary_vehicle_id,
+                  to_char(lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  start_time, end_time, duration_min, category, counted_units, counted_category
+           FROM planned_rides
+           WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
+           FOR UPDATE`,
+          [id, instructorId, ctx.schoolId],
+        );
+        if (curRes.rowCount === 0) return false;
+        const cur = curRes.rows[0];
 
-      const hasNoteUpdate = parsed.data.note !== undefined;
-      await client.query(
-        `UPDATE planned_rides
-         SET status = $1,
-             ai_note = CASE WHEN $2::boolean THEN $3 ELSE ai_note END,
-             updated_at = NOW()
-         WHERE id = $4 AND instructor_id = $5`,
-        [parsed.data.status, hasNoteUpdate, parsed.data.note ?? null, id, instructorId],
-      );
+        await checkRideConflictsTx(client, {
+          schoolId: ctx.schoolId,
+          excludeLessonId: id,
+          candidates: [
+            {
+              id,
+              instructorId: cur.instructor_id,
+              studentId: cur.student_id,
+              vehicleId: cur.vehicle_id,
+              secondaryVehicleId: cur.secondary_vehicle_id,
+              date: String(cur.lesson_date).slice(0, 10),
+              startTime: normalizePgTime(cur.start_time),
+              endTime: normalizePgTime(cur.end_time),
+              status: parsed.data.status,
+            },
+          ],
+        });
 
-      const category = normalizeRideCategory(cur.category);
-      const student = studentById.get(cur.student_id);
-      const unitsCount = getRideUnitsCount(
-        { durationMin: cur.duration_min },
-        student,
-        workRules.defaultLessonDurationMin,
-      );
+        const hasNoteUpdate = parsed.data.note !== undefined;
+        await client.query(
+          `UPDATE planned_rides
+           SET status = $1,
+               ai_note = CASE WHEN $2::boolean THEN $3 ELSE ai_note END,
+               updated_at = NOW()
+           WHERE id = $4 AND instructor_id = $5`,
+          [parsed.data.status, hasNoteUpdate, parsed.data.note ?? null, id, instructorId],
+        );
 
-      await syncRideCompletionCounters(client, {
-        rideId: id,
-        prevStudentId: cur.student_id,
-        prevCountedUnits: cur.counted_units ?? 0,
-        prevCountedCategory: cur.counted_category ? normalizeRideCategory(cur.counted_category) : null,
-        nextStudentId: cur.student_id,
-        nextStatus: parsed.data.status,
-        nextCategory: category,
-        nextUnits: unitsCount,
+        const category = normalizeRideCategory(cur.category);
+        const student = studentById.get(cur.student_id);
+        const unitsCount = getRideUnitsCount(
+          { durationMin: cur.duration_min },
+          student,
+          workRules.defaultLessonDurationMin,
+        );
+
+        await syncRideCompletionCounters(client, {
+          rideId: id,
+          prevStudentId: cur.student_id,
+          prevCountedUnits: cur.counted_units ?? 0,
+          prevCountedCategory: cur.counted_category ? normalizeRideCategory(cur.counted_category) : null,
+          nextStudentId: cur.student_id,
+          nextStatus: parsed.data.status,
+          nextCategory: category,
+          nextUnits: unitsCount,
+        });
+        return true;
       });
-      return true;
-    });
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
 
     if (!found) {
       return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
@@ -1943,19 +2562,24 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (parsed.data.status !== 'confirmed' && parsed.data.status !== 'locked') {
       await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${parsed.data.status}`).catch(() => {});
     }
-    const [lessons, students] = await Promise.all([
-      loadInstructorLessons(instructorId),
-      loadInstructorStudents(instructorId),
+    const [lessons, schoolLessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
     ]);
-    return reply.send({ lessons, students });
+    return reply.send({ lessons, schoolLessons, students });
   });
 
-  app.delete('/api/instructor/lessons/:id', { preHandler: instructorGuard }, async (request, reply) => {
+  app.delete('/api/instructor/lessons/:id', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
     const { id } = request.params as { id: string };
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(400).send({ error: 'Ungültige Fahrt-ID.' });
     }
-    const instructorId = request.authUser!.id;
     const deleted = await withTransaction(async (client) => {
       const curRes = await client.query<{
         student_id: string;
@@ -1964,9 +2588,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }>(
         `SELECT student_id, counted_units, counted_category
          FROM planned_rides
-         WHERE id = $1 AND instructor_id = $2
+         WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
          FOR UPDATE`,
-        [id, instructorId],
+        [id, instructorId, ctx.schoolId],
       );
       if (curRes.rowCount === 0) return false;
       const cur = curRes.rows[0];
@@ -1991,19 +2615,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return true;
     });
     if (!deleted) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
-    const [lessons, students] = await Promise.all([
-      loadInstructorLessons(instructorId),
-      loadInstructorStudents(instructorId),
+    const [lessons, schoolLessons, students] = await Promise.all([
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+        targetInstructorId: instructorId,
+      }),
     ]);
-    return reply.send({ lessons, students });
+    return reply.send({ lessons, schoolLessons, students });
   });
 
   // --- Batch Geocoding for Missing Coordinates ---
-  app.post('/api/instructor/geocode-missing', { preHandler: instructorGuard }, async (request) => {
-    const instructorId = request.authUser!.id;
-    const ws = await loadInstructorWorkspace(instructorId);
+  app.post('/api/instructor/geocode-missing', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const instructorId = ctx.targetInstructorId!;
+    const ws = await loadInstructorWorkspace(instructorId, {
+      schoolId: ctx.schoolId,
+      currentUserRole: ctx.authUser.role,
+    });
     const result = await ensureMissingCoordinatesForInstructor({
       instructorId,
+      schoolId: ctx.schoolId,
       branches: ws.branches,
       students: ws.students,
       instructorProfile: ws.instructorProfile,
@@ -2011,11 +2644,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       maxItems: 30,
     });
 
-    const [instructorProfile, branches, students, lessons] = await Promise.all([
+    const [instructorProfile, branches, students, lessons, schoolLessons] = await Promise.all([
       loadInstructorProfile(instructorId),
-      loadInstructorBranches(instructorId),
-      loadInstructorStudents(instructorId, ws.vehicles, ws.workRules),
-      loadInstructorLessons(instructorId, ws.vehicles),
+      loadInstructorBranches(ctx.schoolId),
+      loadInstructorStudents(ctx.schoolId, ws.vehicles, ws.workRules, undefined, {
+        targetInstructorId: instructorId,
+      }),
+      loadInstructorLessons(instructorId, ws.vehicles, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId, ws.vehicles),
     ]);
     return {
       updatedBranches: result.updatedBranches,
@@ -2025,20 +2661,76 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       branches,
       students,
       lessons,
+      schoolLessons,
     };
   });
 
-  // --- Central OpenRouter AI Schedule Planner ---
-  app.post('/api/instructor/ai/plan', { preHandler: instructorGuard }, async (request, reply) => {
+  // --- Central OpenRouter AI Schedule Planner (Multi-Instructor & Sharing aware) ---
+  const handleAiPlan = async (
+    request: import('fastify').FastifyRequest,
+    reply: import('fastify').FastifyReply,
+  ) => {
     const parsed = aiPlanRequestSchema.safeParse(request.body);
     if (!parsed.success || parsed.data.rangeEnd < parsed.data.rangeStart) {
       return reply.code(400).send({ error: 'Ungültiger Planungszeitraum.' });
     }
-    const instructorId = request.authUser!.id;
-    const ws = await loadInstructorWorkspace(instructorId);
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const targetInstructorId = ctx.targetInstructorId!;
+
+    const ws = await loadInstructorWorkspace(targetInstructorId, {
+      schoolId: ctx.schoolId,
+      currentUserRole: ctx.authUser.role,
+    });
+
+    const rawSelected = parsed.data.selectedStudentIds ?? parsed.data.selected_students;
+    const activeStudentMap = new Map(
+      ws.students.filter((s) => s.isActive && s.studentStatus === 'active').map((s) => [s.id, s]),
+    );
+
+    let effectiveSelectedIds: string[];
+    if (rawSelected && rawSelected.length > 0) {
+      const schoolStudentIds = new Set(ws.students.map((s) => s.id));
+      for (const sid of rawSelected) {
+        if (!schoolStudentIds.has(sid)) {
+          return reply.code(403).send({
+            error: 'Ausgewählter Fahrschüler gehört nicht zu dieser Fahrschule.',
+          });
+        }
+      }
+      effectiveSelectedIds = Array.from(new Set(rawSelected));
+    } else {
+      const favoriteSet = new Set(ws.favoriteStudentIds ?? []);
+      effectiveSelectedIds = Array.from(activeStudentMap.values())
+        .filter((s) => favoriteSet.has(s.id))
+        .map((s) => s.id);
+
+      if (effectiveSelectedIds.length === 0) {
+        const planningOptions = parsed.data.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+        return reply.send({
+          summary:
+            'Für diesen Fahrlehrer sind noch keine Favoriten markiert. Bitte markieren Sie Favoriten in der Schülerliste oder wählen Sie mindestens einen Fahrschüler manuell aus.',
+          lessons: [],
+          unscheduled: [],
+          validationIssues: [],
+          usedModel: 'local-heuristic',
+          usedFallback: false,
+          anonymizedPreview: {
+            systemPrompt: '',
+            userPrompt: '',
+            studentMappings: [],
+            branchMappings: [],
+            vehicleMappings: [],
+          },
+          planningOptions,
+          routingSource: 'heuristic',
+        });
+      }
+    }
 
     const geoRes = await ensureMissingCoordinatesForInstructor({
-      instructorId,
+      instructorId: targetInstructorId,
+      schoolId: ctx.schoolId,
       branches: ws.branches,
       students: ws.students,
       instructorProfile: ws.instructorProfile,
@@ -2046,38 +2738,61 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       maxItems: 15,
     });
     if (geoRes.updatedBranches > 0 || geoRes.updatedStudents > 0) {
-      ws.lessons = await loadInstructorLessons(instructorId, ws.vehicles);
+      ws.lessons = await loadInstructorLessons(
+        targetInstructorId,
+        ws.vehicles,
+        undefined,
+        ctx.schoolId,
+      );
     }
 
+    const { externalVehicleBusySlots, externalStudentBusySlots } =
+      await loadExternalBusySlots({
+        schoolId: ctx.schoolId,
+        targetInstructorId,
+        rangeStart: parsed.data.rangeStart,
+        rangeEnd: parsed.data.rangeEnd,
+        branches: ws.branches,
+        students: ws.students,
+        workRules: ws.workRules,
+      });
+
     const proposal = await generateAiSchedulePlan({
-      instructorId,
+      instructorId: targetInstructorId,
       rangeStart: parsed.data.rangeStart,
       rangeEnd: parsed.data.rangeEnd,
       instructorProfile: ws.instructorProfile,
       branches: ws.branches,
       vehicles: ws.vehicles,
       students: ws.students,
-      selectedStudentIds: parsed.data.selectedStudentIds,
+      selectedStudentIds: effectiveSelectedIds,
       workRules: ws.workRules,
       blockedPeriods: ws.blockedPeriods,
       existingLessons: ws.lessons,
+      externalVehicleBusySlots,
+      externalStudentBusySlots,
       customInstruction: parsed.data.customInstruction,
       planningOptions: parsed.data.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS,
     });
 
     return reply.send(proposal);
-  });
+  };
+
+  app.post('/api/instructor/ai/plan', { preHandler: staffGuard }, handleAiPlan);
+  app.post('/api/plan/generate', { preHandler: staffGuard }, handleAiPlan);
 
   // ── DSGVO: Datenexport, Anonymisierung, Aufbewahrungsfristen & Kontolöschung ──
-  app.get('/api/instructor/data-export', { preHandler: instructorGuard }, async (request, reply) => {
-    const instructorId = request.authUser!.id;
+  app.get('/api/instructor/data-export', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
     const pool = getPool();
+    const instructorId = ctx.targetInstructorId!;
 
     const userRes = await pool.query<{
       id: string;
       email: string;
       full_name: string;
-      role: 'instructor';
+      role: 'school_admin' | 'instructor' | 'dispatcher';
       home_street: string | null;
       home_postal_code: string | null;
       home_city: string | null;
@@ -2090,45 +2805,52 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }>(
       `SELECT id, email, full_name, role, home_street, home_postal_code, home_city,
               home_lat, home_lng, email_verified, email_verified_at, created_at, updated_at
-       FROM users WHERE id = $1 AND role = 'instructor'`,
-      [instructorId],
+       FROM users WHERE id = $1 AND role IN ('school_admin', 'instructor', 'dispatcher')`,
+      [ctx.authUser.id],
     );
 
     const userRow = userRes.rows[0];
     if (!userRow) {
-      return reply.code(404).send({ error: 'Fahrlehrer-Konto nicht gefunden.' });
+      return reply.code(404).send({ error: 'Benutzerkonto nicht gefunden.' });
     }
 
     const [workspace, consentStatus] = await Promise.all([
-      loadInstructorWorkspace(instructorId, pool),
+      loadInstructorWorkspace(instructorId, {
+        schoolId: ctx.schoolId,
+        currentUserRole: ctx.authUser.role,
+        db: pool,
+      }),
       getUserConsentsAndStatus(
-        instructorId,
-        'instructor',
+        ctx.authUser.id,
+        userRow.role,
         { fullName: userRow.full_name, email: userRow.email },
         pool,
+        ctx.schoolId,
       ),
     ]);
 
     await recordSecurityAuditEvent({
       eventType: 'GDPR_DATA_EXPORTED',
-      userId: instructorId,
+      userId: ctx.authUser.id,
       email: userRow.email,
       ip: extractClientIp(request),
       details: {
-        role: 'instructor',
+        role: userRow.role,
+        schoolId: ctx.schoolId,
         studentCount: workspace.students.length,
         lessonCount: workspace.lessons.length,
       },
     });
 
     return reply.send({
-      formatVersion: '1.0',
+      formatVersion: '2.0',
       exportedAt: new Date().toISOString(),
       account: {
         id: userRow.id,
         email: userRow.email,
         fullName: userRow.full_name,
         role: userRow.role,
+        schoolId: ctx.schoolId,
         homeStreet: userRow.home_street ?? '',
         homePostalCode: userRow.home_postal_code ?? '',
         homeCity: userRow.home_city ?? '',
@@ -2149,18 +2871,20 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
   app.post(
     '/api/instructor/students/:id/anonymize',
-    { preHandler: instructorGuard },
+    { preHandler: staffGuard },
     async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
       const id = (request.params as { id: string }).id;
       if (!z.string().uuid().safeParse(id).success) {
         return reply.code(400).send({ error: 'Ungültige Fahrschüler-ID.' });
       }
-      const instructorId = request.authUser!.id;
 
       const anonymized = await withTransaction(async (client) => {
         const exists = await client.query<{ id: string }>(
-          "SELECT id FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
-          [id, instructorId],
+          "SELECT id FROM users WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'",
+          [id, ctx.schoolId],
         );
         if ((exists.rowCount ?? 0) === 0) {
           return false;
@@ -2185,8 +2909,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   student_status = 'completed',
                   is_active = FALSE,
                   updated_at = NOW()
-            WHERE id = $3 AND instructor_id = $4 AND role = 'student'`,
-          [anonLabel, anonCode, id, instructorId],
+            WHERE id = $3 AND (school_id = $4 OR instructor_id = $4) AND role = 'student'`,
+          [anonLabel, anonCode, id, ctx.schoolId],
         );
 
         await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
@@ -2205,8 +2929,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   dropoff_lng = CASE WHEN dropoff_type = 'branch' THEN dropoff_lng ELSE NULL END,
                   ai_note = NULL,
                   updated_at = NOW()
-            WHERE student_id = $1 AND instructor_id = $2`,
-          [id, instructorId],
+            WHERE student_id = $1 AND (school_id = $2 OR instructor_id = $2)`,
+          [id, ctx.schoolId],
         );
 
         return true;
@@ -2218,25 +2942,30 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
       await recordSecurityAuditEvent({
         eventType: 'STUDENT_ANONYMIZED',
-        userId: instructorId,
-        email: request.authUser!.email,
+        userId: ctx.authUser.id,
+        email: ctx.authUser.email,
         ip: extractClientIp(request),
-        details: { studentId: id },
+        details: { studentId: id, schoolId: ctx.schoolId },
       });
 
       return reply.send({
         ok: true,
-        students: await loadInstructorStudents(instructorId),
-        lessons: await loadInstructorLessons(instructorId),
+        students: await loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: instructorId,
+        }),
+        lessons: await loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+        schoolLessons: await loadSchoolLessons(ctx.schoolId),
       });
     },
   );
 
   app.get(
     '/api/instructor/retention/inactive-students',
-    { preHandler: instructorGuard },
-    async (request) => {
-      const instructorId = request.authUser!.id;
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
       const rules = await loadInstructorWorkRules(instructorId);
       const retentionMonths = rules.inactiveStudentRetentionMonths ?? null;
       const cutoffIso =
@@ -2260,11 +2989,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   ELSE FALSE
                 END AS eligible
            FROM users
-          WHERE instructor_id = $1
+          WHERE (school_id = $1 OR instructor_id = $1)
             AND role = 'student'
             AND student_status IN ('completed', 'paused')
           ORDER BY updated_at ASC`,
-        [instructorId, retentionMonths],
+        [ctx.schoolId, retentionMonths],
       );
 
       return {
@@ -2284,9 +3013,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
   app.post(
     '/api/instructor/retention/cleanup',
-    { preHandler: instructorGuard },
+    { preHandler: staffGuard },
     async (request, reply) => {
-      const instructorId = request.authUser!.id;
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
       const rules = await loadInstructorWorkRules(instructorId);
       const retentionMonths = rules.inactiveStudentRetentionMonths ?? null;
       if (retentionMonths == null) {
@@ -2298,34 +3029,42 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
       const deleted = await getPool().query<{ id: string }>(
         `DELETE FROM users
-          WHERE instructor_id = $1
+          WHERE (school_id = $1 OR instructor_id = $1)
             AND role = 'student'
             AND student_status IN ('completed', 'paused')
             AND updated_at < NOW() - ($2 * INTERVAL '1 month')
           RETURNING id`,
-        [instructorId, retentionMonths],
+        [ctx.schoolId, retentionMonths],
       );
       const deletedCount = deleted.rowCount ?? deleted.rows.length;
 
       if (deletedCount > 0) {
         await recordSecurityAuditEvent({
           eventType: 'INACTIVE_STUDENTS_CLEANED',
-          userId: instructorId,
-          email: request.authUser!.email,
+          userId: ctx.authUser.id,
+          email: ctx.authUser.email,
           ip: extractClientIp(request),
-          details: { deletedStudents: deletedCount, retentionMonths, trigger: 'manual' },
+          details: {
+            deletedStudents: deletedCount,
+            retentionMonths,
+            schoolId: ctx.schoolId,
+            trigger: 'manual',
+          },
         });
       }
 
       return reply.send({
         deletedCount,
-        students: await loadInstructorStudents(instructorId),
-        lessons: await loadInstructorLessons(instructorId),
+        students: await loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
+          targetInstructorId: instructorId,
+        }),
+        lessons: await loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+        schoolLessons: await loadSchoolLessons(ctx.schoolId),
       });
     },
   );
 
-  app.delete('/api/instructor/account', { preHandler: instructorGuard }, async (request, reply) => {
+  app.delete('/api/instructor/account', { preHandler: staffGuard }, async (request, reply) => {
     const deleteAccountSchema = z.object({
       password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
       confirmText: z.string().trim().optional(),
@@ -2344,15 +3083,23 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         .send({ error: 'Bestätigungstext stimmt nicht überein (erwartet: KONTO LÖSCHEN).' });
     }
 
-    const instructorId = request.authUser!.id;
+    const authUser = request.authUser!;
     const pool = getPool();
-    const userRes = await pool.query<{ id: string; email: string; password_hash: string | null }>(
-      "SELECT id, email, password_hash FROM users WHERE id = $1 AND role = 'instructor'",
-      [instructorId],
+    const userRes = await pool.query<{
+      id: string;
+      email: string;
+      role: string;
+      school_id: string | null;
+      password_hash: string | null;
+    }>(
+      `SELECT id, email, role, school_id, password_hash
+         FROM users
+        WHERE id = $1 AND role IN ('school_admin', 'instructor', 'dispatcher')`,
+      [authUser.id],
     );
     const row = userRes.rows[0];
     if (!row || !row.password_hash) {
-      return reply.code(404).send({ error: 'Fahrlehrer-Konto nicht gefunden.' });
+      return reply.code(404).send({ error: 'Benutzerkonto nicht gefunden.' });
     }
 
     const validPassword = await verifyPassword(parsed.data.password, row.password_hash);
@@ -2360,18 +3107,63 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return reply.code(401).send({ error: 'Das eingegebene Passwort ist nicht korrekt.' });
     }
 
-    await pool.query("DELETE FROM users WHERE id = $1 AND role = 'instructor'", [instructorId]);
+    if (row.school_id && isSchoolAdminRole(row.role)) {
+      const staffRes = await pool.query<{ id: string; role: string; is_active: boolean }>(
+        `SELECT id, role, is_active
+           FROM users
+          WHERE school_id = $1
+            AND id <> $2
+            AND role IN ('school_admin', 'instructor', 'dispatcher')`,
+        [row.school_id, authUser.id],
+      );
+      const hasOtherStaff = (staffRes.rowCount ?? staffRes.rows.length) > 0;
+      const hasOtherActiveAdmin = staffRes.rows.some(
+        (s) => isSchoolAdminRole(s.role) && s.is_active,
+      );
+
+      if (hasOtherStaff && !hasOtherActiveAdmin) {
+        return reply.code(400).send({
+          error:
+            'Es gibt weitere aktive Mitarbeiter in Ihrer Fahrschule. Bitte übertragen Sie die Rolle „Fahrschulleitung“ zuerst auf ein anderes Teammitglied, bevor Sie Ihr Konto löschen.',
+        });
+      }
+
+      if (!hasOtherStaff) {
+        await pool.query('DELETE FROM driving_schools WHERE id = $1', [row.school_id]);
+      } else {
+        await withTransaction(async (client) => {
+          await client.query(
+            'UPDATE users SET primary_instructor_id = NULL WHERE school_id = $1 AND primary_instructor_id = $2',
+            [row.school_id, authUser.id],
+          );
+          await client.query(
+            'UPDATE vehicles SET default_instructor_id = NULL WHERE school_id = $1 AND default_instructor_id = $2',
+            [row.school_id, authUser.id],
+          );
+          await client.query('DELETE FROM users WHERE id = $1', [authUser.id]);
+        });
+      }
+    } else {
+      await pool.query('DELETE FROM users WHERE id = $1', [authUser.id]);
+    }
 
     await recordSecurityAuditEvent({
       eventType: 'ACCOUNT_SELF_DELETED',
       email: row.email,
       ip: extractClientIp(request),
-      details: { deletedInstructorId: instructorId, role: 'instructor' },
+      details: {
+        deletedUserId: authUser.id,
+        role: row.role,
+        schoolId: row.school_id,
+      },
     });
 
     return reply.send({
       ok: true,
-      message: 'Ihr Fahrlehrer-Konto und alle zugehörigen Daten wurden unwiderruflich gelöscht.',
+      message: 'Ihr Konto und die zugehörigen persönlichen Daten wurden unwiderruflich gelöscht.',
     });
   });
+
+  // Unused helper reference guard in case isInstructorCapableRole is needed
+  void isInstructorCapableRole;
 }

@@ -1,4 +1,10 @@
-export type UserRole = 'admin' | 'instructor' | 'student';
+export type UserRole =
+  | 'admin'
+  | 'platform_admin'
+  | 'school_admin'
+  | 'instructor'
+  | 'dispatcher'
+  | 'student';
 export type LicenseClass = 'B' | 'B197' | 'B78' | 'BE' | 'A' | 'A2' | 'A1' | 'AM';
 export type TransmissionType = 'manual' | 'automatic' | 'none';
 export type RideTransmissionType = 'manual' | 'automatic' | 'mixed' | 'none';
@@ -33,6 +39,7 @@ export type ActiveInstructorTab =
   | 'students'
   | 'branches'
   | 'rules'
+  | 'team'
   | 'settings'
   | 'help';
 
@@ -60,13 +67,70 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   fullName: string;
+  schoolId?: string | null;
+  schoolName?: string | null;
   instructorId: string | null;
   licenseClass: LicenseClass;
   isActive: boolean;
 }
 
+export interface DrivingSchoolDto {
+  id: string;
+  name: string;
+  address: string;
+  dpaAcceptedAt: string | null;
+  dpaVersion: string | null;
+  createdAt: string;
+}
+
+export interface SchoolInstructorSummaryDto {
+  id: string;
+  fullName: string;
+  email: string | null;
+  role: 'school_admin' | 'instructor';
+  isActive: boolean;
+  absenceStatus: {
+    absent: boolean;
+    reason?: 'vacation' | 'sick' | 'other';
+    label?: string;
+  };
+  favoriteCount: number;
+}
+
+export interface SchoolStaffMemberDto {
+  id: string;
+  email: string | null;
+  fullName: string;
+  role: 'school_admin' | 'instructor' | 'dispatcher';
+  isActive: boolean;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+export interface StaffInviteDto {
+  id: string;
+  schoolId: string;
+  email: string;
+  fullName: string;
+  role: 'school_admin' | 'instructor' | 'dispatcher';
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+  activeInviteToken?: string | null;
+}
+
+export interface HandoffAffectedStudentDto {
+  id: string;
+  fullName: string;
+  licenseClass: LicenseClass;
+  isFavoriteOfAbsent: boolean;
+  hasPlannedRideInRange: boolean;
+  alreadyFavoriteOfSubstitute: boolean;
+}
+
 export interface BranchDto {
   id: string;
+  schoolId?: string | null;
   instructorId: string;
   name: string;
   street: string;
@@ -82,7 +146,10 @@ export interface BranchDto {
 
 export interface VehicleDto {
   id: string;
+  schoolId?: string | null;
   instructorId: string;
+  defaultInstructorId?: string | null;
+  defaultInstructorName?: string | null;
   code: string;
   label: string;
   vehicleType: VehicleType;
@@ -100,6 +167,8 @@ export interface InstructorProfileDto {
   id: string;
   fullName: string;
   email?: string | null;
+  role?: 'school_admin' | 'instructor';
+  schoolId?: string | null;
   homeStreet: string;
   homePostalCode: string;
   homeCity: string;
@@ -143,10 +212,11 @@ export interface WorkRulesDto {
 
 export interface BlockedPeriodDto {
   id: string;
+  schoolId?: string | null;
   instructorId: string;
   startDate: string;
   endDate: string;
-  reason: 'vacation' | 'holiday' | 'other';
+  reason: 'vacation' | 'sick' | 'holiday' | 'other';
   label: string;
 }
 
@@ -208,7 +278,11 @@ export interface ResolvedVehicleInfo {
 
 export interface StudentDto {
   id: string;
+  schoolId?: string | null;
   instructorId: string;
+  primaryInstructorId?: string | null;
+  primaryInstructorName?: string | null;
+  isFavorite?: boolean;
   email: string | null;
   hasLogin: boolean;
   fullName: string;
@@ -251,7 +325,11 @@ export interface StudentDto {
 
 export interface PlannedRideDto {
   id: string;
+  schoolId?: string | null;
   instructorId: string;
+  instructorName?: string | null;
+  createdByUserId?: string | null;
+  createdByUserName?: string | null;
   studentId: string;
   branchId: string | null;
   vehicleId: string | null;
@@ -347,6 +425,11 @@ export interface AiPlanProposal {
 }
 
 export interface InstructorWorkspaceDto {
+  school?: DrivingSchoolDto | null;
+  currentUserRole?: UserRole;
+  targetInstructorId?: string;
+  schoolInstructors?: SchoolInstructorSummaryDto[];
+  favoriteStudentIds?: string[];
   instructorProfile: InstructorProfileDto;
   branches: BranchDto[];
   vehicles: VehicleDto[];
@@ -354,6 +437,7 @@ export interface InstructorWorkspaceDto {
   blockedPeriods: BlockedPeriodDto[];
   students: StudentDto[];
   lessons: PlannedRideDto[];
+  schoolLessons?: PlannedRideDto[];
 }
 
 export type OpenRouterReasoningEffort =
@@ -443,6 +527,8 @@ export interface AdminUserRow {
   hasLogin: boolean;
   role: UserRole;
   fullName: string;
+  schoolId?: string | null;
+  schoolName?: string | null;
   instructorId: string | null;
   instructorName: string | null;
   licenseClass: LicenseClass;
@@ -458,7 +544,9 @@ export interface AdminUserRow {
 
 export interface AdminStatsDto {
   totalAdmins: number;
+  totalSchools?: number;
   totalInstructors: number;
+  totalDispatchers?: number;
   totalStudents: number;
   totalLessons: number;
   totalAiRuns: number;
@@ -473,6 +561,7 @@ export interface StudentPortalProfile {
   email: string | null;
   fullName: string;
   phone: string | null;
+  schoolName?: string | null;
   instructorName: string;
   homeAddress: {
     street: string;
@@ -507,6 +596,7 @@ export interface StudentPortalProfile {
 
 export interface StudentPortalLesson {
   id: string;
+  instructorName?: string | null;
   date: string;
   startTime: string;
   endTime: string;

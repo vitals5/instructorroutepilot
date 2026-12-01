@@ -9,6 +9,11 @@ import { fetchOpenRouterModels, testOpenRouterConnection } from '../services/ope
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
 import {
+  isInstructorCapableRole,
+  isPlatformAdminRole,
+  isSchoolStaffRole,
+} from '../services/roles.js';
+import {
   OPENROUTER_REASONING_EFFORTS,
   getMaskedAdminSettings,
   updateAdminSettings,
@@ -67,7 +72,11 @@ const createUserSchema = z.object({
   email: z.string().email(),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
   fullName: z.string().min(2).max(120),
-  role: z.enum(['instructor', 'admin']).default('instructor'),
+  role: z
+    .enum(['school_admin', 'instructor', 'dispatcher', 'admin', 'platform_admin'])
+    .default('school_admin'),
+  schoolId: z.string().uuid().optional(),
+  schoolName: z.string().min(2).max(160).optional(),
 });
 
 const patchUserSchema = z.object({
@@ -191,7 +200,10 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       password_hash: string | null;
       role: UserRole;
       full_name: string;
+      school_id: string | null;
+      school_name: string | null;
       instructor_id: string | null;
+      primary_instructor_id: string | null;
       instructor_name: string | null;
       license_class: LicenseClass;
       student_status: string;
@@ -209,8 +221,11 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         u.password_hash,
         u.role,
         u.full_name,
+        u.school_id,
+        ds.name AS school_name,
         u.instructor_id,
-        inst.full_name AS instructor_name,
+        u.primary_instructor_id,
+        COALESCE(prim.full_name, inst.full_name) AS instructor_name,
         u.license_class,
         u.student_status,
         u.is_active,
@@ -224,12 +239,22 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         ) AS rides_count,
         (
           SELECT COUNT(*)::text FROM users s
-          WHERE s.instructor_id = u.id AND s.role = 'student'
+          WHERE (s.primary_instructor_id = u.id OR s.instructor_id = u.id)
+            AND s.role = 'student'
         ) AS students_count
       FROM users u
+      LEFT JOIN driving_schools ds ON ds.id = u.school_id
       LEFT JOIN users inst ON inst.id = u.instructor_id
+      LEFT JOIN users prim ON prim.id = u.primary_instructor_id
       ORDER BY
-        CASE u.role WHEN 'admin' THEN 1 WHEN 'instructor' THEN 2 ELSE 3 END,
+        CASE u.role
+          WHEN 'admin' THEN 1
+          WHEN 'platform_admin' THEN 1
+          WHEN 'school_admin' THEN 2
+          WHEN 'instructor' THEN 3
+          WHEN 'dispatcher' THEN 4
+          ELSE 5
+        END,
         u.created_at DESC
     `);
 
@@ -240,7 +265,10 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         hasLogin: Boolean(r.email && r.password_hash),
         role: r.role,
         fullName: r.full_name,
+        schoolId: r.school_id ?? null,
+        schoolName: r.school_name ?? null,
         instructorId: r.instructor_id,
+        primaryInstructorId: r.primary_instructor_id ?? null,
         instructorName: r.instructor_name,
         licenseClass: r.license_class,
         studentStatus: r.student_status,
@@ -285,23 +313,48 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: 'E-Mail-Adresse ist bereits vergeben.' });
     }
 
+    if (parsed.data.schoolId) {
+      const sch = await getPool().query<{ id: string }>(
+        'SELECT id FROM driving_schools WHERE id = $1',
+        [parsed.data.schoolId],
+      );
+      if (sch.rowCount === 0) {
+        return reply.code(400).send({ error: 'Ausgewählte Fahrschule wurde nicht gefunden.' });
+      }
+    }
+
     const passwordHash = await hashPassword(parsed.data.password);
     const created = await withTransaction(async (client) => {
+      let targetSchoolId: string | null = parsed.data.schoolId ?? null;
+      if (isSchoolStaffRole(parsed.data.role) && !targetSchoolId) {
+        const sName =
+          parsed.data.schoolName?.trim() || `Fahrschule ${parsed.data.fullName.trim()}`;
+        const schIns = await client.query<{ id: string }>(
+          'INSERT INTO driving_schools (name) VALUES ($1) RETURNING id',
+          [sName],
+        );
+        targetSchoolId = schIns.rows[0]?.id ?? null;
+      }
+
       const ins = await client.query<{
         id: string;
         email: string;
         role: UserRole;
         full_name: string;
+        school_id: string | null;
         is_active: boolean;
       }>(
-        `INSERT INTO users (email, password_hash, role, full_name, is_active, password_updated_at, email_verified, email_verified_at, admin_approved)
-         VALUES ($1, $2, $3, $4, TRUE, NOW(), TRUE, NOW(), TRUE)
-         RETURNING id, email, role, full_name, is_active`,
-        [email, passwordHash, parsed.data.role, parsed.data.fullName.trim()],
+        `INSERT INTO users (
+           email, password_hash, role, full_name, school_id, is_active,
+           password_updated_at, email_verified, email_verified_at, admin_approved
+         )
+         VALUES ($1, $2, $3, $4, $5, TRUE, NOW(), TRUE, NOW(), TRUE)
+         RETURNING id, email, role, full_name, school_id, is_active`,
+        [email, passwordHash, parsed.data.role, parsed.data.fullName.trim(), targetSchoolId],
       );
       const user = ins.rows[0];
-      if (user.role === 'instructor') {
-        await seedInstructorDefaults(client, user.id);
+      if (isInstructorCapableRole(user.role)) {
+        await seedInstructorDefaults(client, user.id, user.school_id);
       }
       return user;
     });
@@ -312,6 +365,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         email: created.email,
         role: created.role,
         fullName: created.full_name,
+        schoolId: created.school_id,
         isActive: created.is_active,
       },
     });
@@ -446,10 +500,13 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/admin/stats', { preHandler: adminGuard }, async () => {
     const pool = getPool();
-    const [usersRes, ridesRes, logsRes] = await Promise.all([
+    const [usersRes, schoolsRes, ridesRes, logsRes] = await Promise.all([
       pool.query<{ role: UserRole; count: string }>(
         'SELECT role, COUNT(*)::text AS count FROM users GROUP BY role',
       ),
+      pool
+        .query<{ count: string }>('SELECT COUNT(*)::text AS count FROM driving_schools')
+        .catch(() => ({ rows: [{ count: '0' }] })),
       pool.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM planned_rides'),
       pool.query<{
         total_runs: string;
@@ -468,15 +525,25 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       `),
     ]);
 
-    const counts: Record<UserRole, number> = { admin: 0, instructor: 0, student: 0 };
+    const counts: Record<UserRole, number> = {
+      admin: 0,
+      platform_admin: 0,
+      school_admin: 0,
+      instructor: 0,
+      dispatcher: 0,
+      student: 0,
+    };
     for (const r of usersRes.rows) {
       counts[r.role] = Number(r.count);
     }
 
     const logRow = logsRes.rows[0];
     return {
-      totalAdmins: counts.admin,
-      totalInstructors: counts.instructor,
+      totalAdmins:
+        counts.admin + counts.platform_admin + (isPlatformAdminRole('platform_admin') ? 0 : 0),
+      totalSchools: Number(schoolsRes.rows[0]?.count ?? '0'),
+      totalInstructors: counts.school_admin + counts.instructor,
+      totalDispatchers: counts.dispatcher,
       totalStudents: counts.student,
       totalLessons: Number(ridesRes.rows[0]?.count ?? '0'),
       totalAiRuns: Number(logRow?.total_runs ?? '0'),

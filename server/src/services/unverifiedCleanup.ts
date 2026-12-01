@@ -13,12 +13,19 @@ export async function cleanupExpiredUnverifiedAccounts(
 
   const deletedUsersRes = await pool.query<{ id: string }>(
     `DELETE FROM users
-     WHERE role = 'instructor'
+     WHERE role IN ('instructor', 'school_admin')
        AND email_verified = FALSE
        AND created_at < NOW() - ($1::int * INTERVAL '1 hour')
      RETURNING id`,
     [safeHours],
   );
+
+  await pool
+    .query(
+      `DELETE FROM driving_schools ds
+        WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.school_id = ds.id)`,
+    )
+    .catch(() => undefined);
 
   const deletedTokensRes = await pool.query(
     `DELETE FROM email_verifications
@@ -50,7 +57,7 @@ export async function cleanupInactiveStudentsByRetention(): Promise<{
     `DELETE FROM users u
      USING work_rules wr
      WHERE u.role = 'student'
-       AND u.instructor_id = wr.instructor_id
+       AND COALESCE(u.primary_instructor_id, u.instructor_id) = wr.instructor_id
        AND wr.auto_delete_inactive_students = TRUE
        AND wr.inactive_student_retention_months IS NOT NULL
        AND u.student_status IN ('completed', 'paused')

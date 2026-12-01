@@ -8,6 +8,8 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  ExternalStudentBusySlot,
+  ExternalVehicleBusySlot,
   InstructorProfileDto,
   LessonLocationType,
   PlannedRideDto,
@@ -849,6 +851,8 @@ export function parseAndHydrateAiResponse(params: {
   session: AnonymizationSession;
   planningOptions?: AiPlanningOptions;
   darknessWindowsByDate?: Record<string, DarknessWindowDto>;
+  externalVehicleBusySlots?: ExternalVehicleBusySlot[];
+  externalStudentBusySlots?: ExternalStudentBusySlot[];
   roadMatrix?: RoadMatrix;
 }): {
   summary: string;
@@ -1069,6 +1073,10 @@ export function parseAndHydrateAiResponse(params: {
       rangeEnd: params.rangeEnd,
       planningOptions: params.planningOptions,
       darknessWindowsByDate: params.darknessWindowsByDate,
+      targetInstructorId: params.instructorId,
+      externalVehicleBusySlots: params.externalVehicleBusySlots,
+      externalStudentBusySlots: params.externalStudentBusySlots,
+      roadMatrix: params.roadMatrix,
     });
 
     return {
@@ -1103,6 +1111,10 @@ export function parseAndHydrateAiResponse(params: {
     rangeEnd: params.rangeEnd,
     planningOptions: params.planningOptions,
     darknessWindowsByDate: params.darknessWindowsByDate,
+    targetInstructorId: params.instructorId,
+    externalVehicleBusySlots: params.externalVehicleBusySlots,
+    externalStudentBusySlots: params.externalStudentBusySlots,
+    roadMatrix: params.roadMatrix,
   });
 
   return {
@@ -1232,6 +1244,8 @@ export async function generateAiSchedulePlan(params: {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   existingLessons: PlannedRideDto[];
+  externalVehicleBusySlots?: ExternalVehicleBusySlot[];
+  externalStudentBusySlots?: ExternalStudentBusySlot[];
   customInstruction?: string;
   planningOptions?: AiPlanningOptions;
   modelOverride?: string;
@@ -1246,10 +1260,19 @@ export async function generateAiSchedulePlan(params: {
     params.students,
     params.instructorProfile,
   );
+  for (const slot of params.externalVehicleBusySlots ?? []) {
+    if (typeof slot.pickupLat === 'number' && typeof slot.pickupLng === 'number') {
+      coords.push({ lat: slot.pickupLat, lng: slot.pickupLng });
+    }
+    if (typeof slot.dropoffLat === 'number' && typeof slot.dropoffLng === 'number') {
+      coords.push({ lat: slot.dropoffLat, lng: slot.dropoffLng });
+    }
+  }
   const routingResult = await fetchOsrmDistanceMatrix(coords, params.workRules.routingSettings);
 
   const lockedLessons = params.existingLessons.filter((l) => isRideActiveStatus(l.status));
   const { systemPrompt, userPrompt, session, darknessWindows } = buildSchedulingPrompts({
+    targetInstructorId: params.instructorId,
     rangeStart: params.rangeStart,
     rangeEnd: params.rangeEnd,
     instructorProfile: params.instructorProfile,
@@ -1260,6 +1283,8 @@ export async function generateAiSchedulePlan(params: {
     workRules: params.workRules,
     blockedPeriods: params.blockedPeriods,
     lockedLessons,
+    externalVehicleBusySlots: params.externalVehicleBusySlots,
+    externalStudentBusySlots: params.externalStudentBusySlots,
     customInstruction: params.customInstruction,
     planningOptions,
     roadMatrix: routingResult.matrix,
@@ -1300,6 +1325,7 @@ export async function generateAiSchedulePlan(params: {
   if (!runtime.apiKey) {
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
+      targetInstructorId: params.instructorId,
       instructorProfile: params.instructorProfile,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
@@ -1310,6 +1336,8 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       lockedLessons,
+      externalVehicleBusySlots: params.externalVehicleBusySlots,
+      externalStudentBusySlots: params.externalStudentBusySlots,
       planningOptions,
       darknessWindows,
       roadMatrix: routingResult.matrix,
@@ -1385,6 +1413,8 @@ export async function generateAiSchedulePlan(params: {
         workRules: params.workRules,
         blockedPeriods: params.blockedPeriods,
         lockedLessons,
+        externalVehicleBusySlots: params.externalVehicleBusySlots,
+        externalStudentBusySlots: params.externalStudentBusySlots,
         session,
         planningOptions,
         darknessWindowsByDate,
@@ -1505,6 +1535,7 @@ export async function generateAiSchedulePlan(params: {
 
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
+      targetInstructorId: params.instructorId,
       instructorProfile: params.instructorProfile,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
@@ -1515,6 +1546,8 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       lockedLessons,
+      externalVehicleBusySlots: params.externalVehicleBusySlots,
+      externalStudentBusySlots: params.externalStudentBusySlots,
       planningOptions,
       darknessWindows,
       roadMatrix: routingResult.matrix,

@@ -1,5 +1,6 @@
 import type {
   BranchDto,
+  ExternalVehicleBusySlot,
   InstructorProfileDto,
   LicenseClass,
   PlannedRideDto,
@@ -97,6 +98,7 @@ export interface CreateAnonymizationSessionInput {
   students: StudentDto[];
   selectedStudentIds?: string[];
   lockedLessons: PlannedRideDto[];
+  externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   workRules: WorkRulesDto;
   rangeStart: string;
   rangeEnd: string;
@@ -148,6 +150,10 @@ export function createAnonymizationSession(
   const includedVehicles = activeVehicles.length > 0 ? activeVehicles : input.vehicles;
   for (const v of includedVehicles) {
     if (v.homeBranchId) neededBranchIds.add(v.homeBranchId);
+  }
+  for (const slot of input.externalVehicleBusySlots ?? []) {
+    if (slot.pickupBranchId) neededBranchIds.add(slot.pickupBranchId);
+    if (slot.dropoffBranchId) neededBranchIds.add(slot.dropoffBranchId);
   }
 
   const includedBranches = input.branches.filter((b) => neededBranchIds.has(b.id));
@@ -320,6 +326,26 @@ export function createAnonymizationSession(
     registerCustom(homeLoc, homeLoc);
     const key = makeCustomLocationKey(homeLoc, homeLoc);
     vEntry.homeCustomAnonId = customByKey[key]?.anonId;
+  }
+
+  // Register non-branch handover points from colleagues' shared vehicle slots without any PII labels
+  for (const slot of input.externalVehicleBusySlots ?? []) {
+    if (!slot.pickupBranchId && slot.pickupLat != null && slot.pickupLng != null) {
+      registerCustom(
+        'Übergabeort',
+        `HANDOVER_${slot.rideId.slice(0, 8)}_START`,
+        slot.pickupLat,
+        slot.pickupLng,
+      );
+    }
+    if (!slot.dropoffBranchId && slot.dropoffLat != null && slot.dropoffLng != null) {
+      registerCustom(
+        'Übergabeort',
+        `HANDOVER_${slot.rideId.slice(0, 8)}_END`,
+        slot.dropoffLat,
+        slot.dropoffLng,
+      );
+    }
   }
 
   const lockedRides: AnonymizedLockedRideEntry[] = [];

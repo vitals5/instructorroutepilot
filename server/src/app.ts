@@ -7,10 +7,11 @@ import { registerAdminBackupRoutes } from './routes/adminBackups.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerLegalRoutes } from './routes/legal.js';
+import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '2.0.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -107,6 +108,7 @@ export async function createApp(): Promise<FastifyInstance> {
     allowedHeaders: [
       'Content-Type',
       'Authorization',
+      'X-Target-Instructor-Id',
       'X-Backup-Filename',
       'X-Backup-Sha256',
       'X-Confirm-Restore',
@@ -170,6 +172,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAdminRoutes(app);
   await registerAdminBackupRoutes(app);
   await registerInstructorRoutes(app);
+  await registerSchoolRoutes(app);
   await registerStudentRoutes(app);
 
   return app;

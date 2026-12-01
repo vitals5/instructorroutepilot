@@ -111,7 +111,7 @@ export function getHolidayOnDate(isoDate: string, state: GermanState): ResolvedH
 
 export interface DayBlockInfo {
   blocked: boolean;
-  reasonType?: 'holiday' | 'vacation' | 'other';
+  reasonType?: 'holiday' | 'vacation' | 'sick' | 'other';
   label?: string;
 }
 
@@ -122,10 +122,16 @@ export function isDateBlocked(
 ): DayBlockInfo {
   const period = blockedPeriods.find((p) => isoDate >= p.startDate && isoDate <= p.endDate);
   if (period) {
+    const defaultLabel =
+      period.reason === 'vacation'
+        ? 'Urlaub'
+        : period.reason === 'sick'
+          ? 'Krankheit'
+          : 'Abwesenheit';
     return {
       blocked: true,
       reasonType: period.reason,
-      label: period.label || 'Abwesenheit',
+      label: period.label || defaultLabel,
     };
   }
   const holiday = getHolidayOnDate(isoDate, federalState);

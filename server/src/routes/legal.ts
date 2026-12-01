@@ -13,6 +13,7 @@ import {
   updateLegalOperatorConfig,
 } from '../services/legal.js';
 import { extractClientIp } from '../services/rateLimit.js';
+import { isSchoolAdminRole, isSchoolStaffRole } from '../services/roles.js';
 
 const docTypeEnum = z.enum(ALL_LEGAL_DOC_TYPES as [LegalDocType, ...LegalDocType[]]);
 
@@ -60,10 +61,16 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/legal/my-consents', { preHandler: authenticateRequest }, async (request) => {
     const auth = request.authUser!;
-    return getUserConsentsAndStatus(auth.id, auth.role, {
-      fullName: auth.fullName,
-      email: auth.email,
-    });
+    return getUserConsentsAndStatus(
+      auth.id,
+      auth.role,
+      {
+        fullName: auth.fullName,
+        email: auth.email,
+      },
+      undefined,
+      auth.schoolId ?? null,
+    );
   });
 
   app.post('/api/legal/consents/accept', { preHandler: authenticateRequest }, async (request, reply) => {
@@ -76,8 +83,9 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
     const clientIp = extractClientIp(request);
     const { documents } = await getAllLegalDocuments();
     const versionMap = new Map(documents.map((d) => [d.docType, d.version]));
+    const db = (await import('../db.js')).getPool();
 
-    if (auth.role === 'instructor') {
+    if (isSchoolAdminRole(auth.role) || (auth.role === 'instructor' && !auth.schoolId)) {
       if (!parsed.data.acceptTermsAndPrivacy || !parsed.data.acceptDpaAvv) {
         return reply.code(400).send({
           error: 'CONSENT_REQUIRED',
@@ -85,13 +93,38 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
             'Bitte bestätigen Sie die aktuellen AGB/Datenschutzhinweise sowie den AVV (Art. 28 DSGVO).',
         });
       }
+      const dpaVer = versionMap.get('dpa_avv') || '1.0';
       await recordUserConsents(
-        (await import('../db.js')).getPool(),
+        db,
         auth.id,
         [
           { consentType: 'terms', documentVersion: versionMap.get('terms') || '1.0' },
           { consentType: 'privacy', documentVersion: versionMap.get('privacy') || '1.0' },
-          { consentType: 'dpa_avv', documentVersion: versionMap.get('dpa_avv') || '1.0' },
+          { consentType: 'dpa_avv', documentVersion: dpaVer },
+        ],
+        clientIp,
+      );
+      if (isSchoolAdminRole(auth.role) && auth.schoolId) {
+        await db.query(
+          `UPDATE driving_schools
+              SET dpa_accepted_at = NOW(), dpa_version = $1, updated_at = NOW()
+            WHERE id = $2`,
+          [dpaVer, auth.schoolId],
+        );
+      }
+    } else if (isSchoolStaffRole(auth.role)) {
+      if (!parsed.data.acceptTermsAndPrivacy) {
+        return reply.code(400).send({
+          error: 'CONSENT_REQUIRED',
+          message: 'Bitte bestätigen Sie die aktuellen AGB und Datenschutzhinweise.',
+        });
+      }
+      await recordUserConsents(
+        db,
+        auth.id,
+        [
+          { consentType: 'terms', documentVersion: versionMap.get('terms') || '1.0' },
+          { consentType: 'privacy', documentVersion: versionMap.get('privacy') || '1.0' },
         ],
         clientIp,
       );
@@ -103,7 +136,7 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
         });
       }
       await recordUserConsents(
-        (await import('../db.js')).getPool(),
+        db,
         auth.id,
         [{ consentType: 'student_notice', documentVersion: versionMap.get('privacy') || '1.0' }],
         clientIp,
@@ -115,13 +148,19 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
       userId: auth.id,
       email: auth.email,
       ip: clientIp,
-      details: { role: auth.role },
+      details: { role: auth.role, schoolId: auth.schoolId ?? null },
     });
 
-    return getUserConsentsAndStatus(auth.id, auth.role, {
-      fullName: auth.fullName,
-      email: auth.email,
-    });
+    return getUserConsentsAndStatus(
+      auth.id,
+      auth.role,
+      {
+        fullName: auth.fullName,
+        email: auth.email,
+      },
+      undefined,
+      auth.schoolId ?? null,
+    );
   });
 
   app.get('/api/admin/legal', { preHandler: adminGuard }, async () => {

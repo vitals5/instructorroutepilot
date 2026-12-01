@@ -2,6 +2,8 @@ import type pg from 'pg';
 import { getPool } from '../db.js';
 import type { UserRole } from '../types.js';
 import { hashIpForConsent } from './crypto.js';
+import { isSchoolAdminRole, isSchoolStaffRole } from './roles.js';
+import { loadDrivingSchool } from './workspace.js';
 
 export type LegalDocType = 'imprint' | 'privacy' | 'terms' | 'dpa_avv';
 export type ConsentType = 'terms' | 'privacy' | 'dpa_avv' | 'student_notice';
@@ -504,14 +506,23 @@ export function buildPersonalizedDpaMarkdown(params: {
   operator: LegalOperatorConfig;
   instructor: { id: string; fullName: string; email: string };
   acceptedConsent: UserConsentDto | null;
+  school?: { id: string; name: string; address: string; dpaAcceptedAt: string | null; dpaVersion: string | null } | null;
 }): string {
-  const acceptedBlock = params.acceptedConsent
-    ? `- **Status:** Elektronisch abgeschlossen & protokolliert\n- **Akzeptierte Version:** ${params.acceptedConsent.documentVersion}\n- **Zeitstempel (UTC/ISO):** ${params.acceptedConsent.acceptedAt}\n- **Protokoll-ID:** ${params.acceptedConsent.id}`
+  const effectiveVersion = params.school?.dpaVersion ?? params.acceptedConsent?.documentVersion ?? null;
+  const effectiveAcceptedAt = params.school?.dpaAcceptedAt ?? params.acceptedConsent?.acceptedAt ?? null;
+  const acceptedBlock = effectiveAcceptedAt
+    ? `- **Status:** Elektronisch abgeschlossen & protokolliert (Fahrschul-Ebene)\n- **Akzeptierte Version:** ${effectiveVersion ?? params.dpaDocument.version}\n- **Zeitstempel (UTC/ISO):** ${effectiveAcceptedAt}${
+        params.acceptedConsent ? `\n- **Protokoll-ID:** ${params.acceptedConsent.id}` : ''
+      }`
     : `- **Status:** Noch nicht auf aktuelle Version (${params.dpaDocument.version}) bestätigt`;
+
+  const schoolLine = params.school
+    ? `- **Fahrschule (Verantwortlicher):** ${params.school.name}${params.school.address ? `, ${params.school.address}` : ''}\n- **Ansprechpartner / Account:** ${params.instructor.fullName} (${params.instructor.email})`
+    : `- **Auftraggeber (Verantwortlicher):** ${params.instructor.fullName} (${params.instructor.email})`;
 
   const header = `## Vertragsnachweis (Art. 28 DSGVO) – Auftraggeber-Ausfertigung
 
-- **Auftraggeber (Verantwortlicher):** ${params.instructor.fullName} (${params.instructor.email})
+${schoolLine}
 - **Auftragsverarbeiter:** ${params.operator.company ? `${params.operator.company} (${params.operator.name})` : params.operator.name}, ${params.operator.street}, ${params.operator.postalCode} ${params.operator.city}
 ${acceptedBlock}
 
@@ -526,13 +537,22 @@ export async function getUserConsentsAndStatus(
   role: UserRole,
   userInfo: { fullName: string; email: string },
   db: pg.Pool | pg.PoolClient = getPool(),
+  schoolId?: string | null,
 ): Promise<{
   consents: UserConsentDto[];
   currentVersions: Record<LegalDocType, string>;
   pendingConsents: PendingConsentItem[];
   personalizedDpa: string | null;
 }> {
-  const [{ operator, documents }, consentsRes] = await Promise.all([
+  let effectiveSchoolId = schoolId ?? null;
+  if (!effectiveSchoolId && isSchoolStaffRole(role)) {
+    const schRes = await db
+      .query<{ school_id: string | null }>('SELECT school_id FROM users WHERE id = $1', [userId])
+      .catch(() => ({ rows: [] as Array<{ school_id: string | null }> }));
+    effectiveSchoolId = schRes.rows[0]?.school_id ?? null;
+  }
+
+  const [{ operator, documents }, consentsRes, school] = await Promise.all([
     getAllLegalDocuments(db),
     db.query<{
       id: string;
@@ -548,6 +568,7 @@ export async function getUserConsentsAndStatus(
        ORDER BY accepted_at DESC`,
       [userId],
     ),
+    effectiveSchoolId ? loadDrivingSchool(effectiveSchoolId, db) : Promise.resolve(null),
   ]);
 
   const consents: UserConsentDto[] = consentsRes.rows.map((r) => ({
@@ -576,17 +597,33 @@ export async function getUserConsentsAndStatus(
   }
 
   const pendingConsents: PendingConsentItem[] = [];
-  if (role === 'instructor') {
+  if (isSchoolStaffRole(role)) {
+    // school_admin manages school-wide DPA/AVV; legacy standalone instructor without school row also keeps DPA check
+    const requireDpa = isSchoolAdminRole(role) || (!school && role === 'instructor');
     const requiredPairs: Array<{ consentType: ConsentType; docType: LegalDocType }> = [
       { consentType: 'terms', docType: 'terms' },
       { consentType: 'privacy', docType: 'privacy' },
-      { consentType: 'dpa_avv', docType: 'dpa_avv' },
+      ...(requireDpa ? [{ consentType: 'dpa_avv' as ConsentType, docType: 'dpa_avv' as LegalDocType }] : []),
     ];
     for (const pair of requiredPairs) {
-      const latest = latestByType.get(pair.consentType);
       const reqVer = currentVersions[pair.docType];
-      // Only prompt re-consent if the user already has prior consents (upgraded versions) OR has accepted older version
-      // Wait: if an existing legacy instructor predates 007 and has never accepted any version, prompting once at next login ensures every active instructor also completes AVV/Terms!
+      if (pair.consentType === 'dpa_avv' && school) {
+        const schoolDpaOk = Boolean(school.dpaAcceptedAt) && school.dpaVersion === reqVer;
+        const userDpa = latestByType.get('dpa_avv');
+        const userDpaOk = userDpa?.documentVersion === reqVer;
+        if (!schoolDpaOk && !userDpaOk) {
+          pendingConsents.push({
+            consentType: 'dpa_avv',
+            docType: 'dpa_avv',
+            title: LEGAL_DOC_TITLES.dpa_avv,
+            requiredVersion: reqVer,
+            acceptedVersion: school.dpaVersion ?? userDpa?.documentVersion ?? null,
+          });
+        }
+        continue;
+      }
+
+      const latest = latestByType.get(pair.consentType);
       if (!latest || latest.documentVersion !== reqVer) {
         pendingConsents.push({
           consentType: pair.consentType,
@@ -601,15 +638,15 @@ export async function getUserConsentsAndStatus(
 
   const dpaDoc = documents.find((d) => d.docType === 'dpa_avv')!;
   const latestDpa = latestByType.get('dpa_avv') ?? null;
-  const personalizedDpa =
-    role === 'instructor'
-      ? buildPersonalizedDpaMarkdown({
-          dpaDocument: dpaDoc,
-          operator,
-          instructor: { id: userId, fullName: userInfo.fullName, email: userInfo.email },
-          acceptedConsent: latestDpa,
-        })
-      : null;
+  const personalizedDpa = isSchoolStaffRole(role)
+    ? buildPersonalizedDpaMarkdown({
+        dpaDocument: dpaDoc,
+        operator,
+        instructor: { id: userId, fullName: userInfo.fullName, email: userInfo.email },
+        acceptedConsent: latestDpa,
+        school,
+      })
+    : null;
 
   return {
     consents,

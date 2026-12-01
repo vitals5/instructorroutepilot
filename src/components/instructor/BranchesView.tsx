@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Building2, Lock, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   formatSingleLineAddress,
   parseSingleLineAddress,
@@ -16,7 +16,7 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 const COLOR_PRESETS = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
 
 export const BranchesView: React.FC = () => {
-  const { workspace, createBranch, updateBranch, deleteBranch } = useInstructor();
+  const { workspace, canManageSchool, createBranch, updateBranch, deleteBranch } = useInstructor();
   const { pushToast } = useToast();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -130,16 +130,28 @@ export const BranchesView: React.FC = () => {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <ContextHelpLink category="locations-map" />
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Neue Filiale</span>
-          </button>
+          {canManageSchool && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Neue Filiale</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {!canManageSchool && (
+        <div className="flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
+          <Lock className="h-4 w-4 shrink-0 text-sky-700" />
+          <span>
+            Leseansicht: Filialen gehören zur gesamten Fahrschule und werden zentral durch die
+            Fahrschulleitung angelegt oder bearbeitet.
+          </span>
+        </div>
+      )}
 
       {workspace.branches.length === 0 ? (
         <EmptyState
@@ -147,13 +159,15 @@ export const BranchesView: React.FC = () => {
           title="Noch keine Filiale angelegt"
           description="Legen Sie mindestens eine Filiale (z. B. Hauptstelle oder Filiale Nord) als Bezugspunkt für Routenketten an."
           action={
-            <button
-              type="button"
-              onClick={openCreate}
-              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
-            >
-              Erste Filiale anlegen
-            </button>
+            canManageSchool ? (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
+              >
+                Erste Filiale anlegen
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -208,24 +222,26 @@ export const BranchesView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
-                <button
-                  type="button"
-                  onClick={() => openEdit(branch)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Bearbeiten</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(branch)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Löschen</span>
-                </button>
-              </div>
+              {canManageSchool && (
+                <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(branch)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Bearbeiten</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(branch)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Löschen</span>
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>

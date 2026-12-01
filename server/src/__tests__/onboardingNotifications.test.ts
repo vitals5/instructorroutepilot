@@ -240,6 +240,10 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
 
   if (sql.startsWith('INSERT INTO users (')) {
     const id = randomUUID();
+    const hasSchoolCol = sql.includes('school_id');
+    const hasPrimCol = sql.includes('primary_instructor_id');
+    const instIdx = hasSchoolCol ? 7 : 6;
+    const off = (hasSchoolCol ? 1 : 0) + (hasPrimCol ? 1 : 0);
     const row: UserRow = {
       id,
       email: params[0] ? String(params[0]) : null,
@@ -248,38 +252,38 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
       full_name: String(params[3]),
       short_code: params[4] ? String(params[4]) : null,
       phone: params[5] ? String(params[5]) : null,
-      instructor_id: String(params[6]),
-      home_street: String(params[7] ?? ''),
-      home_postal_code: String(params[8] ?? ''),
-      home_city: String(params[9] ?? ''),
-      home_lat: (params[10] as number | null) ?? null,
-      home_lng: (params[11] as number | null) ?? null,
-      default_branch_id: (params[12] as string | null) ?? null,
-      license_class: String(params[13] ?? 'B'),
-      completed_lessons_count: Number(params[14] ?? 0),
-      completed_regular_units: Number(params[15] ?? 0),
-      completed_overland_units: Number(params[16] ?? 0),
-      completed_highway_units: Number(params[17] ?? 0),
-      completed_night_units: Number(params[18] ?? 0),
-      completed_special_units: Number(params[19] ?? 0),
-      b197_switch_at_lesson: (params[20] as number | null) ?? null,
-      vehicle_override_id: (params[21] as string | null) ?? null,
-      secondary_vehicle_override_id: (params[22] as string | null) ?? null,
-      transmission_override: (params[23] as string | null) ?? null,
-      desired_lessons_per_week: Number(params[24] ?? 2),
-      lesson_duration_min: Number(params[25] ?? 45),
-      student_status: (params[26] as UserRow['student_status']) ?? 'active',
-      notes: (params[27] as string | null) ?? null,
-      is_active: Boolean(params[28] ?? true),
+      instructor_id: String(params[instIdx]),
+      home_street: String(params[7 + off] ?? ''),
+      home_postal_code: String(params[8 + off] ?? ''),
+      home_city: String(params[9 + off] ?? ''),
+      home_lat: (params[10 + off] as number | null) ?? null,
+      home_lng: (params[11 + off] as number | null) ?? null,
+      default_branch_id: (params[12 + off] as string | null) ?? null,
+      license_class: String(params[13 + off] ?? 'B'),
+      completed_lessons_count: Number(params[14 + off] ?? 0),
+      completed_regular_units: Number(params[15 + off] ?? 0),
+      completed_overland_units: Number(params[16 + off] ?? 0),
+      completed_highway_units: Number(params[17 + off] ?? 0),
+      completed_night_units: Number(params[18 + off] ?? 0),
+      completed_special_units: Number(params[19 + off] ?? 0),
+      b197_switch_at_lesson: (params[20 + off] as number | null) ?? null,
+      vehicle_override_id: (params[21 + off] as string | null) ?? null,
+      secondary_vehicle_override_id: (params[22 + off] as string | null) ?? null,
+      transmission_override: (params[23 + off] as string | null) ?? null,
+      desired_lessons_per_week: Number(params[24 + off] ?? 2),
+      lesson_duration_min: Number(params[25 + off] ?? 45),
+      student_status: (params[26 + off] as UserRow['student_status']) ?? 'active',
+      notes: (params[27 + off] as string | null) ?? null,
+      is_active: Boolean(params[28 + off] ?? true),
       email_verified: true,
       email_verified_at: new Date(),
       admin_approved: true,
-      account_status: (params[29] as UserRow['account_status']) ?? 'pending_activation',
-      activated_at: (params[30] as Date | null) ?? null,
-      invite_delivery_status: (params[31] as UserRow['invite_delivery_status']) ?? 'not_sent',
+      account_status: (params[sql.includes('primary_instructor_id') ? 31 : 29] as UserRow['account_status']) ?? 'pending_activation',
+      activated_at: (params[sql.includes('primary_instructor_id') ? 32 : 30] as Date | null) ?? null,
+      invite_delivery_status: (params[sql.includes('primary_instructor_id') ? 33 : 31] as UserRow['invite_delivery_status']) ?? 'not_sent',
       invite_delivery_error: null,
       invite_last_sent_at: null,
-      reminder_emails_enabled: Boolean(params[32] ?? true),
+      reminder_emails_enabled: Boolean(params[sql.includes('primary_instructor_id') ? 34 : 32] ?? true),
       reminders_master_enabled: true,
       reminder_offset_hours: 12,
       notify_on_student_cancel: true,
@@ -431,20 +435,27 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   }
 
   // Workspace tables
-  if (sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1')) {
+  if (sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') || sql.includes('FROM vehicles v')) {
     const rows = memDb.vehicles.filter((v) => v.instructor_id === String(params[0]));
     return { rows: rows as unknown as Record<string, unknown>[], rowCount: rows.length };
   }
 
-  if (sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1')) {
+  if (
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE school_id = $1')
+  ) {
     const c = memDb.vehicles.filter((v) => v.instructor_id === String(params[0])).length;
     return { rows: [{ count: String(c) }], rowCount: 1 };
   }
 
   if (
     sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1') ||
-    sql.startsWith('SELECT * FROM branches WHERE instructor_id = $1') ||
-    sql.startsWith('SELECT * FROM student_availabilities WHERE student_id = ANY(')
+    sql.startsWith('SELECT * FROM branches') ||
+    sql.startsWith('SELECT * FROM student_availabilities WHERE student_id = ANY(') ||
+    sql.startsWith('SELECT student_id FROM instructor_student_favorites') ||
+    sql.includes('FROM instructor_student_favorites') ||
+    sql.startsWith('SELECT id, name, address, dpa_accepted_at, dpa_version, created_at FROM driving_schools') ||
+    sql.startsWith('SELECT pg_advisory_xact_lock')
   ) {
     return { rows: [], rowCount: 0 };
   }
@@ -757,6 +768,53 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   }
 
   if (
+    sql.startsWith("SELECT id, full_name, email, account_status FROM users WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'") ||
+    sql.startsWith("SELECT id, full_name, email, license_class, is_active FROM users WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'") ||
+    (sql.includes('FROM users') && sql.includes('(school_id = $2 OR instructor_id = $2)') && sql.includes("role = 'student'"))
+  ) {
+    const stu = memDb.users.find(
+      (u) => u.id === String(params[0]) && u.instructor_id === String(params[1]) && u.role === 'student',
+    );
+    return { rows: stu ? [{ ...stu }] : [], rowCount: stu ? 1 : 0 };
+  }
+
+  if (
+    sql.includes("FROM users WHERE id = $1 AND role IN ('instructor', 'school_admin')") ||
+    sql.includes('SELECT id, full_name, email, role, school_id, home_street') ||
+    (sql.startsWith('SELECT id FROM users WHERE id = $1') && sql.includes("role IN ('school_admin', 'instructor')"))
+  ) {
+    const inst = memDb.users.find(
+      (u) => u.id === String(params[0]) && (u.role === 'instructor' || (u.role as string) === 'school_admin'),
+    );
+    return { rows: inst ? [{ ...inst }] : [], rowCount: inst ? 1 : 0 };
+  }
+
+  if (sql.startsWith('SELECT school_id FROM users WHERE id = $1')) {
+    const u = memDb.users.find((x) => x.id === String(params[0]));
+    return { rows: u ? [{ school_id: u.instructor_id ?? u.id }] : [], rowCount: u ? 1 : 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT id, full_name, email, role, is_active FROM users WHERE school_id = $1') ||
+    sql.startsWith('SELECT id, full_name FROM users WHERE school_id = $1')
+  ) {
+    const insts = memDb.users.filter((u) => u.role === 'instructor' || (u.role as string) === 'school_admin');
+    return { rows: insts.map((u) => ({ ...u })), rowCount: insts.length };
+  }
+
+  if (sql.includes('FROM users u') && sql.includes("u.role = 'student'")) {
+    const rows = memDb.users.filter(
+      (u) => u.instructor_id === String(params[0]) && u.role === 'student',
+    );
+    return { rows: rows.map((u) => ({ ...u })), rowCount: rows.length };
+  }
+
+  if (sql.includes('FROM planned_rides pr')) {
+    const rows = memDb.rides.filter((r) => r.instructor_id === String(params[0]));
+    return { rows: rows.map((r) => ({ ...r })), rowCount: rows.length };
+  }
+
+  if (
     sql.startsWith('INSERT INTO security_audit_logs') ||
     sql.startsWith('INSERT INTO refresh_tokens') ||
     sql.startsWith('UPDATE refresh_tokens') ||
@@ -765,6 +823,8 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     sql.startsWith('INSERT INTO vehicles') ||
     sql.startsWith('INSERT INTO work_rules') ||
     sql.startsWith('INSERT INTO instructor_work_rules') ||
+    sql.startsWith('INSERT INTO instructor_student_favorites') ||
+    sql.startsWith('DELETE FROM instructor_student_favorites') ||
     sql.startsWith('SELECT value_text, updated_at FROM system_settings') ||
     sql.startsWith('SELECT doc_type, version, content_markdown, updated_at FROM legal_documents')
   ) {

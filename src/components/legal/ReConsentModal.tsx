@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FileCheck2, LogOut, ShieldAlert } from 'lucide-react';
+import { isSchoolStaffRole } from '../../domain/roles';
 import { useAuth } from '../../store/AuthContext';
 import { useLegal } from '../../store/LegalContext';
 
@@ -12,22 +13,27 @@ export const ReConsentModal: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  if (!user || user.role !== 'instructor' || !myConsents || myConsents.pendingConsents.length === 0) {
+  if (!user || !isSchoolStaffRole(user.role) || !myConsents || myConsents.pendingConsents.length === 0) {
     return null;
   }
+
+  const requiresDpa = myConsents.pendingConsents.some((p) => p.consentType === 'dpa_avv');
+  const requiresTermsOrPrivacy = myConsents.pendingConsents.some(
+    (p) => p.consentType === 'terms' || p.consentType === 'privacy',
+  );
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!acceptTermsPrivacy || !acceptDpaAvv) {
-      setError('Bitte bestätigen Sie beide Punkte, um fortzufahren.');
+    if ((requiresTermsOrPrivacy && !acceptTermsPrivacy) || (requiresDpa && !acceptDpaAvv)) {
+      setError('Bitte bestätigen Sie alle erforderlichen Punkte, um fortzufahren.');
       return;
     }
     setSubmitting(true);
     try {
       await acceptPendingConsents({
-        acceptTermsAndPrivacy: true,
-        acceptDpaAvv: true,
+        acceptTermsAndPrivacy: requiresTermsOrPrivacy ? acceptTermsPrivacy : undefined,
+        acceptDpaAvv: requiresDpa ? acceptDpaAvv : undefined,
       });
       setAcceptTermsPrivacy(false);
       setAcceptDpaAvv(false);
@@ -82,53 +88,57 @@ export const ReConsentModal: React.FC = () => {
         </ul>
 
         <form onSubmit={(e) => void handleConfirm(e)} className="mt-4 space-y-3">
-          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              checked={acceptTermsPrivacy}
-              onChange={(e) => setAcceptTermsPrivacy(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600"
-            />
-            <span>
-              Ich habe die aktuellen{' '}
-              <button
-                type="button"
-                onClick={() => openLegalDocument('terms')}
-                className="font-semibold text-teal-700 underline"
-              >
-                AGB &amp; Nutzungsbedingungen
-              </button>{' '}
-              und die{' '}
-              <button
-                type="button"
-                onClick={() => openLegalDocument('privacy')}
-                className="font-semibold text-teal-700 underline"
-              >
-                Datenschutzerklärung
-              </button>{' '}
-              gelesen und akzeptiere sie.
-            </span>
-          </label>
+          {requiresTermsOrPrivacy && (
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={acceptTermsPrivacy}
+                onChange={(e) => setAcceptTermsPrivacy(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600"
+              />
+              <span>
+                Ich habe die aktuellen{' '}
+                <button
+                  type="button"
+                  onClick={() => openLegalDocument('terms')}
+                  className="font-semibold text-teal-700 underline"
+                >
+                  AGB &amp; Nutzungsbedingungen
+                </button>{' '}
+                und die{' '}
+                <button
+                  type="button"
+                  onClick={() => openLegalDocument('privacy')}
+                  className="font-semibold text-teal-700 underline"
+                >
+                  Datenschutzerklärung
+                </button>{' '}
+                gelesen und akzeptiere sie.
+              </span>
+            </label>
+          )}
 
-          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              checked={acceptDpaAvv}
-              onChange={(e) => setAcceptDpaAvv(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600"
-            />
-            <span>
-              Ich schließe den{' '}
-              <button
-                type="button"
-                onClick={() => openLegalDocument('dpa_avv')}
-                className="font-semibold text-teal-700 underline"
-              >
-                Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO)
-              </button>{' '}
-              verbindlich ab.
-            </span>
-          </label>
+          {requiresDpa && (
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={acceptDpaAvv}
+                onChange={(e) => setAcceptDpaAvv(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600"
+              />
+              <span>
+                Ich schließe den{' '}
+                <button
+                  type="button"
+                  onClick={() => openLegalDocument('dpa_avv')}
+                  className="font-semibold text-teal-700 underline"
+                >
+                  Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO)
+                </button>{' '}
+                verbindlich ab.
+              </span>
+            </label>
+          )}
 
           {error && (
             <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>

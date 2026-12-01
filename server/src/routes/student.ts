@@ -64,7 +64,10 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       email: string | null;
       full_name: string;
       phone: string | null;
+      school_id: string | null;
+      school_name: string | null;
       instructor_id: string | null;
+      primary_instructor_id?: string | null;
       instructor_name: string | null;
       home_street: string | null;
       home_postal_code: string | null;
@@ -94,10 +97,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       min_cancel_notice_hours?: number;
     }>(
       `SELECT
-         u.id, u.email, u.full_name, u.phone, u.instructor_id,
-         inst.full_name AS instructor_name,
-         inst.reminders_master_enabled AS instructor_reminders_enabled,
-         inst.min_cancel_notice_hours,
+         u.id, u.email, u.full_name, u.phone, u.school_id,
+         ds.name AS school_name,
+         u.instructor_id, u.primary_instructor_id,
+         COALESCE(prim.full_name, inst.full_name) AS instructor_name,
+         COALESCE(prim.reminders_master_enabled, inst.reminders_master_enabled) AS instructor_reminders_enabled,
+         COALESCE(prim.min_cancel_notice_hours, inst.min_cancel_notice_hours) AS min_cancel_notice_hours,
          u.home_street, u.home_postal_code, u.home_city,
          u.default_branch_id,
          b.name AS branch_name, b.street AS branch_street, b.postal_code AS branch_postal_code, b.city AS branch_city,
@@ -109,20 +114,26 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.desired_lessons_per_week, u.lesson_duration_min, u.student_status,
          u.account_status, u.reminder_emails_enabled
        FROM users u
+       LEFT JOIN driving_schools ds ON ds.id = u.school_id
        LEFT JOIN users inst ON inst.id = u.instructor_id
+       LEFT JOIN users prim ON prim.id = u.primary_instructor_id
        LEFT JOIN branches b ON b.id = u.default_branch_id
        WHERE u.id = $1 AND u.role = 'student'`,
       [studentId],
     );
 
     const row = res.rows[0];
-    if (!row || !row.instructor_id) {
+    const effectiveInstructorId = row?.primary_instructor_id ?? row?.instructor_id ?? null;
+    const vehicleScopeId = row?.school_id ?? effectiveInstructorId;
+    if (!row || !vehicleScopeId) {
       return reply.code(404).send({ error: 'Fahrschülerprofil nicht gefunden.' });
     }
 
     const [vehicles, rules] = await Promise.all([
-      loadInstructorVehicles(row.instructor_id),
-      loadInstructorWorkRules(row.instructor_id),
+      loadInstructorVehicles(vehicleScopeId),
+      effectiveInstructorId
+        ? loadInstructorWorkRules(effectiveInstructorId)
+        : loadInstructorWorkRules(vehicleScopeId),
     ]);
 
     const regularUnits = row.completed_regular_units ?? row.completed_lessons_count ?? 0;
@@ -149,7 +160,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         email: row.email,
         fullName: row.full_name,
         phone: row.phone,
-        instructorName: row.instructor_name ?? 'Fahrlehrer',
+        schoolName: row.school_name ?? null,
+        instructorName: row.instructor_name ?? 'Fahrschule',
         homeAddress: {
           street: row.home_street ?? '',
           postalCode: row.home_postal_code ?? '',
@@ -204,6 +216,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       vehicle_label: string | null;
       secondary_vehicle_code: string | null;
       branch_name: string | null;
+      instructor_id: string | null;
+      instructor_name: string | null;
       pickup_label: string;
       pickup_address: string;
       dropoff_label: string;
@@ -218,6 +232,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          v.code AS vehicle_code, v.label AS vehicle_label,
          sv.code AS secondary_vehicle_code,
          b.name AS branch_name,
+         pr.instructor_id,
+         inst.full_name AS instructor_name,
          pr.pickup_label, pr.pickup_address,
          pr.dropoff_label, pr.dropoff_address,
          pr.status, pr.cancellation_reason, pr.cancelled_at
@@ -225,6 +241,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
        LEFT JOIN vehicles v ON v.id = pr.vehicle_id
        LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
        LEFT JOIN branches b ON b.id = pr.branch_id
+       LEFT JOIN users inst ON inst.id = pr.instructor_id
        WHERE pr.student_id = $1
        ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
       [studentId],
@@ -251,6 +268,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         vehicleLabel: r.vehicle_label ?? fallbackLabel,
         secondaryVehicleCode: r.secondary_vehicle_code ?? null,
         branchName: r.branch_name,
+        instructorId: r.instructor_id ?? null,
+        instructorName: r.instructor_name ?? null,
         pickupLabel: sanitizeLegacyCustomLabel(r.pickup_label, r.pickup_address),
         pickupAddress: r.pickup_address,
         dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),

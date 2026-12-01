@@ -22,6 +22,12 @@ import {
   Users,
   UserX,
 } from 'lucide-react';
+import {
+  getRoleBadgeClass,
+  getRoleLabelDe,
+  isPlatformAdminRole,
+  isSchoolStaffRole,
+} from '../../domain/roles';
 import { APP_VERSION_INFO } from '../../domain/version';
 import {
   apiAdminCreateUser,
@@ -140,7 +146,10 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserName, setNewUserName] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserRole, setNewUserRole] = useState<'instructor' | 'admin'>('instructor');
+  const [newUserRole, setNewUserRole] = useState<
+    'school_admin' | 'instructor' | 'dispatcher' | 'admin'
+  >('school_admin');
+  const [newUserSchoolName, setNewUserSchoolName] = useState('');
   const [creatingUser, setCreatingUser] = useState(false);
 
   const [resetTarget, setResetTarget] = useState<AdminUserRow | null>(null);
@@ -247,11 +256,16 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         fullName: newUserName.trim(),
         password: newUserPassword,
         role: newUserRole,
+        schoolName:
+          newUserRole !== 'admin' && newUserSchoolName.trim()
+            ? newUserSchoolName.trim()
+            : undefined,
       });
       setCreateModalOpen(false);
       setNewUserEmail('');
       setNewUserName('');
       setNewUserPassword('');
+      setNewUserSchoolName('');
       pushToast('success', 'Benutzer erfolgreich angelegt.');
       await loadAll();
     } catch (err) {
@@ -353,7 +367,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       return (
         u.fullName.toLowerCase().includes(q) ||
         (u.email ?? '').toLowerCase().includes(q) ||
-        (u.instructorName ?? '').toLowerCase().includes(q)
+        (u.instructorName ?? '').toLowerCase().includes(q) ||
+        (u.schoolName ?? '').toLowerCase().includes(q)
       );
     });
   }, [users, userSearch, roleFilter]);
@@ -745,9 +760,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
                 <option value="all">Alle Rollen ({users.length})</option>
+                <option value="school_admin">Fahrschul-Admins</option>
                 <option value="instructor">Fahrlehrer</option>
+                <option value="dispatcher">Zuteiler / Bürokraft</option>
                 <option value="student">Fahrschüler</option>
                 <option value="admin">Admins</option>
+                <option value="platform_admin">Plattform-Admins</option>
               </select>
             </div>
 
@@ -781,29 +799,19 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         </td>
                         <td className="py-3 pr-3">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              u.role === 'admin'
-                                ? 'bg-slate-900 text-white'
-                                : u.role === 'instructor'
-                                  ? 'bg-teal-50 text-teal-800 border border-teal-200'
-                                  : 'bg-blue-50 text-blue-800 border border-blue-200'
-                            }`}
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(u.role)}`}
                           >
-                            {u.role === 'admin'
-                              ? 'Admin'
-                              : u.role === 'instructor'
-                                ? 'Fahrlehrer'
-                                : 'Fahrschüler'}
+                            {getRoleLabelDe(u.role)}
                           </span>
                         </td>
                         <td className="py-3 pr-3 text-slate-600">
-                          {u.role === 'instructor' &&
-                            `${u.studentsCount} Schüler · ${u.ridesCount} Fahrten`}
+                          {isSchoolStaffRole(u.role) &&
+                            `${u.schoolName ? `${u.schoolName} · ` : ''}${u.studentsCount} Schüler · ${u.ridesCount} Fahrten`}
                           {u.role === 'student' &&
-                            `Klasse ${u.licenseClass} · Fahrlehrer: ${
+                            `${u.schoolName ? `${u.schoolName} · ` : ''}Klasse ${u.licenseClass} · Fahrlehrer: ${
                               u.instructorName ?? '—'
                             } · ${u.ridesCount} Fahrten`}
-                          {u.role === 'admin' && 'Vollzugriff'}
+                          {isPlatformAdminRole(u.role) && 'Vollzugriff'}
                         </td>
                         <td className="py-3 pr-3">
                           <div className="flex flex-wrap gap-1">
@@ -816,12 +824,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                             >
                               {u.isActive ? 'Aktiv' : 'Deaktiviert'}
                             </span>
-                            {u.role === 'instructor' && u.emailVerified === false && (
+                            {isSchoolStaffRole(u.role) && u.emailVerified === false && (
                               <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                                 E-Mail offen
                               </span>
                             )}
-                            {u.role === 'instructor' && u.adminApproved === false && (
+                            {isSchoolStaffRole(u.role) && u.adminApproved === false && (
                               <span className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-semibold text-purple-800">
                                 Freigabe offen
                               </span>
@@ -830,7 +838,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         </td>
                         <td className="py-3 text-right">
                           <div className="inline-flex items-center gap-1">
-                            {u.role === 'instructor' && u.emailVerified === false && (
+                            {isSchoolStaffRole(u.role) && u.emailVerified === false && (
                               <button
                                 type="button"
                                 title="E-Mail manuell bestätigen"
@@ -840,10 +848,10 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                               </button>
                             )}
-                            {u.role === 'instructor' && u.adminApproved === false && (
+                            {isSchoolStaffRole(u.role) && u.adminApproved === false && (
                               <button
                                 type="button"
-                                title="Fahrlehrer freigeben"
+                                title="Mitarbeiter / Fahrlehrer freigeben"
                                 onClick={() => void handleApproveUser(u)}
                                 className="rounded-lg border border-teal-200 bg-teal-50 p-1.5 text-teal-800 hover:bg-teal-100"
                               >
@@ -910,6 +918,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   {
                     label: 'Fahrlehrer',
                     value: stats.totalInstructors,
+                    hint: `${stats.totalSchools ?? 0} Fahrschulen · ${stats.totalDispatchers ?? 0} Zuteiler`,
                     icon: <Users className="h-4 w-4" />,
                     tone: 'teal',
                   },
@@ -958,13 +967,33 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             <label className="mb-1 block text-xs font-semibold text-slate-700">Rolle</label>
             <select
               value={newUserRole}
-              onChange={(e) => setNewUserRole(e.target.value as 'instructor' | 'admin')}
+              onChange={(e) =>
+                setNewUserRole(
+                  e.target.value as 'school_admin' | 'instructor' | 'dispatcher' | 'admin',
+                )
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="instructor">Fahrlehrer (inkl. Starter-Fuhrpark)</option>
+              <option value="school_admin">Fahrschul-Admin (eigene Fahrschule)</option>
+              <option value="instructor">Fahrlehrer (eigene Fahrschule)</option>
+              <option value="dispatcher">Zuteiler / Bürokraft (eigene Fahrschule)</option>
               <option value="admin">System-Administrator</option>
             </select>
           </div>
+          {newUserRole !== 'admin' && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Name der Fahrschule (optional)
+              </label>
+              <input
+                type="text"
+                value={newUserSchoolName}
+                onChange={(e) => setNewUserSchoolName(e.target.value)}
+                placeholder="z. B. Fahrschule Musterstadt"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
             <input
@@ -1062,8 +1091,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         isOpen={Boolean(deleteTarget)}
         title="Benutzer endgültig löschen?"
         message={
-          deleteTarget?.role === 'instructor'
-            ? `Möchten Sie den Fahrlehrer „${deleteTarget.fullName}“ inklusive aller Filialen, Fahrzeuge, Fahrschüler (${deleteTarget.studentsCount}) und Fahrten (${deleteTarget.ridesCount}) unwiderruflich löschen?`
+          deleteTarget && isSchoolStaffRole(deleteTarget.role)
+            ? `Möchten Sie „${deleteTarget.fullName}“ (${getRoleLabelDe(deleteTarget.role)}) inklusive zugehöriger Fahrten (${deleteTarget.ridesCount}) unwiderruflich löschen?`
             : `Möchten Sie „${deleteTarget?.fullName ?? ''}“ inklusive aller zugehörigen Termine unwiderruflich löschen?`
         }
         confirmLabel="Endgültig löschen"

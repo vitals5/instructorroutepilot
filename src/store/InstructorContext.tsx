@@ -1,8 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { todayIso } from '../domain/dateUtils';
 import {
+  isDispatcherRole,
+  isSchoolAdminRole,
+  isSchoolStaffRole,
+} from '../domain/roles';
+import {
   apiAnonymizeStudent,
+  apiApplyHandoff,
   apiBatchCreateLessons,
+  apiBulkSetStudentFavorites,
   apiCreateBlockedPeriod,
   apiCreateBranch,
   apiCreateLesson,
@@ -16,6 +23,7 @@ import {
   apiGenerateAiPlan,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
+  apiSetStudentFavorite,
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
   apiUpdateInstructorProfile,
@@ -24,6 +32,7 @@ import {
   apiUpdateStudent,
   apiUpdateVehicle,
   apiUpdateWorkRules,
+  setTargetInstructorHeader,
   type InstructorNotificationSettingsPayload,
   type StudentInviteIssueResult,
   type UpsertInstructorProfilePayload,
@@ -46,10 +55,18 @@ import type {
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
+function targetStorageKey(userId: string): string {
+  return `irp_target_instructor_${userId}`;
+}
+
 interface InstructorContextValue {
   workspace: InstructorWorkspaceDto | null;
   isLoading: boolean;
   loadError: string | null;
+  canManageSchool: boolean;
+  canSwitchInstructor: boolean;
+  targetInstructorId: string | null;
+  setTargetInstructorId: (id: string) => void;
   activeTab: ActiveInstructorTab;
   setActiveTab: (tab: ActiveInstructorTab) => void;
   selectedDate: string;
@@ -71,6 +88,9 @@ interface InstructorContextValue {
   updateWorkRules: (payload: Omit<WorkRulesDto, 'instructorId'>) => Promise<void>;
   createBlockedPeriod: (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBlockedPeriod: (id: string) => Promise<void>;
+  toggleStudentFavorite: (studentId: string, isFavorite: boolean) => Promise<void>;
+  bulkSetStudentFavorites: (studentIds: string[], isFavorite: boolean) => Promise<void>;
+  applyHandoff: (substituteInstructorId: string, studentIds: string[]) => Promise<number>;
   createStudent: (payload: UpsertStudentPayload) => Promise<StudentInviteIssueResult | null>;
   updateStudent: (id: string, payload: UpsertStudentPayload) => Promise<void>;
   anonymizeStudent: (id: string) => Promise<void>;
@@ -121,11 +141,16 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const [workspace, setWorkspace] = useState<InstructorWorkspaceDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [targetInstructorId, setTargetInstructorIdState] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveInstructorTab>('calendar');
   const [selectedDate, setSelectedDate] = useState<string>(
     () => extractCalendarDateFromHash() ?? todayIso(),
   );
   const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
+
+  const canManageSchool = isSchoolAdminRole(user?.role);
+  const canSwitchInstructor =
+    isSchoolAdminRole(user?.role) || isDispatcherRole(user?.role);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -140,29 +165,82 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, []);
 
-  const reloadWorkspace = useCallback(async () => {
-    if (user?.role !== 'instructor') return;
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const ws = await apiGetInstructorWorkspace();
-      setWorkspace(ws);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Arbeitsbereich konnte nicht geladen werden.';
-      setLoadError(msg);
-      pushToast('error', msg);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user, pushToast]);
+  const reloadWorkspace = useCallback(
+    async (explicitTargetId?: string | null) => {
+      if (!user || !isSchoolStaffRole(user.role)) return;
+      const canSwitch =
+        isSchoolAdminRole(user.role) || isDispatcherRole(user.role);
+      const effectiveTarget = canSwitch
+        ? explicitTargetId !== undefined
+          ? explicitTargetId
+          : targetInstructorId
+        : user.id;
+      setTargetInstructorHeader(canSwitch ? effectiveTarget : null);
+
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const ws = await apiGetInstructorWorkspace();
+        setWorkspace(ws);
+        const resolvedTarget = ws.targetInstructorId ?? ws.instructorProfile.id;
+        setTargetInstructorIdState(resolvedTarget);
+        if (canSwitch) {
+          setTargetInstructorHeader(resolvedTarget);
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(targetStorageKey(user.id), resolvedTarget);
+          }
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Arbeitsbereich konnte nicht geladen werden.';
+        setLoadError(msg);
+        pushToast('error', msg);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [user, targetInstructorId, pushToast],
+  );
+
+  const setTargetInstructorId = useCallback(
+    (id: string) => {
+      if (!user || !canSwitchInstructor) return;
+      const next = id.trim();
+      if (!next) return;
+      setTargetInstructorHeader(next);
+      setTargetInstructorIdState(next);
+      setStagedProposal(null);
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.setItem(targetStorageKey(user.id), next);
+      }
+      void reloadWorkspace(next);
+    },
+    [user, canSwitchInstructor, reloadWorkspace],
+  );
 
   useEffect(() => {
-    if (user?.role === 'instructor') {
-      void reloadWorkspace();
+    if (user && isSchoolStaffRole(user.role)) {
+      const canSwitch =
+        isSchoolAdminRole(user.role) || isDispatcherRole(user.role);
+      let initialTarget: string | null = user.id;
+      if (canSwitch && typeof window !== 'undefined') {
+        const stored = window.sessionStorage.getItem(targetStorageKey(user.id));
+        if (stored) {
+          initialTarget = stored;
+        } else if (isDispatcherRole(user.role)) {
+          initialTarget = null;
+        }
+      }
+      setTargetInstructorIdState(initialTarget);
+      setTargetInstructorHeader(canSwitch ? initialTarget : null);
+      void reloadWorkspace(initialTarget);
     } else {
+      setTargetInstructorHeader(null);
+      setTargetInstructorIdState(null);
       setWorkspace(null);
     }
-  }, [user, reloadWorkspace]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.role]);
 
   const createBranch = useCallback(async (payload: Omit<BranchDto, 'id' | 'instructorId'>) => {
     const res = await apiCreateBranch(payload);
@@ -218,19 +296,96 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const createBlockedPeriod = useCallback(
     async (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => {
       const res = await apiCreateBlockedPeriod(payload);
-      setWorkspace((prev) => (prev ? { ...prev, blockedPeriods: res.blockedPeriods } : prev));
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              blockedPeriods: res.blockedPeriods,
+              schoolInstructors: res.schoolInstructors ?? prev.schoolInstructors,
+            }
+          : prev,
+      );
     },
     [],
   );
 
   const deleteBlockedPeriod = useCallback(async (id: string) => {
     const res = await apiDeleteBlockedPeriod(id);
-    setWorkspace((prev) => (prev ? { ...prev, blockedPeriods: res.blockedPeriods } : prev));
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            blockedPeriods: res.blockedPeriods,
+            schoolInstructors: res.schoolInstructors ?? prev.schoolInstructors,
+          }
+        : prev,
+    );
   }, []);
+
+  const toggleStudentFavorite = useCallback(
+    async (studentId: string, isFavorite: boolean) => {
+      const res = await apiSetStudentFavorite(studentId, isFavorite);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              favoriteStudentIds: res.favoriteStudentIds,
+              students: res.students,
+              schoolInstructors: res.schoolInstructors ?? prev.schoolInstructors,
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
+  const bulkSetStudentFavorites = useCallback(
+    async (studentIds: string[], isFavorite: boolean) => {
+      const res = await apiBulkSetStudentFavorites(studentIds, isFavorite);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              favoriteStudentIds: res.favoriteStudentIds,
+              students: res.students,
+              schoolInstructors: res.schoolInstructors ?? prev.schoolInstructors,
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
+  const applyHandoff = useCallback(
+    async (substituteInstructorId: string, studentIds: string[]) => {
+      const res = await apiApplyHandoff({ substituteInstructorId, studentIds });
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              schoolInstructors: res.schoolInstructors,
+              favoriteStudentIds: res.favoriteStudentIds,
+              students: res.students,
+            }
+          : prev,
+      );
+      return res.addedCount;
+    },
+    [],
+  );
 
   const createStudent = useCallback(async (payload: UpsertStudentPayload) => {
     const res = await apiCreateStudent(payload);
-    setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            students: res.students,
+            favoriteStudentIds: res.favoriteStudentIds ?? prev.favoriteStudentIds,
+            schoolInstructors: res.schoolInstructors ?? prev.schoolInstructors,
+          }
+        : prev,
+    );
     return res.inviteResult ?? null;
   }, []);
 
@@ -246,6 +401,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             ...prev,
             students: res.students,
             lessons: res.lessons ?? prev.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
           }
         : prev,
     );
@@ -293,21 +449,42 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const anonymizeStudent = useCallback(async (id: string) => {
     const res = await apiAnonymizeStudent(id);
     setWorkspace((prev) =>
-      prev ? { ...prev, students: res.students, lessons: res.lessons } : prev,
+      prev
+        ? {
+            ...prev,
+            students: res.students,
+            lessons: res.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+          }
+        : prev,
     );
   }, []);
 
   const deleteStudent = useCallback(async (id: string) => {
     const res = await apiDeleteStudent(id);
     setWorkspace((prev) =>
-      prev ? { ...prev, students: res.students, lessons: res.lessons } : prev,
+      prev
+        ? {
+            ...prev,
+            students: res.students,
+            lessons: res.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+          }
+        : prev,
     );
   }, []);
 
   const createLesson = useCallback(async (payload: UpsertLessonPayload) => {
     const res = await apiCreateLesson(payload);
     setWorkspace((prev) =>
-      prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+      prev
+        ? {
+            ...prev,
+            lessons: res.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+            students: res.students ?? prev.students,
+          }
+        : prev,
     );
     return { notificationsQueued: res.notificationsQueued ?? 0 };
   }, []);
@@ -315,7 +492,14 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const updateLesson = useCallback(async (id: string, payload: UpsertLessonPayload) => {
     const res = await apiUpdateLesson(id, payload);
     setWorkspace((prev) =>
-      prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+      prev
+        ? {
+            ...prev,
+            lessons: res.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+            students: res.students ?? prev.students,
+          }
+        : prev,
     );
   }, []);
 
@@ -324,7 +508,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       const res = await apiUpdateLessonStatus(id, status, note);
       setWorkspace((prev) =>
         prev
-          ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students }
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+            }
           : prev,
       );
     },
@@ -334,7 +523,14 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const deleteLesson = useCallback(async (id: string) => {
     const res = await apiDeleteLesson(id);
     setWorkspace((prev) =>
-      prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+      prev
+        ? {
+            ...prev,
+            lessons: res.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+            students: res.students ?? prev.students,
+          }
+        : prev,
     );
   }, []);
 
@@ -399,7 +595,14 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         sendCreationEmail: mode === 'confirmed' ? options?.sendCreationEmail : false,
       });
       setWorkspace((prev) =>
-        prev ? { ...prev, lessons: res.lessons, students: res.students ?? prev.students } : prev,
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+            }
+          : prev,
       );
       setStagedProposal(null);
       setActiveTab('calendar');
@@ -414,6 +617,10 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         workspace,
         isLoading,
         loadError,
+        canManageSchool,
+        canSwitchInstructor,
+        targetInstructorId,
+        setTargetInstructorId,
         activeTab,
         setActiveTab,
         selectedDate,
@@ -433,6 +640,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateWorkRules,
         createBlockedPeriod,
         deleteBlockedPeriod,
+        toggleStudentFavorite,
+        bulkSetStudentFavorites,
+        applyHandoff,
         createStudent,
         updateStudent,
         anonymizeStudent,

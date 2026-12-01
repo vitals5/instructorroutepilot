@@ -439,25 +439,64 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     return { rows: [], rowCount: 1 };
   }
 
-  // Seed/aux inserts & workspace loader helpers
+  // Seed/aux inserts & workspace loader helpers & multi-tenant school queries
+  if (sql.startsWith('INSERT INTO driving_schools')) {
+    const id = randomUUID();
+    return { rows: [{ id }], rowCount: 1 };
+  }
+
   if (
-    sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') ||
-    sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1') ||
-    sql.startsWith('SELECT * FROM branches WHERE instructor_id = $1') ||
-    sql.startsWith('SELECT * FROM student_availabilities WHERE student_id = ANY(') ||
-    sql.startsWith('SELECT id FROM planned_rides WHERE student_id = $1 AND lesson_date >=')
+    sql.startsWith('SELECT id, name, address, dpa_accepted_at, dpa_version, created_at FROM driving_schools') ||
+    sql.startsWith('SELECT name FROM driving_schools')
   ) {
     return { rows: [], rowCount: 0 };
   }
 
-  if (sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1')) {
+  if (sql.startsWith('SELECT school_id FROM users WHERE id = $1')) {
+    const hit = memDb.users.find((u) => u.id === String(params[0]));
+    return hit ? { rows: [{ school_id: hit.instructor_id ?? hit.id }], rowCount: 1 } : { rows: [], rowCount: 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT id, full_name, email, account_status FROM users WHERE id = $1') ||
+    (sql.includes('FROM users') && sql.includes("role = 'student'") && sql.includes('id = $1'))
+  ) {
+    const stuId = String(params[0]);
+    const scopeId = String(params[1]);
+    const stu = memDb.users.find(
+      (u) => u.id === stuId && u.role === 'student' && (u.instructor_id === scopeId || !scopeId),
+    );
+    return { rows: stu ? [{ ...stu, account_status: 'pending_activation' }] : [], rowCount: stu ? 1 : 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') ||
+    sql.includes('FROM vehicles v') ||
+    sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT * FROM branches WHERE instructor_id = $1') ||
+    sql.includes('FROM branches') ||
+    sql.startsWith('SELECT * FROM student_availabilities WHERE student_id = ANY(') ||
+    sql.startsWith('SELECT id FROM planned_rides WHERE student_id = $1 AND lesson_date >=') ||
+    sql.startsWith('SELECT student_id FROM instructor_student_favorites') ||
+    sql.includes('FROM instructor_student_favorites') ||
+    sql.startsWith('SELECT pg_advisory_xact_lock')
+  ) {
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE school_id = $1')
+  ) {
     return { rows: [{ count: '0' }], rowCount: 1 };
   }
 
   if (
     sql.startsWith('INSERT INTO branches') ||
     sql.startsWith('INSERT INTO vehicles') ||
-    sql.startsWith('INSERT INTO instructor_work_rules')
+    sql.startsWith('INSERT INTO work_rules') ||
+    sql.startsWith('INSERT INTO instructor_work_rules') ||
+    sql.startsWith('DELETE FROM driving_schools')
   ) {
     return { rows: [], rowCount: 1 };
   }

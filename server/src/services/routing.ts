@@ -279,6 +279,7 @@ export async function resolveAvailabilityOverrideCoords(
 
 export async function ensureMissingCoordinatesForInstructor(params: {
   instructorId: string;
+  schoolId?: string | null;
   branches: BranchDto[];
   students: StudentDto[];
   instructorProfile?: InstructorProfileDto | null;
@@ -291,6 +292,7 @@ export async function ensureMissingCoordinatesForInstructor(params: {
   let updatedStudents = 0;
   let updatedInstructor = false;
   const pool = getPool();
+  const schoolScopeId = params.schoolId ?? params.instructorId;
 
   if (
     params.instructorProfile &&
@@ -314,7 +316,7 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     if (coords) {
       await pool.query(
         `UPDATE users SET home_lat = $1, home_lng = $2, updated_at = NOW()
-         WHERE id = $3 AND role = 'instructor'`,
+         WHERE id = $3 AND role IN ('instructor', 'school_admin')`,
         [coords.lat, coords.lng, params.instructorId],
       );
       params.instructorProfile.homeLat = coords.lat;
@@ -341,20 +343,20 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     if (!coords) continue;
 
     await pool.query(
-      'UPDATE branches SET lat = $1, lng = $2 WHERE id = $3 AND instructor_id = $4',
-      [coords.lat, coords.lng, branch.id, params.instructorId],
+      'UPDATE branches SET lat = $1, lng = $2 WHERE id = $3 AND (school_id = $4 OR instructor_id = $4)',
+      [coords.lat, coords.lng, branch.id, schoolScopeId],
     );
     await pool.query(
       `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
-       WHERE instructor_id = $3 AND branch_id = $4 AND pickup_type = 'branch'
+       WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND pickup_type = 'branch'
          AND (pickup_lat IS NULL OR pickup_lng IS NULL)`,
-      [coords.lat, coords.lng, params.instructorId, branch.id],
+      [coords.lat, coords.lng, schoolScopeId, branch.id],
     );
     await pool.query(
       `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
-       WHERE instructor_id = $3 AND branch_id = $4 AND dropoff_type = 'branch'
+       WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND dropoff_type = 'branch'
          AND (dropoff_lat IS NULL OR dropoff_lng IS NULL)`,
-      [coords.lat, coords.lng, params.instructorId, branch.id],
+      [coords.lat, coords.lng, schoolScopeId, branch.id],
     );
     branch.lat = coords.lat;
     branch.lng = coords.lng;
@@ -388,20 +390,20 @@ export async function ensureMissingCoordinatesForInstructor(params: {
 
     await pool.query(
       `UPDATE users SET home_lat = $1, home_lng = $2, updated_at = NOW()
-       WHERE id = $3 AND instructor_id = $4 AND role = 'student'`,
-      [coords.lat, coords.lng, student.id, params.instructorId],
+       WHERE id = $3 AND (school_id = $4 OR instructor_id = $4) AND role = 'student'`,
+      [coords.lat, coords.lng, student.id, schoolScopeId],
     );
     await pool.query(
       `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
-       WHERE instructor_id = $3 AND student_id = $4 AND pickup_type = 'home'
+       WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND pickup_type = 'home'
          AND (pickup_lat IS NULL OR pickup_lng IS NULL)`,
-      [coords.lat, coords.lng, params.instructorId, student.id],
+      [coords.lat, coords.lng, schoolScopeId, student.id],
     );
     await pool.query(
       `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
-       WHERE instructor_id = $3 AND student_id = $4 AND dropoff_type = 'home'
+       WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND dropoff_type = 'home'
          AND (dropoff_lat IS NULL OR dropoff_lng IS NULL)`,
-      [coords.lat, coords.lng, params.instructorId, student.id],
+      [coords.lat, coords.lng, schoolScopeId, student.id],
     );
     student.homeLat = coords.lat;
     student.homeLng = coords.lng;

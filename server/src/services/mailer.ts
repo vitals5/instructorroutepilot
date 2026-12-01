@@ -13,6 +13,7 @@ export type OutgoingEmailKind =
   | 'duplicate_notice'
   | 'admin_test'
   | 'student_invite'
+  | 'staff_invite'
   | 'ride_reminder'
   | 'ride_created_notice'
   | 'student_cancellation_alert';
@@ -802,6 +803,77 @@ export async function sendStudentCancellationAlertEmail(params: {
       meta: {
         lessonId: params.lessonId,
         studentId: params.studentId,
+      },
+    },
+    cfg,
+  );
+}
+
+export function buildStaffInviteUrl(inviteToken: string): string {
+  return `${getFrontendOrigin()}/#/staff-invite?token=${encodeURIComponent(inviteToken)}`;
+}
+
+export async function sendStaffInviteEmail(params: {
+  to: string;
+  fullName: string;
+  role: 'school_admin' | 'instructor' | 'dispatcher';
+  schoolName: string;
+  invitedByName: string;
+  inviteToken: string;
+  expiresInDays: number;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const inviteUrl = buildStaffInviteUrl(params.inviteToken);
+  const roleLabel =
+    params.role === 'school_admin'
+      ? 'Fahrschulleitung (Admin)'
+      : params.role === 'dispatcher'
+        ? 'Zuteiler / Bürokraft'
+        : 'Fahrlehrer';
+
+  const subject = `Einladung in „${params.schoolName}“ als ${roleLabel} (InstructorRoutePilot)`;
+  const text = [
+    `Hallo ${params.fullName},`,
+    '',
+    `${params.invitedByName} hat dich als „${roleLabel}“ in die Fahrschule „${params.schoolName}“ bei InstructorRoutePilot eingeladen.`,
+    '',
+    `Konto jetzt aktivieren & eigenes Passwort festlegen (gültig für ${params.expiresInDays} Tage):`,
+    inviteUrl,
+    '',
+    'Falls du diese Einladung nicht erwartet hast, kannst du diese E-Mail ignorieren.',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Einladung ins Fahrschul-Team</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.fullName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        <strong>${escapeHtml(params.invitedByName)}</strong> hat dich in die Fahrschule
+        <strong>${escapeHtml(params.schoolName)}</strong> als <strong>${escapeHtml(roleLabel)}</strong> eingeladen.
+      </p>
+      <p style="margin: 22px 0;">
+        <a href="${escapeHtml(inviteUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 11px 18px; border-radius: 10px;">
+          Zugang aktivieren &amp; Passwort festlegen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #475569; line-height: 1.5;">
+        Dieser persönliche Einladungslink ist ${params.expiresInDays} Tage gültig und nur für deine E-Mail-Adresse nutzbar.
+      </p>
+      <p style="font-size: 11px; color: #64748b; word-break: break-all;">${escapeHtml(inviteUrl)}</p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'staff_invite',
+      meta: {
+        inviteToken: params.inviteToken,
+        inviteUrl,
       },
     },
     cfg,

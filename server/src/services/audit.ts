@@ -42,7 +42,9 @@ export type SecurityAuditEventType =
   | 'LESSON_CREATED_NOTICE_SENT'
   | 'REMINDER_UNSUBSCRIBED'
   | 'STUDENT_CANCELLED_LESSON'
-  | 'NOTIFICATION_SETTINGS_UPDATED';
+  | 'NOTIFICATION_SETTINGS_UPDATED'
+  | 'STAFF_INVITE_CREATED'
+  | 'STAFF_INVITE_USED';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

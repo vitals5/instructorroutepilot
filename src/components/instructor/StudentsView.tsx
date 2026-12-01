@@ -15,6 +15,7 @@ import {
   Search,
   Send,
   ShieldOff,
+  Star,
   Trash2,
   UserCheck,
   Users,
@@ -81,12 +82,14 @@ export const StudentsView: React.FC = () => {
     syncStudents,
     anonymizeStudent,
     deleteStudent,
+    toggleStudentFavorite,
     geocodeMissingCoordinates,
   } = useInstructor();
   const { pushToast } = useToast();
 
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState<'all' | LicenseClass>('all');
+  const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'colleagues'>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [studentModalTab, setStudentModalTab] = useState<StudentModalTabId>('basic');
   const [editing, setEditing] = useState<StudentDto | null>(null);
@@ -119,6 +122,7 @@ export const StudentsView: React.FC = () => {
   const [homeLat, setHomeLat] = useState('');
   const [homeLng, setHomeLng] = useState('');
   const [defaultBranchId, setDefaultBranchId] = useState('');
+  const [primaryInstructorId, setPrimaryInstructorId] = useState('');
   const [licenseClass, setLicenseClass] = useState<LicenseClass>('B197');
   const [completedRegularUnits, setCompletedRegularUnits] = useState(0);
   const [completedOverlandUnits, setCompletedOverlandUnits] = useState(0);
@@ -138,18 +142,23 @@ export const StudentsView: React.FC = () => {
   const filtered = useMemo(() => {
     if (!workspace) return [];
     const q = search.trim().toLowerCase();
-    return workspace.students.filter((s) => {
-      if (classFilter !== 'all' && s.licenseClass !== classFilter) return false;
-      if (!q) return true;
-      return (
-        s.fullName.toLowerCase().includes(q) ||
-        s.homeStreet.toLowerCase().includes(q) ||
-        s.homeCity.toLowerCase().includes(q) ||
-        s.homePostalCode.includes(q) ||
-        (s.email ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [workspace, search, classFilter]);
+    return workspace.students
+      .filter((s) => {
+        if (favoriteFilter === 'favorites' && !s.isFavorite) return false;
+        if (favoriteFilter === 'colleagues' && s.isFavorite) return false;
+        if (classFilter !== 'all' && s.licenseClass !== classFilter) return false;
+        if (!q) return true;
+        return (
+          s.fullName.toLowerCase().includes(q) ||
+          s.homeStreet.toLowerCase().includes(q) ||
+          s.homeCity.toLowerCase().includes(q) ||
+          s.homePostalCode.includes(q) ||
+          (s.email ?? '').toLowerCase().includes(q) ||
+          (s.primaryInstructorName ?? '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
+  }, [workspace, search, classFilter, favoriteFilter]);
 
   const missingGpsStudents = useMemo(() => {
     if (!workspace) return [];
@@ -161,6 +170,8 @@ export const StudentsView: React.FC = () => {
   }, [workspace]);
 
   if (!workspace) return null;
+
+  const schoolInstructors = workspace.schoolInstructors ?? [];
 
   const handleBatchGeocode = async () => {
     setBatchGeocoding(true);
@@ -204,6 +215,7 @@ export const StudentsView: React.FC = () => {
     setHomeLat('');
     setHomeLng('');
     setDefaultBranchId(workspace.branches[0]?.id ?? '');
+    setPrimaryInstructorId(workspace.instructorProfile.id ?? '');
     setLicenseClass('B197');
     setCompletedRegularUnits(0);
     setCompletedOverlandUnits(0);
@@ -253,6 +265,7 @@ export const StudentsView: React.FC = () => {
     setHomeLat(s.homeLat !== null ? String(s.homeLat) : '');
     setHomeLng(s.homeLng !== null ? String(s.homeLng) : '');
     setDefaultBranchId(s.defaultBranchId ?? '');
+    setPrimaryInstructorId(s.primaryInstructorId ?? '');
     setLicenseClass(s.licenseClass);
     setCompletedRegularUnits(s.completedRegularUnits ?? s.completedLessonsCount);
     setCompletedOverlandUnits(s.completedOverlandUnits ?? 0);
@@ -410,6 +423,8 @@ export const StudentsView: React.FC = () => {
         homeLat: resolvedCoords.lat,
         homeLng: resolvedCoords.lng,
         defaultBranchId: defaultBranchId || null,
+        primaryInstructorId: primaryInstructorId || null,
+        ...(editing ? {} : { addToFavorites: true }),
         licenseClass,
         completedLessonsCount: regUnits,
         completedRegularUnits: regUnits,
@@ -481,12 +496,32 @@ export const StudentsView: React.FC = () => {
   const activeStudentsCount = workspace.students.filter(
     (s) => s.studentStatus === 'active' && s.isActive,
   ).length;
+  const favoritesCount = workspace.students.filter((s) => Boolean(s.isFavorite)).length;
+  const colleaguesCount = workspace.students.length - favoritesCount;
   const portalActiveCount = workspace.students.filter(
     (s) => s.accountStatus === 'active' || s.hasLogin,
   ).length;
   const pendingInviteCount = workspace.students.filter(
     (s) => s.isActive && s.accountStatus === 'pending_activation',
   ).length;
+
+  const handleToggleFavorite = async (stu: StudentDto) => {
+    try {
+      const next = !stu.isFavorite;
+      await toggleStudentFavorite(stu.id, next);
+      pushToast(
+        'success',
+        next
+          ? `${stu.fullName} zu Favoriten von ${workspace.instructorProfile.fullName} hinzugefügt.`
+          : `${stu.fullName} aus Favoriten entfernt.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Favoritenstatus konnte nicht geändert werden.',
+      );
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -546,6 +581,30 @@ export const StudentsView: React.FC = () => {
               </option>
             ))}
           </select>
+          {schoolInstructors.length > 1 && (
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+              {(
+                [
+                  { id: 'all', label: `Alle (${workspace.students.length})` },
+                  { id: 'favorites', label: `Favoriten (${favoritesCount})` },
+                  { id: 'colleagues', label: `Kollegen (${colleaguesCount})` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFavoriteFilter(opt.id)}
+                  className={`rounded-lg px-2.5 py-1.5 font-semibold transition-colors ${
+                    favoriteFilter === opt.id
+                      ? 'bg-teal-700 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -615,21 +674,58 @@ export const StudentsView: React.FC = () => {
                   ? 'border-l-amber-400'
                   : 'border-l-emerald-500';
 
+            const isFav = Boolean(stu.isFavorite);
+
             return (
               <div
                 key={stu.id}
-                className={`flex flex-col justify-between rounded-2xl border border-slate-200 border-l-4 ${cardBorderAccent} bg-white p-5 shadow-xs transition-shadow hover:shadow-sm`}
+                className={`flex flex-col justify-between rounded-2xl border ${
+                  isFav ? 'border-amber-200/90 ring-1 ring-amber-200/40' : 'border-slate-200'
+                } border-l-4 ${cardBorderAccent} bg-white p-5 shadow-xs transition-shadow hover:shadow-sm`}
               >
                 <div>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleFavorite(stu)}
+                          title={
+                            isFav
+                              ? 'Aus Favoriten entfernen'
+                              : 'Als Favorit markieren (für KI-Planer)'
+                          }
+                          aria-label={
+                            isFav
+                              ? `${stu.fullName} aus Favoriten entfernen`
+                              : `${stu.fullName} als Favorit markieren`
+                          }
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                            isFav
+                              ? 'border-amber-300 bg-amber-50 text-amber-500 hover:bg-amber-100'
+                              : 'border-slate-200 bg-white text-slate-300 hover:border-amber-200 hover:text-amber-400'
+                          }`}
+                        >
+                          <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-amber-400' : ''}`} />
+                        </button>
                         <h3 className="text-base font-bold text-slate-900">
                           {stu.fullName}
                         </h3>
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
                           Klasse {stu.licenseClass}
                         </span>
+                        {schoolInstructors.length > 1 &&
+                          stu.primaryInstructorName && (
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                stu.primaryInstructorId === workspace.instructorProfile.id
+                                  ? 'bg-indigo-50 text-indigo-700'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {stu.primaryInstructorName}
+                            </span>
+                          )}
                         {stu.accountStatus === 'active' || stu.hasLogin ? (
                           <span
                             title={`Portal aktiv: ${stu.email}`}
@@ -913,6 +1009,25 @@ export const StudentsView: React.FC = () => {
                     ))}
                   </select>
                 </div>
+                {schoolInstructors.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Hauptfahrlehrer
+                    </label>
+                    <select
+                      value={primaryInstructorId}
+                      onChange={(e) => setPrimaryInstructorId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">Kein fester (Fahrschul-Pool)</option>
+                      {schoolInstructors.map((inst) => (
+                        <option key={inst.id} value={inst.id}>
+                          {inst.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>
                   <select

@@ -13,17 +13,21 @@ import {
   ShieldCheck,
   Sparkles,
   UserPlus,
+  Users,
   WifiOff,
 } from 'lucide-react';
+import { getRoleBadgeClass, getRoleLabelDe } from '../../domain/roles';
 import { APP_VERSION_INFO } from '../../domain/version';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
   API_BASE_URL,
   ApiError,
   apiCheckHealth,
+  apiGetStaffInvite,
   apiGetStudentInvite,
   apiResendVerification,
   apiVerifyEmail,
+  type StaffInviteInfo,
   type StudentInviteInfo,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
@@ -53,7 +57,7 @@ function extractVerifyTokenFromUrl(): string | null {
 function extractInviteTokenFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
   const hash = window.location.hash || '';
-  if (hash.includes('invite')) {
+  if (hash.includes('invite') && !hash.includes('staff-invite')) {
     const qIdx = hash.indexOf('?');
     if (qIdx >= 0) {
       const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
@@ -61,6 +65,22 @@ function extractInviteTokenFromUrl(): string | null {
     }
   }
   const searchTok = new URLSearchParams(window.location.search).get('invite')?.trim();
+  return searchTok || null;
+}
+
+function extractStaffInviteTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (hash.includes('staff-invite')) {
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
+      if (tok) return tok;
+    }
+  }
+  const searchTok = new URLSearchParams(window.location.search)
+    .get('staff_invite')
+    ?.trim();
   return searchTok || null;
 }
 
@@ -106,7 +126,7 @@ declare global {
 }
 
 export const AuthView: React.FC = () => {
-  const { login, registerInstructor, acceptStudentInvite } = useAuth();
+  const { login, registerInstructor, acceptStudentInvite, acceptStaffInvite } = useAuth();
   const { consent, grantExternalSecurityConsent, openLegalDocument } = useLegal();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
@@ -114,11 +134,13 @@ export const AuthView: React.FC = () => {
   const [acceptTermsAndPrivacy, setAcceptTermsAndPrivacy] = useState(false);
   const [acceptDpaAvv, setAcceptDpaAvv] = useState(false);
   const [acceptStudentNotice, setAcceptStudentNotice] = useState(false);
+  const [acceptStaffTerms, setAcceptStaffTerms] = useState(false);
 
   const [mode, setMode] = useState<'login' | 'register' | 'verify'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [schoolName, setSchoolName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -155,9 +177,26 @@ export const AuthView: React.FC = () => {
   const [showInvitePassword, setShowInvitePassword] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
+  // Staff one-time invite flow (#/staff-invite?token=<token> or ?staff_invite=<token>)
+  const [staffInviteToken, setStaffInviteToken] = useState<string | null>(() =>
+    extractStaffInviteTokenFromUrl(),
+  );
+  const [staffInviteLoading, setStaffInviteLoading] = useState(Boolean(staffInviteToken));
+  const [staffInviteInfo, setStaffInviteInfo] = useState<StaffInviteInfo | null>(null);
+  const [staffInviteFullName, setStaffInviteFullName] = useState('');
+  const [staffInvitePassword, setStaffInvitePassword] = useState('');
+  const [staffInviteConfirmPassword, setStaffInviteConfirmPassword] = useState('');
+  const [showStaffInvitePassword, setShowStaffInvitePassword] = useState(false);
+  const [staffInviteError, setStaffInviteError] = useState<string | null>(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const syncInviteHash = () => {
+      const staffTok = extractStaffInviteTokenFromUrl();
+      if (staffTok) {
+        setStaffInviteToken(staffTok);
+        return;
+      }
       const tok = extractInviteTokenFromUrl();
       if (tok) setInviteToken(tok);
     };
@@ -206,6 +245,36 @@ export const AuthView: React.FC = () => {
       active = false;
     };
   }, [inviteToken]);
+
+  useEffect(() => {
+    if (!staffInviteToken) {
+      setStaffInviteLoading(false);
+      return;
+    }
+    let active = true;
+    setStaffInviteLoading(true);
+    setStaffInviteError(null);
+    apiGetStaffInvite(staffInviteToken)
+      .then((info) => {
+        if (!active) return;
+        setStaffInviteInfo(info);
+        setStaffInviteFullName(info.fullName || '');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStaffInviteError(
+          err instanceof Error
+            ? err.message
+            : 'Mitarbeiter-Einladungslink ist ungültig oder abgelaufen.',
+        );
+      })
+      .finally(() => {
+        if (active) setStaffInviteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [staffInviteToken]);
 
   useEffect(() => {
     if (!urlVerifyToken) return;
@@ -301,10 +370,24 @@ export const AuthView: React.FC = () => {
     setInviteInfo(null);
     setInviteError(null);
     if (typeof window !== 'undefined') {
-      if (window.location.hash.includes('invite')) {
+      if (window.location.hash.includes('invite') && !window.location.hash.includes('staff-invite')) {
         window.location.hash = '';
       }
       if (window.location.search.includes('invite=')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+  };
+
+  const clearStaffInviteFromUrl = () => {
+    setStaffInviteToken(null);
+    setStaffInviteInfo(null);
+    setStaffInviteError(null);
+    if (typeof window !== 'undefined') {
+      if (window.location.hash.includes('staff-invite')) {
+        window.location.hash = '';
+      }
+      if (window.location.search.includes('staff_invite=')) {
         window.history.replaceState({}, '', window.location.pathname);
       }
     }
@@ -337,10 +420,12 @@ export const AuthView: React.FC = () => {
           email: email.trim(),
           password,
           fullName: fullName.trim(),
+          schoolName: schoolName.trim() || undefined,
           acceptTermsAndPrivacy: true,
           acceptDpaAvv: true,
         });
         setPassword('');
+        setSchoolName('');
         setVerifyCode('');
         setAcceptTermsAndPrivacy(false);
         setAcceptDpaAvv(false);
@@ -463,6 +548,41 @@ export const AuthView: React.FC = () => {
     }
   };
 
+  const handleAcceptStaffInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!staffInviteToken) return;
+    setErrorMsg(null);
+    if (staffInvitePassword.length < 10) {
+      setErrorMsg('Das Passwort muss mindestens 10 Zeichen lang sein.');
+      return;
+    }
+    if (staffInvitePassword !== staffInviteConfirmPassword) {
+      setErrorMsg('Die beiden Passwörter stimmen nicht überein.');
+      return;
+    }
+    if (!acceptStaffTerms) {
+      setErrorMsg('Bitte akzeptieren Sie die AGB & Nutzungsbedingungen sowie die Datenschutzerklärung.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const loggedUser = await acceptStaffInvite({
+        token: staffInviteToken,
+        fullName: staffInviteFullName.trim() || undefined,
+        password: staffInvitePassword,
+        acceptTermsAndPrivacy: true,
+      });
+      clearStaffInviteFromUrl();
+      pushToast('success', `Mitarbeiter-Zugang aktiviert — willkommen, ${loggedUser.fullName}!`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Mitarbeiter-Einladung konnte nicht angenommen werden.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="irp-auth-bg flex min-h-screen flex-col items-center justify-center p-4">
       <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-sm">
@@ -570,6 +690,205 @@ export const AuthView: React.FC = () => {
                   Zur Anmeldung
                 </button>
               </div>
+            )}
+          </div>
+        ) : staffInviteToken ? (
+          <div className="mt-5 space-y-4">
+            <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/75 px-3.5 py-2.5 text-xs font-semibold text-indigo-950">
+              <Users className="h-4 w-4 text-indigo-700" />
+              <span>Mitarbeiter-Einladung annehmen</span>
+            </div>
+
+            {staffInviteLoading ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                Prüfe Mitarbeiter-Einladung…
+              </div>
+            ) : staffInviteError || !staffInviteInfo ? (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+                  {staffInviteError || 'Einladungslink ist ungültig oder abgelaufen.'}
+                </div>
+                <button
+                  type="button"
+                  onClick={clearStaffInviteFromUrl}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Zur normalen Anmeldung
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={(e) => void handleAcceptStaffInvite(e)} className="space-y-4">
+                <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Fahrschule: <strong>{staffInviteInfo.schoolName}</strong>
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(staffInviteInfo.role)}`}
+                    >
+                      {getRoleLabelDe(staffInviteInfo.role)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Konto-E-Mail: <span className="font-mono">{staffInviteInfo.email}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Ihr Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={staffInviteFullName}
+                    onChange={(e) => setStaffInviteFullName(e.target.value)}
+                    placeholder="Vor- und Nachname"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Neues Passwort (mind. 10 Zeichen)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pw = generateStrongInvitePassword();
+                        setStaffInvitePassword(pw);
+                        setStaffInviteConfirmPassword(pw);
+                        setShowStaffInvitePassword(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Sicheres Passwort generieren</span>
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type={showStaffInvitePassword ? 'text' : 'password'}
+                      required
+                      minLength={10}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      value={staffInvitePassword}
+                      onChange={(e) => setStaffInvitePassword(e.target.value)}
+                      placeholder="Mindestens 10 Zeichen"
+                      className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowStaffInvitePassword((v) => !v)}
+                      title={showStaffInvitePassword ? 'Verbergen' : 'Anzeigen'}
+                      className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
+                    >
+                      {showStaffInvitePassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                    {staffInvitePassword && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(staffInvitePassword)
+                            .then(() =>
+                              pushToast('success', 'Passwort in Zwischenablage kopiert.'),
+                            )
+                            .catch(() => {});
+                        }}
+                        title="Passwort kopieren"
+                        className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Passwort wiederholen
+                  </label>
+                  <input
+                    type={showStaffInvitePassword ? 'text' : 'password'}
+                    required
+                    minLength={10}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={staffInviteConfirmPassword}
+                    onChange={(e) => setStaffInviteConfirmPassword(e.target.value)}
+                    placeholder="Passwort bestätigen"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  <p className="text-[11px] leading-relaxed text-slate-600">
+                    Ihr Konto wird der Fahrschule <strong>{staffInviteInfo.schoolName}</strong>{' '}
+                    zugeordnet (der Auftragsverarbeitungsvertrag nach Art. 28 DSGVO besteht für
+                    die Fahrschule als Mandant).
+                  </p>
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={acceptStaffTerms}
+                      onChange={(e) => setAcceptStaffTerms(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>
+                      Ich akzeptiere die{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('terms')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        AGB &amp; Nutzungsbedingungen
+                      </button>{' '}
+                      und habe die{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDocument('privacy')}
+                        className="font-semibold text-teal-700 underline hover:text-teal-900"
+                      >
+                        Datenschutzerklärung
+                      </button>{' '}
+                      zur Kenntnis genommen. *
+                    </span>
+                  </label>
+                </div>
+
+                {errorMsg && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+                    {errorMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 disabled:opacity-50"
+                >
+                  <Lock className="h-4 w-4" />
+                  <span>
+                    {submitting ? 'Aktiviere Mitarbeiter-Konto…' : 'Zugang aktivieren & anmelden'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={clearStaffInviteFromUrl}
+                  className="w-full text-center text-xs font-medium text-slate-500 hover:text-slate-800"
+                >
+                  Stattdessen normal anmelden
+                </button>
+              </form>
             )}
           </div>
         ) : inviteToken ? (
@@ -803,20 +1122,38 @@ export const AuthView: React.FC = () => {
 
             <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
               {mode === 'register' && (
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Name / Fahrschule
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="z. B. Max Mustermann"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Ihr vollständiger Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="z. B. Max Mustermann"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Name der Fahrschule (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={schoolName}
+                      onChange={(e) => setSchoolName(e.target.value)}
+                      placeholder="z. B. Fahrschule Mustermann GmbH"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Sie starten automatisch als eigener Fahrschul-Mandant und können später
+                      weitere Fahrlehrer oder eine Bürokraft einladen.
+                    </p>
+                  </div>
+                </>
               )}
 
               <div>

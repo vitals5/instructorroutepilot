@@ -9,6 +9,7 @@ import {
   Loader2,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
 } from 'lucide-react';
 import {
@@ -45,6 +46,9 @@ export const AiPlannerView: React.FC = () => {
   const [rangeStart, setRangeStart] = useState(() => getMondayOfWeek(todayIso()));
   const [rangeEnd, setRangeEnd] = useState(() => addDays(getMondayOfWeek(todayIso()), 4));
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [studentPoolFilter, setStudentPoolFilter] = useState<'all' | 'favorites' | 'colleagues'>(
+    'all',
+  );
   const [enabledCategories, setEnabledCategories] = useState<RideCategory[]>(
     DEFAULT_AI_PLANNING_OPTIONS.enabledCategories,
   );
@@ -70,8 +74,28 @@ export const AiPlannerView: React.FC = () => {
 
   if (!workspace) return null;
 
-  const activeStudents = workspace.students.filter(
-    (s) => s.isActive && s.studentStatus === 'active',
+  const schoolInstructors = workspace.schoolInstructors ?? [];
+  const schoolLessons = workspace.schoolLessons ?? workspace.lessons;
+  const activeStudents = workspace.students
+    .filter((s) => s.isActive && s.studentStatus === 'active')
+    .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
+  const favoriteStudents = activeStudents.filter((s) => Boolean(s.isFavorite));
+  const visibleStudents = activeStudents.filter((s) => {
+    if (studentPoolFilter === 'favorites') return Boolean(s.isFavorite);
+    if (studentPoolFilter === 'colleagues') return !s.isFavorite;
+    return true;
+  });
+  const colleagueBookedStudentIds = new Set(
+    schoolLessons
+      .filter(
+        (l) =>
+          isRideActiveStatus(l.status) &&
+          l.date >= rangeStart &&
+          l.date <= rangeEnd &&
+          Boolean(l.instructorId) &&
+          l.instructorId !== workspace.instructorProfile.id,
+      )
+      .map((l) => l.studentId),
   );
   const missingGpsCount = activeStudents.filter(
     (s) =>
@@ -307,14 +331,67 @@ export const AiPlannerView: React.FC = () => {
           </div>
 
           <div className="rounded-xl border border-teal-200/75 bg-teal-50/35 p-4">
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold tracking-wide text-teal-900 uppercase">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-teal-700 text-[11px] font-bold text-white">
-                2
-              </span>
-              <span>
-                Fahrschüler-Auswahl (leer = alle {activeStudents.length} aktiven Schüler)
-              </span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-teal-900 uppercase">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-teal-700 text-[11px] font-bold text-white">
+                  2
+                </span>
+                <span>
+                  {selectedStudentIds.length > 0
+                    ? `Fahrschüler-Auswahl (${selectedStudentIds.length} manuell ausgewählt)`
+                    : favoriteStudents.length > 0
+                      ? `Fahrschüler-Auswahl (leer = ${favoriteStudents.length} Favoriten von ${workspace.instructorProfile.fullName})`
+                      : `Fahrschüler-Auswahl (leer = alle ${activeStudents.length} aktiven Schüler)`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {schoolInstructors.length > 1 && (
+                  <div className="inline-flex rounded-lg border border-teal-200 bg-white p-0.5 text-[11px]">
+                    {(
+                      [
+                        { id: 'all', label: `Alle (${activeStudents.length})` },
+                        { id: 'favorites', label: `Meine Favoriten (${favoriteStudents.length})` },
+                        {
+                          id: 'colleagues',
+                          label: `Vertretung / Kollegen (${activeStudents.length - favoriteStudents.length})`,
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setStudentPoolFilter(opt.id)}
+                        className={`rounded-md px-2 py-1 font-semibold transition-colors ${
+                          studentPoolFilter === opt.id
+                            ? 'bg-teal-700 text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {selectedStudentIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStudentIds([])}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Auswahl leeren
+                  </button>
+                )}
+              </div>
             </div>
+            {schoolInstructors.length > 1 && selectedStudentIds.length === 0 && (
+              <p className="mb-2.5 text-[11px] text-teal-900/80">
+                Ohne Einzelauswahl plant die KI automatisch{' '}
+                {favoriteStudents.length > 0
+                  ? `die ${favoriteStudents.length} als Favorit (★) markierten Schüler von ${workspace.instructorProfile.fullName}`
+                  : 'alle aktiven Schüler der Fahrschule'}
+                . Für Urlaubs- oder Krankheitsvertretung einfach zusätzliche Schüler anklicken.
+              </p>
+            )}
             {missingGpsCount > 0 && (
               <div className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 Hinweis: {missingGpsCount}{' '}
@@ -326,8 +403,10 @@ export const AiPlannerView: React.FC = () => {
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              {activeStudents.map((s) => {
+              {visibleStudents.map((s) => {
                 const checked = selectedStudentIds.includes(s.id);
+                const isFav = Boolean(s.isFavorite);
+                const hasColleagueBooking = colleagueBookedStudentIds.has(s.id);
                 return (
                   <button
                     key={s.id}
@@ -335,10 +414,13 @@ export const AiPlannerView: React.FC = () => {
                     onClick={() => toggleStudent(s.id)}
                     className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
                       checked
-                        ? 'border-teal-600 bg-white text-teal-900 ring-1 ring-teal-500/30'
-                        : 'border-slate-200 bg-white/80 text-slate-700 hover:bg-white'
+                        ? 'border-teal-600 bg-white text-teal-900 ring-2 ring-teal-500/35'
+                        : isFav
+                          ? 'border-amber-200 bg-amber-50/45 text-slate-800 hover:bg-amber-50'
+                          : 'border-slate-200 bg-white/80 text-slate-700 hover:bg-white'
                     }`}
                   >
+                    {isFav && <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-500" />}
                     <span>
                       {s.fullName} ({s.licenseClass})
                     </span>
@@ -348,6 +430,14 @@ export const AiPlannerView: React.FC = () => {
                       transmission={s.nextLessonVehicle.transmission}
                       compact
                     />
+                    {hasColleagueBooking && (
+                      <span
+                        title="Im gewählten Zeitraum bereits bei einem Kollegen verplant"
+                        className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200"
+                      >
+                        Kollege
+                      </span>
+                    )}
                   </button>
                 );
               })}

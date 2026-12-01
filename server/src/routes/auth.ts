@@ -52,7 +52,16 @@ import {
   getTurnstileConfig,
   verifyTurnstileToken,
 } from '../services/turnstile.js';
-import { seedInstructorDefaults } from '../services/vehicles.js';
+import {
+  seedInstructorDefaults,
+  seedInstructorWorkRules,
+} from '../services/vehicles.js';
+import {
+  isDispatcherRole,
+  isInstructorCapableRole,
+  isSchoolAdminRole,
+  isStudentRole,
+} from '../services/roles.js';
 import type { AuthUser, LicenseClass, UserRole } from '../types.js';
 
 const VERIFICATION_MAX_CODE_ATTEMPTS = 5;
@@ -64,6 +73,8 @@ const registerSchema = z.object({
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
   fullName: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120).optional(),
   full_name: z.string().min(2, 'Bitte vollständigen Namen angeben.').max(120).optional(),
+  schoolName: z.string().min(2, 'Bitte einen Fahrschulnamen mit mindestens 2 Zeichen angeben.').max(160).optional(),
+  school_name: z.string().min(2, 'Bitte einen Fahrschulnamen mit mindestens 2 Zeichen angeben.').max(160).optional(),
   acceptTermsAndPrivacy: z.boolean().optional(),
   accept_terms_and_privacy: z.boolean().optional(),
   acceptDpaAvv: z.boolean().optional(),
@@ -114,11 +125,21 @@ const acceptInviteSchema = z.object({
   accept_student_notice: z.boolean().optional(),
 });
 
+const acceptStaffInviteSchema = z.object({
+  token: z.string().min(20).max(512),
+  password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+  fullName: z.string().min(2).max(120).optional(),
+  acceptTermsAndPrivacy: z.boolean().optional(),
+  accept_terms_and_privacy: z.boolean().optional(),
+});
+
 interface AuthUserRow {
   id: string;
   email: string | null;
   role: UserRole;
   full_name: string;
+  school_id?: string | null;
+  school_name?: string | null;
   instructor_id: string | null;
   license_class: LicenseClass;
   is_active: boolean;
@@ -130,6 +151,8 @@ function formatAuthUser(row: AuthUserRow): AuthUser {
     email: row.email ?? '',
     role: row.role,
     fullName: row.full_name,
+    schoolId: row.school_id ?? null,
+    schoolName: row.school_name ?? null,
     instructorId: row.instructor_id,
     licenseClass: row.license_class,
     isActive: row.is_active,
@@ -152,6 +175,7 @@ async function issueSessionTokens(
       sub: user.id,
       role: user.role,
       instructorId: user.instructorId,
+      schoolId: user.schoolId ?? null,
     },
     expiresIn,
   );
@@ -307,26 +331,38 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) {
       const legalInfo = await getAllLegalDocuments();
       const versionMap = new Map(legalInfo.documents.map((d) => [d.docType, d.version]));
+      const schoolName =
+        (parsed.data.schoolName ?? parsed.data.school_name ?? '').trim() ||
+        `Fahrschule ${fullName}`;
+      const dpaVersion = versionMap.get('dpa_avv') || '1.0';
 
       const created = await withTransaction(async (client) => {
+        const schoolRes = await client.query<{ id: string }>(
+          `INSERT INTO driving_schools (name, dpa_accepted_at, dpa_version)
+           VALUES ($1, NOW(), $2)
+           RETURNING id`,
+          [schoolName, dpaVersion],
+        );
+        const schoolId = schoolRes.rows[0]?.id ?? randomUUID();
+
         const insertRes = await client.query<AuthUserRow>(
           `INSERT INTO users (
-             email, password_hash, role, full_name, is_active, password_updated_at,
+             email, password_hash, role, full_name, school_id, is_active, password_updated_at,
              email_verified, admin_approved
            )
-           VALUES ($1, $2, 'instructor', $3, TRUE, NOW(), FALSE, $4)
-           RETURNING id, email, role, full_name, instructor_id, license_class, is_active`,
-          [email, passwordHash, fullName, !smtpCfg.requireAdminApproval],
+           VALUES ($1, $2, 'school_admin', $3, $4, TRUE, NOW(), FALSE, $5)
+           RETURNING id, email, role, full_name, school_id, instructor_id, license_class, is_active`,
+          [email, passwordHash, fullName, schoolId, !smtpCfg.requireAdminApproval],
         );
-        const user = formatAuthUser(insertRes.rows[0]);
-        await seedInstructorDefaults(client, user.id);
+        const user = formatAuthUser({ ...insertRes.rows[0], school_name: schoolName });
+        await seedInstructorDefaults(client, user.id, schoolId);
         await recordUserConsents(
           client,
           user.id,
           [
             { consentType: 'terms', documentVersion: versionMap.get('terms') || '1.0' },
             { consentType: 'privacy', documentVersion: versionMap.get('privacy') || '1.0' },
-            { consentType: 'dpa_avv', documentVersion: versionMap.get('dpa_avv') || '1.0' },
+            { consentType: 'dpa_avv', documentVersion: dpaVersion },
           ],
           clientIp,
         );
@@ -335,7 +371,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           user.id,
           smtpCfg.verificationTtlMinutes,
         );
-        return { user, challenge };
+        return { user, challenge, schoolId };
       });
 
       try {
@@ -348,11 +384,17 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           config: smtpCfg,
         });
       } catch (err) {
-        // Clean up unverified user if initial email dispatch failed
+        // Clean up unverified user (and newly created empty school) if initial email dispatch failed
         await getPool()
           .query('DELETE FROM users WHERE id = $1 AND email_verified = FALSE', [
             created.user.id,
           ])
+          .catch(() => undefined);
+        await getPool()
+          .query(
+            'DELETE FROM driving_schools WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM users WHERE school_id = $1)',
+            [created.schoolId],
+          )
           .catch(() => undefined);
         const formatted = formatSmtpError(err);
         return reply.code(502).send({
@@ -367,6 +409,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         userId: created.user.id,
         email,
         ip: clientIp,
+        details: { schoolId: created.schoolId, role: created.user.role },
       });
 
       return reply.code(202).send({
@@ -377,7 +420,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // Existing account: never reveal existence (HTTP 202 with identical body & no tokens)
-    if (existing.role === 'instructor' && !existing.email_verified && existing.is_active) {
+    if (isInstructorCapableRole(existing.role) && !existing.email_verified && existing.is_active) {
       const resendLimit = checkResendEmailRateLimit(email);
       if (resendLimit.allowed) {
         const challenge = await withTransaction((client) =>
@@ -569,7 +612,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
                 COALESCE(email_verified, TRUE) AS email_verified,
                 COALESCE(admin_approved, TRUE) AS admin_approved
          FROM users
-         WHERE LOWER(email) = $1 AND role = 'instructor'`,
+         WHERE LOWER(email) = $1 AND role IN ('instructor', 'school_admin')`,
         [email],
       );
 
@@ -795,7 +838,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     );
     const user = userRes.rows[0];
 
-    if (user && user.role === 'instructor' && user.is_active && !user.email_verified) {
+    if (user && isInstructorCapableRole(user.role) && user.is_active && !user.email_verified) {
       const challenge = await withTransaction((client) =>
         issueVerificationChallenge(client, user.id, smtpCfg.verificationTtlMinutes),
       );
@@ -872,6 +915,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       }
     >(
       `SELECT id, email, password_hash, role, full_name, instructor_id, license_class, is_active,
+              school_id,
+              (SELECT name FROM driving_schools WHERE id = users.school_id) AS school_name,
               COALESCE(email_verified, TRUE) AS email_verified,
               COALESCE(admin_approved, TRUE) AS admin_approved,
               COALESCE(account_status, 'active') AS account_status,
@@ -1187,6 +1232,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         AuthUserRow & { email_verified: boolean; admin_approved: boolean }
       >(
         `SELECT id, email, role, full_name, instructor_id, license_class, is_active,
+                school_id,
+                (SELECT name FROM driving_schools WHERE id = users.school_id) AS school_name,
                 COALESCE(email_verified, TRUE) AS email_verified,
                 COALESCE(admin_approved, TRUE) AS admin_approved
          FROM users
@@ -1229,7 +1276,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       const user = formatAuthUser(userRow);
       const expiresIn = getAccessTokenTtlSeconds();
       const accessToken = signJwt(
-        { sub: user.id, role: user.role, instructorId: user.instructorId },
+        {
+          sub: user.id,
+          role: user.role,
+          instructorId: user.instructorId,
+          schoolId: user.schoolId ?? null,
+        },
         expiresIn,
       );
 
@@ -1614,7 +1666,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
              locked_until = NULL,
              updated_at = NOW()
          WHERE id = $3
-         RETURNING id, email, role, full_name, instructor_id, license_class, is_active`,
+         RETURNING id, email, role, full_name, school_id, instructor_id, license_class, is_active`,
         [finalEmail, pwHash, row.student_id],
       );
 
@@ -1636,6 +1688,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       );
 
       const user = formatAuthUser(updUser.rows[0]);
+      if (user.schoolId) {
+        const sRes = await client
+          .query<{ name: string }>('SELECT name FROM driving_schools WHERE id = $1', [user.schoolId])
+          .catch(() => ({ rows: [] as Array<{ name: string }> }));
+        user.schoolName = sRes.rows[0]?.name ?? null;
+      }
       const session = await issueSessionTokens(client, user);
       return { ok: true as const, session, email: finalEmail };
     });
@@ -1662,11 +1720,252 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/auth/invite/accept', handleAcceptStudentInvite);
   app.post('/api/auth/activate-invite', handleAcceptStudentInvite);
 
+  // --- Staff Invites (instructor, dispatcher, school_admin) ---
+  app.get('/api/auth/staff-invite/:token', async (request, reply) => {
+    const clientIp = extractClientIp(request);
+    const rateRes = checkAuthIpRateLimit(clientIp, 'auth');
+    if (!rateRes.allowed) {
+      reply.header('Retry-After', String(rateRes.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Zu viele Anfragen. Bitte warten Sie ${rateRes.retryAfterSec} Sekunden.`,
+        retryAfterSec: rateRes.retryAfterSec,
+      });
+    }
+
+    const { token } = request.params as { token: string };
+    const cleanToken = (token ?? '').trim();
+    if (cleanToken.length < 20 || cleanToken.length > 512) {
+      return reply.code(404).send({
+        error: 'INVITE_INVALID',
+        message: 'Mitarbeiter-Einladungslink ist ungültig oder abgelaufen.',
+      });
+    }
+
+    const res = await getPool().query<{
+      full_name: string;
+      email: string;
+      role: 'school_admin' | 'instructor' | 'dispatcher';
+      school_name: string | null;
+      expires_at: Date | string;
+    }>(
+      `SELECT si.full_name, si.email, si.role, ds.name AS school_name, si.expires_at
+         FROM staff_invites si
+         JOIN driving_schools ds ON ds.id = si.school_id
+        WHERE si.token_hash = $1
+          AND si.used_at IS NULL
+          AND si.expires_at > NOW()`,
+      [hashOpaqueToken(cleanToken)],
+    );
+
+    if (res.rowCount === 0) {
+      return reply.code(404).send({
+        error: 'INVITE_INVALID',
+        message: 'Mitarbeiter-Einladungslink ist ungültig oder abgelaufen.',
+      });
+    }
+
+    const row = res.rows[0];
+    const legal = await getAllLegalDocuments();
+    const privacyVer =
+      legal.documents.find((d) => d.docType === 'privacy')?.version || '1.0';
+    const termsVer =
+      legal.documents.find((d) => d.docType === 'terms')?.version || '1.0';
+
+    return reply.send({
+      valid: true,
+      fullName: row.full_name,
+      email: row.email,
+      role: row.role,
+      schoolName: row.school_name ?? 'Fahrschule',
+      privacyVersion: privacyVer,
+      termsVersion: termsVer,
+      expiresAt:
+        row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
+    });
+  });
+
+  const handleAcceptStaffInvite = async (
+    request: import('fastify').FastifyRequest,
+    reply: import('fastify').FastifyReply,
+  ) => {
+    const clientIp = extractClientIp(request);
+    const rateRes = checkAuthIpRateLimit(clientIp, 'auth');
+    if (!rateRes.allowed) {
+      reply.header('Retry-After', String(rateRes.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Zu viele Anfragen. Bitte warten Sie ${rateRes.retryAfterSec} Sekunden.`,
+        retryAfterSec: rateRes.retryAfterSec,
+      });
+    }
+
+    const parsed = acceptStaffInviteSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'INVALID_REQUEST',
+        message: parsed.error.issues[0]?.message || 'Ungültige Einladungsdaten.',
+      });
+    }
+
+    const acceptTerms =
+      parsed.data.acceptTermsAndPrivacy === true ||
+      parsed.data.accept_terms_and_privacy === true;
+    if (!acceptTerms) {
+      return reply.code(400).send({
+        error: 'CONSENT_REQUIRED',
+        message:
+          'Bitte akzeptieren Sie die AGB und Datenschutzerklärung zur Aktivierung Ihres Zugangs.',
+      });
+    }
+
+    const cleanToken = parsed.data.token.trim();
+    const tokenHash = hashOpaqueToken(cleanToken);
+    const legalDocs = await getAllLegalDocuments();
+    const privacyVer =
+      legalDocs.documents.find((d) => d.docType === 'privacy')?.version || '1.0';
+    const termsVer =
+      legalDocs.documents.find((d) => d.docType === 'terms')?.version || '1.0';
+
+    const outcome = await withTransaction(async (client) => {
+      const invRes = await client.query<{
+        id: string;
+        school_id: string;
+        email: string;
+        full_name: string;
+        role: 'school_admin' | 'instructor' | 'dispatcher';
+        expires_at: Date | string;
+        used_at: Date | string | null;
+        school_name: string | null;
+      }>(
+        `SELECT si.id, si.school_id, si.email, si.full_name, si.role, si.expires_at, si.used_at,
+                ds.name AS school_name
+           FROM staff_invites si
+           JOIN driving_schools ds ON ds.id = si.school_id
+          WHERE si.token_hash = $1
+          FOR UPDATE OF si`,
+        [tokenHash],
+      );
+
+      if (invRes.rowCount === 0) {
+        return {
+          ok: false as const,
+          status: 404,
+          error: 'INVITE_INVALID',
+          message: 'Mitarbeiter-Einladungslink ist ungültig oder abgelaufen.',
+        };
+      }
+
+      const inv = invRes.rows[0];
+      if (inv.used_at !== null || new Date(inv.expires_at).getTime() <= Date.now()) {
+        return {
+          ok: false as const,
+          status: 400,
+          error: 'INVITE_INVALID',
+          message: 'Mitarbeiter-Einladungslink ist abgelaufen oder wurde bereits verwendet.',
+        };
+      }
+
+      const email = inv.email.trim().toLowerCase();
+      const fullName = parsed.data.fullName?.trim() || inv.full_name;
+      const dup = await client.query<{ id: string }>(
+        'SELECT id FROM users WHERE LOWER(email) = $1',
+        [email],
+      );
+      if (dup.rowCount && dup.rowCount > 0) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: 'EMAIL_EXISTS',
+          message: 'Ein Benutzerkonto mit dieser E-Mail-Adresse existiert bereits.',
+        };
+      }
+
+      const policy = validatePasswordPolicy(parsed.data.password, { email, fullName });
+      if (!policy.valid) {
+        return {
+          ok: false as const,
+          status: 400,
+          error: 'WEAK_PASSWORD',
+          message: policy.reason || 'Passwort entspricht nicht den Sicherheitsanforderungen.',
+        };
+      }
+
+      const pwHash = await hashPassword(parsed.data.password);
+      const insUser = await client.query<AuthUserRow>(
+        `INSERT INTO users (
+           email, password_hash, password_updated_at, role, full_name, school_id,
+           is_active, email_verified, email_verified_at, admin_approved,
+           account_status, activated_at
+         ) VALUES (
+           $1, $2, NOW(), $3, $4, $5,
+           TRUE, TRUE, NOW(), TRUE,
+           'active', NOW()
+         )
+         RETURNING id, email, role, full_name, school_id, instructor_id, license_class, is_active`,
+        [email, pwHash, inv.role, fullName, inv.school_id],
+      );
+
+      const createdUser = formatAuthUser({
+        ...insUser.rows[0],
+        school_name: inv.school_name ?? null,
+      });
+
+      if (isInstructorCapableRole(createdUser.role) || isSchoolAdminRole(createdUser.role)) {
+        await seedInstructorWorkRules(client, createdUser.id);
+      } else if (isDispatcherRole(createdUser.role)) {
+        // Dispatcher does not teach own rides; no work_rules required
+      }
+
+      await client.query(
+        'UPDATE staff_invites SET used_at = NOW(), accepted_user_id = $1 WHERE id = $2',
+        [createdUser.id, inv.id],
+      );
+
+      await recordUserConsents(
+        client,
+        createdUser.id,
+        [
+          { consentType: 'terms', documentVersion: termsVer },
+          { consentType: 'privacy', documentVersion: privacyVer },
+        ],
+        clientIp,
+      );
+
+      const session = await issueSessionTokens(client, createdUser);
+      return { ok: true as const, session, email, schoolId: inv.school_id };
+    });
+
+    if (!outcome.ok) {
+      return reply.code(outcome.status).send({
+        error: outcome.error,
+        message: outcome.message,
+      });
+    }
+
+    clearEmailFailures(outcome.email);
+    await recordSecurityAuditEvent({
+      eventType: 'STAFF_INVITE_USED',
+      userId: outcome.session.user.id,
+      email: outcome.email,
+      ip: clientIp,
+      details: {
+        role: outcome.session.user.role,
+        schoolId: outcome.schoolId,
+      },
+    });
+
+    return reply.send(outcome.session);
+  };
+
+  app.post('/api/auth/activate-staff-invite', handleAcceptStaffInvite);
+  app.post('/api/auth/staff-invite/accept', handleAcceptStaffInvite);
+
   app.get('/api/auth/unsubscribe-reminders', async (request, reply) => {
     const query = (request.query ?? {}) as { token?: string };
     const rawToken = String(query.token ?? '').trim();
     const studentId = rawToken ? verifyReminderUnsubscribeToken(rawToken) : null;
-    if (!studentId) {
+    if (!studentId || !isStudentRole('student')) {
       return reply.code(400).send({
         error: 'INVALID_UNSUBSCRIBE_TOKEN',
         message: 'Der Abmeldelink ist ungültig oder abgelaufen.',

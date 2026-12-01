@@ -3,6 +3,8 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  ExternalStudentBusySlot,
+  ExternalVehicleBusySlot,
   PlannedRideDto,
   RideTransmissionType,
   StudentDto,
@@ -22,6 +24,13 @@ import {
   timeToMinutes,
   WEEKDAY_LABELS_SHORT,
 } from './dateUtils.js';
+import {
+  branchToLocation,
+  estimateLocationTravel,
+  type LocationDescriptor,
+  type RoadMatrix,
+  studentHomeToLocation,
+} from './distance.js';
 import { isDateBlocked } from './holidays.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
@@ -63,6 +72,103 @@ export interface ValidationContext {
   rangeEnd?: string;
   planningOptions?: AiPlanningOptions;
   darknessWindowsByDate?: Record<string, DarknessWindowDto>;
+  targetInstructorId?: string;
+  externalVehicleBusySlots?: ExternalVehicleBusySlot[];
+  externalStudentBusySlots?: ExternalStudentBusySlot[];
+  roadMatrix?: RoadMatrix;
+}
+
+export function estimateHandoverTravelMinutes(params: {
+  slot: ExternalVehicleBusySlot;
+  slotEnd: 'start' | 'end';
+  ride: Pick<
+    PlannedRideDto,
+    | 'studentId'
+    | 'branchId'
+    | 'pickupType'
+    | 'pickupLabel'
+    | 'pickupAddress'
+    | 'pickupLat'
+    | 'pickupLng'
+    | 'dropoffType'
+    | 'dropoffLabel'
+    | 'dropoffAddress'
+    | 'dropoffLat'
+    | 'dropoffLng'
+  >;
+  rideEnd: 'pickup' | 'dropoff';
+  branches: BranchDto[];
+  students: StudentDto[];
+  roadMatrix?: RoadMatrix;
+}): number {
+  const slotBranchId =
+    params.slotEnd === 'end' ? params.slot.dropoffBranchId : params.slot.pickupBranchId;
+  const rideType =
+    params.rideEnd === 'pickup' ? params.ride.pickupType : params.ride.dropoffType;
+  const rideBranchId = rideType === 'branch' ? params.ride.branchId : null;
+
+  if (slotBranchId && rideBranchId && slotBranchId === rideBranchId) {
+    return 0;
+  }
+
+  const slotBranch = slotBranchId
+    ? params.branches.find((b) => b.id === slotBranchId)
+    : undefined;
+  const slotLoc: LocationDescriptor = slotBranch
+    ? branchToLocation(slotBranch)
+    : {
+        label: params.slot.lastKnownLocationLabel || 'Übergabeort',
+        addressText: '',
+        postalCode:
+          params.slotEnd === 'end'
+            ? params.slot.dropoffPostalCode
+            : params.slot.pickupPostalCode,
+        lat: params.slotEnd === 'end' ? params.slot.dropoffLat : params.slot.pickupLat,
+        lng: params.slotEnd === 'end' ? params.slot.dropoffLng : params.slot.pickupLng,
+      };
+
+  const stu = params.students.find((s) => s.id === params.ride.studentId);
+  const rideBranchObj = rideBranchId
+    ? params.branches.find((b) => b.id === rideBranchId)
+    : undefined;
+  const rideLoc: LocationDescriptor =
+    rideType === 'home' && stu
+      ? studentHomeToLocation(stu)
+      : rideBranchObj
+        ? branchToLocation(rideBranchObj)
+        : {
+            label:
+              params.rideEnd === 'pickup'
+                ? params.ride.pickupLabel
+                : params.ride.dropoffLabel,
+            addressText:
+              params.rideEnd === 'pickup'
+                ? params.ride.pickupAddress
+                : params.ride.dropoffAddress,
+            lat: params.rideEnd === 'pickup' ? params.ride.pickupLat : params.ride.dropoffLat,
+            lng: params.rideEnd === 'pickup' ? params.ride.pickupLng : params.ride.dropoffLng,
+          };
+
+  const bothHaveCoords =
+    slotLoc.lat != null &&
+    slotLoc.lng != null &&
+    rideLoc.lat != null &&
+    rideLoc.lng != null;
+  const bothBranchesDiffer = Boolean(slotBranchId && rideBranchId && slotBranchId !== rideBranchId);
+  const bothHavePostal = Boolean(
+    (slotLoc.postalCode || slotLoc.addressText.match(/\b\d{5}\b/)) &&
+      (rideLoc.postalCode || rideLoc.addressText.match(/\b\d{5}\b/)),
+  );
+
+  if (!bothHaveCoords && !bothBranchesDiffer && !bothHavePostal) {
+    return 0;
+  }
+
+  const est = estimateLocationTravel(slotLoc, rideLoc, params.roadMatrix);
+  if (est.km < 0.8 && est.minutes <= 2) {
+    return 0;
+  }
+  return Math.max(5, est.minutes);
 }
 
 export function isStudentAvailableForWindow(
@@ -418,6 +524,101 @@ export function validateLessonAgainstRules(
     }
   }
 
+  // External school-wide student conflicts across colleagues
+  for (const extStu of context.externalStudentBusySlots ?? []) {
+    if (extStu.studentId !== lesson.studentId || extStu.date !== lesson.date) continue;
+    if (!isValidTime(extStu.startTime) || !isValidTime(extStu.endTime)) continue;
+    const exStart = timeToMinutes(extStu.startTime);
+    const exEnd = timeToMinutes(extStu.endTime);
+    if (rangesOverlap(startMin, endMin, exStart, exEnd)) {
+      pushIssue(
+        'error',
+        'EXTERNAL_STUDENT_CONFLICT',
+        `Schüler-Doppelbuchung am ${formatDateDe(lesson.date)}: ${
+          student?.fullName ?? lesson.studentId
+        } ist um ${extStu.startTime}–${extStu.endTime} bereits bei ${
+          extStu.instructorName
+        } verplant.`,
+      );
+    }
+  }
+
+  // External school-wide shared vehicle conflicts & handover transfer checks
+  const rideVehIds = new Set<string>();
+  if (lesson.vehicleId) rideVehIds.add(lesson.vehicleId);
+  if (lesson.secondaryVehicleId) rideVehIds.add(lesson.secondaryVehicleId);
+
+  if (rideVehIds.size > 0) {
+    for (const extVeh of context.externalVehicleBusySlots ?? []) {
+      if (extVeh.date !== lesson.date || !rideVehIds.has(extVeh.vehicleId)) continue;
+      if (!isValidTime(extVeh.startTime) || !isValidTime(extVeh.endTime)) continue;
+      const exStart = timeToMinutes(extVeh.startTime);
+      const exEnd = timeToMinutes(extVeh.endTime);
+      if (rangesOverlap(startMin, endMin, exStart, exEnd)) {
+        pushIssue(
+          'error',
+          'SHARED_VEHICLE_CONFLICT',
+          `Fahrzeug-Doppelbelegung am ${formatDateDe(lesson.date)}: ${
+            lesson.vehicleCode || extVeh.vehicleId
+          } ist um ${extVeh.startTime}–${extVeh.endTime} bereits durch ${
+            extVeh.instructorName
+          } belegt.`,
+        );
+        continue;
+      }
+
+      if (exEnd <= startMin) {
+        const gap = startMin - exEnd;
+        const neededTransfer = estimateHandoverTravelMinutes({
+          slot: extVeh,
+          slotEnd: 'end',
+          ride: lesson,
+          rideEnd: 'pickup',
+          branches: context.branches,
+          students: context.students,
+          roadMatrix: context.roadMatrix,
+        });
+        if (neededTransfer > 0 && gap < neededTransfer) {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'VEHICLE_HANDOVER_CONFLICT',
+            `Fahrzeug-Übergabe am ${formatDateDe(lesson.date)} für ${
+              lesson.vehicleCode || extVeh.vehicleId
+            }: Nach Fahrtende bei ${extVeh.instructorName} um ${
+              extVeh.endTime
+            } (${extVeh.lastKnownLocationLabel}) bleiben nur ${gap} Min. bis ${
+              lesson.startTime
+            } (benötigter Transfer ca. ${neededTransfer} Min.).`,
+          );
+        }
+      } else if (endMin <= exStart) {
+        const gap = exStart - endMin;
+        const neededTransfer = estimateHandoverTravelMinutes({
+          slot: extVeh,
+          slotEnd: 'start',
+          ride: lesson,
+          rideEnd: 'dropoff',
+          branches: context.branches,
+          students: context.students,
+          roadMatrix: context.roadMatrix,
+        });
+        if (neededTransfer > 0 && gap < neededTransfer) {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'VEHICLE_HANDOVER_CONFLICT',
+            `Fahrzeug-Rückgabe am ${formatDateDe(lesson.date)} für ${
+              lesson.vehicleCode || extVeh.vehicleId
+            }: Bis Fahrtbeginn bei ${extVeh.instructorName} um ${
+              extVeh.startTime
+            } bleiben nur ${gap} Min. nach ${
+              lesson.endTime
+            } (benötigter Transfer ca. ${neededTransfer} Min.).`,
+          );
+        }
+      }
+    }
+  }
+
   // Check directly preceding and following lessons for buffer, docking & vehicle-switch rules
   const checkAdjacentGap = (
     first: PlannedRideDto,
@@ -570,6 +771,15 @@ export function validateSchedulePlan(
           student,
           context.workRules.defaultLessonDurationMin,
         );
+      }
+    }
+    for (const ex of context.externalStudentBusySlots ?? []) {
+      if (
+        ex.studentId === studentId &&
+        isValidIsoDate(ex.date) &&
+        getIsoWeekNumber(ex.date) === wk
+      ) {
+        weeklyUnits += ex.unitsCount;
       }
     }
 

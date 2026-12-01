@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { isPlatformAdminRole, isSchoolStaffRole } from './domain/roles';
 import { AdminPortal } from './components/admin/AdminPortal';
 import { AuthView } from './components/auth/AuthView';
 import {
@@ -14,6 +15,7 @@ import { BranchesView } from './components/instructor/BranchesView';
 import { CalendarView } from './components/instructor/CalendarView';
 import { LessonModal } from './components/instructor/LessonModal';
 import { ScheduleRulesView } from './components/instructor/ScheduleRulesView';
+import { SchoolTeamView } from './components/instructor/SchoolTeamView';
 import { SettingsView } from './components/instructor/SettingsView';
 import { StudentsView } from './components/instructor/StudentsView';
 import { Header } from './components/layout/Header';
@@ -35,6 +37,7 @@ const InstructorShell: React.FC = () => {
     workspace,
     isLoading,
     loadError,
+    canManageSchool,
     reloadWorkspace,
     activeTab,
     setActiveTab,
@@ -97,6 +100,10 @@ const InstructorShell: React.FC = () => {
       currentRole="instructor"
       onNavigate={(deepLink) => {
         if (deepLink.role === 'instructor') {
+          if (deepLink.tab === 'team' && !canManageSchool) {
+            setActiveTab('calendar');
+            return;
+          }
           setActiveTab(deepLink.tab);
         }
       }}
@@ -125,6 +132,12 @@ const InstructorShell: React.FC = () => {
               {activeTab === 'students' && <StudentsView />}
               {activeTab === 'branches' && <BranchesView />}
               {activeTab === 'rules' && <ScheduleRulesView />}
+              {activeTab === 'team' &&
+                (canManageSchool ? (
+                  <SchoolTeamView />
+                ) : (
+                  <CalendarView onOpenLessonModal={openLessonModal} />
+                ))}
               {activeTab === 'settings' && <SettingsView />}
               {activeTab === 'help' && <HelpManualView />}
               <div className="mt-8">
@@ -189,9 +202,9 @@ const AppContent: React.FC = () => {
     <>
       <div className="app-shell-print-hide">
         {!user && <AuthView />}
-        {user?.role === 'admin' && <AdminPortal />}
+        {user && isPlatformAdminRole(user.role) && <AdminPortal />}
         {user?.role === 'student' && <StudentPortalView />}
-        {user?.role === 'instructor' && (
+        {user && isSchoolStaffRole(user.role) && (
           <InstructorProvider>
             <InstructorShell />
           </InstructorProvider>

@@ -133,20 +133,22 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   }
 
   if (
+    sql.startsWith('INSERT INTO users ( email, password_hash, role, full_name, school_id, is_active, password_updated_at, email_verified, admin_approved') ||
     sql.startsWith('INSERT INTO users ( email, password_hash, role, full_name, is_active, password_updated_at, email_verified, admin_approved')
   ) {
+    const hasSchoolId = sql.includes('school_id');
     const u: DbUserRow = {
       id: randomUUID(),
       email: String(params[0]),
       password_hash: String(params[1]),
-      role: 'instructor',
+      role: hasSchoolId ? ('school_admin' as DbUserRow['role']) : 'instructor',
       full_name: String(params[2]),
       instructor_id: null,
       license_class: 'B',
       is_active: true,
       email_verified: false,
       email_verified_at: null,
-      admin_approved: Boolean(params[3]),
+      admin_approved: Boolean(hasSchoolId ? params[4] : params[3]),
       failed_login_attempts: 0,
       last_failed_login_at: null,
       locked_until: null,
@@ -191,7 +193,9 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   if (sql.startsWith('SELECT id, email, is_active, COALESCE(email_verified, TRUE) AS email_verified')) {
     const email = String(params[0]).toLowerCase();
     const hits = memDb.users.filter(
-      (u) => u.email?.toLowerCase() === email && u.role === 'instructor',
+      (u) =>
+        u.email?.toLowerCase() === email &&
+        (u.role === 'instructor' || (u.role as string) === 'school_admin'),
     );
     return { rows: hits.map((u) => ({ ...u })), rowCount: hits.length };
   }
@@ -362,13 +366,50 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     return { rows: [], rowCount: 1 };
   }
 
-  if (sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1')) {
+  if (sql.startsWith('INSERT INTO driving_schools')) {
+    return { rows: [{ id: randomUUID() }], rowCount: 1 };
+  }
+
+  if (sql.startsWith("DELETE FROM users WHERE role IN ('instructor', 'school_admin') AND email_verified = FALSE")) {
+    const hours = Number(params[0]);
+    const cutoff = Date.now() - hours * 3_600_000;
+    const removed: Array<{ id: string }> = [];
+    memDb.users = memDb.users.filter((u) => {
+      const hit =
+        (u.role === 'instructor' || (u.role as string) === 'school_admin') &&
+        !u.email_verified &&
+        u.created_at.getTime() < cutoff;
+      if (hit) removed.push({ id: u.id });
+      return !hit;
+    });
+    return { rows: removed, rowCount: removed.length };
+  }
+
+  if (
+    sql.startsWith('SELECT id, email, is_active, COALESCE(email_verified, TRUE) AS email_verified') &&
+    sql.includes('WHERE LOWER(email) = $1')
+  ) {
+    const email = String(params[0]).toLowerCase();
+    const hits = memDb.users.filter(
+      (u) =>
+        u.email?.toLowerCase() === email &&
+        (u.role === 'instructor' || (u.role as string) === 'school_admin'),
+    );
+    return { rows: hits.map((u) => ({ ...u })), rowCount: hits.length };
+  }
+
+  if (
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE school_id = $1')
+  ) {
     return { rows: [{ count: '0' }], rowCount: 1 };
   }
 
   if (
     sql.startsWith('SELECT value_text, updated_at FROM system_settings WHERE key = $1') ||
-    sql.startsWith('SELECT doc_type, version, content_markdown, updated_at FROM legal_documents')
+    sql.startsWith('SELECT doc_type, version, content_markdown, updated_at FROM legal_documents') ||
+    sql.startsWith('SELECT name FROM driving_schools WHERE id = $1') ||
+    sql.startsWith('SELECT id, name, address, dpa_accepted_at, dpa_version, created_at FROM driving_schools')
   ) {
     return { rows: [], rowCount: 0 };
   }
@@ -380,7 +421,9 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
   if (
     sql.startsWith('INSERT INTO branches') ||
     sql.startsWith('INSERT INTO vehicles') ||
-    sql.startsWith('INSERT INTO work_rules')
+    sql.startsWith('INSERT INTO work_rules') ||
+    sql.startsWith('INSERT INTO instructor_work_rules') ||
+    sql.startsWith('DELETE FROM driving_schools')
   ) {
     return { rows: [], rowCount: 1 };
   }

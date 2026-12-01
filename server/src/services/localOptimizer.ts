@@ -6,6 +6,8 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  ExternalStudentBusySlot,
+  ExternalVehicleBusySlot,
   InstructorProfileDto,
   PlannedRideDto,
   RideCategory,
@@ -43,6 +45,7 @@ import {
   RIDE_CATEGORY_LABELS,
 } from './trainingRules.js';
 import {
+  estimateHandoverTravelMinutes,
   isSameBranchVehicleSwitch,
   isStudentAvailableForWindow,
   validateSchedulePlan,
@@ -51,6 +54,7 @@ import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export interface LocalPlannerInput {
   instructorId: string;
+  targetInstructorId?: string;
   instructorProfile?: InstructorProfileDto | null;
   rangeStart: string;
   rangeEnd: string;
@@ -61,6 +65,8 @@ export interface LocalPlannerInput {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   lockedLessons: PlannedRideDto[];
+  externalVehicleBusySlots?: ExternalVehicleBusySlot[];
+  externalStudentBusySlots?: ExternalStudentBusySlot[];
   planningOptions?: AiPlanningOptions;
   darknessWindows?: DarknessWindowDto[];
   roadMatrix?: RoadMatrix;
@@ -253,6 +259,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       for (const l of lockedInWeek) {
         anchoredUnits += getRideUnitsCount(l, s, input.workRules.defaultLessonDurationMin);
       }
+      for (const ex of input.externalStudentBusySlots ?? []) {
+        if (ex.studentId === s.id && getIsoWeekNumber(ex.date) === wk) {
+          anchoredUnits += ex.unitsCount;
+        }
+      }
       remainingByStudentWeek.set(
         `${s.id}_${wk}`,
         Math.max(0, s.desiredLessonsPerWeek - anchoredUnits),
@@ -373,6 +384,14 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const avail = isStudentAvailableForWindow(s, date, startMin, endMin);
             if (!avail.available) continue;
 
+            const studentExternallyBusy = (input.externalStudentBusySlots ?? []).some(
+              (ex) =>
+                ex.studentId === s.id &&
+                ex.date === date &&
+                rangesOverlap(startMin, endMin, timeToMinutes(ex.startTime), timeToMinutes(ex.endTime)),
+            );
+            if (studentExternallyBusy) continue;
+
             const startStr = minutesToTime(startMin);
             const endStr = minutesToTime(endMin);
             const isDarkSlot = darkWin ? isTimeRangeInDarkness(startStr, endStr, darkWin) : false;
@@ -432,18 +451,83 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             }
             const lessonNum =
               (s.completedRegularUnits ?? s.completedLessonsCount) + 1 + regularUnitsBefore;
+            const targetInstrId = input.targetInstructorId ?? input.instructorId;
+
+            const busyVehIdsForWindow = new Set<string>();
+            for (const extSlot of input.externalVehicleBusySlots ?? []) {
+              if (extSlot.date !== date) continue;
+              const exStart = timeToMinutes(extSlot.startTime);
+              const exEnd = timeToMinutes(extSlot.endTime);
+              if (rangesOverlap(startMin, endMin, exStart, exEnd)) {
+                busyVehIdsForWindow.add(extSlot.vehicleId);
+                continue;
+              }
+              const mockCandidateRide = {
+                studentId: s.id,
+                branchId: branch?.id ?? null,
+                pickupType: pickupType as PlannedRideDto['pickupType'],
+                pickupLabel: pickupLoc.label,
+                pickupAddress: pickupLoc.addressText,
+                pickupLat: pickupLoc.lat ?? null,
+                pickupLng: pickupLoc.lng ?? null,
+                dropoffType: 'home' as const,
+                dropoffLabel: homeLoc.label,
+                dropoffAddress: dropoffAddr,
+                dropoffLat: homeLoc.lat ?? null,
+                dropoffLng: homeLoc.lng ?? null,
+              };
+              if (exEnd <= startMin) {
+                const need = estimateHandoverTravelMinutes({
+                  slot: extSlot,
+                  slotEnd: 'end',
+                  ride: mockCandidateRide,
+                  rideEnd: 'pickup',
+                  branches: input.branches,
+                  students: input.students,
+                  roadMatrix: input.roadMatrix,
+                });
+                if (need > 0 && startMin - exEnd < need) {
+                  busyVehIdsForWindow.add(extSlot.vehicleId);
+                }
+              } else if (endMin <= exStart) {
+                const need = estimateHandoverTravelMinutes({
+                  slot: extSlot,
+                  slotEnd: 'start',
+                  ride: mockCandidateRide,
+                  rideEnd: 'dropoff',
+                  branches: input.branches,
+                  students: input.students,
+                  roadMatrix: input.roadMatrix,
+                });
+                if (need > 0 && exStart - endMin < need) {
+                  busyVehIdsForWindow.add(extSlot.vehicleId);
+                }
+              }
+            }
+
             const reqVehicle = resolveRequiredVehicle({
               student: s,
               lessonNumber: lessonNum,
               vehicles: input.vehicles,
               rules: input.workRules,
+              targetInstructorId: targetInstrId,
+              busyVehicleIds: busyVehIdsForWindow,
             });
+            if (
+              (reqVehicle.vehicleId && busyVehIdsForWindow.has(reqVehicle.vehicleId)) ||
+              (reqVehicle.secondaryVehicleId &&
+                busyVehIdsForWindow.has(reqVehicle.secondaryVehicleId))
+            ) {
+              continue;
+            }
             if (units > 1 && chosenCategory === 'regular') {
               const secondVeh = resolveRequiredVehicle({
                 student: s,
                 lessonNumber: lessonNum + units - 1,
                 vehicles: input.vehicles,
                 rules: input.workRules,
+                targetInstructorId: targetInstrId,
+                busyVehicleIds: busyVehIdsForWindow,
               });
               if (
                 secondVeh.transmission !== reqVehicle.transmission ||
@@ -659,6 +743,10 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     rangeEnd: input.rangeEnd,
     planningOptions,
     darknessWindowsByDate: darknessByDate,
+    targetInstructorId: input.targetInstructorId ?? input.instructorId,
+    externalVehicleBusySlots: input.externalVehicleBusySlots,
+    externalStudentBusySlots: input.externalStudentBusySlots,
+    roadMatrix: input.roadMatrix,
   });
 
   const avgDeadhead =

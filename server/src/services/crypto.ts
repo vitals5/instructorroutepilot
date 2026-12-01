@@ -10,11 +10,13 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { UserRole } from '../types.js';
+import { ALL_USER_ROLES } from './roles.js';
 
 export interface JwtPayload {
   sub: string;
   role: UserRole;
   instructorId: string | null;
+  schoolId?: string | null;
   iat: number;
   exp: number;
 }
@@ -160,7 +162,12 @@ function fromBase64Url(input: string): string {
 }
 
 export function signJwt(
-  claims: { sub: string; role: UserRole; instructorId: string | null },
+  claims: {
+    sub: string;
+    role: UserRole;
+    instructorId: string | null;
+    schoolId?: string | null;
+  },
   ttlSeconds = getAccessTokenTtlSeconds(),
 ): string {
   const now = Math.floor(Date.now() / 1000);
@@ -168,6 +175,7 @@ export function signJwt(
     sub: claims.sub,
     role: claims.role,
     instructorId: claims.instructorId,
+    ...(claims.schoolId !== undefined ? { schoolId: claims.schoolId } : {}),
     iat: now,
     exp: now + ttlSeconds,
   };
@@ -200,7 +208,8 @@ export function verifyJwt(token: string): JwtPayload | null {
     const parsed = JSON.parse(fromBase64Url(payloadPart)) as Partial<JwtPayload>;
     if (
       typeof parsed.sub !== 'string' ||
-      (parsed.role !== 'admin' && parsed.role !== 'instructor' && parsed.role !== 'student') ||
+      !parsed.role ||
+      !ALL_USER_ROLES.includes(parsed.role) ||
       typeof parsed.exp !== 'number'
     ) {
       return null;
@@ -213,6 +222,7 @@ export function verifyJwt(token: string): JwtPayload | null {
       sub: parsed.sub,
       role: parsed.role,
       instructorId: typeof parsed.instructorId === 'string' ? parsed.instructorId : null,
+      schoolId: typeof parsed.schoolId === 'string' ? parsed.schoolId : null,
       iat: typeof parsed.iat === 'number' ? parsed.iat : 0,
       exp: parsed.exp,
     };

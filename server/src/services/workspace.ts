@@ -6,7 +6,11 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DaySchedule,
+  DrivingSchoolDto,
+  ExternalStudentBusySlot,
+  ExternalVehicleBusySlot,
   GermanState,
+  InstructorLiveStatus,
   InstructorProfileDto,
   InstructorWorkspaceDto,
   InviteDeliveryStatus,
@@ -15,9 +19,11 @@ import type {
   RideCategory,
   RideTransmissionType,
   RoutingSettings,
+  SchoolInstructorSummaryDto,
   StudentDto,
   StudentStatus,
   TransmissionType,
+  UserRole,
   VehicleDto,
   VehicleType,
   WeekdayKey,
@@ -28,9 +34,10 @@ import {
   sanitizeLegacyCustomNote,
 } from './anonymizer.js';
 import { decryptSecret } from './crypto.js';
-import { normalizePgTime } from './dateUtils.js';
+import { addDays, normalizePgTime } from './dateUtils.js';
+import { getBerlinTodayIso } from './lessonStatus.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
-import { resolveRequiredVehicle } from './vehicles.js';
+import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 const DEFAULT_DAY_SCHEDULES: Record<WeekdayKey, DaySchedule> = {
   mon: { enabled: true, start: '08:00', end: '20:00' },
@@ -47,6 +54,147 @@ const DEFAULT_ROUTING: RoutingSettings = {
   osrmBaseUrl: 'https://router.project-osrm.org',
   geocodingMode: 'address',
 };
+
+function extractPostalFromAddress(addr: string | null | undefined): string | undefined {
+  if (!addr) return undefined;
+  const m = addr.match(/\b(\d{5})\b/);
+  return m?.[1];
+}
+
+export async function loadDrivingSchool(
+  schoolId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<DrivingSchoolDto | null> {
+  try {
+    const res = await db.query<{
+      id: string;
+      name: string;
+      address: string | null;
+      dpa_accepted_at: Date | string | null;
+      dpa_version: string | null;
+      created_at: Date | string;
+    }>(
+      'SELECT id, name, address, dpa_accepted_at, dpa_version, created_at FROM driving_schools WHERE id = $1',
+      [schoolId],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      address: row.address ?? '',
+      dpaAcceptedAt: row.dpa_accepted_at
+        ? new Date(row.dpa_accepted_at).toISOString()
+        : null,
+      dpaVersion: row.dpa_version ?? null,
+      createdAt:
+        row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadSchoolInstructors(
+  schoolId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<SchoolInstructorSummaryDto[]> {
+  try {
+    const res = await db.query<{
+      id: string;
+      full_name: string;
+      email: string | null;
+      role: 'school_admin' | 'instructor';
+      is_active: boolean;
+    }>(
+      `SELECT id, full_name, email, role, is_active
+         FROM users
+        WHERE school_id = $1
+          AND role IN ('school_admin', 'instructor')
+        ORDER BY CASE WHEN role = 'school_admin' THEN 0 ELSE 1 END, full_name ASC`,
+      [schoolId],
+    );
+
+    if (res.rows.length === 0) return [];
+    const todayIso = getBerlinTodayIso();
+    const instructorIds = res.rows.map((r) => r.id);
+
+    const [blocksRes, favRes] = await Promise.all([
+      db
+        .query<{
+          instructor_id: string;
+          reason: 'vacation' | 'sick' | 'holiday' | 'other';
+          label: string;
+        }>(
+          `SELECT instructor_id, reason, label
+             FROM blocked_periods
+            WHERE instructor_id = ANY($1::uuid[])
+              AND start_date <= $2::date
+              AND end_date >= $2::date`,
+          [instructorIds, todayIso],
+        )
+        .catch(() => ({ rows: [] as Array<{ instructor_id: string; reason: 'vacation' | 'sick' | 'holiday' | 'other'; label: string }> })),
+      db
+        .query<{ instructor_id: string; count: string }>(
+          `SELECT instructor_id, COUNT(*)::text AS count
+             FROM instructor_student_favorites
+            WHERE instructor_id = ANY($1::uuid[])
+            GROUP BY instructor_id`,
+          [instructorIds],
+        )
+        .catch(() => ({ rows: [] as Array<{ instructor_id: string; count: string }> })),
+    ]);
+
+    const blockMap = new Map<
+      string,
+      { status: InstructorLiveStatus; label: string | null }
+    >();
+    for (const b of blocksRes.rows) {
+      if (!blockMap.has(b.instructor_id) || b.reason === 'sick') {
+        blockMap.set(b.instructor_id, {
+          status: b.reason,
+          label: b.label?.trim() || null,
+        });
+      }
+    }
+
+    const favCountMap = new Map<string, number>();
+    for (const f of favRes.rows) {
+      favCountMap.set(f.instructor_id, Number(f.count ?? '0'));
+    }
+
+    return res.rows.map((r) => {
+      const blk = blockMap.get(r.id);
+      return {
+        id: r.id,
+        fullName: r.full_name,
+        email: r.email ?? null,
+        role: r.role,
+        isActive: r.is_active,
+        currentStatus: blk?.status ?? 'active',
+        currentBlockLabel: blk?.label ?? null,
+        favoriteStudentsCount: favCountMap.get(r.id) ?? 0,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function loadInstructorFavoriteIds(
+  instructorId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<string[]> {
+  try {
+    const res = await db.query<{ student_id: string }>(
+      'SELECT student_id FROM instructor_student_favorites WHERE instructor_id = $1',
+      [instructorId],
+    );
+    return res.rows.map((r) => r.student_id);
+  } catch {
+    return [];
+  }
+}
 
 export async function loadInstructorWorkRules(
   instructorId: string,
@@ -108,12 +256,15 @@ export async function loadInstructorWorkRules(
 }
 
 export async function loadInstructorVehicles(
-  instructorId: string,
+  schoolOrInstructorId: string,
   db: pg.Pool | pg.PoolClient = getPool(),
 ): Promise<VehicleDto[]> {
   const res = await db.query<{
     id: string;
-    instructor_id: string;
+    school_id?: string | null;
+    instructor_id: string | null;
+    default_instructor_id?: string | null;
+    default_instructor_name?: string | null;
     code: string;
     label: string;
     vehicle_type: VehicleType | null;
@@ -126,13 +277,20 @@ export async function loadInstructorVehicles(
     is_active: boolean;
     color: string;
   }>(
-    'SELECT * FROM vehicles WHERE instructor_id = $1 ORDER BY vehicle_type ASC, is_default_for_transmission DESC, code ASC',
-    [instructorId],
+    `SELECT v.*, def_inst.full_name AS default_instructor_name
+       FROM vehicles v
+       LEFT JOIN users def_inst ON def_inst.id = v.default_instructor_id
+      WHERE (v.school_id = $1 OR v.instructor_id = $1)
+      ORDER BY v.vehicle_type ASC, v.is_default_for_transmission DESC, v.code ASC`,
+    [schoolOrInstructorId],
   );
 
   return res.rows.map((r) => ({
     id: r.id,
-    instructorId: r.instructor_id,
+    ...(r.school_id ? { schoolId: r.school_id } : {}),
+    instructorId: r.instructor_id ?? null,
+    defaultInstructorId: r.default_instructor_id ?? null,
+    defaultInstructorName: r.default_instructor_name ?? null,
     code: r.code,
     label: r.label,
     vehicleType:
@@ -154,12 +312,13 @@ export async function loadInstructorVehicles(
 }
 
 export async function loadInstructorBranches(
-  instructorId: string,
+  schoolOrInstructorId: string,
   db: pg.Pool | pg.PoolClient = getPool(),
 ): Promise<BranchDto[]> {
   const res = await db.query<{
     id: string;
-    instructor_id: string;
+    school_id?: string | null;
+    instructor_id: string | null;
     name: string;
     street: string;
     postal_code: string;
@@ -170,13 +329,18 @@ export async function loadInstructorBranches(
     is_default_start: boolean;
     is_default_end: boolean;
     is_active: boolean;
-  }>('SELECT * FROM branches WHERE instructor_id = $1 ORDER BY is_default_start DESC, name ASC', [
-    instructorId,
-  ]);
+  }>(
+    `SELECT *
+       FROM branches
+      WHERE (school_id = $1 OR instructor_id = $1)
+      ORDER BY is_default_start DESC, name ASC`,
+    [schoolOrInstructorId],
+  );
 
   return res.rows.map((r) => ({
     id: r.id,
-    instructorId: r.instructor_id,
+    ...(r.school_id ? { schoolId: r.school_id } : {}),
+    instructorId: r.instructor_id ?? null,
     name: r.name,
     street: r.street,
     postalCode: r.postal_code,
@@ -196,10 +360,11 @@ export async function loadInstructorBlockedPeriods(
 ): Promise<BlockedPeriodDto[]> {
   const res = await db.query<{
     id: string;
+    school_id?: string | null;
     instructor_id: string;
     start_date: string;
     end_date: string;
-    reason: 'vacation' | 'holiday' | 'other';
+    reason: 'vacation' | 'sick' | 'holiday' | 'other';
     label: string;
   }>('SELECT * FROM blocked_periods WHERE instructor_id = $1 ORDER BY start_date ASC', [
     instructorId,
@@ -207,6 +372,7 @@ export async function loadInstructorBlockedPeriods(
 
   return res.rows.map((r) => ({
     id: r.id,
+    ...(r.school_id ? { schoolId: r.school_id } : {}),
     instructorId: r.instructor_id,
     startDate: String(r.start_date).slice(0, 10),
     endDate: String(r.end_date).slice(0, 10),
@@ -216,17 +382,29 @@ export async function loadInstructorBlockedPeriods(
 }
 
 export async function loadInstructorStudents(
-  instructorId: string,
+  schoolOrInstructorId: string,
   vehicles?: VehicleDto[],
   workRules?: WorkRulesDto,
   db: pg.Pool | pg.PoolClient = getPool(),
+  options?: {
+    targetInstructorId?: string | null;
+    favoriteIds?: string[];
+  },
 ): Promise<StudentDto[]> {
-  const vList = vehicles ?? (await loadInstructorVehicles(instructorId, db));
-  const rules = workRules ?? (await loadInstructorWorkRules(instructorId, db));
+  const targetInstructorId = options?.targetInstructorId ?? workRules?.instructorId ?? schoolOrInstructorId;
+  const vList = vehicles ?? (await loadInstructorVehicles(schoolOrInstructorId, db));
+  const rules = workRules ?? (await loadInstructorWorkRules(targetInstructorId, db));
+  const favSet = new Set(
+    options?.favoriteIds ??
+      (await loadInstructorFavoriteIds(targetInstructorId, db)),
+  );
 
   const stuRes = await db.query<{
     id: string;
-    instructor_id: string;
+    school_id?: string | null;
+    instructor_id: string | null;
+    primary_instructor_id?: string | null;
+    primary_instructor_name?: string | null;
     email: string | null;
     password_hash: string | null;
     full_name: string;
@@ -261,8 +439,13 @@ export async function loadInstructorStudents(
     notes: string | null;
     is_active: boolean;
   }>(
-    "SELECT * FROM users WHERE instructor_id = $1 AND role = 'student' ORDER BY full_name ASC",
-    [instructorId],
+    `SELECT u.*, prim.full_name AS primary_instructor_name
+       FROM users u
+       LEFT JOIN users prim ON prim.id = COALESCE(u.primary_instructor_id, u.instructor_id)
+      WHERE (u.school_id = $1 OR u.instructor_id = $1)
+        AND u.role = 'student'
+      ORDER BY u.full_name ASC`,
+    [schoolOrInstructorId],
   );
 
   const studentIds = stuRes.rows.map((s) => s.id);
@@ -340,6 +523,7 @@ export async function loadInstructorStudents(
 
   return stuRes.rows.map((r) => {
     const completedRegular = r.completed_regular_units ?? r.completed_lessons_count ?? 0;
+    const primaryId = r.primary_instructor_id ?? r.instructor_id ?? null;
     const nextLessonVehicle = resolveRequiredVehicle({
       student: {
         licenseClass: r.license_class,
@@ -352,11 +536,16 @@ export async function loadInstructorStudents(
       },
       vehicles: vList,
       rules,
+      targetInstructorId,
     });
 
     return {
       id: r.id,
-      instructorId: r.instructor_id,
+      ...(r.school_id ? { schoolId: r.school_id } : {}),
+      instructorId: r.instructor_id ?? primaryId,
+      primaryInstructorId: primaryId,
+      primaryInstructorName: r.primary_instructor_name ?? null,
+      isFavorite: favSet.has(r.id),
       email: r.email,
       hasLogin: Boolean(r.email && r.password_hash),
       fullName: r.full_name,
@@ -408,56 +597,55 @@ function genericVehicleLabel(tx: RideTransmissionType): string {
   return 'Schaltfahrzeug';
 }
 
-export async function loadInstructorLessons(
-  instructorId: string,
-  vehicles?: VehicleDto[],
-  db: pg.Pool | pg.PoolClient = getPool(),
-): Promise<PlannedRideDto[]> {
-  const vList = vehicles ?? (await loadInstructorVehicles(instructorId, db));
-  const vMap = new Map(vList.map((v) => [v.id, v]));
+interface RawRideRow {
+  id: string;
+  school_id?: string | null;
+  instructor_id: string;
+  instructor_name?: string | null;
+  created_by_user_id?: string | null;
+  created_by_user_name?: string | null;
+  student_id: string;
+  branch_id: string | null;
+  vehicle_id: string | null;
+  secondary_vehicle_id: string | null;
+  transmission: RideTransmissionType;
+  category: RideCategory | null;
+  lesson_date: string;
+  start_time: string;
+  end_time: string;
+  duration_min: number;
+  pickup_type: PlannedRideDto['pickupType'];
+  pickup_label: string;
+  pickup_address: string;
+  pickup_lat: number | null;
+  pickup_lng: number | null;
+  dropoff_type: PlannedRideDto['dropoffType'];
+  dropoff_label: string;
+  dropoff_address: string;
+  dropoff_lat: number | null;
+  dropoff_lng: number | null;
+  estimated_deadhead_min: number;
+  estimated_deadhead_km: number;
+  status: PlannedRideDto['status'];
+  cancellation_reason?: string | null;
+  cancelled_at?: Date | string | null;
+  ai_note: string | null;
+  source: 'manual' | 'ai';
+}
 
-  const res = await db.query<{
-    id: string;
-    instructor_id: string;
-    student_id: string;
-    branch_id: string | null;
-    vehicle_id: string | null;
-    secondary_vehicle_id: string | null;
-    transmission: RideTransmissionType;
-    category: RideCategory | null;
-    lesson_date: string;
-    start_time: string;
-    end_time: string;
-    duration_min: number;
-    pickup_type: PlannedRideDto['pickupType'];
-    pickup_label: string;
-    pickup_address: string;
-    pickup_lat: number | null;
-    pickup_lng: number | null;
-    dropoff_type: PlannedRideDto['dropoffType'];
-    dropoff_label: string;
-    dropoff_address: string;
-    dropoff_lat: number | null;
-    dropoff_lng: number | null;
-    estimated_deadhead_min: number;
-    estimated_deadhead_km: number;
-    status: PlannedRideDto['status'];
-    cancellation_reason?: string | null;
-    cancelled_at?: Date | string | null;
-    ai_note: string | null;
-    source: 'manual' | 'ai';
-  }>(
-    'SELECT * FROM planned_rides WHERE instructor_id = $1 ORDER BY lesson_date ASC, start_time ASC',
-    [instructorId],
-  );
-
-  return res.rows.map((r) => {
+function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
+  const vMap = new Map(vehicles.map((v) => [v.id, v]));
+  return rows.map((r) => {
     const veh = r.vehicle_id ? vMap.get(r.vehicle_id) : undefined;
     const secVeh = r.secondary_vehicle_id ? vMap.get(r.secondary_vehicle_id) : undefined;
     const fallbackLabel = genericVehicleLabel(r.transmission);
     return {
       id: r.id,
+      ...(r.school_id ? { schoolId: r.school_id } : {}),
       instructorId: r.instructor_id,
+      instructorName: r.instructor_name ?? null,
+      createdByUserId: r.created_by_user_id ?? null,
+      createdByUserName: r.created_by_user_name ?? null,
       studentId: r.student_id,
       branchId: r.branch_id,
       vehicleId: r.vehicle_id,
@@ -493,6 +681,225 @@ export async function loadInstructorLessons(
   });
 }
 
+export async function loadInstructorLessons(
+  instructorId: string,
+  vehicles?: VehicleDto[],
+  db: pg.Pool | pg.PoolClient = getPool(),
+  schoolOrLookupId?: string | null,
+): Promise<PlannedRideDto[]> {
+  const vList = vehicles ?? (await loadInstructorVehicles(schoolOrLookupId || instructorId, db));
+
+  const res = await db.query<RawRideRow>(
+    `SELECT pr.*,
+            inst.full_name AS instructor_name,
+            creator.full_name AS created_by_user_name
+       FROM planned_rides pr
+       LEFT JOIN users inst ON inst.id = pr.instructor_id
+       LEFT JOIN users creator ON creator.id = pr.created_by_user_id
+      WHERE pr.instructor_id = $1
+      ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+    [instructorId],
+  );
+
+  return mapRideRows(res.rows, vList);
+}
+
+export async function loadSchoolLessons(
+  schoolId: string,
+  vehicles?: VehicleDto[],
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<PlannedRideDto[]> {
+  const vList = vehicles ?? (await loadInstructorVehicles(schoolId, db));
+
+  const res = await db.query<RawRideRow>(
+    `SELECT pr.*,
+            inst.full_name AS instructor_name,
+            creator.full_name AS created_by_user_name
+       FROM planned_rides pr
+       LEFT JOIN users inst ON inst.id = pr.instructor_id
+       LEFT JOIN users creator ON creator.id = pr.created_by_user_id
+      WHERE (pr.school_id = $1 OR (pr.school_id IS NULL AND pr.instructor_id = $1))
+      ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+    [schoolId],
+  );
+
+  return mapRideRows(res.rows, vList);
+}
+
+export async function loadExternalBusySlots(params: {
+  schoolId: string;
+  targetInstructorId: string;
+  rangeStart: string;
+  rangeEnd: string;
+  branches: BranchDto[];
+  students: StudentDto[];
+  workRules: WorkRulesDto;
+  db?: pg.Pool | pg.PoolClient;
+}): Promise<{
+  externalVehicleBusySlots: ExternalVehicleBusySlot[];
+  externalStudentBusySlots: ExternalStudentBusySlot[];
+}> {
+  const db = params.db ?? getPool();
+  const weekStart = addDays(params.rangeStart, -6);
+  const weekEnd = addDays(params.rangeEnd, 6);
+
+  const res = await db.query<{
+    id: string;
+    school_id: string | null;
+    instructor_id: string;
+    instructor_name: string | null;
+    student_id: string;
+    branch_id: string | null;
+    vehicle_id: string | null;
+    secondary_vehicle_id: string | null;
+    category: RideCategory | null;
+    lesson_date: string;
+    start_time: string;
+    end_time: string;
+    duration_min: number;
+    pickup_type: PlannedRideDto['pickupType'];
+    pickup_label: string;
+    pickup_address: string;
+    pickup_lat: number | null;
+    pickup_lng: number | null;
+    dropoff_type: PlannedRideDto['dropoffType'];
+    dropoff_label: string;
+    dropoff_address: string;
+    dropoff_lat: number | null;
+    dropoff_lng: number | null;
+  }>(
+    `SELECT pr.id, pr.school_id, pr.instructor_id, inst.full_name AS instructor_name,
+            pr.student_id, pr.branch_id, pr.vehicle_id, pr.secondary_vehicle_id,
+            pr.category, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
+            pr.pickup_type, pr.pickup_label, pr.pickup_address, pr.pickup_lat, pr.pickup_lng,
+            pr.dropoff_type, pr.dropoff_label, pr.dropoff_address, pr.dropoff_lat, pr.dropoff_lng
+       FROM planned_rides pr
+       LEFT JOIN users inst ON inst.id = pr.instructor_id
+      WHERE pr.school_id = $1
+        AND pr.instructor_id <> $2
+        AND pr.lesson_date >= $3::date
+        AND pr.lesson_date <= $4::date
+        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')
+      ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+    [params.schoolId, params.targetInstructorId, weekStart, weekEnd],
+  );
+
+  const branchById = new Map(params.branches.map((b) => [b.id, b]));
+  const studentById = new Map(params.students.map((s) => [s.id, s]));
+
+  const externalVehicleBusySlots: ExternalVehicleBusySlot[] = [];
+  const externalStudentBusySlots: ExternalStudentBusySlot[] = [];
+
+  for (const r of res.rows) {
+    const dateIso = String(r.lesson_date).slice(0, 10);
+    const startTime = normalizePgTime(r.start_time);
+    const endTime = normalizePgTime(r.end_time);
+    const instructorName = r.instructor_name?.trim() || 'Kollege';
+    const student = studentById.get(r.student_id);
+    const category = r.category ?? 'regular';
+    const unitsCount = getRideUnitsCount(
+      { durationMin: r.duration_min },
+      student,
+      params.workRules.defaultLessonDurationMin,
+    );
+
+    externalStudentBusySlots.push({
+      rideId: r.id,
+      schoolId: r.school_id ?? params.schoolId,
+      instructorId: r.instructor_id,
+      instructorName,
+      studentId: r.student_id,
+      date: dateIso,
+      startTime,
+      endTime,
+      durationMin: r.duration_min,
+      unitsCount,
+      category,
+    });
+
+    if (dateIso < params.rangeStart || dateIso > params.rangeEnd) {
+      continue;
+    }
+
+    const pickupBranch =
+      r.pickup_type === 'branch' && r.branch_id ? branchById.get(r.branch_id) : undefined;
+    const dropoffBranch =
+      r.dropoff_type === 'branch' && r.branch_id ? branchById.get(r.branch_id) : undefined;
+
+    const pickupLat =
+      r.pickup_lat ?? pickupBranch?.lat ?? (r.pickup_type === 'home' ? student?.homeLat ?? null : null);
+    const pickupLng =
+      r.pickup_lng ?? pickupBranch?.lng ?? (r.pickup_type === 'home' ? student?.homeLng ?? null : null);
+    const dropoffLat =
+      r.dropoff_lat ?? dropoffBranch?.lat ?? (r.dropoff_type === 'home' ? student?.homeLat ?? null : null);
+    const dropoffLng =
+      r.dropoff_lng ?? dropoffBranch?.lng ?? (r.dropoff_type === 'home' ? student?.homeLng ?? null : null);
+
+    const pickupPostal =
+      extractPostalFromAddress(r.pickup_address) ??
+      pickupBranch?.postalCode ??
+      (r.pickup_type === 'home' ? student?.homePostalCode : undefined);
+    const dropoffPostal =
+      extractPostalFromAddress(r.dropoff_address) ??
+      dropoffBranch?.postalCode ??
+      (r.dropoff_type === 'home' ? student?.homePostalCode : undefined);
+
+    const lastKnownLocationLabel = dropoffBranch
+      ? `Filiale ${dropoffBranch.name}`
+      : r.dropoff_type === 'home'
+        ? 'Wohnort Schüler'
+        : sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address);
+
+    if (r.vehicle_id) {
+      externalVehicleBusySlots.push({
+        rideId: r.id,
+        schoolId: r.school_id ?? params.schoolId,
+        instructorId: r.instructor_id,
+        instructorName,
+        vehicleId: r.vehicle_id,
+        secondaryVehicleId: r.secondary_vehicle_id,
+        date: dateIso,
+        startTime,
+        endTime,
+        pickupBranchId: pickupBranch?.id ?? null,
+        pickupLat,
+        pickupLng,
+        pickupPostalCode: pickupPostal,
+        dropoffBranchId: dropoffBranch?.id ?? null,
+        dropoffLat,
+        dropoffLng,
+        dropoffPostalCode: dropoffPostal,
+        lastKnownLocationLabel,
+      });
+    }
+
+    if (r.secondary_vehicle_id && r.secondary_vehicle_id !== r.vehicle_id) {
+      externalVehicleBusySlots.push({
+        rideId: r.id,
+        schoolId: r.school_id ?? params.schoolId,
+        instructorId: r.instructor_id,
+        instructorName,
+        vehicleId: r.secondary_vehicle_id,
+        secondaryVehicleId: r.vehicle_id,
+        date: dateIso,
+        startTime,
+        endTime,
+        pickupBranchId: pickupBranch?.id ?? null,
+        pickupLat,
+        pickupLng,
+        pickupPostalCode: pickupPostal,
+        dropoffBranchId: dropoffBranch?.id ?? null,
+        dropoffLat,
+        dropoffLng,
+        dropoffPostalCode: dropoffPostal,
+        lastKnownLocationLabel,
+      });
+    }
+  }
+
+  return { externalVehicleBusySlots, externalStudentBusySlots };
+}
+
 export async function loadInstructorProfile(
   instructorId: string,
   db: pg.Pool | pg.PoolClient = getPool(),
@@ -501,6 +908,8 @@ export async function loadInstructorProfile(
     id: string;
     full_name: string;
     email: string | null;
+    role?: 'school_admin' | 'instructor';
+    school_id?: string | null;
     home_street: string;
     home_postal_code: string;
     home_city: string;
@@ -512,11 +921,11 @@ export async function loadInstructorProfile(
     min_cancel_notice_hours?: number;
     notify_student_on_lesson_created?: boolean;
   }>(
-    `SELECT id, full_name, email, home_street, home_postal_code, home_city, home_lat, home_lng,
+    `SELECT id, full_name, email, role, school_id, home_street, home_postal_code, home_city, home_lat, home_lng,
             reminders_master_enabled, reminder_offset_hours, notify_on_student_cancel,
             min_cancel_notice_hours, notify_student_on_lesson_created
      FROM users
-     WHERE id = $1 AND role = 'instructor'`,
+     WHERE id = $1 AND role IN ('instructor', 'school_admin')`,
     [instructorId],
   );
 
@@ -543,6 +952,8 @@ export async function loadInstructorProfile(
     id: row.id,
     fullName: row.full_name ?? '',
     email: row.email ?? null,
+    ...(row.role ? { role: row.role } : {}),
+    schoolId: row.school_id ?? null,
     homeStreet: row.home_street ?? '',
     homePostalCode: row.home_postal_code ?? '',
     homeCity: row.home_city ?? '',
@@ -557,22 +968,68 @@ export async function loadInstructorProfile(
 }
 
 export async function loadInstructorWorkspace(
-  instructorId: string,
-  db: pg.Pool | pg.PoolClient = getPool(),
+  targetInstructorId: string,
+  dbOrOptions?:
+    | pg.Pool
+    | pg.PoolClient
+    | {
+        schoolId?: string | null;
+        currentUserRole?: UserRole;
+        db?: pg.Pool | pg.PoolClient;
+      },
 ): Promise<InstructorWorkspaceDto> {
-  const [instructorProfile, branches, vehicles, workRules, blockedPeriods] = await Promise.all([
-    loadInstructorProfile(instructorId, db),
-    loadInstructorBranches(instructorId, db),
-    loadInstructorVehicles(instructorId, db),
-    loadInstructorWorkRules(instructorId, db),
-    loadInstructorBlockedPeriods(instructorId, db),
+  const isPoolOrClient =
+    dbOrOptions && typeof (dbOrOptions as pg.Pool).query === 'function';
+  const opts = isPoolOrClient
+    ? { db: dbOrOptions as pg.Pool | pg.PoolClient }
+    : (dbOrOptions as {
+        schoolId?: string | null;
+        currentUserRole?: UserRole;
+        db?: pg.Pool | pg.PoolClient;
+      }) ?? {};
+  const db = opts.db ?? getPool();
+
+  const instructorProfile = await loadInstructorProfile(targetInstructorId, db);
+  const schoolOrLookupId =
+    opts.schoolId ?? instructorProfile.schoolId ?? targetInstructorId;
+
+  const [
+    school,
+    schoolInstructors,
+    branches,
+    vehicles,
+    workRules,
+    blockedPeriods,
+    favoriteStudentIds,
+  ] = await Promise.all([
+    opts.schoolId || instructorProfile.schoolId
+      ? loadDrivingSchool(schoolOrLookupId, db)
+      : Promise.resolve(null),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadSchoolInstructors(schoolOrLookupId, db)
+      : Promise.resolve([]),
+    loadInstructorBranches(schoolOrLookupId, db),
+    loadInstructorVehicles(schoolOrLookupId, db),
+    loadInstructorWorkRules(targetInstructorId, db),
+    loadInstructorBlockedPeriods(targetInstructorId, db),
+    loadInstructorFavoriteIds(targetInstructorId, db),
   ]);
-  const [students, lessons] = await Promise.all([
-    loadInstructorStudents(instructorId, vehicles, workRules, db),
-    loadInstructorLessons(instructorId, vehicles, db),
+
+  const [students, lessons, schoolLessons] = await Promise.all([
+    loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
+      targetInstructorId,
+      favoriteIds: favoriteStudentIds,
+    }),
+    loadInstructorLessons(targetInstructorId, vehicles, db, schoolOrLookupId),
+    loadSchoolLessons(schoolOrLookupId, vehicles, db),
   ]);
 
   return {
+    school,
+    currentUserRole: opts.currentUserRole ?? instructorProfile.role ?? 'instructor',
+    targetInstructorId,
+    schoolInstructors,
+    favoriteStudentIds,
     instructorProfile,
     branches,
     vehicles,
@@ -580,5 +1037,6 @@ export async function loadInstructorWorkspace(
     blockedPeriods,
     students,
     lessons,
+    schoolLessons,
   };
 }

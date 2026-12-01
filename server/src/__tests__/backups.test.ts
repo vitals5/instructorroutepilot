@@ -91,7 +91,7 @@ describe('Backup & Restore helpers & maintenance mode', () => {
       createdAt: new Date(Date.UTC(2026, 10, 30, 12, idx, 0)).toISOString(),
       trigger,
       format: 'pg_custom',
-      appVersion: '1.5.0',
+      appVersion: '2.0.0',
       schemaMigrations: ['001_initial_schema.sql'],
       latestMigration: '001_initial_schema.sql',
       sizeBytes: 1024,

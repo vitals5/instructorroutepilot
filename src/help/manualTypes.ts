@@ -1,6 +1,6 @@
-import type { ActiveInstructorTab, UserRole } from '../types/api';
+import type { ActiveInstructorTab } from '../types/api';
 
-export type HelpRole = UserRole;
+export type HelpRole = 'instructor' | 'student' | 'admin';
 
 export type HelpCategoryId =
   | 'quickstart'

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { APP_VERSION_INFO } from '../../domain/version';
+import { getRoleBadgeClass, getRoleLabelDe } from '../../domain/roles';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { getPlatformLabel, isElectronEnvironment } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -40,7 +41,7 @@ interface NavGroupItem {
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user, logout } = useAuth();
-  const { workspace, activeTab, setActiveTab, stagedProposal } = useInstructor();
+  const { workspace, canManageSchool, activeTab, setActiveTab, stagedProposal } = useInstructor();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
   const [showIosHint, setShowIosHint] = useState(false);
@@ -49,6 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     workspace?.students.filter((s) => s.studentStatus === 'active' && s.isActive).length ?? 0;
   const activeBranchesCount = workspace?.branches.filter((b) => b.isActive).length ?? 0;
   const activeVehiclesCount = workspace?.vehicles.filter((v) => v.isActive).length ?? 0;
+  const schoolInstructorsCount = workspace?.schoolInstructors?.filter((i) => i.isActive).length ?? 0;
   const draftLessonsCount =
     workspace?.lessons.filter((l) => l.status === 'draft').length ?? 0;
   const stagedCount = stagedProposal?.lessons.length ?? 0;
@@ -102,6 +104,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           badge: activeVehiclesCount,
           badgeTone: 'slate',
         },
+        ...(canManageSchool
+          ? [
+              {
+                id: 'team' as const,
+                label: 'Fahrschule & Team',
+                icon: <Users className="h-4 w-4" />,
+                tone: 'indigo' as const,
+                badge: schoolInstructorsCount > 0 ? schoolInstructorsCount : undefined,
+                badgeTone: 'slate' as const,
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -137,14 +151,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const content = (
     <div className="flex h-full flex-col border-r border-slate-200/90 bg-white/95 backdrop-blur-xs">
       <div className="flex items-center justify-between border-b border-slate-200/80 bg-gradient-to-br from-teal-50/75 via-white to-sky-50/40 px-5 py-4">
-        <div className="flex items-center gap-3">
-          <BrandLogo className="h-9 w-9 rounded-xl shadow-xs" />
+        <div className="flex min-w-0 items-center gap-3">
+          <BrandLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
           <div className="min-w-0">
             <div className="truncate text-sm font-bold tracking-tight text-slate-900">
-              InstructorRoutePilot
+              {workspace?.school?.name || user?.schoolName || 'InstructorRoutePilot'}
             </div>
-            <div className="truncate text-[11px] font-medium text-slate-500">
-              {user?.fullName ?? 'Fahrlehrer'}
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span className="truncate text-[11px] font-medium text-slate-600">
+                {user?.fullName ?? 'Fahrlehrer'}
+              </span>
+              <span
+                className={`rounded-full px-1.5 py-0.2 text-[9.5px] font-semibold ${getRoleBadgeClass(
+                  user?.role,
+                )}`}
+              >
+                {getRoleLabelDe(user?.role)}
+              </span>
             </div>
           </div>
         </div>

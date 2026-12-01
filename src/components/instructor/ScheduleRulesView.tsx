@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   CalendarOff,
   CarFront,
   Clock3,
   Home,
+  Info,
+  Loader2,
   MapPin,
   Pencil,
   Plus,
   Save,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import { formatSingleLineAddress, parseSingleLineAddress } from '../../domain/address';
 import {
@@ -24,11 +28,13 @@ import {
   ALL_VEHICLE_TYPES,
   VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
+import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   GermanState,
+  HandoffAffectedStudentDto,
   LicenseClass,
   TransmissionType,
   VehicleDto,
@@ -63,6 +69,7 @@ const VEHICLE_COLOR_PRESETS = [
 export const ScheduleRulesView: React.FC = () => {
   const {
     workspace,
+    canManageSchool,
     updateInstructorProfile,
     createVehicle,
     updateVehicle,
@@ -70,6 +77,7 @@ export const ScheduleRulesView: React.FC = () => {
     updateWorkRules,
     createBlockedPeriod,
     deleteBlockedPeriod,
+    applyHandoff,
   } = useInstructor();
   const { pushToast } = useToast();
 
@@ -92,6 +100,7 @@ export const ScheduleRulesView: React.FC = () => {
   const [vehTransmission, setVehTransmission] = useState<TransmissionType>('manual');
   const [vehCompatibleClasses, setVehCompatibleClasses] = useState<LicenseClass[]>(['B', 'B197']);
   const [vehHomeBranchId, setVehHomeBranchId] = useState('');
+  const [vehDefaultInstructorId, setVehDefaultInstructorId] = useState('');
   const [vehHomeLocation, setVehHomeLocation] = useState('');
   const [vehUsedPrivately, setVehUsedPrivately] = useState(false);
   const [vehDefault, setVehDefault] = useState(false);
@@ -101,8 +110,23 @@ export const ScheduleRulesView: React.FC = () => {
   // Blocked period form
   const [bpStart, setBpStart] = useState('');
   const [bpEnd, setBpEnd] = useState('');
-  const [bpReason, setBpReason] = useState<'vacation' | 'holiday' | 'other'>('vacation');
+  const [bpReason, setBpReason] = useState<'vacation' | 'sick' | 'holiday' | 'other'>('vacation');
   const [bpLabel, setBpLabel] = useState('');
+  const [recentAbsenceRange, setRecentAbsenceRange] = useState<{
+    startDate: string;
+    endDate: string;
+    label: string;
+  } | null>(null);
+
+  // Vacation / Sick Handoff Assistant Modal
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffRangeStart, setHandoffRangeStart] = useState('');
+  const [handoffRangeEnd, setHandoffRangeEnd] = useState('');
+  const [handoffSubstituteId, setHandoffSubstituteId] = useState('');
+  const [handoffSuggestions, setHandoffSuggestions] = useState<HandoffAffectedStudentDto[]>([]);
+  const [handoffSelectedIds, setHandoffSelectedIds] = useState<string[]>([]);
+  const [handoffLoading, setHandoffLoading] = useState(false);
+  const [handoffApplying, setHandoffApplying] = useState(false);
 
   useEffect(() => {
     if (workspace) {
@@ -119,6 +143,8 @@ export const ScheduleRulesView: React.FC = () => {
   }, [workspace]);
 
   if (!workspace || !rulesDraft) return null;
+
+  const schoolInstructors = workspace.schoolInstructors ?? [];
 
   const hasInstructorHome = Boolean(
     workspace.instructorProfile.homeStreet.trim() ||
@@ -201,6 +227,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehTransmission('manual');
     setVehCompatibleClasses(['B', 'B197']);
     setVehHomeBranchId('');
+    setVehDefaultInstructorId(workspace.instructorProfile.id ?? '');
     setVehHomeLocation('');
     setVehUsedPrivately(false);
     setVehDefault(false);
@@ -219,6 +246,7 @@ export const ScheduleRulesView: React.FC = () => {
       v.compatibleClasses && v.compatibleClasses.length > 0 ? v.compatibleClasses : ['B', 'B197'],
     );
     setVehHomeBranchId(v.homeBranchId ?? '');
+    setVehDefaultInstructorId(v.defaultInstructorId ?? '');
     setVehHomeLocation(v.homeLocation ?? '');
     setVehUsedPrivately(Boolean(v.usedPrivately));
     setVehDefault(v.isDefaultForTransmission);
@@ -260,6 +288,7 @@ export const ScheduleRulesView: React.FC = () => {
             : defaultClassesForType(vehType),
         homeLocation: vehHomeLocation.trim(),
         homeBranchId: vehHomeBranchId || null,
+        defaultInstructorId: vehDefaultInstructorId || null,
         usedPrivately: vehUsedPrivately,
         isDefaultForTransmission: vehDefault,
         isActive: vehActive,
@@ -296,16 +325,102 @@ export const ScheduleRulesView: React.FC = () => {
     }
   };
 
+  const loadHandoffSuggestions = async (
+    startDate: string,
+    endDate: string,
+    substituteInstructorId: string,
+  ) => {
+    setHandoffLoading(true);
+    try {
+      const res = await apiGetHandoffSuggestions({
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        substituteInstructorId: substituteInstructorId || undefined,
+      });
+      setHandoffSuggestions(res.affectedStudents);
+      setHandoffSelectedIds(
+        res.affectedStudents
+          .filter((s) => (s.hasPlannedRideInRange || s.isFavoriteOfAbsent) && !s.alreadyFavoriteOfSubstitute)
+          .map((s) => s.id),
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Betroffene Schüler konnten nicht geladen werden.',
+      );
+    } finally {
+      setHandoffLoading(false);
+    }
+  };
+
+  const openHandoffAssistant = (startDate = '', endDate = '') => {
+    const colleagues = schoolInstructors.filter(
+      (inst) => inst.id !== workspace.instructorProfile.id && inst.isActive,
+    );
+    const defaultSubId = colleagues[0]?.id ?? '';
+    setHandoffRangeStart(startDate);
+    setHandoffRangeEnd(endDate || startDate);
+    setHandoffSubstituteId(defaultSubId);
+    setHandoffSuggestions([]);
+    setHandoffSelectedIds([]);
+    setHandoffOpen(true);
+    if (defaultSubId) {
+      void loadHandoffSuggestions(startDate, endDate || startDate, defaultSubId);
+    }
+  };
+
+  const handleApplyHandoff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!handoffSubstituteId || handoffSelectedIds.length === 0) return;
+    setHandoffApplying(true);
+    try {
+      const addedCount = await applyHandoff(handoffSubstituteId, handoffSelectedIds);
+      const subName =
+        schoolInstructors.find((i) => i.id === handoffSubstituteId)?.fullName ??
+        'Vertretung';
+      pushToast(
+        'success',
+        `${handoffSelectedIds.length} Schüler an ${subName} übergeben (${addedCount} neue Favoriten hinzugefügt).`,
+      );
+      setHandoffOpen(false);
+      setRecentAbsenceRange(null);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Übergabe fehlgeschlagen.',
+      );
+    } finally {
+      setHandoffApplying(false);
+    }
+  };
+
   const handleAddBlockedPeriod = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bpStart || !bpEnd) return;
+    const effectiveEnd = bpEnd < bpStart ? bpStart : bpEnd;
+    const effectiveLabel =
+      bpLabel.trim() ||
+      (bpReason === 'sick'
+        ? 'Krankmeldung'
+        : bpReason === 'holiday'
+          ? 'Feiertag'
+          : bpReason === 'other'
+            ? 'Abwesenheit'
+            : 'Urlaub');
     try {
       await createBlockedPeriod({
         startDate: bpStart,
-        endDate: bpEnd < bpStart ? bpStart : bpEnd,
+        endDate: effectiveEnd,
         reason: bpReason,
-        label: bpLabel.trim() || 'Urlaub',
+        label: effectiveLabel,
       });
+      if ((bpReason === 'vacation' || bpReason === 'sick') && schoolInstructors.length > 1) {
+        setRecentAbsenceRange({
+          startDate: bpStart,
+          endDate: effectiveEnd,
+          label: effectiveLabel,
+        });
+      }
       setBpStart('');
       setBpEnd('');
       setBpLabel('');
@@ -443,21 +558,38 @@ export const ScheduleRulesView: React.FC = () => {
             title="Fahrzeugpool (PKW, Zweirad, Anhänger & Begleitfahrzeuge)"
             subtitle="Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen sowie Standort/Filial-Depot."
             action={
-              <button
-                type="button"
-                onClick={openCreateVehicle}
-                className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Fahrzeug hinzufügen</span>
-              </button>
+              canManageSchool ? (
+                <button
+                  type="button"
+                  onClick={openCreateVehicle}
+                  className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Fahrzeug hinzufügen</span>
+                </button>
+              ) : undefined
             }
           >
+            {!canManageSchool && (
+              <div className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
+                <span>
+                  Gemeinsamer Fuhrpark der Fahrschule: Änderungen am Fuhrpark werden durch die
+                  Fahrschulleitung vorgenommen. Alle aktiven Fahrzeuge können für Ihre Fahrten
+                  gebucht werden.
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {workspace.vehicles.map((v) => {
                 const depotBranch = v.homeBranchId
                   ? workspace.branches.find((b) => b.id === v.homeBranchId)
                   : undefined;
+                const defaultInst =
+                  v.defaultInstructorName ||
+                  (v.defaultInstructorId
+                    ? schoolInstructors.find((i) => i.id === v.defaultInstructorId)?.fullName
+                    : null);
                 const effectiveStartBranchName =
                   depotBranch?.name || defaultStartBranch?.name || 'Standard-Filiale';
                 const privateWithHome = Boolean(v.usedPrivately && hasInstructorHome);
@@ -496,6 +628,11 @@ export const ScheduleRulesView: React.FC = () => {
                         ))}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1">
+                        {defaultInst && (
+                          <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                            Stamm: {defaultInst}
+                          </span>
+                        )}
                         {privateWithHome ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
                             <Home className="h-2.5 w-2.5" />
@@ -518,24 +655,26 @@ export const ScheduleRulesView: React.FC = () => {
                         </div>
                       )}
                     </div>
-                    <div className="flex shrink-0 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditVehicle(v)}
-                        className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      {workspace.vehicles.length > 1 && (
+                    {canManageSchool && (
+                      <div className="flex shrink-0 gap-1">
                         <button
                           type="button"
-                          onClick={() => void deleteVehicle(v.id)}
-                          className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                          onClick={() => openEditVehicle(v)}
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5" />
                         </button>
-                      )}
-                    </div>
+                        {workspace.vehicles.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteVehicle(v.id)}
+                            className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -750,7 +889,48 @@ export const ScheduleRulesView: React.FC = () => {
           icon={<CalendarOff className="h-4.5 w-4.5" />}
           title="Urlaube & individuelle Sperrtage"
           subtitle="Blockieren reguläre Planungen im Kalender und in der KI-Planung."
+          action={
+            schoolInstructors.length > 1 ? (
+              <button
+                type="button"
+                onClick={() => openHandoffAssistant()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                <span>Vertretungs-Übergabe</span>
+              </button>
+            ) : undefined
+          }
         >
+          {recentAbsenceRange && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+              <span>
+                <strong>{recentAbsenceRange.label}</strong> (
+                {formatDateDe(recentAbsenceRange.startDate)} –{' '}
+                {formatDateDe(recentAbsenceRange.endDate)}) eingetragen. Sollen Favoriten oder
+                betroffene Schüler für diese Zeit an eine Vertretung übergeben werden?
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openHandoffAssistant(recentAbsenceRange.startDate, recentAbsenceRange.endDate)
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  <span>Übergabe starten</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecentAbsenceRange(null)}
+                  className="rounded-lg px-2 py-1 text-amber-800 hover:bg-amber-100"
+                >
+                  Später
+                </button>
+              </div>
+            </div>
+          )}
           <form
             onSubmit={(e) => void handleAddBlockedPeriod(e)}
             className="grid grid-cols-1 gap-2.5 rounded-xl border border-rose-200/70 bg-rose-50/30 p-3.5 sm:grid-cols-5"
@@ -774,10 +954,13 @@ export const ScheduleRulesView: React.FC = () => {
             />
             <select
               value={bpReason}
-              onChange={(e) => setBpReason(e.target.value as 'vacation' | 'holiday' | 'other')}
+              onChange={(e) =>
+                setBpReason(e.target.value as 'vacation' | 'sick' | 'holiday' | 'other')
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               <option value="vacation">Urlaub</option>
+              <option value="sick">Krankheit</option>
               <option value="holiday">Eigener Feiertag</option>
               <option value="other">Sonstige Abwesenheit</option>
             </select>
@@ -803,14 +986,16 @@ export const ScheduleRulesView: React.FC = () => {
               </p>
             ) : (
               workspace.blockedPeriods.map((bp) => (
-                <div key={bp.id} className="flex items-center justify-between py-2.5">
+                <div key={bp.id} className="flex items-center justify-between gap-2 py-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10.5px] font-semibold text-rose-800">
                       {bp.reason === 'vacation'
                         ? 'Urlaub'
-                        : bp.reason === 'holiday'
-                          ? 'Feiertag'
-                          : 'Abwesenheit'}
+                        : bp.reason === 'sick'
+                          ? 'Krankheit'
+                          : bp.reason === 'holiday'
+                            ? 'Feiertag'
+                            : 'Abwesenheit'}
                     </span>
                     <span className="font-semibold text-slate-900">{bp.label}</span>
                     <span className="text-slate-500">
@@ -818,13 +1003,26 @@ export const ScheduleRulesView: React.FC = () => {
                       {bp.endDate !== bp.startDate ? ` – ${formatDateDe(bp.endDate)}` : ''})
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void deleteBlockedPeriod(bp.id)}
-                    className="rounded-lg p-1 text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {schoolInstructors.length > 1 &&
+                      (bp.reason === 'vacation' || bp.reason === 'sick') && (
+                        <button
+                          type="button"
+                          onClick={() => openHandoffAssistant(bp.startDate, bp.endDate)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <ArrowRightLeft className="h-3 w-3" />
+                          <span>Übergabe</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => void deleteBlockedPeriod(bp.id)}
+                      className="rounded-lg p-1 text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -957,6 +1155,26 @@ export const ScheduleRulesView: React.FC = () => {
             </div>
           </div>
 
+          {schoolInstructors.length > 0 && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Stamm-Fahrlehrer (optional)
+              </label>
+              <select
+                value={vehDefaultInstructorId}
+                onChange={(e) => setVehDefaultInstructorId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Kein fester (Fahrschul-Pool)</option>
+                {schoolInstructors.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <label className="flex cursor-pointer items-start gap-2 text-xs font-medium text-slate-800">
               <input
@@ -1031,6 +1249,184 @@ export const ScheduleRulesView: React.FC = () => {
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
             >
               Speichern
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={handoffOpen}
+        title="Vertretungs-Übergabe (Urlaub / Krankheit)"
+        subtitle={`Schüler-Favoriten temporär an einen Kollegen der Fahrschule übergeben`}
+        onClose={() => setHandoffOpen(false)}
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={(e) => void handleApplyHandoff(e)} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Vertretung (Kollege) *
+              </label>
+              <select
+                required
+                value={handoffSubstituteId}
+                onChange={(e) => {
+                  const nextSub = e.target.value;
+                  setHandoffSubstituteId(nextSub);
+                  if (nextSub) {
+                    void loadHandoffSuggestions(handoffRangeStart, handoffRangeEnd, nextSub);
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Bitte wählen…</option>
+                {schoolInstructors
+                  .filter((inst) => inst.id !== workspace.instructorProfile.id && inst.isActive)
+                  .map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.fullName}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Abwesenheit von
+              </label>
+              <input
+                type="date"
+                value={handoffRangeStart}
+                onChange={(e) => setHandoffRangeStart(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Abwesenheit bis
+              </label>
+              <input
+                type="date"
+                value={handoffRangeEnd}
+                onChange={(e) => setHandoffRangeEnd(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={!handoffSubstituteId || handoffLoading}
+              onClick={() =>
+                void loadHandoffSuggestions(
+                  handoffRangeStart,
+                  handoffRangeEnd,
+                  handoffSubstituteId,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {handoffLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Schülerliste aktualisieren</span>
+            </button>
+            <div className="flex gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setHandoffSelectedIds(handoffSuggestions.map((s) => s.id))}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Alle wählen
+              </button>
+              <button
+                type="button"
+                onClick={() => setHandoffSelectedIds([])}
+                className="font-medium text-slate-500 hover:underline"
+              >
+                Keine
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
+            {handoffLoading ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                Ermittle betroffene Schüler…
+              </div>
+            ) : handoffSuggestions.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                Keine aktiven Schüler für die Übergabe gefunden.
+              </div>
+            ) : (
+              handoffSuggestions.map((stu) => {
+                const checked = handoffSelectedIds.includes(stu.id);
+                return (
+                  <label
+                    key={stu.id}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      checked
+                        ? 'border-teal-300 bg-white text-slate-900'
+                        : 'border-transparent bg-white/70 text-slate-600'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setHandoffSelectedIds((prev) =>
+                            prev.includes(stu.id)
+                              ? prev.filter((id) => id !== stu.id)
+                              : [...prev, stu.id],
+                          )
+                        }
+                      />
+                      <span className="font-semibold">{stu.fullName}</span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                        {stu.licenseClass}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1">
+                      {stu.hasPlannedRideInRange && (
+                        <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Termin im Zeitraum
+                        </span>
+                      )}
+                      {stu.isFavoriteOfAbsent && (
+                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          Eigener Favorit
+                        </span>
+                      )}
+                      {stu.alreadyFavoriteOfSubstitute && (
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          Bereits bei Vertretung
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setHandoffOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={!handoffSubstituteId || handoffSelectedIds.length === 0 || handoffApplying}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              <UserCheck className="h-4 w-4" />
+              <span>
+                {handoffApplying
+                  ? 'Übertrage…'
+                  : `Ausgewählte (${handoffSelectedIds.length}) übergeben`}
+              </span>
             </button>
           </div>
         </form>

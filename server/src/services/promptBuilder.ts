@@ -3,6 +3,8 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DarknessWindowDto,
+  ExternalStudentBusySlot,
+  ExternalVehicleBusySlot,
   InstructorProfileDto,
   PlannedRideDto,
   StudentDto,
@@ -38,6 +40,7 @@ import {
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export interface PromptBuildInput {
+  targetInstructorId?: string;
   rangeStart: string;
   rangeEnd: string;
   instructorProfile?: InstructorProfileDto | null;
@@ -48,6 +51,8 @@ export interface PromptBuildInput {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   lockedLessons: PlannedRideDto[];
+  externalVehicleBusySlots?: ExternalVehicleBusySlot[];
+  externalStudentBusySlots?: ExternalStudentBusySlot[];
   customInstruction?: string;
   planningOptions?: AiPlanningOptions;
   darknessWindows?: DarknessWindowDto[];
@@ -102,6 +107,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       students: input.students,
       selectedStudentIds: input.selectedStudentIds,
       lockedLessons: input.lockedLessons,
+      externalVehicleBusySlots: input.externalVehicleBusySlots,
       workRules: input.workRules,
       rangeStart: input.rangeStart,
       rangeEnd: input.rangeEnd,
@@ -166,6 +172,11 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 6. **Saisonale Dunkelheit für Nachtfahrten (\`category: "night"\`):**
    - Nacht-/Dunkelheitsfahrten dürfen an jedem Tag **AUSSCHLIESSLICH** innerhalb der zugehörigen \`night_windows\` in \`darkness_windows\` (inkl. saisonaler Dämmerungsoffsets rund um Sonnenauf- und Sonnenuntergang) UND innerhalb von Arbeitszeit + Schülerverfügbarkeit geplant werden.
    - Gibt es am Tag oder bei den Schüler-Zeitfenstern keine Überschneidung mit \`darkness_windows[date].night_windows\`, darf **KEINE** Nachtfahrt geplant werden — weise dies dann mit \`"category": "night"\` in \`unscheduled_students\` aus.
+7. **Geteilter Fahrschul-Fuhrpark & Fahrzeug-Übergabe (\`vehicle_busy_slots\`):**
+   - In \`vehicle_busy_slots\` stehen alle Zeiträume, in denen Fahrzeuge des gemeinsamen Fahrschulpools bereits durch andere Fahrlehrer belegt sind. Diese Fahrzeuge dürfen im angegebenen Zeitfenster NIEMALS parallel eingeplant werden — weiche stattdessen auf ein anderes kompatibles, freies Fahrzeug oder ein anderes Zeitfenster aus.
+   - Berücksichtige bei geteilten Fahrzeugen zwingend \`last_known_location\` (Rückgabeort des Kollegen) und \`pickup_location_before\` (nächster Abholort des Kollegen), damit zwischen Kollegen-Fahrt und deiner Fahrt eine realistische Transfer-/Übergabezeit bleibt und keine unmöglichen Teleportsprünge zwischen entfernten Filialen entstehen.
+8. **Fahrschulweiter Schüler-Doppelbuchungsschutz (\`student_busy_slots\`):**
+   - In \`student_busy_slots\` stehen Zeiträume, in denen ausgewählte Schüler bereits bei einem anderen Fahrlehrer derselben Fahrschule gebucht sind. Plane diese Schüler niemals zeitgleich doppelt ein; bereits absolvierte/verplante Einheiten bei Kollegen sind in \`already_locked_units_this_week\` und \`remaining_units_target\` berücksichtigt.
 
 ### 3. OPTIMIERUNGSZIELE (VERBUNDFAHRTEN, FIXIERTE TERMINE & ANTI-LEERFAHRT-LOGIK)
 1. **Verbundstunden & Andocken an \`existing_locked_rides\` (höchste Priorität):** Mehrere Einheiten eines Schülers am selben Tag direkt als Block planen oder mit \`attached_to_locked_ride_id\` nahtlos an bestehende Termine mit selbem Fahrzeug/Gespann andocken.
@@ -315,6 +326,7 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
   };
 
   const vehiclesPayload = session.vehicles.map((v) => {
+    const realVehicle = input.vehicles.find((rv) => rv.id === v.realId);
     const branchOrDepotAnchor = v.homeBranchAnonId
       ? `Filiale ${v.homeBranchAnonId}`
       : v.homeCustomAnonId
@@ -334,6 +346,9 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
       vehicle_type: v.vehicleType,
       transmission: v.transmission,
       compatible_classes: v.compatibleClasses,
+      is_preferred_for_instructor: Boolean(
+        input.targetInstructorId && realVehicle?.defaultInstructorId === input.targetInstructorId,
+      ),
       used_privately: v.usedPrivately,
       home_location: branchOrDepotAnchor,
       day_start_location: useHomeAnchor ? hLabel : branchOrDepotAnchor,
@@ -395,6 +410,48 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
     };
   });
 
+  const vehicleBusySlotsPayload = (input.externalVehicleBusySlots ?? [])
+    .filter((s) => s.date >= input.rangeStart && s.date <= input.rangeEnd)
+    .map((s) => {
+      const vEntry = session.vehicleByRealId[s.vehicleId];
+      const pBranch = s.pickupBranchId ? session.branchByRealId[s.pickupBranchId] : undefined;
+      const dBranch = s.dropoffBranchId ? session.branchByRealId[s.dropoffBranchId] : undefined;
+      const startCustom = !pBranch
+        ? session.customByKey[makeCustomLocationKey('Übergabeort', `HANDOVER_${s.rideId.slice(0, 8)}_START`)]
+        : undefined;
+      const endCustom = !dBranch
+        ? session.customByKey[makeCustomLocationKey('Übergabeort', `HANDOVER_${s.rideId.slice(0, 8)}_END`)]
+        : undefined;
+
+      return {
+        vehicle_id: vEntry?.anonId ?? s.vehicleId,
+        date: s.date,
+        start_time: s.startTime,
+        end_time: s.endTime,
+        pickup_location_before: pBranch
+          ? `Filiale ${pBranch.anonId}`
+          : startCustom
+            ? `Sonderort ${startCustom.anonId}`
+            : 'Übergabeort',
+        last_known_location: dBranch
+          ? `Filiale ${dBranch.anonId}`
+          : endCustom
+            ? `Sonderort ${endCustom.anonId}`
+            : 'Übergabeort',
+      };
+    });
+
+  const studentBusySlotsPayload = (input.externalStudentBusySlots ?? [])
+    .filter((s) => s.date >= input.rangeStart && s.date <= input.rangeEnd && session.studentByRealId[s.studentId])
+    .map((s) => ({
+      student_id: session.studentByRealId[s.studentId]!.anonId,
+      date: s.date,
+      start_time: s.startTime,
+      end_time: s.endTime,
+      units_count: s.unitsCount,
+      category: s.category,
+    }));
+
   const eligibleStudents = input.students.filter(
     (s) =>
       s.isActive &&
@@ -418,6 +475,12 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
       );
       for (const l of lockedInWeek) {
         anchoredUnits += getRideUnitsCount(l, s, input.workRules.defaultLessonDurationMin);
+      }
+      const externalInWeek = (input.externalStudentBusySlots ?? []).filter(
+        (ex) => ex.studentId === s.id && getIsoWeekNumber(ex.date) === wk,
+      );
+      for (const ex of externalInWeek) {
+        anchoredUnits += ex.unitsCount;
       }
     }
     const remainingTarget = Math.max(0, s.desiredLessonsPerWeek - anchoredUnits);
@@ -576,8 +639,14 @@ ${JSON.stringify(branchesPayload, null, 2)}
 ### VERFÜGBARER FAHRZEUGPOOL (\`vehicles\`)
 ${JSON.stringify(vehiclesPayload, null, 2)}
 
+### BELEGTE ZEITFENSTER GETEILTER FAHRZEUGE DURCH KOLLEGEN (\`vehicle_busy_slots\`)
+${JSON.stringify(vehicleBusySlotsPayload, null, 2)}
+
 ### BEREITS FIXIERTE & ABSOLVIERTE TERMINE (\`existing_locked_rides\`)
 ${JSON.stringify(lockedRidesPayload, null, 2)}
+
+### PARALLELTERMINE DER SCHÜLER BEI KOLLEGEN (\`student_busy_slots\`)
+${JSON.stringify(studentBusySlotsPayload, null, 2)}
 
 ### AKTIVE FAHRSCHÜLER, ZÄHLER & ZEITFENSTER (\`students\`)
 ${JSON.stringify(studentsPayload, null, 2)}
@@ -623,8 +692,8 @@ ${issueLines}
 Behebe alle genannten Probleme:
 - Plane ausschließlich Kategorien (\`category\`), die in \`planning_options.enabled_categories\` aktiviert sind.
 - Plane Fahrten mit \`category: "night"\` ausschließlich innerhalb der \`darkness_windows[date].nightWindows\`.
-- Achte auf gültige Schüler-Zeitfenster (\`availabilities\` / \`exclusions\`), Arbeitszeiten und Sperrtage (\`blocked_periods\`).
-- Achte auf exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle \`b197_switch_at_lesson\` basierend auf \`completed_counts.regular\`).
+- Achte auf gültige Schüler-Zeitfenster (\`availabilities\` / \`exclusions\`), \`student_busy_slots\` (keine Parallelbuchung bei Kollegen), Arbeitszeiten und Sperrtage (\`blocked_periods\`).
+- Achte auf belegte Zeiträume geteilter Fahrzeuge (\`vehicle_busy_slots\`) inklusive Übergabe-Transferzeit (\`last_known_location\` / \`pickup_location_before\`) sowie exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle).
 - Achte bei unterschiedlichen Schülern auf \`buffer_minutes\` und bei Fahrzeugwechsel zwischen Terminen auf einen Wechsel an einer Filiale (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mindestens \`vehicle_switch_buffer_minutes\` Pause.
 - Antworte erneut AUSSCHLIESSLICH mit validem JSON im Schema \`{ "planned_rides": [...], "unscheduled_students": [...], "summary": { ... } }\` unter Beibehaltung der pseudonymisierten IDs.
 

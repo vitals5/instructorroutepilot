@@ -19,6 +19,7 @@ describe('Static manual data integrity', () => {
       'students',
       'branches',
       'rules',
+      'team',
       'settings',
     ]);
     const validAdminTabs = new Set(['ai', 'smtp', 'users', 'backups', 'stats', 'legal']);

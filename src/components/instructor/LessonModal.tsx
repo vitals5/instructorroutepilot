@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Trash2 } from 'lucide-react';
 import { SINGLE_LINE_ADDRESS_PLACEHOLDER } from '../../domain/address';
 import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
-import { ALL_RIDE_CATEGORIES, RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
+import { ALL_RIDE_CATEGORIES, isRideActiveStatus, RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -49,11 +49,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [aiNote, setAiNote] = useState('');
   const [sendCreationEmail, setSendCreationEmail] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !workspace) return;
     setConfirmDelete(false);
+    setSaveError(null);
     if (initialLesson) {
       setStudentId(initialLesson.studentId);
       setBranchId(initialLesson.branchId ?? '');
@@ -71,7 +73,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setAiNote(initialLesson.aiNote ?? '');
       setSendCreationEmail(false);
     } else {
-      const firstStu = workspace.students[0];
+      const sorted = workspace.students
+        .slice()
+        .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
+      const firstStu = sorted[0];
       const dur = firstStu?.lessonDurationMin ?? workspace.workRules.defaultLessonDurationMin ?? 45;
       const start = prefillStartTime ?? '09:00';
       setStudentId(firstStu?.id ?? '');
@@ -92,11 +97,75 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     }
   }, [isOpen, initialLesson, prefillDate, prefillStartTime, workspace]);
 
-  if (!workspace) return null;
+  const sortedStudents = useMemo(
+    () =>
+      (workspace?.students ?? []).slice().sort((a, b) => {
+        const favDiff = Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite));
+        return favDiff !== 0 ? favDiff : a.fullName.localeCompare(b.fullName, 'de');
+      }),
+    [workspace?.students],
+  );
 
-  const selectedStudent = workspace.students.find((s) => s.id === studentId);
-  const selectedVehicle = workspace.vehicles.find((v) => v.id === vehicleOverrideId);
-  const selectedSecondary = workspace.vehicles.find((v) => v.id === secondaryVehicleId);
+  const selectedStudent = workspace?.students.find((s) => s.id === studentId);
+  const selectedVehicle = workspace?.vehicles.find((v) => v.id === vehicleOverrideId);
+  const selectedSecondary = workspace?.vehicles.find((v) => v.id === secondaryVehicleId);
+
+  const liveConflicts = useMemo(() => {
+    if (!workspace || !date || !startTime || !endTime || !isRideActiveStatus(status)) {
+      return [];
+    }
+    const cStart = timeToMinutes(startTime);
+    const cEnd = timeToMinutes(endTime);
+    if (!Number.isFinite(cStart) || !Number.isFinite(cEnd) || cEnd <= cStart) return [];
+
+    const effVehId =
+      vehicleOverrideId || selectedStudent?.nextLessonVehicle.vehicleId || null;
+    const effSecId =
+      secondaryVehicleId ||
+      (vehicleOverrideId ? null : selectedStudent?.nextLessonVehicle.secondaryVehicleId) ||
+      null;
+    const activePool = workspace.schoolLessons ?? workspace.lessons;
+    const msgs: string[] = [];
+
+    for (const ex of activePool) {
+      if (initialLesson && ex.id === initialLesson.id) continue;
+      if (ex.date !== date || !isRideActiveStatus(ex.status)) continue;
+      const exStart = timeToMinutes(ex.startTime);
+      const exEnd = timeToMinutes(ex.endTime);
+      if (!(cStart < exEnd && exStart < cEnd)) continue;
+
+      const colleague = ex.instructorName || 'einem Kollegen';
+      if (studentId && ex.studentId === studentId) {
+        msgs.push(
+          `Schüler-Doppelbuchung: ${selectedStudent?.fullName ?? 'Schüler'} hat bereits ${ex.startTime}–${ex.endTime} bei ${colleague}.`,
+        );
+      }
+      if (effVehId && (ex.vehicleId === effVehId || ex.secondaryVehicleId === effVehId)) {
+        msgs.push(
+          `Fahrzeug ${ex.vehicleCode} bereits ${ex.startTime}–${ex.endTime} durch ${colleague} belegt.`,
+        );
+      }
+      if (effSecId && (ex.vehicleId === effSecId || ex.secondaryVehicleId === effSecId)) {
+        msgs.push(
+          `Zweitfahrzeug ${ex.secondaryVehicleCode || ex.vehicleCode} bereits ${ex.startTime}–${ex.endTime} durch ${colleague} belegt.`,
+        );
+      }
+    }
+    return msgs;
+  }, [
+    workspace,
+    date,
+    startTime,
+    endTime,
+    status,
+    studentId,
+    vehicleOverrideId,
+    secondaryVehicleId,
+    selectedStudent,
+    initialLesson,
+  ]);
+
+  if (!workspace) return null;
 
   const previewTx: RideTransmissionType = selectedVehicle
     ? selectedSecondary &&
@@ -132,6 +201,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       const isPickupFree = pickupType === 'custom' || pickupType === 'meeting_point';
       const isDropoffFree = dropoffType === 'custom' || dropoffType === 'meeting_point';
@@ -177,10 +247,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       }
       onClose();
     } catch (err) {
-      pushToast(
-        'error',
-        err instanceof Error ? err.message : 'Fahrstunde konnte nicht gespeichert werden.',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Fahrstunde konnte nicht gespeichert werden.';
+      setSaveError(msg);
+      pushToast('error', msg);
     } finally {
       setSaving(false);
     }
@@ -216,9 +286,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               onChange={(e) => handleStudentChange(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              {workspace.students.map((s) => (
+              {sortedStudents.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.fullName} (Klasse {s.licenseClass} · {s.nextLessonVehicle.vehicleCode})
+                  {s.isFavorite ? '★ ' : ''}
+                  {s.fullName} (Klasse {s.licenseClass} · {s.nextLessonVehicle.vehicleCode}
+                  {s.primaryInstructorName ? ` · bei ${s.primaryInstructorName}` : ''})
                 </option>
               ))}
             </select>
@@ -462,6 +534,19 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 </span>
               </span>
             </label>
+          </div>
+        )}
+
+        {(liveConflicts.length > 0 || saveError) && (
+          <div className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-700" />
+              <span>Konflikt erkannt</span>
+            </div>
+            {liveConflicts.map((msg, i) => (
+              <p key={i}>{msg}</p>
+            ))}
+            {saveError && <p className="font-semibold">{saveError}</p>}
           </div>
         )}
 

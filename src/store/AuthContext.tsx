@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  apiAcceptStaffInvite,
   apiActivateStudentInvite,
   apiFetchMe,
   apiLogin,
@@ -13,6 +14,7 @@ import {
   setOnUnauthorizedHandler,
   setStoredAuthToken,
   setStoredRefreshToken,
+  setTargetInstructorHeader,
 } from '../services/apiClient';
 import type { AuthUser, RegisterInstructorResponseDto } from '../types/api';
 
@@ -24,6 +26,7 @@ interface AuthContextValue {
     email: string;
     password: string;
     fullName: string;
+    schoolName?: string;
     acceptTermsAndPrivacy: boolean;
     acceptDpaAvv: boolean;
   }) => Promise<RegisterInstructorResponseDto>;
@@ -32,6 +35,12 @@ interface AuthContextValue {
     email?: string;
     password: string;
     acceptStudentNotice: boolean;
+  }) => Promise<AuthUser>;
+  acceptStaffInvite: (payload: {
+    token: string;
+    fullName?: string;
+    password: string;
+    acceptTermsAndPrivacy: boolean;
   }) => Promise<AuthUser>;
   logout: () => void;
   refreshMe: () => Promise<void>;
@@ -55,6 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(() => {
     const rt = getStoredRefreshToken();
     clearStoredAuthTokens();
+    setTargetInstructorHeader(null);
     setUser(null);
     if (rt) {
       void apiLogout(rt).catch(() => undefined);
@@ -64,6 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     setOnUnauthorizedHandler(() => {
       clearStoredAuthTokens();
+      setTargetInstructorHeader(null);
       setUser(null);
     });
     return () => setOnUnauthorizedHandler(null);
@@ -107,6 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: string;
       password: string;
       fullName: string;
+      schoolName?: string;
       acceptTermsAndPrivacy: boolean;
       acceptDpaAvv: boolean;
     }): Promise<RegisterInstructorResponseDto> => {
@@ -128,6 +140,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistSession],
   );
 
+  const acceptStaffInvite = useCallback(
+    async (payload: {
+      token: string;
+      fullName?: string;
+      password: string;
+      acceptTermsAndPrivacy: boolean;
+    }): Promise<AuthUser> => {
+      const res = await apiAcceptStaffInvite(payload);
+      return persistSession(res);
+    },
+    [persistSession],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -136,6 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         registerInstructor,
         acceptStudentInvite,
+        acceptStaffInvite,
         logout,
         refreshMe,
       }}

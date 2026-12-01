@@ -271,7 +271,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                 {profile ? `Hallo, ${profile.fullName}` : 'Fahrschüler-Portal'}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span>InstructorRoutePilot</span>
+                <span>{profile?.schoolName || 'InstructorRoutePilot'}</span>
                 {profile && (
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
                     Klasse {profile.licenseClass}
@@ -486,6 +486,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                                     : 'Entwurf'}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
+                            {lesson.instructorName && (
+                              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                Fahrlehrer: {lesson.instructorName}
+                              </span>
+                            )}
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
@@ -587,6 +592,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                                   : 'Abgesagt'}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
+                            {lesson.instructorName && (
+                              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                Fahrlehrer: {lesson.instructorName}
+                              </span>
+                            )}
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
@@ -618,6 +628,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                       <div className="flex flex-wrap items-center gap-2">
                         <span>
                           {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
+                          {l.instructorName ? ` · ${l.instructorName}` : ''}
                         </span>
                         <CategoryBadge category={l.category ?? 'regular'} compact />
                       </div>

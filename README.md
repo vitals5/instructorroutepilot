@@ -44,8 +44,8 @@ flowchart LR
   end
 
   subgraph Backend["EU-Server (Docker Compose)"]
-    API["Fastify API (:3000)<br/>Argon2id · JWT/Refresh · EU-Proxy · SMTP · Queue-Worker"]
-    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–008)")]
+    API["Fastify API (:3000)<br/>Argon2id · JWT/Refresh · Multi-Tenant · EU-Proxy · SMTP · Queue"]
+    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–010)")]
     BKP[("Backups (/backups)<br/>pg_dump · SHA-256")]
   end
 
@@ -74,9 +74,21 @@ flowchart LR
 
 ## Funktionsumfang nach Rollen
 
+### Mehrfahrlehrer-Fahrschulen & Rollenmodell (`v2.0.0`)
+
+- **Geschlossene Fahrschul-Mandanten (`driving_schools` / `school_id`):**
+  - Registriert sich ein Einzel-Fahrlehrer neu (`schoolName` optional), entsteht automatisch ein eigener Fahrschul-Mandant mit `school_admin`-Rechten.
+  - **Rollen innerhalb der Fahrschule:**
+    - `school_admin` (Fahrschulleitung): Verwaltet Fahrschul-Stammdaten, Filialen, gemeinsamen Fuhrpark, Mitarbeiter-Einladungen (`/#/staff-invite?token=…`) und kann für alle Kollegen planen.
+    - `instructor` (Fahrlehrer): Greift auf den gemeinsamen Fuhrpark und Schülerstamm zu, pflegt eigene Arbeitszeiten/Urlaubs-/Krankheits-Sperrzeiten sowie persönliche Schüler-Favoriten (N:M) und vertritt Kollegen nahtlos.
+    - `dispatcher` (Zuteiler / Bürokraft): Plant ohne eigenes Fahrlehrer-Konto zentral über den Header-Switcher („Du planst gerade für: [Name]“, inkl. Audit-Feld `created_by_user_id` / *„Geplant von …“*) und verwaltet den gemeinsamen Pool.
+- **Gemeinsamer Fuhrpark, Schülerstamm & atomare Konfliktprüfung (`HTTP 409`):**
+  - Gleichzeitige Buchungen desselben Fahrlehrers, desselben Fahrzeugs (inkl. Zweitfahrzeug/Gespann) oder desselben Fahrschülers über verschiedene Kollegen hinweg werden atomar blockiert; im KI-Planer fließen Kollegen-Belegungen pseudonymisiert als `vehicle_busy_slots` und `student_busy_slots` ein.
+  - Zentrale Ausbildungszähler summieren absolvierte Fahrstunden automatisch über alle Fahrlehrer der Fahrschule hinweg; der Assistent **Vertretungs-Übergabe** überträgt Favoriten/betroffene Schüler bei Urlaub oder Krankheit.
+
 ### Fahrlehrer-Arbeitsbereich
 
-- **Terminkalender & Tages-Routenketten (`Tag & Kette`, `Woche`, `Monat`, `Karte`)**
+- **Terminkalender & Tages-Routenketten (`Mein Plan` vs. `Team & Fuhrpark`, `Tag & Kette`, `Woche`, `Monat`, `Karte`)**
   - Verwaltung aller Terminstatus (`draft`, `confirmed`, `locked`, `completed`, `cancelled`, `cancelled_by_student`, `no_show`).
   - **Fixtermine (`locked`)**, Doppelstunden und Verbundstunden bleiben bei KI-Optimierungen fest verankert.
   - Abhol-/Zielorttypen: `home`, `branch`, `meeting_point`, `custom` und direkte Schüler-Übergabe (`handoff`).
@@ -191,16 +203,17 @@ instructorroutepilot/
 │   │   ├── 006_instructor_email_verification.sql
 │   │   ├── 007_legal_consents_gdpr.sql
 │   │   ├── 008_onboarding_reminders_exports.sql
-│   │   └── 009_lesson_creation_notifications.sql
+│   │   ├── 009_lesson_creation_notifications.sql
+│   │   └── 010_driving_schools_multi_instructor.sql
 │   └── src/
 │       ├── cli/breakGlassAdmin.ts
 │       ├── middleware/auth.ts
-│       ├── routes/               # auth.ts, admin.ts, adminBackups.ts, instructor.ts, legal.ts, student.ts
-│       ├── services/             # anonymizer, audit, backups, crypto, darkness, emailPolicy, legal, mailer, openrouter, ...
+│       ├── routes/               # auth.ts, admin.ts, adminBackups.ts, school.ts, instructor.ts, legal.ts, student.ts
+│       ├── services/             # anonymizer, audit, backups, conflicts, crypto, darkness, emailPolicy, legal, mailer, openrouter, schoolContext, ...
 │       └── __tests__/            # Server Unit- & Integrationstests
 └── src/
-    ├── components/               # admin/, auth/, common/, help/, instructor/, layout/, legal/, map/, student/
-    ├── domain/                   # dateUtils, exporters, holidays, trainingRules, version
+    ├── components/               # admin/, auth/, common/, help/, instructor/ (inkl. SchoolTeamView), layout/, legal/, map/, student/
+    ├── domain/                   # dateUtils, exporters, holidays, roles, trainingRules, version
     ├── help/                     # manualTypes.ts, manualEntries.ts, helpSearch.ts
     ├── hooks/                    # usePwaInstall.ts
     ├── legal/                    # consentStorage.ts, defaultLegalFallback.ts
@@ -349,9 +362,10 @@ Alle Betriebsskripte liegen unter `deploy/scripts/` (auf dem VPS nach `/opt/inst
 | Bereich | Endpunkte | Authentifizierung |
 | :--- | :--- | :--- |
 | **System** | `GET /health` | Öffentlich |
-| **Auth & Onboarding** | `POST /api/auth/register-instructor` (`/register`), `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/invite/:token`, `POST /api/auth/activate-invite` (`/invite/accept`), `GET/POST /api/auth/unsubscribe-reminders` | Öffentlich (Rate-Limited) |
+| **Auth & Onboarding** | `POST /api/auth/register-instructor` (`/register`), `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/invite/:token`, `POST /api/auth/activate-invite` (`/invite/accept`), `GET /api/auth/staff-invite/:token`, `POST /api/auth/staff-invite/accept`, `GET/POST /api/auth/unsubscribe-reminders` | Öffentlich (Rate-Limited) |
 | **Konto** | `GET /api/auth/me`, `POST /api/auth/change-password` | Bearer JWT |
-| **Fahrlehrer** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, `PUT /api/instructor/notification-settings`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/students/:id/anonymize`, `GET /api/instructor/data-export`, `GET/POST /api/instructor/retention/*`, `DELETE /api/instructor/account`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/ai/plan` | Rolle `instructor` |
+| **Fahrschul-Mandant & Team** | `GET/PUT /api/school`, `GET /api/school/instructors`, `GET /api/school/staff`, `POST /api/school/invites`, `DELETE /api/school/invites/:id`, `PATCH/DELETE /api/school/staff/:id` | `school_admin` / Staff |
+| **Fahrlehrer & Zuteiler** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, `PUT /api/instructor/notification-settings`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `PUT /api/instructor/favorites/:studentId`, `POST /api/instructor/favorites/bulk`, `GET /api/instructor/handoff-suggestions`, `POST /api/instructor/handoff`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/students/:id/anonymize`, `GET /api/instructor/data-export`, `GET/POST /api/instructor/retention/*`, `DELETE /api/instructor/account`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/ai/plan` (optional `X-Target-Instructor-Id`) | Rollen `school_admin`, `instructor`, `dispatcher` |
 | **Fahrschüler** | `GET /api/student/me`, `PATCH /api/student/preferences`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities`, `GET/PUT` — siehe auch `GET /api/student/data-export`, `DELETE /api/student/account` | Rolle `student` |
 | **Recht & Einwilligungen** | `GET /api/legal/documents`, `GET /api/legal/documents/:docType` (öffentlich); `GET /api/legal/my-consents`, `POST /api/legal/consents/accept` (Bearer JWT); `GET /api/admin/legal`, `PUT /api/admin/legal/operator`, `PUT /api/admin/legal/documents/:docType` (Rolle `admin`) | Öffentlich / JWT / `admin` |
 | **Admin** | `GET/PUT /api/admin/settings`, `GET /api/admin/openrouter/models`, `POST /api/admin/openrouter/test`, `GET/PUT /api/admin/smtp`, `POST /api/admin/smtp/test`, `POST /api/admin/cleanup/unverified`, `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/:id`, `GET /api/admin/stats` | Rolle `admin` |

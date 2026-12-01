@@ -281,11 +281,34 @@ async function runMockQuery(
     return hit ? { rows: [hit], rowCount: 1 } : { rows: [], rowCount: 0 };
   }
 
-  if (sql.startsWith('SELECT id, email, full_name, role, home_street')) {
+  if (
+    sql.startsWith('SELECT id, email, full_name, role, home_street') ||
+    sql.startsWith('SELECT id, full_name, email, role, school_id, home_street')
+  ) {
     const hit = memDb.users.find(
-      (u) => u.id === String(params[0]) && u.role === 'instructor',
+      (u) => u.id === String(params[0]) && (u.role === 'instructor' || (u.role as string) === 'school_admin'),
     );
     return hit ? { rows: [hit], rowCount: 1 } : { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('SELECT id, email, role, school_id, password_hash FROM users WHERE id = $1')) {
+    const hit = memDb.users.find(
+      (u) => u.id === String(params[0]) && ['instructor', 'school_admin', 'dispatcher'].includes(u.role),
+    );
+    return hit ? { rows: [{ ...hit, school_id: hit.instructor_id ?? null }], rowCount: 1 } : { rows: [], rowCount: 0 };
+  }
+
+  if (sql.startsWith('SELECT school_id FROM users WHERE id = $1')) {
+    const hit = memDb.users.find((u) => u.id === String(params[0]));
+    return hit ? { rows: [{ school_id: hit.instructor_id ?? hit.id }], rowCount: 1 } : { rows: [], rowCount: 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT id, full_name, email, role, is_active FROM users WHERE school_id = $1') ||
+    sql.startsWith('SELECT id, full_name FROM users WHERE school_id = $1')
+  ) {
+    const hits = memDb.users.filter((u) => u.role === 'instructor' || (u.role as string) === 'school_admin');
+    return { rows: hits, rowCount: hits.length };
   }
 
   if (
@@ -293,7 +316,7 @@ async function runMockQuery(
     sql.startsWith('SELECT id, full_name, home_street, home_postal_code, home_city')
   ) {
     const hit = memDb.users.find(
-      (u) => u.id === String(params[0]) && u.role === 'instructor',
+      (u) => u.id === String(params[0]) && (u.role === 'instructor' || (u.role as string) === 'school_admin'),
     );
     return hit ? { rows: [hit], rowCount: 1 } : { rows: [], rowCount: 0 };
   }
@@ -310,7 +333,10 @@ async function runMockQuery(
     };
   }
 
-  if (sql.startsWith("SELECT * FROM users WHERE instructor_id = $1 AND role = 'student'")) {
+  if (
+    sql.startsWith("SELECT * FROM users WHERE instructor_id = $1 AND role = 'student'") ||
+    (sql.includes('FROM users u') && sql.includes("u.role = 'student'"))
+  ) {
     const hits = memDb.users.filter(
       (u) => u.instructor_id === String(params[0]) && u.role === 'student',
     );
@@ -320,6 +346,9 @@ async function runMockQuery(
   if (
     sql.startsWith(
       "SELECT id FROM users WHERE id = $1 AND instructor_id = $2 AND role = 'student'",
+    ) ||
+    sql.startsWith(
+      "SELECT id FROM users WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'",
     )
   ) {
     const hit = memDb.users.find(
@@ -336,7 +365,7 @@ async function runMockQuery(
       id: randomUUID(),
       email: String(params[0]),
       password_hash: String(params[1]),
-      role: 'instructor',
+      role: sql.includes("'school_admin'") ? ('school_admin' as UserRow['role']) : 'instructor',
       full_name: String(params[2]),
       short_code: null,
       phone: null,
@@ -422,7 +451,10 @@ async function runMockQuery(
     };
   }
 
-  if (sql.startsWith('DELETE FROM users WHERE id = $1 AND role =')) {
+  if (
+    sql.startsWith('DELETE FROM users WHERE id = $1 AND role =') ||
+    sql.startsWith('DELETE FROM users WHERE id = $1')
+  ) {
     const id = String(params[0]);
     const before = memDb.users.length;
     memDb.users = memDb.users.filter((u) => u.id !== id && u.instructor_id !== id);
@@ -456,6 +488,9 @@ async function runMockQuery(
   if (
     sql.startsWith(
       "DELETE FROM users WHERE instructor_id = $1 AND role = 'student' AND student_status IN ('completed', 'paused')",
+    ) ||
+    sql.startsWith(
+      "DELETE FROM users WHERE (school_id = $1 OR instructor_id = $1) AND role = 'student' AND student_status IN ('completed', 'paused')",
     )
   ) {
     const instId = String(params[0]);
@@ -579,16 +614,22 @@ async function runMockQuery(
     return { rows: [], rowCount: 1 };
   }
 
-  // Workspace tables (branches, vehicles, blocked_periods, availabilities, planned_rides)
-  if (sql.startsWith('SELECT * FROM branches WHERE instructor_id = $1')) {
-    return { rows: [], rowCount: 0 };
+  // Workspace tables & Multi-Tenant school queries (driving_schools, favorites, branches, vehicles, blocked_periods, availabilities, planned_rides)
+  if (sql.startsWith('INSERT INTO driving_schools')) {
+    return { rows: [{ id: randomUUID() }], rowCount: 1 };
   }
 
-  if (sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1')) {
-    return { rows: [], rowCount: 0 };
-  }
-
-  if (sql.startsWith('SELECT * FROM blocked_periods WHERE instructor_id = $1')) {
+  if (
+    sql.startsWith('SELECT id, name, address, dpa_accepted_at, dpa_version, created_at FROM driving_schools') ||
+    sql.startsWith('SELECT name FROM driving_schools') ||
+    sql.startsWith('SELECT student_id FROM instructor_student_favorites') ||
+    sql.includes('FROM instructor_student_favorites') ||
+    sql.startsWith('SELECT * FROM branches') ||
+    sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') ||
+    sql.includes('FROM vehicles v') ||
+    sql.startsWith('SELECT * FROM blocked_periods') ||
+    sql.startsWith('SELECT pg_advisory_xact_lock')
+  ) {
     return { rows: [], rowCount: 0 };
   }
 
@@ -608,7 +649,11 @@ async function runMockQuery(
     return { rows: [], rowCount: 1 };
   }
 
-  if (sql.startsWith('SELECT * FROM planned_rides WHERE instructor_id = $1')) {
+  if (
+    sql.startsWith('SELECT * FROM planned_rides WHERE instructor_id = $1') ||
+    (sql.includes('FROM planned_rides pr') && sql.includes('WHERE pr.instructor_id = $1')) ||
+    (sql.includes('FROM planned_rides pr') && sql.includes('WHERE (pr.school_id = $1'))
+  ) {
     const rows = memDb.rides.filter((r) => r.instructor_id === String(params[0]));
     return { rows, rowCount: rows.length };
   }
@@ -656,7 +701,10 @@ async function runMockQuery(
     return { rows: [], rowCount: 1 };
   }
 
-  if (sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1')) {
+  if (
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM vehicles WHERE school_id = $1')
+  ) {
     return { rows: [{ count: '0' }], rowCount: 1 };
   }
 
@@ -668,7 +716,11 @@ async function runMockQuery(
     sql.startsWith('UPDATE email_verifications') ||
     sql.startsWith('INSERT INTO email_verifications') ||
     sql.startsWith('INSERT INTO branches') ||
-    sql.startsWith('INSERT INTO vehicles')
+    sql.startsWith('INSERT INTO vehicles') ||
+    sql.startsWith('INSERT INTO instructor_student_favorites') ||
+    sql.startsWith('DELETE FROM instructor_student_favorites') ||
+    sql.startsWith('UPDATE driving_schools') ||
+    sql.startsWith('DELETE FROM driving_schools')
   ) {
     return { rows: [], rowCount: 1 };
   }

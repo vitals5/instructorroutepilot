@@ -17,6 +17,8 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   DiskSpaceInfoDto,
+  DrivingSchoolDto,
+  HandoffAffectedStudentDto,
   InactiveStudentRetentionOverview,
   InstructorProfileDto,
   InstructorWorkspaceDto,
@@ -29,10 +31,14 @@ import type {
   PlannedRideDto,
   RegisterInstructorResponseDto,
   RideCategory,
+  SchoolInstructorSummaryDto,
+  SchoolStaffMemberDto,
+  StaffInviteDto,
   StudentDto,
   StudentPortalLesson,
   StudentPortalProfile,
   UpdateAdminSmtpPayload,
+  UserRole,
   VehicleDto,
   VerifyEmailResponseDto,
   WorkRulesDto,
@@ -104,6 +110,13 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   CONSENT_REQUIRED:
     'Bitte bestätigen Sie alle erforderlichen rechtlichen Hinweise (Datenschutz, AGB und ggf. AVV).',
   INVITE_INVALID: 'Einladungslink ist ungültig oder abgelaufen.',
+  EMAIL_EXISTS: 'Ein Benutzerkonto mit dieser E-Mail-Adresse existiert bereits.',
+  VEHICLE_CONFLICT:
+    'Fahrzeug-Doppelbelegung: Das gewählte Fahrzeug ist zu dieser Zeit bereits verplant.',
+  STUDENT_CONFLICT:
+    'Schüler-Doppelbuchung: Der Fahrschüler hat in diesem Zeitraum bereits einen Termin.',
+  INSTRUCTOR_CONFLICT:
+    'Zeitüberschneidung: Für diesen Fahrlehrer existiert in diesem Zeitraum bereits ein Termin.',
   REFRESH_TOKEN_REUSED: 'Sitzung aus Sicherheitsgründen beendet. Bitte neu anmelden.',
   REFRESH_TOKEN_EXPIRED: 'Sitzung abgelaufen. Bitte neu anmelden.',
   MAINTENANCE_MODE:
@@ -111,6 +124,15 @@ const ERROR_CODE_LABELS: Record<string, string> = {
 };
 
 let onUnauthorizedCallback: (() => void) | null = null;
+let targetInstructorHeaderId: string | null = null;
+
+export function setTargetInstructorHeader(id: string | null): void {
+  targetInstructorHeaderId = id && id.trim() ? id.trim() : null;
+}
+
+export function getTargetInstructorHeader(): string | null {
+  return targetInstructorHeaderId;
+}
 
 export function setOnUnauthorizedHandler(cb: (() => void) | null): void {
   onUnauthorizedCallback = cb;
@@ -221,6 +243,12 @@ async function apiRequest<T>(
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
+    if (
+      targetInstructorHeaderId &&
+      (path.startsWith('/api/instructor') || path.startsWith('/api/plan'))
+    ) {
+      headers['X-Target-Instructor-Id'] = targetInstructorHeaderId;
+    }
   }
 
   let res: Response;
@@ -266,7 +294,9 @@ async function apiRequest<T>(
   }
 
   if (!res.ok) {
-    const rawCode = typeof parsed.error === 'string' ? parsed.error : undefined;
+    const conflictCode = typeof parsed.code === 'string' ? parsed.code : undefined;
+    const rawCode =
+      conflictCode || (typeof parsed.error === 'string' ? parsed.error : undefined);
     const rawRetryHeader = res.headers.get('Retry-After');
     const retryAfterSec =
       typeof parsed.retryAfterSec === 'number'
@@ -277,9 +307,13 @@ async function apiRequest<T>(
     const msg =
       typeof parsed.message === 'string' && parsed.message.trim()
         ? parsed.message
-        : rawCode && ERROR_CODE_LABELS[rawCode]
-          ? ERROR_CODE_LABELS[rawCode]
-          : rawCode || `Anfrage fehlgeschlagen (HTTP ${res.status})`;
+        : typeof parsed.error === 'string' && parsed.error.trim() && conflictCode
+          ? parsed.error
+          : rawCode && ERROR_CODE_LABELS[rawCode]
+            ? ERROR_CODE_LABELS[rawCode]
+            : typeof parsed.error === 'string' && parsed.error.trim()
+              ? parsed.error
+              : `Anfrage fehlgeschlagen (HTTP ${res.status})`;
 
     if (res.status === 401 && options.auth !== false && onUnauthorizedCallback) {
       clearStoredAuthTokens();
@@ -319,6 +353,7 @@ export const apiRegisterInstructor = (payload: {
   email: string;
   password: string;
   fullName: string;
+  schoolName?: string;
   acceptTermsAndPrivacy: boolean;
   acceptDpaAvv: boolean;
 }) =>
@@ -413,6 +448,34 @@ export const apiActivateStudentInvite = (payload: {
     body: payload,
   });
 
+export interface StaffInviteInfo {
+  valid: boolean;
+  fullName: string;
+  email: string;
+  role: 'school_admin' | 'instructor' | 'dispatcher';
+  schoolName: string;
+  privacyVersion: string;
+  termsVersion: string;
+  expiresAt: string;
+}
+
+export const apiGetStaffInvite = (token: string) =>
+  apiRequest<StaffInviteInfo>(`/api/auth/staff-invite/${encodeURIComponent(token)}`, {
+    auth: false,
+  });
+
+export const apiAcceptStaffInvite = (payload: {
+  token: string;
+  fullName?: string;
+  password: string;
+  acceptTermsAndPrivacy: boolean;
+}) =>
+  apiRequest<AuthSessionResponse>('/api/auth/activate-staff-invite', {
+    method: 'POST',
+    auth: false,
+    body: payload,
+  });
+
 export const apiGetUnsubscribeReminderStatus = (token: string) =>
   apiRequest<{ valid: boolean; studentName: string; reminderEmailsEnabled: boolean }>(
     `/api/auth/unsubscribe-reminders?token=${encodeURIComponent(token)}`,
@@ -498,7 +561,9 @@ export const apiAdminCreateUser = (payload: {
   email: string;
   password: string;
   fullName: string;
-  role: 'instructor' | 'admin';
+  role: 'school_admin' | 'instructor' | 'dispatcher' | 'admin';
+  schoolId?: string;
+  schoolName?: string;
 }) =>
   apiRequest<{ user: AdminUserRow }>('/api/admin/users', {
     method: 'POST',
@@ -513,6 +578,7 @@ export const apiAdminPatchUser = (
     adminApproved?: boolean;
     fullName?: string;
     password?: string;
+    role?: UserRole;
   },
 ) =>
   apiRequest<{ ok: boolean }>(`/api/admin/users/${id}`, {
@@ -772,21 +838,126 @@ export const apiUpdateWorkRules = (payload: Omit<WorkRulesDto, 'instructorId'>) 
 export const apiCreateBlockedPeriod = (
   payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>,
 ) =>
-  apiRequest<{ blockedPeriods: BlockedPeriodDto[] }>(
-    '/api/instructor/blocked-periods',
-    {
-      method: 'POST',
-      body: payload,
-    },
-  );
+  apiRequest<{
+    blockedPeriods: BlockedPeriodDto[];
+    schoolInstructors?: SchoolInstructorSummaryDto[];
+  }>('/api/instructor/blocked-periods', {
+    method: 'POST',
+    body: payload,
+  });
 
 export const apiDeleteBlockedPeriod = (id: string) =>
-  apiRequest<{ blockedPeriods: BlockedPeriodDto[] }>(
-    `/api/instructor/blocked-periods/${id}`,
-    {
-      method: 'DELETE',
-    },
+  apiRequest<{
+    blockedPeriods: BlockedPeriodDto[];
+    schoolInstructors?: SchoolInstructorSummaryDto[];
+  }>(`/api/instructor/blocked-periods/${id}`, {
+    method: 'DELETE',
+  });
+
+// --- Driving School Management (school_admin only) ---
+export const apiGetSchoolOverview = () =>
+  apiRequest<{
+    school: DrivingSchoolDto | null;
+    staff: SchoolStaffMemberDto[];
+    invites: StaffInviteDto[];
+  }>('/api/school');
+
+export const apiUpdateSchool = (payload: { name: string; address: string }) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school', {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiCreateStaffInvite = (payload: {
+  email: string;
+  fullName: string;
+  role: 'school_admin' | 'instructor' | 'dispatcher';
+  sendEmail?: boolean;
+}) =>
+  apiRequest<{
+    inviteToken: string;
+    expiresAt: string;
+    emailSent: boolean;
+    emailError: string | null;
+    invites: StaffInviteDto[];
+  }>('/api/school/invites', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiDeleteStaffInvite = (id: string) =>
+  apiRequest<{ invites: StaffInviteDto[] }>(`/api/school/invites/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+
+export const apiUpdateSchoolStaff = (
+  id: string,
+  payload: {
+    role?: 'school_admin' | 'instructor' | 'dispatcher';
+    isActive?: boolean;
+    fullName?: string;
+  },
+) =>
+  apiRequest<{ staff: SchoolStaffMemberDto[] }>(`/api/school/staff/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiDeleteSchoolStaff = (id: string) =>
+  apiRequest<{ staff: SchoolStaffMemberDto[] }>(`/api/school/staff/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+
+// --- Instructor Favorites & Vacation Handoff ---
+export const apiSetStudentFavorite = (studentId: string, isFavorite: boolean) =>
+  apiRequest<{
+    favoriteStudentIds: string[];
+    students: StudentDto[];
+    schoolInstructors?: SchoolInstructorSummaryDto[];
+  }>(`/api/instructor/favorites/${encodeURIComponent(studentId)}`, {
+    method: 'PUT',
+    body: { isFavorite },
+  });
+
+export const apiBulkSetStudentFavorites = (studentIds: string[], isFavorite: boolean) =>
+  apiRequest<{
+    favoriteStudentIds: string[];
+    students: StudentDto[];
+    schoolInstructors?: SchoolInstructorSummaryDto[];
+  }>('/api/instructor/favorites/bulk', {
+    method: 'POST',
+    body: { studentIds, isFavorite },
+  });
+
+export const apiGetHandoffSuggestions = (params: {
+  startDate?: string;
+  endDate?: string;
+  substituteInstructorId?: string;
+}) => {
+  const qs = new URLSearchParams();
+  if (params.startDate) qs.set('startDate', params.startDate);
+  if (params.endDate) qs.set('endDate', params.endDate);
+  if (params.substituteInstructorId) {
+    qs.set('substituteInstructorId', params.substituteInstructorId);
+  }
+  return apiRequest<{ affectedStudents: HandoffAffectedStudentDto[] }>(
+    `/api/instructor/handoff-suggestions?${qs.toString()}`,
   );
+};
+
+export const apiApplyHandoff = (payload: {
+  substituteInstructorId: string;
+  studentIds: string[];
+}) =>
+  apiRequest<{
+    addedCount: number;
+    schoolInstructors: SchoolInstructorSummaryDto[];
+    favoriteStudentIds: string[];
+    students: StudentDto[];
+  }>('/api/instructor/handoff-apply', {
+    method: 'POST',
+    body: payload,
+  });
 
 export interface UpsertStudentPayload {
   fullName: string;
@@ -794,6 +965,8 @@ export interface UpsertStudentPayload {
   phone?: string | null;
   email?: string | null;
   password?: string;
+  primaryInstructorId?: string | null;
+  addToFavorites?: boolean;
   homeStreet: string;
   homePostalCode: string;
   homeCity: string;
@@ -830,22 +1003,25 @@ export interface StudentInviteIssueResult {
 }
 
 export const apiCreateStudent = (payload: UpsertStudentPayload) =>
-  apiRequest<{ students: StudentDto[]; inviteResult?: StudentInviteIssueResult | null }>(
-    '/api/instructor/students',
-    {
-      method: 'POST',
-      body: payload,
-    },
-  );
+  apiRequest<{
+    students: StudentDto[];
+    favoriteStudentIds?: string[];
+    schoolInstructors?: SchoolInstructorSummaryDto[];
+    inviteResult?: StudentInviteIssueResult | null;
+  }>('/api/instructor/students', {
+    method: 'POST',
+    body: payload,
+  });
 
 export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
-  apiRequest<{ students: StudentDto[]; lessons?: PlannedRideDto[] }>(
-    `/api/instructor/students/${id}`,
-    {
-      method: 'PUT',
-      body: payload,
-    },
-  );
+  apiRequest<{
+    students: StudentDto[];
+    lessons?: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+  }>(`/api/instructor/students/${id}`, {
+    method: 'PUT',
+    body: payload,
+  });
 
 export interface UpsertInstructorProfilePayload {
   homeAddress?: string;
@@ -896,7 +1072,11 @@ export const apiGeocodeMissingCoordinates = () =>
   });
 
 export const apiDeleteStudent = (id: string) =>
-  apiRequest<{ students: StudentDto[]; lessons: PlannedRideDto[] }>(
+  apiRequest<{
+    students: StudentDto[];
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+  }>(
     `/api/instructor/students/${id}`,
     {
       method: 'DELETE',
@@ -951,61 +1131,69 @@ export interface UpsertLessonPayload {
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[]; notificationsQueued?: number }>(
-    '/api/instructor/lessons',
-    {
-      method: 'POST',
-      body: payload,
-    },
-  );
+  apiRequest<{
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+    notificationsQueued?: number;
+  }>('/api/instructor/lessons', {
+    method: 'POST',
+    body: payload,
+  });
 
 export const apiBatchCreateLessons = (payload: {
   lessons: UpsertLessonPayload[];
   status?: 'draft' | 'confirmed' | 'locked';
   sendCreationEmail?: boolean;
 }) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[]; notificationsQueued?: number }>(
-    '/api/instructor/lessons/batch',
-    {
-      method: 'POST',
-      body: payload,
-    },
-  );
+  apiRequest<{
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+    notificationsQueued?: number;
+  }>('/api/instructor/lessons/batch', {
+    method: 'POST',
+    body: payload,
+  });
 
 export const apiUpdateLesson = (id: string, payload: UpsertLessonPayload) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
-    `/api/instructor/lessons/${id}`,
-    {
-      method: 'PUT',
-      body: payload,
-    },
-  );
+  apiRequest<{
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+  }>(`/api/instructor/lessons/${id}`, {
+    method: 'PUT',
+    body: payload,
+  });
 
 export const apiUpdateLessonStatus = (
   id: string,
   status: PlannedRideDto['status'],
   note?: string | null,
 ) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
-    `/api/instructor/lessons/${id}/status`,
-    {
-      method: 'PATCH',
-      body: note !== undefined ? { status, note } : { status },
-    },
-  );
+  apiRequest<{
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+  }>(`/api/instructor/lessons/${id}/status`, {
+    method: 'PATCH',
+    body: note !== undefined ? { status, note } : { status },
+  });
 
 export const apiDeleteLesson = (id: string) =>
-  apiRequest<{ lessons: PlannedRideDto[]; students?: StudentDto[] }>(
-    `/api/instructor/lessons/${id}`,
-    {
-      method: 'DELETE',
-    },
-  );
+  apiRequest<{
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+  }>(`/api/instructor/lessons/${id}`, {
+    method: 'DELETE',
+  });
 
 export const apiGenerateAiPlan = (payload: {
   rangeStart: string;
   rangeEnd: string;
   selectedStudentIds?: string[];
+  targetInstructorId?: string;
   customInstruction?: string;
   planningOptions?: AiPlanningOptions;
 }) =>
@@ -1098,7 +1286,12 @@ export const apiGetStudentDataExport = () =>
   apiRequest<Record<string, unknown>>('/api/student/data-export');
 
 export const apiAnonymizeStudent = (studentId: string) =>
-  apiRequest<{ ok: boolean; students: StudentDto[]; lessons: PlannedRideDto[] }>(
+  apiRequest<{
+    ok: boolean;
+    students: StudentDto[];
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+  }>(
     `/api/instructor/students/${encodeURIComponent(studentId)}/anonymize`,
     { method: 'POST' },
   );

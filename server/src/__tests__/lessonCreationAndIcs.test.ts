@@ -159,14 +159,32 @@ function runMockQuery(
   }
 
   // Instructor profile load & notification update
-  if (sql.includes('FROM users WHERE id = $1 AND role = \'instructor\'')) {
-    const user = memDb.users.find((u) => u.id === String(params[0]) && u.role === 'instructor');
+  if (
+    sql.includes("FROM users WHERE id = $1 AND role IN ('instructor', 'school_admin')") ||
+    sql.includes("FROM users WHERE id = $1 AND role = 'instructor'")
+  ) {
+    const user = memDb.users.find(
+      (u) => u.id === String(params[0]) && (u.role === 'instructor' || (u.role as string) === 'school_admin'),
+    );
     return { rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 };
+  }
+
+  if (sql.startsWith('SELECT school_id FROM users WHERE id = $1')) {
+    const user = memDb.users.find((u) => u.id === String(params[0]));
+    return { rows: user ? [{ school_id: user.instructor_id ?? user.id }] : [], rowCount: user ? 1 : 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT id, full_name, email, role, is_active FROM users WHERE school_id = $1') ||
+    sql.startsWith('SELECT id, full_name FROM users WHERE school_id = $1')
+  ) {
+    const insts = memDb.users.filter((u) => u.role === 'instructor' || (u.role as string) === 'school_admin');
+    return { rows: insts.map((u) => ({ ...u })), rowCount: insts.length };
   }
 
   if (sql.startsWith('UPDATE users SET reminders_master_enabled = $1,')) {
     const inst = memDb.users.find(
-      (u) => u.id === String(params[5]) && u.role === 'instructor',
+      (u) => u.id === String(params[5]) && (u.role === 'instructor' || (u.role as string) === 'school_admin'),
     );
     if (inst) {
       inst.reminders_master_enabled = Boolean(params[0]);
@@ -180,35 +198,65 @@ function runMockQuery(
     return { rows: [], rowCount: inst ? 1 : 0 };
   }
 
-  // Workspace loaders
+  // Workspace & conflict loaders
   if (sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1')) {
     return { rows: [], rowCount: 0 };
   }
-  if (sql.startsWith('SELECT * FROM branches WHERE instructor_id = $1')) {
+  if (sql.startsWith('SELECT * FROM branches')) {
     return { rows: [], rowCount: 0 };
   }
-  if (sql.startsWith('SELECT * FROM blocked_periods WHERE instructor_id = $1')) {
+  if (sql.startsWith('SELECT * FROM blocked_periods WHERE instructor_id = $1') || sql.includes('FROM blocked_periods')) {
     return { rows: [], rowCount: 0 };
   }
-  if (sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1')) {
+  if (sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') || sql.includes('FROM vehicles v')) {
     const rows = memDb.vehicles.filter((v) => v.instructor_id === String(params[0]));
     return { rows: rows.map((v) => ({ ...v })), rowCount: rows.length };
   }
-  if (sql.startsWith("SELECT * FROM users WHERE instructor_id = $1 AND role = 'student'")) {
+  if (
+    sql.startsWith("SELECT * FROM users WHERE instructor_id = $1 AND role = 'student'") ||
+    (sql.includes('FROM users u') && sql.includes("u.role = 'student'"))
+  ) {
     const rows = memDb.users.filter(
       (u) => u.instructor_id === String(params[0]) && u.role === 'student',
     );
     return { rows: rows.map((u) => ({ ...u })), rowCount: rows.length };
   }
-  if (sql.startsWith('SELECT * FROM student_availabilities')) {
+  if (
+    sql.startsWith('SELECT * FROM student_availabilities') ||
+    sql.startsWith('SELECT student_id FROM instructor_student_favorites') ||
+    sql.includes('FROM instructor_student_favorites') ||
+    sql.startsWith('SELECT id, name, address, dpa_accepted_at, dpa_version, created_at FROM driving_schools') ||
+    sql.startsWith('SELECT pg_advisory_xact_lock')
+  ) {
     return { rows: [], rowCount: 0 };
   }
   if (sql.startsWith('SELECT DISTINCT ON (student_id) student_id, token_encrypted, expires_at')) {
     return { rows: [], rowCount: 0 };
   }
-  if (sql.startsWith('SELECT * FROM planned_rides WHERE instructor_id = $1')) {
+  if (
+    sql.startsWith('SELECT * FROM planned_rides WHERE instructor_id = $1') ||
+    (sql.includes('FROM planned_rides pr') && sql.includes('WHERE pr.instructor_id = $1')) ||
+    (sql.includes('FROM planned_rides pr') && sql.includes('WHERE (pr.school_id = $1'))
+  ) {
     const rows = memDb.rides.filter((r) => r.instructor_id === String(params[0]));
     return { rows: rows.map((r) => ({ ...r })), rowCount: rows.length };
+  }
+  if (sql.includes('FROM planned_rides r') && sql.includes('LEFT JOIN users inst ON inst.id = r.instructor_id')) {
+    const dates = (params[1] as string[]) ?? [];
+    const rows = memDb.rides
+      .filter((r) => dates.includes(r.lesson_date) && !['cancelled', 'cancelled_by_student', 'no_show'].includes(r.status))
+      .map((r) => ({ ...r }));
+    return { rows, rowCount: rows.length };
+  }
+  if (
+    sql.includes('FROM planned_rides') &&
+    sql.includes('WHERE school_id = $1') &&
+    sql.includes('AND lesson_date = $2::date')
+  ) {
+    const rows = memDb.rides
+      .filter((r) => r.lesson_date === String(params[1]) && !['cancelled', 'cancelled_by_student', 'no_show'].includes(r.status))
+      .map((r) => ({ ...r }));
+    return { rows, rowCount: rows.length };
   }
 
   // Resync helpers
@@ -219,48 +267,53 @@ function runMockQuery(
     return { rows, rowCount: rows.length };
   }
 
-  // Insert planned_rides
+  // Insert planned_rides (v2.0.0: includes school_id & created_by_user_id prefix)
   if (sql.startsWith('INSERT INTO planned_rides (')) {
     const id = randomUUID();
+    const hasSchoolCols = sql.includes('school_id, instructor_id, created_by_user_id');
+    const off = hasSchoolCols ? 2 : 0;
     const row: RideRow = {
       id,
-      instructor_id: String(params[0]),
-      student_id: String(params[1]),
-      branch_id: (params[2] as string | null) ?? null,
-      vehicle_id: (params[3] as string | null) ?? null,
-      secondary_vehicle_id: (params[4] as string | null) ?? null,
-      transmission: String(params[5]),
-      category: String(params[6]),
-      lesson_date: String(params[7]),
-      start_time: String(params[8]),
-      end_time: String(params[9]),
-      duration_min: Number(params[10]),
-      pickup_type: String(params[11]),
-      pickup_label: String(params[12]),
-      pickup_address: String(params[13]),
-      pickup_lat: (params[14] as number | null) ?? null,
-      pickup_lng: (params[15] as number | null) ?? null,
-      dropoff_type: String(params[16]),
-      dropoff_label: String(params[17]),
-      dropoff_address: String(params[18]),
-      dropoff_lat: (params[19] as number | null) ?? null,
-      dropoff_lng: (params[20] as number | null) ?? null,
-      estimated_deadhead_min: Number(params[21]),
-      estimated_deadhead_km: Number(params[22]),
+      instructor_id: String(params[hasSchoolCols ? 1 : 0]),
+      student_id: String(params[1 + off]),
+      branch_id: (params[2 + off] as string | null) ?? null,
+      vehicle_id: (params[3 + off] as string | null) ?? null,
+      secondary_vehicle_id: (params[4 + off] as string | null) ?? null,
+      transmission: String(params[5 + off]),
+      category: String(params[6 + off]),
+      lesson_date: String(params[7 + off]),
+      start_time: String(params[8 + off]),
+      end_time: String(params[9 + off]),
+      duration_min: Number(params[10 + off]),
+      pickup_type: String(params[11 + off]),
+      pickup_label: String(params[12 + off]),
+      pickup_address: String(params[13 + off]),
+      pickup_lat: (params[14 + off] as number | null) ?? null,
+      pickup_lng: (params[15 + off] as number | null) ?? null,
+      dropoff_type: String(params[16 + off]),
+      dropoff_label: String(params[17 + off]),
+      dropoff_address: String(params[18 + off]),
+      dropoff_lat: (params[19 + off] as number | null) ?? null,
+      dropoff_lng: (params[20 + off] as number | null) ?? null,
+      estimated_deadhead_min: Number(params[21 + off]),
+      estimated_deadhead_km: Number(params[22 + off]),
       counted_units: 0,
       counted_category: null,
-      status: String(params[23]),
+      status: String(params[23 + off]),
       cancellation_reason: null,
       cancelled_at: null,
-      ai_note: (params[24] as string | null) ?? null,
-      source: (params[25] as 'manual' | 'ai') ?? 'manual',
+      ai_note: (params[24 + off] as string | null) ?? null,
+      source: (params[25 + off] as 'manual' | 'ai') ?? 'manual',
     };
     memDb.rides.push(row);
     return { rows: [{ id }], rowCount: 1 };
   }
 
   // Status update on planned_rides (PATCH /api/instructor/lessons/:id/status)
-  if (sql.startsWith('SELECT student_id, duration_min, category, counted_units, counted_category FROM planned_rides')) {
+  if (
+    sql.startsWith('SELECT student_id, instructor_id, vehicle_id, secondary_vehicle_id,') ||
+    sql.startsWith('SELECT student_id, duration_min, category, counted_units, counted_category FROM planned_rides')
+  ) {
     const r = memDb.rides.find(
       (x) => x.id === String(params[0]) && x.instructor_id === String(params[1]),
     );

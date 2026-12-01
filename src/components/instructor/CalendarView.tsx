@@ -16,6 +16,8 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  UserCheck,
+  Users,
   XCircle,
 } from 'lucide-react';
 import {
@@ -53,16 +55,31 @@ interface CalendarViewProps {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal }) => {
-  const { workspace, selectedDate, setSelectedDate, updateLessonStatus, deleteLesson } =
-    useInstructor();
+  const {
+    workspace,
+    canSwitchInstructor,
+    setTargetInstructorId,
+    selectedDate,
+    setSelectedDate,
+    updateLessonStatus,
+    deleteLesson,
+  } = useInstructor();
   const { pushToast } = useToast();
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'map'>('day');
+  const [calendarScope, setCalendarScope] = useState<'instructor' | 'school'>('instructor');
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PlannedRideDto | null>(null);
   const [cancelWeatherReason, setCancelWeatherReason] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PlannedRideDto | null>(null);
 
   if (!workspace) return null;
+
+  const hasTeamPool =
+    (workspace.schoolInstructors?.length ?? 0) > 1 || canSwitchInstructor;
+  const effectiveLessons =
+    calendarScope === 'school' && workspace.schoolLessons
+      ? workspace.schoolLessons
+      : workspace.lessons;
 
   const dayBlock = isDateBlocked(
     selectedDate,
@@ -76,12 +93,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     else setSelectedDate(addDays(selectedDate, dir));
   };
 
-  const dayLessons = workspace.lessons
+  const dayLessons = effectiveLessons
     .filter((l) => l.date === selectedDate && isRideActiveStatus(l.status))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 
-  const cancelledDayLessons = workspace.lessons
+  const cancelledDayLessons = effectiveLessons
     .filter((l) => l.date === selectedDate && !isRideActiveStatus(l.status))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
@@ -164,6 +181,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
         <div className="flex flex-wrap items-center gap-2">
           <ContextHelpLink category="calendar" />
+          {hasTeamPool && (
+            <div className="flex gap-1 rounded-xl bg-indigo-50 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setCalendarScope('instructor')}
+                className={`rounded-lg px-2.5 py-1 transition-colors ${
+                  calendarScope === 'instructor'
+                    ? 'bg-white text-indigo-900 shadow-xs'
+                    : 'text-indigo-700 hover:text-indigo-900'
+                }`}
+              >
+                Mein Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarScope('school')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition-colors ${
+                  calendarScope === 'school'
+                    ? 'bg-white text-indigo-900 shadow-xs'
+                    : 'text-indigo-700 hover:text-indigo-900'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Team &amp; Fuhrpark</span>
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
             {(
               [
@@ -289,11 +333,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
               )}
               {dayLessons.map((lesson, idx) => {
                 const student = workspace.students.find((s) => s.id === lesson.studentId);
+                const isOwnTargetLesson =
+                  lesson.instructorId === workspace.instructorProfile.id;
+                const colleagueName =
+                  lesson.instructorName ||
+                  workspace.schoolInstructors?.find((i) => i.id === lesson.instructorId)?.fullName ||
+                  'Kollege';
                 const prev = idx > 0 ? dayLessons[idx - 1] : null;
                 const gapMin = prev
                   ? timeToMinutes(lesson.startTime) - timeToMinutes(prev.endTime)
                   : null;
                 const isVehicleSwitch =
+                  calendarScope === 'instructor' &&
                   prev &&
                   (prev.transmission !== lesson.transmission ||
                     (prev.vehicleId && lesson.vehicleId && prev.vehicleId !== lesson.vehicleId));
@@ -304,7 +355,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
                 return (
                   <React.Fragment key={lesson.id}>
-                    {gapMin !== null && (
+                    {calendarScope === 'instructor' && gapMin !== null && (
                       <div className="flex items-center justify-center gap-2 text-[11px]">
                         <span
                           className={`rounded-full px-3 py-0.5 font-medium ${
@@ -325,8 +376,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                     )}
 
                     <div
-                      onClick={() => onOpenLessonModal(lesson)}
-                      className="cursor-pointer rounded-2xl border border-slate-200 border-l-4 bg-white p-4 shadow-xs transition-all hover:border-teal-300 hover:shadow-sm"
+                      onClick={() => {
+                        if (isOwnTargetLesson) {
+                          onOpenLessonModal(lesson);
+                        } else if (canSwitchInstructor) {
+                          setTargetInstructorId(lesson.instructorId);
+                        } else {
+                          pushToast(
+                            'info',
+                            `Dieser Termin gehört zu ${colleagueName}. Nur Fahrlehrer/Zuteiler im jeweiligen Kalender können ihn bearbeiten.`,
+                          );
+                        }
+                      }}
+                      className={`cursor-pointer rounded-2xl border border-slate-200 border-l-4 p-4 shadow-xs transition-all hover:shadow-sm ${
+                        isOwnTargetLesson
+                          ? 'bg-white hover:border-teal-300'
+                          : 'bg-slate-50/70 hover:border-indigo-300'
+                      }`}
                       style={{ borderLeftColor: lessonVeh?.color || '#0f766e' }}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -342,6 +408,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               Klasse {student.licenseClass}
                             </span>
                           )}
+                          {(calendarScope === 'school' || !isOwnTargetLesson) && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                isOwnTargetLesson
+                                  ? 'bg-teal-100 text-teal-900'
+                                  : 'bg-indigo-100 text-indigo-900'
+                              }`}
+                            >
+                              Fahrlehrer: {colleagueName}
+                            </span>
+                          )}
+                          {lesson.createdByUserId &&
+                            lesson.createdByUserId !== lesson.instructorId &&
+                            lesson.createdByUserName && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
+                                <UserCheck className="h-3 w-3" />
+                                Geplant von {lesson.createdByUserName}
+                              </span>
+                            )}
                           <span
                             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                               lesson.status === 'completed'
@@ -582,10 +667,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
       {viewMode === 'week' && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
           {weekDates.map((d) => {
-            const items = workspace.lessons
+            const items = effectiveLessons
               .filter((l) => l.date === d && isRideActiveStatus(l.status))
               .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-            const cancelledCount = workspace.lessons.filter(
+            const cancelledCount = effectiveLessons.filter(
               (l) => l.date === d && !isRideActiveStatus(l.status),
             ).length;
             const blk = isDateBlocked(
