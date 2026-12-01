@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BookOpen,
@@ -163,18 +164,69 @@ export const Header: React.FC<HeaderProps> = ({
   const pwa = usePwaInstall();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherSearch, setSwitcherSearch] = useState('');
+  const [dropdownPos, setDropdownPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxListHeight: number;
+  } | null>(null);
   const switcherRef = useRef<HTMLDivElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const computeDropdownPosition = useCallback(() => {
+    if (typeof window === 'undefined' || !switcherRef.current) return null;
+    const rect = switcherRef.current.getBoundingClientRect();
+    const margin = 12;
+    const width = Math.min(288, window.innerWidth - margin * 2);
+    let left: number;
+    if (rect.left + width <= window.innerWidth - margin) {
+      left = Math.max(margin, rect.left);
+    } else if (rect.right - width >= margin) {
+      left = rect.right - width;
+    } else {
+      left = Math.max(margin, window.innerWidth - width - margin);
+    }
+    const top = Math.min(rect.bottom + 8, Math.max(margin, window.innerHeight - 160));
+    const maxListHeight = Math.max(140, Math.min(260, window.innerHeight - top - 76));
+    return { top, left, width, maxListHeight };
+  }, []);
 
   useEffect(() => {
     if (!switcherOpen) return undefined;
-    const handleClick = (e: MouseEvent) => {
-      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+    const syncPosition = () => {
+      const next = computeDropdownPosition();
+      if (next) setDropdownPos(next);
+    };
+    syncPosition();
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      const inTrigger = switcherRef.current?.contains(target);
+      const inDropdown = dropdownRef.current?.contains(target);
+      if (!inTrigger && !inDropdown) {
         setSwitcherOpen(false);
+        setDropdownPos(null);
       }
     };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [switcherOpen]);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSwitcherOpen(false);
+        setDropdownPos(null);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('resize', syncPosition);
+    window.addEventListener('scroll', syncPosition, { capture: true, passive: true });
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('resize', syncPosition);
+      window.removeEventListener('scroll', syncPosition, true);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [switcherOpen, computeDropdownPosition]);
 
   const isDesktop = isElectronEnvironment();
   const canPromptMobileInstall =
@@ -204,7 +256,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="no-print border-b border-slate-200/80 bg-white/90 backdrop-blur-sm">
+    <header className="no-print relative z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
         <div className="flex items-center gap-3">
           <button
@@ -233,7 +285,17 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="relative" ref={switcherRef}>
               <button
                 type="button"
-                onClick={() => setSwitcherOpen((o) => !o)}
+                aria-expanded={switcherOpen}
+                aria-haspopup="listbox"
+                onClick={() => {
+                  if (switcherOpen) {
+                    setSwitcherOpen(false);
+                    setDropdownPos(null);
+                  } else {
+                    setDropdownPos(computeDropdownPosition());
+                    setSwitcherOpen(true);
+                  }
+                }}
                 className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-xs transition-colors ${
                   isActingForColleague
                     ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
@@ -257,62 +319,85 @@ export const Header: React.FC<HeaderProps> = ({
                 <ChevronDown className="h-3.5 w-3.5 opacity-70" />
               </button>
 
-              {switcherOpen && (
-                <div className="absolute right-0 z-30 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
-                  <div className="relative mb-2">
-                    <Search className="absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      value={switcherSearch}
-                      onChange={(e) => setSwitcherSearch(e.target.value)}
-                      placeholder="Fahrlehrer suchen…"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div className="max-h-60 space-y-1 overflow-y-auto">
-                    {filteredInstructors.map((inst) => {
-                      const selected =
-                        inst.id === (targetInstructorId ?? workspace?.instructorProfile.id);
-                      return (
-                        <button
-                          key={inst.id}
-                          type="button"
-                          onClick={() => {
-                            setTargetInstructorId(inst.id);
-                            setSwitcherOpen(false);
-                            setSwitcherSearch('');
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
-                            selected
-                              ? 'bg-teal-50 font-semibold text-teal-900'
-                              : 'text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate">{inst.fullName}</div>
-                            <div className="text-[10.5px] text-slate-500">
-                              {getRoleLabelDe(inst.role)} · ★ {inst.favoriteStudentsCount ?? 0} Favoriten
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {(() => {
-                              const statusMeta = getInstructorStatusMeta(inst);
-                              return (
-                                <span
-                                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.dropdownPillClass}`}
-                                >
-                                  {statusMeta.badge}
-                                </span>
-                              );
-                            })()}
-                            {selected && <Check className="h-3.5 w-3.5 text-teal-700" />}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              {switcherOpen &&
+                dropdownPos &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    ref={dropdownRef}
+                    role="listbox"
+                    className="no-print fixed z-[1040] rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl"
+                    style={{
+                      top: dropdownPos.top,
+                      left: dropdownPos.left,
+                      width: dropdownPos.width,
+                    }}
+                  >
+                    <div className="relative mb-2">
+                      <Search className="absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        value={switcherSearch}
+                        onChange={(e) => setSwitcherSearch(e.target.value)}
+                        placeholder="Fahrlehrer suchen…"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div
+                      className="space-y-1 overflow-y-auto"
+                      style={{ maxHeight: dropdownPos.maxListHeight }}
+                    >
+                      {filteredInstructors.length === 0 ? (
+                        <div className="px-2.5 py-3 text-center text-xs text-slate-500">
+                          Keine Fahrlehrer gefunden.
+                        </div>
+                      ) : (
+                        filteredInstructors.map((inst) => {
+                          const selected =
+                            inst.id === (targetInstructorId ?? workspace?.instructorProfile.id);
+                          return (
+                            <button
+                              key={inst.id}
+                              type="button"
+                              onClick={() => {
+                                setTargetInstructorId(inst.id);
+                                setSwitcherOpen(false);
+                                setDropdownPos(null);
+                                setSwitcherSearch('');
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                                selected
+                                  ? 'bg-teal-50 font-semibold text-teal-900'
+                                  : 'text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate">{inst.fullName}</div>
+                                <div className="text-[10.5px] text-slate-500">
+                                  {getRoleLabelDe(inst.role)} · ★ {inst.favoriteStudentsCount ?? 0} Favoriten
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {(() => {
+                                  const statusMeta = getInstructorStatusMeta(inst);
+                                  return (
+                                    <span
+                                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.dropdownPillClass}`}
+                                    >
+                                      {statusMeta.badge}
+                                    </span>
+                                  );
+                                })()}
+                                {selected && <Check className="h-3.5 w-3.5 text-teal-700" />}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>,
+                  document.body,
+                )}
             </div>
           )}
 

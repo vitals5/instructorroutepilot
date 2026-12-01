@@ -19,6 +19,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { APP_VERSION_INFO } from '../../domain/version';
 import {
   apiCreateAdminBackup,
   apiDeleteAdminBackup,
@@ -355,7 +356,7 @@ export const AdminBackupTab: React.FC<AdminBackupTabProps> = ({ onDataRestored }
               <p className="text-xs text-slate-500">
                 Backup-Verzeichnis im Container: <code className="font-mono">{disk?.path ?? '/backups'}</code>{' '}
                 (geschützt mit <code className="font-mono">chmod 700/600</code>) · App{' '}
-                <code className="font-mono">v{overview?.currentAppVersion ?? '2.0.0'}</code> · Schema{' '}
+                <code className="font-mono">v{overview?.currentAppVersion ?? APP_VERSION_INFO.version}</code> · Schema{' '}
                 <code className="font-mono">{overview?.currentLatestMigration ?? '—'}</code>
               </p>
             </div>
