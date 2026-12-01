@@ -126,7 +126,8 @@ DECLARE
   stu RECORD;
   new_school_id UUID;
   fallback_school_id UUID;
-  dpa_rec RECORD;
+  dpa_accepted_val TIMESTAMPTZ;
+  dpa_version_val TEXT;
 BEGIN
   -- 6a. Für jeden vorhandenen Einzel-Fahrlehrer eine Fahrschule anlegen & zum school_admin aufwerten
   FOR inst IN
@@ -136,8 +137,11 @@ BEGIN
       AND school_id IS NULL
     ORDER BY created_at ASC
   LOOP
+    dpa_accepted_val := NULL;
+    dpa_version_val := NULL;
+
     SELECT accepted_at, document_version
-    INTO dpa_rec
+    INTO dpa_accepted_val, dpa_version_val
     FROM user_consents
     WHERE user_id = inst.id
       AND consent_type = 'dpa_avv'
@@ -150,8 +154,8 @@ BEGIN
         WHEN COALESCE(BTRIM(inst.full_name), '') <> '' THEN 'Fahrschule ' || BTRIM(inst.full_name)
         ELSE 'Fahrschule'
       END,
-      dpa_rec.accepted_at,
-      dpa_rec.document_version
+      dpa_accepted_val,
+      dpa_version_val
     )
     RETURNING id INTO new_school_id;
 
@@ -166,9 +170,9 @@ BEGIN
 
   -- 6b. Bestehende Fahrschüler auf school_id & primary_instructor_id migrieren + als Favorit markieren
   FOR stu IN
-    SELECT s.id, s.instructor_id, inst.school_id AS inst_school_id
+    SELECT s.id, s.instructor_id, u_inst.school_id AS inst_school_id
     FROM users s
-    LEFT JOIN users inst ON inst.id = s.instructor_id
+    LEFT JOIN users u_inst ON u_inst.id = s.instructor_id
     WHERE s.role = 'student'
   LOOP
     new_school_id := stu.inst_school_id;
