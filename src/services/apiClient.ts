@@ -16,6 +16,15 @@ import type {
   BackupVerifyResultDto,
   BlockedPeriodDto,
   BranchDto,
+  CsvDuplicateStrategy,
+  CsvGeocodingStatusDto,
+  CsvImportBatchSummaryDto,
+  CsvImportExecuteResultDto,
+  CsvImportPreviewResponseDto,
+  CsvMappingConfig,
+  CsvMappingTemplateDto,
+  CsvSuggestMappingResponseDto,
+  CsvUploadSessionResponseDto,
   DiskSpaceInfoDto,
   DrivingSchoolDto,
   HandoffAffectedStudentDto,
@@ -1111,6 +1120,130 @@ export const apiCreateStudentInvite = (
       ...(options?.email?.trim() ? { email: options.email.trim() } : {}),
     },
   });
+
+// --- DSGVO-compliant CSV/XLSX Student Import ---
+export const apiGetStudentImportSampleCsv = async (): Promise<string> => {
+  const res = await fetchWithAuthRetry('/api/instructor/students/import/sample-csv', {
+    method: 'GET',
+  });
+  return res.text();
+};
+
+export const apiUploadStudentImportFile = async (
+  file: File,
+  options?: {
+    delimiter?: 'auto' | ';' | ',' | '\t';
+    sheetName?: string;
+    headerRowIndex?: number;
+  },
+): Promise<CsvUploadSessionResponseDto> => {
+  const params = new URLSearchParams();
+  if (options?.delimiter && options.delimiter !== 'auto') {
+    params.set('delimiter', options.delimiter);
+  }
+  if (options?.sheetName?.trim()) params.set('sheetName', options.sheetName.trim());
+  if (options?.headerRowIndex !== undefined) {
+    params.set('headerRowIndex', String(options.headerRowIndex));
+  }
+  const qs = params.toString();
+  const path = `/api/instructor/students/import/upload${qs ? `?${qs}` : ''}`;
+
+  const arrayBuffer = await file.arrayBuffer();
+  const res = await fetchWithAuthRetry(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-Import-Filename': encodeURIComponent(file.name),
+    },
+    body: arrayBuffer,
+  });
+  return (await res.json()) as CsvUploadSessionResponseDto;
+};
+
+export const apiReparseStudentImportFile = (payload: {
+  sessionId: string;
+  delimiterOverride?: 'auto' | ';' | ',' | '\t';
+  sheetName?: string;
+  headerRowIndex?: number;
+}) =>
+  apiRequest<CsvUploadSessionResponseDto>('/api/instructor/students/import/reparse', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiSuggestStudentImportMapping = (payload: {
+  sessionId: string;
+  useAi: boolean;
+  templateId?: string;
+  defaultLicenseClass?: StudentDto['licenseClass'];
+  defaultBranchId?: string | null;
+}) =>
+  apiRequest<CsvSuggestMappingResponseDto>(
+    '/api/instructor/students/import/suggest-mapping',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiPreviewStudentImport = (payload: {
+  sessionId: string;
+  mappingConfig: CsvMappingConfig;
+}) =>
+  apiRequest<CsvImportPreviewResponseDto>('/api/instructor/students/import/preview', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiExecuteStudentImport = (payload: {
+  sessionId: string;
+  mappingConfig: CsvMappingConfig;
+  duplicateStrategy: CsvDuplicateStrategy;
+  sendInviteEmails: boolean;
+  addToFavorites: boolean;
+  saveTemplateName?: string | null;
+}) =>
+  apiRequest<CsvImportExecuteResultDto>('/api/instructor/students/import/execute', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiCancelStudentImportSession = (sessionId: string) =>
+  apiRequest<{ ok: boolean }>(`/api/instructor/students/import/sessions/${sessionId}`, {
+    method: 'DELETE',
+  });
+
+export const apiGetStudentImportTemplates = () =>
+  apiRequest<{ templates: CsvMappingTemplateDto[] }>(
+    '/api/instructor/students/import/templates',
+  );
+
+export const apiDeleteStudentImportTemplate = (id: string) =>
+  apiRequest<{ templates: CsvMappingTemplateDto[] }>(
+    `/api/instructor/students/import/templates/${id}`,
+    { method: 'DELETE' },
+  );
+
+export const apiGetStudentImportBatches = () =>
+  apiRequest<{ batches: CsvImportBatchSummaryDto[] }>(
+    '/api/instructor/students/import/batches',
+  );
+
+export const apiRollbackStudentImportBatch = (batchId: string) =>
+  apiRequest<{
+    deletedCount: number;
+    batches: CsvImportBatchSummaryDto[];
+    students: StudentDto[];
+    favoriteStudentIds: string[];
+    schoolInstructors: SchoolInstructorSummaryDto[];
+  }>(`/api/instructor/students/import/batches/${batchId}`, {
+    method: 'DELETE',
+  });
+
+export const apiGetStudentImportGeocodingStatus = () =>
+  apiRequest<
+    CsvGeocodingStatusDto & { batches: CsvImportBatchSummaryDto[] }
+  >('/api/instructor/students/import/geocoding-status');
 
 export interface UpsertLessonPayload {
   studentId: string;

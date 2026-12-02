@@ -439,6 +439,9 @@ export async function loadInstructorStudents(
     reminder_emails_enabled?: boolean;
     notes: string | null;
     is_active: boolean;
+    geocoding_status?: 'pending' | 'resolved' | 'failed' | 'skipped';
+    import_batch_id?: string | null;
+    max_block_units?: number | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -557,6 +560,16 @@ export async function loadInstructorStudents(
       homeCity: r.home_city ?? '',
       homeLat: r.home_lat,
       homeLng: r.home_lng,
+      ...(r.geocoding_status ? { geocodingStatus: r.geocoding_status } : {}),
+      ...(r.import_batch_id !== undefined ? { importBatchId: r.import_batch_id } : {}),
+      ...(r.max_block_units !== undefined
+        ? {
+            maxBlockUnits:
+              r.max_block_units && r.max_block_units >= 1 && r.max_block_units <= 4
+                ? (r.max_block_units as 1 | 2 | 3 | 4)
+                : null,
+          }
+        : {}),
       defaultBranchId: r.default_branch_id,
       licenseClass: r.license_class,
       completedLessonsCount: completedRegular,

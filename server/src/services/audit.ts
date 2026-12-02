@@ -45,7 +45,10 @@ export type SecurityAuditEventType =
   | 'NOTIFICATION_SETTINGS_UPDATED'
   | 'STAFF_INVITE_CREATED'
   | 'STAFF_INVITE_USED'
-  | 'STAFF_ROLE_CHANGED';
+  | 'STAFF_ROLE_CHANGED'
+  | 'STUDENT_CSV_IMPORTED'
+  | 'STUDENT_CSV_IMPORT_AI_MAPPING'
+  | 'STUDENT_CSV_IMPORT_ROLLBACK';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

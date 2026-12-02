@@ -259,6 +259,8 @@ export interface ResolvedVehicleInfo {
   source: 'lesson_override' | 'student_override' | 'class_rule';
 }
 
+export type StudentGeocodingStatus = 'pending' | 'resolved' | 'failed' | 'skipped';
+
 export interface StudentDto {
   id: string;
   schoolId?: string;
@@ -276,6 +278,9 @@ export interface StudentDto {
   homeCity: string;
   homeLat: number | null;
   homeLng: number | null;
+  geocodingStatus?: StudentGeocodingStatus;
+  importBatchId?: string | null;
+  maxBlockUnits?: MaxBlockUnits | null;
   defaultBranchId: string | null;
   licenseClass: LicenseClass;
   completedLessonsCount: number;
@@ -479,4 +484,180 @@ export interface InstructorWorkspaceDto {
   lessons: PlannedRideDto[];
   schoolLessons?: PlannedRideDto[];
   topicTemplates?: LessonTopicTemplateDto[];
+}
+
+export type ImportTargetField =
+  | 'ignore'
+  | 'full_name'
+  | 'first_name'
+  | 'last_name'
+  | 'email'
+  | 'phone'
+  | 'street'
+  | 'postal_code'
+  | 'city'
+  | 'postal_city'
+  | 'full_address'
+  | 'license_class'
+  | 'branch_name'
+  | 'primary_instructor'
+  | 'completed_regular_units'
+  | 'completed_overland_units'
+  | 'completed_highway_units'
+  | 'completed_night_units'
+  | 'completed_special_units'
+  | 'desired_lessons_per_week'
+  | 'max_block_units'
+  | 'notes';
+
+export type CsvUnitMode = 'units_45' | 'minutes';
+export type CsvDuplicateStrategy = 'skip' | 'update_existing' | 'create_new';
+
+export interface CsvColumnMappingRule {
+  sourceColumnIndex: number;
+  sourceHeader: string;
+  targetField: ImportTargetField;
+  confidence?: number;
+  syntheticPattern?: string;
+}
+
+export interface CsvMappingConfig {
+  rules: CsvColumnMappingRule[];
+  unitMode: CsvUnitMode;
+  defaultLicenseClass: LicenseClass;
+  defaultBranchId?: string | null;
+  defaultDesiredLessonsPerWeek?: number;
+  defaultMaxBlockUnits?: MaxBlockUnits | null;
+  headerRowIndex?: number;
+}
+
+export interface CsvMappingTemplateDto {
+  id: string;
+  schoolId: string;
+  name: string;
+  mappingConfig: CsvMappingConfig;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
+export interface CsvSyntheticColumnProfile {
+  columnIndex: number;
+  sanitizedHeader: string;
+  syntheticPatterns: string[];
+  nonEmptyCount: number;
+  totalRows: number;
+  numericSummary?: { min: number; max: number; median: number } | null;
+}
+
+export interface CsvUploadSessionResponseDto {
+  sessionId: string;
+  fileName: string;
+  fileFormat: 'csv' | 'xlsx';
+  detectedEncoding: string;
+  detectedDelimiter: ';' | ',' | '\t' | null;
+  sheetNames: string[];
+  selectedSheetName: string | null;
+  detectedHeaderRowIndex: number;
+  rawRowCount: number;
+  headers: string[];
+  dataRowCount: number;
+  sampleRows: Array<{ rowNumber: number; cells: string[] }>;
+  syntheticProfiles: CsvSyntheticColumnProfile[];
+  templates: CsvMappingTemplateDto[];
+}
+
+export interface CsvAiPrivacyPreviewDto {
+  model: string;
+  usedAi: boolean;
+  fallbackReason?: string | null;
+  systemPrompt: string;
+  userPrompt: string;
+  guaranteedNoPii: boolean;
+}
+
+export interface CsvSuggestMappingResponseDto {
+  mappingConfig: CsvMappingConfig;
+  privacyPreview: CsvAiPrivacyPreviewDto;
+  syntheticProfiles: CsvSyntheticColumnProfile[];
+}
+
+export interface CsvImportNormalizedStudentPreview {
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  homeStreet: string;
+  homePostalCode: string;
+  homeCity: string;
+  licenseClass: LicenseClass;
+  defaultBranchId: string | null;
+  defaultBranchName: string | null;
+  primaryInstructorId: string | null;
+  primaryInstructorName: string | null;
+  completedRegularUnits: number;
+  completedOverlandUnits: number;
+  completedHighwayUnits: number;
+  completedNightUnits: number;
+  completedSpecialUnits: number;
+  desiredLessonsPerWeek: number;
+  maxBlockUnits: MaxBlockUnits | null;
+  notes: string | null;
+  b197ManualActive: boolean;
+  resolvedNextVehicleLabel: string;
+}
+
+export interface CsvImportPreviewRowDto {
+  rowNumber: number;
+  status: 'ready' | 'duplicate' | 'error';
+  duplicateReason?: string | null;
+  existingStudentId?: string | null;
+  existingStudentName?: string | null;
+  errors: string[];
+  warnings: string[];
+  normalized: CsvImportNormalizedStudentPreview | null;
+}
+
+export interface CsvImportPreviewResponseDto {
+  summary: {
+    totalRows: number;
+    readyCount: number;
+    duplicateCount: number;
+    errorCount: number;
+  };
+  rows: CsvImportPreviewRowDto[];
+}
+
+export interface CsvImportBatchSummaryDto {
+  importBatchId: string;
+  createdAt: string;
+  studentCount: number;
+  geocodingPending: number;
+  geocodingResolved: number;
+  geocodingFailed: number;
+  geocodingSkipped: number;
+  hasPlannedRides: boolean;
+}
+
+export interface CsvImportExecuteResultDto {
+  importBatchId: string;
+  summary: {
+    createdCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    errorCount: number;
+    invitesQueuedOrSent: number;
+    geocodingQueuedCount: number;
+  };
+  templateSaved?: CsvMappingTemplateDto | null;
+  errorCsv: string | null;
+  batches: CsvImportBatchSummaryDto[];
+  students: StudentDto[];
+  favoriteStudentIds: string[];
+  schoolInstructors: SchoolInstructorSummaryDto[];
+}
+
+export interface CsvGeocodingStatusDto {
+  pendingCount: number;
+  resolvedCount: number;
+  failedCount: number;
+  skippedCount: number;
 }

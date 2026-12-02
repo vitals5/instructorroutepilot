@@ -9,11 +9,7 @@ import {
   mapPgConflictError,
 } from '../services/conflicts.js';
 import {
-  encryptSecret,
-  generateOpaqueToken,
-  hashOpaqueToken,
   hashPassword,
-  INVITE_TOKEN_TTL_DAYS,
   verifyPassword,
 } from '../services/crypto.js';
 import {
@@ -25,7 +21,6 @@ import {
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
-import { describeSmtpError, sendStudentInviteEmail } from '../services/mailer.js';
 import {
   cancelPendingCreatedNoticeJobs,
   cancelPendingRemindersForStudent,
@@ -57,6 +52,7 @@ import {
   resolveAvailabilityOverrideCoords,
 } from '../services/routing.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
+import { issueAndMaybeSendStudentInvite } from '../services/studentInvites.js';
 import {
   ALL_LICENSE_CLASSES,
   ALL_RIDE_CATEGORIES,
@@ -1189,129 +1185,6 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
   );
 
   // --- Shared Student Pool (School-wide; primary_instructor_id optional) ---
-  const issueAndMaybeSendStudentInvite = async (params: {
-    instructorId: string;
-    studentId: string;
-    studentName: string;
-    studentEmail: string | null;
-    licenseClass: LicenseClass;
-    sendEmail: boolean;
-    clientIp: string;
-  }): Promise<{
-    inviteToken: string;
-    expiresAt: string;
-    emailSent: boolean;
-    deliveryStatus: 'not_sent' | 'sent' | 'failed';
-    deliveryError: string | null;
-  }> => {
-    const inviteToken = generateOpaqueToken(32);
-    const tokenHash = hashOpaqueToken(inviteToken);
-    const tokenEncrypted = encryptSecret(inviteToken);
-    const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
-
-    await withTransaction(async (client) => {
-      await client.query(
-        'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
-        [params.studentId],
-      );
-      await client.query(
-        `INSERT INTO student_invites (student_id, token_hash, token_encrypted, expires_at)
-         VALUES ($1, $2, $3, $4)`,
-        [params.studentId, tokenHash, tokenEncrypted, expiresAt.toISOString()],
-      );
-    });
-
-    await recordSecurityAuditEvent({
-      eventType: 'INVITE_CREATED',
-      userId: params.instructorId,
-      ip: params.clientIp,
-      details: { studentId: params.studentId, sendEmail: params.sendEmail },
-    });
-
-    const cleanEmail = params.studentEmail?.trim().toLowerCase() || null;
-    if (!cleanEmail || !params.sendEmail) {
-      await getPool().query(
-        `UPDATE users
-            SET invite_delivery_status = CASE
-                  WHEN invite_delivery_status = 'sent' THEN invite_delivery_status
-                  ELSE 'not_sent'
-                END,
-                updated_at = NOW()
-          WHERE id = $1`,
-        [params.studentId],
-      );
-      return {
-        inviteToken,
-        expiresAt: expiresAt.toISOString(),
-        emailSent: false,
-        deliveryStatus: 'not_sent',
-        deliveryError: null,
-      };
-    }
-
-    const instRes = await getPool().query<{ full_name: string }>(
-      'SELECT full_name FROM users WHERE id = $1',
-      [params.instructorId],
-    );
-    const instructorName = instRes.rows[0]?.full_name || 'Deine Fahrschule';
-
-    try {
-      await sendStudentInviteEmail({
-        to: cleanEmail,
-        studentName: params.studentName,
-        instructorName,
-        licenseClass: params.licenseClass,
-        inviteToken,
-        expiresInDays: INVITE_TOKEN_TTL_DAYS,
-      });
-      await getPool().query(
-        `UPDATE users
-            SET invite_delivery_status = 'sent',
-                invite_delivery_error = NULL,
-                invite_last_sent_at = NOW(),
-                updated_at = NOW()
-          WHERE id = $1`,
-        [params.studentId],
-      );
-      return {
-        inviteToken,
-        expiresAt: expiresAt.toISOString(),
-        emailSent: true,
-        deliveryStatus: 'sent',
-        deliveryError: null,
-      };
-    } catch (err) {
-      const errInfo = describeSmtpError(err);
-      const errMsg = `${errInfo.message}`.slice(0, 400);
-      await getPool().query(
-        `UPDATE users
-            SET invite_delivery_status = 'failed',
-                invite_delivery_error = $2,
-                invite_last_sent_at = NOW(),
-                updated_at = NOW()
-          WHERE id = $1`,
-        [params.studentId, errMsg],
-      );
-      await recordSecurityAuditEvent({
-        eventType: 'STUDENT_INVITE_EMAIL_FAILED',
-        userId: params.instructorId,
-        email: cleanEmail,
-        ip: params.clientIp,
-        details: {
-          studentId: params.studentId,
-          errorCode: errInfo.errorCode,
-          error: errMsg,
-        },
-      });
-      return {
-        inviteToken,
-        expiresAt: expiresAt.toISOString(),
-        emailSent: false,
-        deliveryStatus: 'failed',
-        deliveryError: errMsg,
-      };
-    }
-  };
 
   app.post('/api/instructor/students', { preHandler: staffGuard }, async (request, reply) => {
     const ctx = await resolveSchoolActionContext(request, reply);

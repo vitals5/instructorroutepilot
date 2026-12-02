@@ -255,7 +255,6 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
   const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
   const maxBlockUnits =
     planningOptions.maxBlockUnits ?? DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2;
-  const maxBlockMinutes = maxBlockUnits * 45;
   const enabledCategories: RideCategory[] =
     planningOptions.enabledCategories.length > 0 ? planningOptions.enabledCategories : ['regular'];
   const darknessWindows =
@@ -381,8 +380,16 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
         const rawUnitDuration =
           s.lessonDurationMin || input.workRules.defaultLessonDurationMin || 45;
-        const effectiveUnitDuration = rawUnitDuration <= maxBlockMinutes ? rawUnitDuration : 45;
-        const maxUnitsByBlock = Math.max(1, Math.floor(maxBlockMinutes / effectiveUnitDuration));
+        const studentMaxBlockUnits = s.maxBlockUnits
+          ? Math.min(maxBlockUnits, s.maxBlockUnits)
+          : maxBlockUnits;
+        const studentMaxBlockMinutes = studentMaxBlockUnits * 45;
+        const effectiveUnitDuration =
+          rawUnitDuration <= studentMaxBlockMinutes ? rawUnitDuration : 45;
+        const maxUnitsByBlock = Math.max(
+          1,
+          Math.floor(studentMaxBlockMinutes / effectiveUnitDuration),
+        );
         const remMinutes = rem * rawUnitDuration;
         const maxPossibleUnits = Math.min(
           maxUnitsByBlock,
@@ -390,7 +397,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         );
         const unitOptions: number[] = [];
         for (let u = maxPossibleUnits; u >= 1; u -= 1) {
-          if (u * effectiveUnitDuration <= maxBlockMinutes) {
+          if (u * effectiveUnitDuration <= studentMaxBlockMinutes) {
             unitOptions.push(u);
           }
         }
@@ -623,7 +630,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 endMin,
                 input.workRules,
                 dayLessons,
-                maxBlockMinutes,
+                studentMaxBlockMinutes,
               )
             ) {
               continue;

@@ -23,6 +23,7 @@ import {
   ShieldOff,
   Star,
   Trash2,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
@@ -76,6 +77,7 @@ import {
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { LessonTopicPicker } from './LessonTopicPicker';
+import { StudentImportModal } from './StudentImportModal';
 
 type StudentModalTabId = 'basic' | 'training' | 'portal';
 
@@ -113,6 +115,7 @@ export const StudentsView: React.FC = () => {
     user?.role === 'school_admin' || user?.role === 'instructor';
 
   const [historyStudent, setHistoryStudent] = useState<StudentDto | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [historyEditRideId, setHistoryEditRideId] = useState<string | null>(null);
   const [historyTopic, setHistoryTopic] = useState('');
   const [historyNotes, setHistoryNotes] = useState('');
@@ -777,6 +780,14 @@ export const StudentsView: React.FC = () => {
               </span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50/70 px-3.5 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-100"
+          >
+            <Upload className="h-4 w-4" />
+            <span>Importieren</span>
+          </button>
           <button
             type="button"
             onClick={openCreate}
@@ -2229,6 +2240,11 @@ export const StudentsView: React.FC = () => {
           );
         })()}
       </Modal>
+
+      <StudentImportModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+      />
     </div>
   );
 };

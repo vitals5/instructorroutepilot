@@ -9,9 +9,10 @@ import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerLegalRoutes } from './routes/legal.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
+import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.0.8';
+export const APP_VERSION = '2.0.9';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -115,6 +116,7 @@ export async function createApp(): Promise<FastifyInstance> {
       'X-Confirm-Restore',
       'X-Backup-Note',
       'X-Allow-Schema-Mismatch',
+      'X-Import-Filename',
     ],
     exposedHeaders: [
       'Retry-After',
@@ -175,6 +177,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerInstructorRoutes(app);
   await registerSchoolRoutes(app);
   await registerStudentRoutes(app);
+  await registerStudentImportRoutes(app);
 
   return app;
 }
