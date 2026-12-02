@@ -3,6 +3,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { extractAuthModeFromLocation } from '../domain/authRoute';
 import {
+  FAQ_ITEMS,
+  LANDING_NAV_ITEMS,
+  PARALLEL_ARGUMENTS,
+  PARALLEL_COMPARISON,
+} from '../landing/landingData';
+import {
   LANDING_THEME_STORAGE_KEY,
   resolveInitialLandingTheme,
   saveLandingTheme,
@@ -90,5 +96,22 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     expect(extractAuthModeFromLocation({ hash: '#/verify-email?token=123' })).toBeNull();
     expect(extractAuthModeFromLocation({ hash: '#/impressum' })).toBeNull();
     expect(extractAuthModeFromLocation({ hash: '' })).toBeNull();
+  });
+
+  it('includes vendor-neutral parallel-operation positioning, 5 practice arguments, and parallel FAQ', () => {
+    expect(LANDING_NAV_ITEMS.some((item) => item.href === '#parallelbetrieb')).toBe(true);
+    expect(PARALLEL_COMPARISON.classic.points.length).toBeGreaterThanOrEqual(4);
+    expect(PARALLEL_COMPARISON.routepilot.points.length).toBeGreaterThanOrEqual(4);
+    expect(PARALLEL_ARGUMENTS).toHaveLength(5);
+    expect(FAQ_ITEMS.some((item) => item.id === 'faq-existing-system')).toBe(true);
+
+    const landingText = [
+      readFileSync(resolve(process.cwd(), 'src/landing/landingData.ts'), 'utf8'),
+      readFileSync(resolve(process.cwd(), 'src/landing/LandingPage.tsx'), 'utf8'),
+      readFileSync(resolve(process.cwd(), 'landing.html'), 'utf8'),
+    ].join('\n');
+
+    expect(landingText).toContain('Parallelbetrieb');
+    expect(landingText).toContain('Verwaltungs-');
   });
 });

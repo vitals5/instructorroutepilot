@@ -11,7 +11,7 @@ import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.0.6';
+export const APP_VERSION = '2.0.7';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [

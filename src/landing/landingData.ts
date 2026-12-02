@@ -17,10 +17,99 @@ export interface LandingNavItem {
 
 export const LANDING_NAV_ITEMS: ReadonlyArray<LandingNavItem> = [
   { label: 'Vorteile', href: '#vorteile' },
+  { label: 'Parallelbetrieb', href: '#parallelbetrieb' },
   { label: 'KI-Planer & Map', href: '#einblicke' },
   { label: 'PC & Smartphone', href: '#geraete' },
   { label: 'Testphase (0 €)', href: '#testphase' },
   { label: 'FAQ', href: '#faq' },
+];
+
+export interface ParallelComparisonColumn {
+  title: string;
+  subtitle: string;
+  points: string[];
+}
+
+export const PARALLEL_COMPARISON: {
+  classic: ParallelComparisonColumn;
+  routepilot: ParallelComparisonColumn;
+} = {
+  classic: {
+    title: 'Klassische Fahrschulverwaltung & Theorie-Portal',
+    subtitle: 'Stark in der Büro-Verwaltung',
+    points: [
+      'Gebaut für Abrechnungen, Rechnungen, Theorie-Lernstände und behördliche Ausbildungsnachweise.',
+      'Der Kalender bleibt meist ein passiver Terminzettel: Jede einzelne Fahrstunde muss manuell zusammengeklickt werden.',
+      'Zeitfenster von Fahrschülern werden aufwendig per Chat-Nachricht und Telefon abgeglichen.',
+      'Leerfahrten, B197-Umschaltungen, frühe Dunkelheit und Fahrzeug-Standorte müssen Fahrlehrer im Kopf puzzeln.',
+    ],
+  },
+  routepilot: {
+    title: 'Fahrschulen RoutePilot',
+    subtitle: 'Spezialist für KI-Touren- & Terminoptimierung',
+    points: [
+      'Berechnet auf Knopfdruck optimierte Tages- und Wochenketten mit minimalen Leerfahrten direkt auf der Karte.',
+      'Fahrschüler tragen ihre Zeitfenster selbst am Handy ein – oder starten sofort ohne E-Mail im Modus „Nur Planung“.',
+      'Berücksichtigt automatisch B197-Wechsel ab Termin 5, saisonale Dunkelheitsfenster, Fahrzeug-Standorte und Pufferzeiten.',
+      'Läuft herstellerunabhängig neben jedem Verwaltungs- und Theorie-System inklusive .ics-Kalender sowie CSV-/JSON-Export.',
+    ],
+  },
+};
+
+export interface ParallelArgumentItem {
+  id: 'sunday-tetris' | 'training-fleet-logic' | 'dispatcher-handoff' | 'no-lock-in' | 'mobile-focus';
+  badge: string;
+  title: string;
+  description: string;
+  highlight: string;
+}
+
+export const PARALLEL_ARGUMENTS: ReadonlyArray<ParallelArgumentItem> = [
+  {
+    id: 'sunday-tetris',
+    badge: 'Zeit- & Kostenersparnis',
+    title: 'Schluss mit dem „Termin-Tetris“ am Sonntagabend',
+    description:
+      'Statt abends unzählige Chat-Nachrichten abzugleichen und Lücken von Hand zu verschieben, geben Schüler ihre Zeiten selbst frei. Die KI plant auf Knopfdruck inklusive Wunsch-Blockgröße (1–4 Std.) und nahtlosem Andocken an fixierte Termine.',
+    highlight:
+      'Rechenbeispiel: Spart die KI pro Fahrlehrer nur 2 Leerfahrten (à 20–30 Min.) und 1 Std. Planungszeit pro Woche, entstehen bei 4 Fahrlehrern sofort mehrere zusätzliche bezahlte Fahrstunden pro Woche.',
+  },
+  {
+    id: 'training-fleet-logic',
+    badge: 'Weniger Planungsfehler',
+    title: 'Ausbildungs- & Fuhrpark-Logik statt starrer Kalender',
+    description:
+      'Starre Terminkalender wissen nicht, dass ein B197-Schüler ab Termin 5 vom Automatik- auf den Schaltwagen wechseln muss, wann im Dezember die Dunkelheit für Nachtfahrten beginnt oder wo ein geteiltes Pool-Fahrzeug um 12:00 Uhr tatsächlich steht.',
+    highlight:
+      'Verhindert teure Dispositionsfehler und unmögliche Filial-Wechsel bereits vor der Terminzusage.',
+  },
+  {
+    id: 'dispatcher-handoff',
+    badge: 'Team & Vertretung',
+    title: 'Zentrale Disposition für Bürokräfte & Urlaubsvertretungen',
+    description:
+      'Bürokräfte und Zuteiler planen über ihren eigenen Zugang für das gesamte Team. Fällt ein Fahrlehrer krankheitsbedingt oder im Urlaub aus, verteilt die KI betroffene Schüler per Favoriten- und Vertretungswahl konfliktfrei auf Kollegen.',
+    highlight:
+      'Inklusive fahrschulweitem Schutz vor Schüler- und Fahrzeug-Doppelbuchungen im gesamten Fuhrpark.',
+  },
+  {
+    id: 'no-lock-in',
+    badge: 'Herstellerunabhängig',
+    title: 'Volle Datenhoheit ohne Bindung an ein Lernmittel-Ökosystem',
+    description:
+      'Etablierte Portale koppeln Kalender und Verwaltung oft fest an ein einziges Theorie-Lernmittel. Fahrschulen RoutePilot bleibt bewusst unabhängig von Verlagen oder Theorie-Apps und ergänzt genau dort, wo die Disposition Zeit kostet.',
+    highlight:
+      'Keine Wechselhürde: über .ics-Kalenderdateien sowie CSV- und JSON-Exporte ab Tag 1 parallel nutzbar.',
+  },
+  {
+    id: 'mobile-focus',
+    badge: 'Alltagstauglich',
+    title: 'Schlankes Smartphone-Erlebnis ohne Verwaltungs-Ballast',
+    description:
+      'Große Verwaltungsprogramme sind für den Büro-PC gebaut und auf dem Handy oft überladen. RoutePilot reduziert unterwegs auf das Wesentliche: Schüler trägt Zeitfenster ein → Fahrlehrer sieht sofort seine optimierte Tagesroute auf der Karte.',
+    highlight:
+      'Selbst für Schüler ohne E-Mail sofort nutzbar – mit Modus „Nur Planung“ und 1-Klick-Termintext für Messenger.',
+  },
 ];
 
 export interface ScreenshotMediaItem {
@@ -182,6 +271,12 @@ export interface FaqEntry {
 }
 
 export const FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
+  {
+    id: 'faq-existing-system',
+    question: 'Müssen wir unsere bestehende Fahrschulverwaltung oder Theorie-App ersetzen?',
+    answer:
+      'Nein. Fahrschulen RoutePilot ist genau dafür konzipiert, als spezialisierter KI-Dispositions- und Tourenplaner neben Ihrer bestehenden Verwaltungs- und Theorie-Software zu laufen – vollkommen unabhängig vom eingesetzten Lernmittel- oder Verwaltungsanbieter. Rechnungen, Prüfungsanmeldungen und Theorie-Bögen bleiben in Ihrem gewohnten System; RoutePilot optimiert gezielt Ihre täglichen Routen, Schüler-Zeitfenster, Sonderfahrten und den geteilten Fuhrpark und stellt offene .ics-, CSV- und JSON-Exporte bereit.',
+  },
   {
     id: 'faq-cost',
     question: 'Entstehen uns in der Testphase wirklich keinerlei Kosten?',
