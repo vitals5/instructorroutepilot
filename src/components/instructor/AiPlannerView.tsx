@@ -19,6 +19,7 @@ import {
   timeToMinutes,
   todayIso,
 } from '../../domain/dateUtils';
+import { formatLessonShareText } from '../../domain/studentPortal';
 import {
   ALL_RIDE_CATEGORIES,
   DEFAULT_AI_PLANNING_OPTIONS,
@@ -636,6 +637,11 @@ export const AiPlannerView: React.FC = () => {
                       <span className="font-bold text-slate-900">
                         {s?.fullName ?? l.studentId}
                       </span>
+                      {s && !s.email?.trim() && (
+                        <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 ring-1 ring-sky-200">
+                          Ohne E-Mail
+                        </span>
+                      )}
                       <CategoryBadge category={l.category ?? 'regular'} />
                       <VehicleBadge
                         code={l.vehicleCode}
@@ -666,6 +672,38 @@ export const AiPlannerView: React.FC = () => {
                       {l.aiNote ? ` · ${l.aiNote}` : ''}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareText = formatLessonShareText({
+                        studentName: s?.fullName,
+                        date: l.date,
+                        startTime: l.startTime,
+                        endTime: l.endTime,
+                        category: l.category,
+                        pickupLabel: l.pickupLabel,
+                        pickupAddress: l.pickupAddress,
+                        dropoffLabel: l.dropoffLabel,
+                        vehicleCode: l.vehicleCode,
+                      });
+                      void navigator.clipboard
+                        .writeText(shareText)
+                        .then(() =>
+                          pushToast('success', 'Termintext für WhatsApp/SMS kopiert.'),
+                        )
+                        .catch(() =>
+                          pushToast(
+                            'info',
+                            'Zwischenablage nicht verfügbar – bitte Text manuell senden.',
+                          ),
+                        );
+                    }}
+                    title="Termintext für WhatsApp/SMS in die Zwischenablage kopieren"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Text kopieren</span>
+                  </button>
                 </div>
               );
             })}
@@ -963,27 +1001,63 @@ export const AiPlannerView: React.FC = () => {
                 );
               }).length;
 
+              const noEmailLessons = stagedProposal.lessons.filter((l) => {
+                const stu = workspace.students.find((s) => s.id === l.studentId);
+                return stu && !stu.email?.trim();
+              });
+              const noEmailNames = Array.from(
+                new Set(
+                  noEmailLessons
+                    .map((l) => workspace.students.find((s) => s.id === l.studentId)?.fullName)
+                    .filter((name): name is string => Boolean(name)),
+                ),
+              );
+
               return (
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={sendCreationEmails}
-                    onChange={(e) => setSendCreationEmails(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  <span>
-                    <strong className="block text-slate-900">
-                      Termin-E-Mails inkl. Kalenderdatei (.ics) bei verbindlicher Übernahme an
-                      Fahrschüler senden
-                    </strong>
-                    <span className="text-slate-600">
-                      Für {eligibleCount} von {stagedProposal.lessons.length} vorgeschlagenen
-                      Terminen ist eine aktive Schüler-E-Mail hinterlegt (Opt-outs werden
-                      respektiert). Bei „Als KI-Entwürfe übernehmen“ werden grundsätzlich keine
-                      E-Mails versendet.
+                <div className="space-y-2">
+                  <label
+                    className={`flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs ${
+                      eligibleCount === 0 ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={eligibleCount === 0}
+                      checked={eligibleCount > 0 && sendCreationEmails}
+                      onChange={(e) => setSendCreationEmails(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 disabled:opacity-50"
+                    />
+                    <span>
+                      <strong className="block text-slate-900">
+                        Termin-E-Mails inkl. Kalenderdatei (.ics) bei verbindlicher Übernahme an
+                        Fahrschüler senden
+                      </strong>
+                      <span className="text-slate-600">
+                        Für {eligibleCount} von {stagedProposal.lessons.length} vorgeschlagenen
+                        Terminen ist eine aktive Schüler-E-Mail hinterlegt (Opt-outs werden
+                        respektiert). Bei „Als KI-Entwürfe übernehmen“ werden grundsätzlich keine
+                        E-Mails versendet.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+
+                  {noEmailLessons.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                      <span>
+                        <strong>
+                          {noEmailLessons.length}{' '}
+                          {noEmailLessons.length === 1
+                            ? 'vorgeschlagener Termin betrifft einen Schüler'
+                            : 'vorgeschlagene Termine betreffen Schüler'}{' '}
+                          ohne E-Mail-Adresse
+                        </strong>{' '}
+                        ({noEmailNames.join(', ')}). Bitte informiere diese Fahrschüler manuell
+                        per Telefon oder WhatsApp (z. B. über „Text kopieren“).
+                      </span>
+                    </div>
+                  )}
+                </div>
               );
             })()}
 

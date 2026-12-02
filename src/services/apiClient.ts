@@ -1023,6 +1023,7 @@ export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
     students: StudentDto[];
     lessons?: PlannedRideDto[];
     schoolLessons?: PlannedRideDto[];
+    inviteResult?: StudentInviteIssueResult | null;
   }>(`/api/instructor/students/${id}`, {
     method: 'PUT',
     body: payload,
@@ -1090,7 +1091,7 @@ export const apiDeleteStudent = (id: string) =>
 
 export const apiCreateStudentInvite = (
   studentId: string,
-  options?: { sendEmail?: boolean },
+  options?: { sendEmail?: boolean; email?: string },
 ) =>
   apiRequest<{
     inviteToken: string;
@@ -1104,7 +1105,10 @@ export const apiCreateStudentInvite = (
     students?: StudentDto[];
   }>(`/api/instructor/students/${studentId}/invite`, {
     method: 'POST',
-    body: options?.sendEmail !== undefined ? { sendEmail: options.sendEmail } : {},
+    body: {
+      ...(options?.sendEmail !== undefined ? { sendEmail: options.sendEmail } : {}),
+      ...(options?.email?.trim() ? { email: options.email.trim() } : {}),
+    },
   });
 
 export interface UpsertLessonPayload {

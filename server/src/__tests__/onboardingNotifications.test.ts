@@ -280,7 +280,10 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
       admin_approved: true,
       account_status: (params[sql.includes('primary_instructor_id') ? 31 : 29] as UserRow['account_status']) ?? 'pending_activation',
       activated_at: (params[sql.includes('primary_instructor_id') ? 32 : 30] as Date | null) ?? null,
-      invite_delivery_status: (params[sql.includes('primary_instructor_id') ? 33 : 31] as UserRow['invite_delivery_status']) ?? 'not_sent',
+      invite_delivery_status:
+        params[sql.includes('primary_instructor_id') ? 33 : 31] === undefined
+          ? 'not_sent'
+          : (params[sql.includes('primary_instructor_id') ? 33 : 31] as UserRow['invite_delivery_status']),
       invite_delivery_error: null,
       invite_last_sent_at: null,
       reminder_emails_enabled: Boolean(params[sql.includes('primary_instructor_id') ? 34 : 32] ?? true),
@@ -338,6 +341,37 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     u.activated_at = new Date();
     u.reminder_emails_enabled = true;
     return { rows: [u as unknown as Record<string, unknown>], rowCount: 1 };
+  }
+
+  if (sql.startsWith('UPDATE users SET email = $1, updated_at = NOW() WHERE id = $2')) {
+    const u = memDb.users.find((x) => x.id === String(params[1]));
+    if (!u) return { rows: [], rowCount: 0 };
+    u.email = params[0] ? String(params[0]) : null;
+    u.updated_at = new Date();
+    return { rows: [], rowCount: 1 };
+  }
+
+  if (sql.startsWith('UPDATE users SET email = $1, password_hash = $2, password_updated_at = CASE')) {
+    const id = String(params[27]);
+    const schoolId = String(params[28]);
+    const u = memDb.users.find(
+      (x) => x.id === id && x.instructor_id === schoolId && x.role === 'student',
+    );
+    if (!u) return { rows: [], rowCount: 0 };
+    u.email = params[0] ? String(params[0]) : null;
+    u.password_hash = params[1] ? String(params[1]) : null;
+    u.full_name = String(params[2]);
+    u.short_code = params[3] ? String(params[3]) : null;
+    u.phone = params[4] ? String(params[4]) : null;
+    u.is_active = Boolean(params[26]);
+    u.account_status = params[30] as UserRow['account_status'];
+    if (params[0] === null && Boolean(params[33])) {
+      u.invite_delivery_status = null;
+      u.invite_delivery_error = null;
+    }
+    u.reminder_emails_enabled = Boolean(params[31]);
+    u.updated_at = new Date();
+    return { rows: [], rowCount: 1 };
   }
 
   if (sql.startsWith('UPDATE users SET reminder_emails_enabled = $1')) {
@@ -818,6 +852,11 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
     sql.startsWith('INSERT INTO security_audit_logs') ||
     sql.startsWith('INSERT INTO refresh_tokens') ||
     sql.startsWith('UPDATE refresh_tokens') ||
+    sql.startsWith('UPDATE planned_rides SET pickup_lat =') ||
+    sql.startsWith('UPDATE planned_rides SET dropoff_lat =') ||
+    sql.startsWith('SELECT pickup_override_address, pickup_override_lat, pickup_override_lng FROM student_availabilities') ||
+    sql.startsWith('DELETE FROM student_availabilities') ||
+    sql.startsWith('INSERT INTO student_availabilities') ||
     sql.startsWith('INSERT INTO user_consents') ||
     sql.startsWith('INSERT INTO branches') ||
     sql.startsWith('INSERT INTO vehicles') ||
@@ -1383,5 +1422,247 @@ describe('Student Passwordless Onboarding, Reminders, Cancellations & Unsubscrib
     expect(applyUnsub.statusCode).toBe(200);
     expect(applyUnsub.json().reminderEmailsEnabled).toBe(false);
     expect(memDb.users.find((u) => u.id === stuId)?.reminder_emails_enabled).toBe(false);
+  });
+
+  it('supports planning-only students without email, rejects password without email, and cleanly upgrades & downgrades portal access', async () => {
+    const app = await createApp();
+    const instId = randomUUID();
+    const existingOtherEmailId = randomUUID();
+    memDb.users.push(
+      makeUser({
+        id: instId,
+        role: 'instructor',
+        full_name: 'Viktor Fahrlehrer',
+        email: 'instructor-noemail@vs-net.uk',
+        account_status: 'active',
+        password_hash: await hashPassword('Instructor!2026'),
+      }),
+      makeUser({
+        id: existingOtherEmailId,
+        role: 'student',
+        instructor_id: instId,
+        full_name: 'Vergebener Schüler',
+        email: 'taken@example.de',
+        account_status: 'active',
+      }),
+    );
+
+    const instToken = signJwt({ sub: instId, role: 'instructor', instructorId: null });
+
+    // 1) Password without email is rejected with 400 on POST
+    const badCreateWithPw = await app.inject({
+      method: 'POST',
+      url: '/api/instructor/students',
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.30' },
+      payload: {
+        fullName: 'Ohne Mail Passwort',
+        email: null,
+        password: 'StrongPassword!2026',
+        homeStreet: 'Hauptstraße 2',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.88,
+        homeLng: 12.57,
+        licenseClass: 'B',
+      },
+    });
+    expect(badCreateWithPw.statusCode).toBe(400);
+
+    // 2) Create student without email -> 201, no invite created, inviteResult is null
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/instructor/students',
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.31' },
+      payload: {
+        fullName: 'Paula Planung',
+        email: null,
+        phone: '+49 171 9999999',
+        homeStreet: 'Ringstraße 5',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.88,
+        homeLng: 12.57,
+        licenseClass: 'B197',
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const createdBody = createRes.json();
+    expect(createdBody.inviteResult).toBeNull();
+    expect(memDb.invites).toHaveLength(0);
+    expect(sentEmails).toHaveLength(0);
+
+    const paula = createdBody.students.find((s: { fullName: string }) => s.fullName === 'Paula Planung');
+    expect(paula).toBeTruthy();
+    expect(paula.email).toBeNull();
+    expect(paula.hasLogin).toBe(false);
+    expect(paula.inviteDeliveryStatus).toBeNull();
+    expect(paula.activeInviteToken).toBeNull();
+
+    // Syncing reminders skips cleanly when no email is set
+    const rideId = randomUUID();
+    memDb.rides.push({
+      id: rideId,
+      instructor_id: instId,
+      student_id: paula.id,
+      branch_id: null,
+      vehicle_id: null,
+      secondary_vehicle_id: null,
+      transmission: 'manual',
+      category: 'regular',
+      lesson_date: '2027-08-20',
+      start_time: '14:00',
+      end_time: '15:30',
+      duration_min: 90,
+      pickup_type: 'home',
+      pickup_label: 'Wohnort',
+      pickup_address: 'Ringstraße 5, 94315 Straubing',
+      pickup_lat: null,
+      pickup_lng: null,
+      dropoff_type: 'home',
+      dropoff_label: 'Wohnort',
+      dropoff_address: 'Ringstraße 5, 94315 Straubing',
+      dropoff_lat: null,
+      dropoff_lng: null,
+      estimated_deadhead_min: 0,
+      estimated_deadhead_km: 0,
+      counted_units: 0,
+      counted_category: null,
+      status: 'confirmed',
+      cancellation_reason: null,
+      cancelled_at: null,
+      ai_note: null,
+      source: 'manual',
+    });
+    const skippedSync = await syncRideReminderJob(rideId, {
+      now: new Date('2027-08-19T10:00:00.000Z'),
+    });
+    expect(skippedSync.action).toBe('cancelled');
+    expect(skippedSync.reason).toBe('reminders_disabled_or_no_email');
+
+    // 3) Password without email is also rejected on PUT
+    const badUpdatePw = await app.inject({
+      method: 'PUT',
+      url: `/api/instructor/students/${paula.id}`,
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.32' },
+      payload: {
+        fullName: 'Paula Planung',
+        email: null,
+        password: 'StrongPassword!2026',
+        homeStreet: 'Ringstraße 5',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.88,
+        homeLng: 12.57,
+        licenseClass: 'B197',
+      },
+    });
+    expect(badUpdatePw.statusCode).toBe(400);
+
+    // 4) Upgrade via POST /invite with duplicate email rejects 409; valid email saves & sends mail
+    const dupInvite = await app.inject({
+      method: 'POST',
+      url: `/api/instructor/students/${paula.id}/invite`,
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.33' },
+      payload: { email: 'taken@example.de', sendEmail: true },
+    });
+    expect(dupInvite.statusCode).toBe(409);
+
+    const upgradeViaInvite = await app.inject({
+      method: 'POST',
+      url: `/api/instructor/students/${paula.id}/invite`,
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.34' },
+      payload: { email: 'paula.neu@example.de', sendEmail: true },
+    });
+    expect(upgradeViaInvite.statusCode).toBe(201);
+    expect(upgradeViaInvite.json().studentEmail).toBe('paula.neu@example.de');
+    expect(upgradeViaInvite.json().emailSent).toBe(true);
+    expect(memDb.users.find((u) => u.id === paula.id)?.email).toBe('paula.neu@example.de');
+    expect(sentEmails.some((m) => m.kind === 'student_invite' && m.to === 'paula.neu@example.de')).toBe(true);
+
+    // 5) Downgrade back to email: null clears invites and invite delivery metadata
+    const downgradeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/instructor/students/${paula.id}`,
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.35' },
+      payload: {
+        fullName: 'Paula Planung',
+        email: null,
+        homeStreet: 'Ringstraße 5',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.88,
+        homeLng: 12.57,
+        licenseClass: 'B197',
+      },
+    });
+    expect(downgradeRes.statusCode).toBe(200);
+    expect(memDb.users.find((u) => u.id === paula.id)?.email).toBeNull();
+    expect(memDb.users.find((u) => u.id === paula.id)?.invite_delivery_status).toBeNull();
+    expect(memDb.invites.filter((i) => i.student_id === paula.id && i.used_at === null)).toHaveLength(0);
+
+    // 6) Upgrade via PUT with email + sendInviteEmail returns inviteResult
+    const upgradeViaPut = await app.inject({
+      method: 'PUT',
+      url: `/api/instructor/students/${paula.id}`,
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.36' },
+      payload: {
+        fullName: 'Paula Planung',
+        email: 'paula.put@example.de',
+        sendInviteEmail: true,
+        homeStreet: 'Ringstraße 5',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.88,
+        homeLng: 12.57,
+        licenseClass: 'B197',
+      },
+    });
+    expect(upgradeViaPut.statusCode).toBe(200);
+    expect(upgradeViaPut.json().inviteResult?.emailSent).toBe(true);
+    expect(upgradeViaPut.json().inviteResult?.inviteToken).toBeTruthy();
+
+    // 7) Self-service invite link without email ({ sendEmail: false }) issues token & student can enter email during activation
+    const selfServiceStudent = await app.inject({
+      method: 'POST',
+      url: '/api/instructor/students',
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.37' },
+      payload: {
+        fullName: 'Ben OhneMail',
+        email: null,
+        homeStreet: 'Marktplatz 4',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.88,
+        homeLng: 12.57,
+        licenseClass: 'B',
+      },
+    });
+    expect(selfServiceStudent.statusCode).toBe(201);
+    const ben = selfServiceStudent.json().students.find((s: { fullName: string }) => s.fullName === 'Ben OhneMail');
+
+    const selfLinkRes = await app.inject({
+      method: 'POST',
+      url: `/api/instructor/students/${ben.id}/invite`,
+      headers: { authorization: `Bearer ${instToken}`, 'cf-connecting-ip': '192.0.2.38' },
+      payload: { sendEmail: false },
+    });
+    expect(selfLinkRes.statusCode).toBe(201);
+    expect(selfLinkRes.json().emailSent).toBe(false);
+    const benToken = selfLinkRes.json().inviteToken as string;
+
+    const activateBen = await app.inject({
+      method: 'POST',
+      url: '/api/auth/activate-invite',
+      headers: { 'cf-connecting-ip': '192.0.2.39' },
+      payload: {
+        token: benToken,
+        email: 'ben.selbst@example.de',
+        password: 'BenStrongPassword!2026',
+        acceptStudentNotice: true,
+      },
+    });
+    expect(activateBen.statusCode).toBe(200);
+    expect(activateBen.json().user.email).toBe('ben.selbst@example.de');
+    expect(memDb.users.find((u) => u.id === ben.id)?.account_status).toBe('active');
   });
 });

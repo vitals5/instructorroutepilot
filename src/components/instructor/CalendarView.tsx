@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Copy,
   Loader2,
   Lock,
   LockOpen,
@@ -35,6 +36,7 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { isDateBlocked } from '../../domain/holidays';
+import { formatLessonShareText } from '../../domain/studentPortal';
 import { isRideActiveStatus } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -408,6 +410,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               Klasse {student.licenseClass}
                             </span>
                           )}
+                          {student && !student.email?.trim() && (
+                            <span
+                              title="Schüler ohne hinterlegte E-Mail-Adresse – bitte manuell per Telefon/WhatsApp benachrichtigen"
+                              className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800"
+                            >
+                              Ohne E-Mail
+                            </span>
+                          )}
                           {(calendarScope === 'school' || !isOwnTargetLesson) && (
                             <span
                               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -548,6 +558,39 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                           <span>
                             {lesson.status === 'locked' ? 'Fixiert' : 'Termin fixieren'}
                           </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const shareText = formatLessonShareText({
+                              studentName: student?.fullName,
+                              date: lesson.date,
+                              startTime: lesson.startTime,
+                              endTime: lesson.endTime,
+                              category: lesson.category,
+                              pickupLabel: lesson.pickupLabel,
+                              pickupAddress: lesson.pickupAddress,
+                              dropoffLabel: lesson.dropoffLabel,
+                              vehicleCode: lesson.vehicleCode,
+                            });
+                            void navigator.clipboard
+                              .writeText(shareText)
+                              .then(() =>
+                                pushToast('success', 'Termintext für WhatsApp/SMS kopiert.'),
+                              )
+                              .catch(() =>
+                                pushToast(
+                                  'info',
+                                  'Zwischenablage nicht verfügbar – bitte Termindaten manuell senden.',
+                                ),
+                              );
+                          }}
+                          title="Formatierten Termintext für WhatsApp/SMS kopieren"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Text kopieren</span>
                         </button>
 
                         <button

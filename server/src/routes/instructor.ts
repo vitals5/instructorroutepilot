@@ -1344,6 +1344,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       });
     }
 
+    if (d.password && !cleanEmail) {
+      return reply.code(400).send({
+        error: 'Für ein manuelles Passwort wird eine gültige E-Mail-Adresse benötigt.',
+      });
+    }
+
     if (d.password) {
       const policy = validatePasswordPolicy(d.password, {
         email: cleanEmail,
@@ -1443,7 +1449,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.isActive,
           initialAccountStatus,
           passwordHash ? new Date() : null,
-          passwordHash ? null : 'not_sent',
+          passwordHash || !cleanEmail ? null : 'not_sent',
           initialReminderEmailsEnabled,
         ],
       );
@@ -1483,7 +1489,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     });
 
     let inviteResult: Awaited<ReturnType<typeof issueAndMaybeSendStudentInvite>> | null = null;
-    if (!passwordHash && d.isActive) {
+    if (!passwordHash && d.isActive && Boolean(cleanEmail)) {
       inviteResult = await issueAndMaybeSendStudentInvite({
         instructorId: primaryInstructorId ?? instructorId,
         studentId: createdStudentId,
@@ -1536,6 +1542,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const curRes = await getPool().query<{
       id: string;
+      email: string | null;
       password_hash: string | null;
       primary_instructor_id?: string | null;
       home_street: string | null;
@@ -1545,7 +1552,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       home_lng: number | null;
       reminder_emails_enabled: boolean | null;
     }>(
-      `SELECT id, password_hash, primary_instructor_id,
+      `SELECT id, email, password_hash, primary_instructor_id,
               home_street, home_postal_code, home_city, home_lat, home_lng,
               reminder_emails_enabled
        FROM users
@@ -1587,6 +1594,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       },
     });
 
+    if (d.password && !cleanEmail) {
+      return reply.code(400).send({
+        error: 'Für ein manuelles Passwort wird eine gültige E-Mail-Adresse benötigt.',
+      });
+    }
+
     if (d.password) {
       const policy = validatePasswordPolicy(d.password, {
         email: cleanEmail,
@@ -1609,6 +1622,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         : 'pending_activation';
     const nextReminderEnabled =
       d.reminderEmailsEnabled ?? cur.reminder_emails_enabled ?? true;
+    const emailWasRemoved = Boolean(cur.email?.trim()) && !cleanEmail;
     const revokeStudentSessions = Boolean(d.password) || !cleanEmail || !d.isActive;
 
     let updateOverrideCoords: Array<{ lat: number | null; lng: number | null }> = [];
@@ -1669,6 +1683,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
            is_active = $27,
            account_status = $31,
            activated_at = CASE WHEN $31 = 'active' THEN COALESCE(activated_at, NOW()) ELSE activated_at END,
+           invite_delivery_status = CASE WHEN $1::text IS NULL AND $34::boolean THEN NULL ELSE invite_delivery_status END,
+           invite_delivery_error = CASE WHEN $1::text IS NULL AND $34::boolean THEN NULL ELSE invite_delivery_error END,
            reminder_emails_enabled = $32,
            updated_at = NOW()
          WHERE id = $28 AND (school_id = $29 OR instructor_id = $29)`,
@@ -1706,6 +1722,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           nextAccountStatus,
           nextReminderEnabled,
           nextPrimaryInstructorId,
+          emailWasRemoved,
         ],
       );
 
@@ -1714,6 +1731,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           `UPDATE refresh_tokens
            SET revoked_at = COALESCE(revoked_at, NOW())
            WHERE user_id = $1`,
+          [id],
+        );
+      }
+
+      if (emailWasRemoved || !d.isActive || Boolean(d.password)) {
+        await client.query(
+          'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
           [id],
         );
       }
@@ -1759,23 +1783,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     });
 
-    if (nextReminderEnabled && d.isActive) {
+    if (nextReminderEnabled && d.isActive && cleanEmail) {
       await resyncUpcomingRemindersForStudent(id).catch(() => {});
     } else {
       await cancelPendingRemindersForStudent(
         id,
-        !d.isActive ? 'Schülerkonto deaktiviert' : 'Erinnerungen deaktiviert',
+        !d.isActive
+          ? 'Schülerkonto deaktiviert'
+          : !cleanEmail
+            ? 'Keine E-Mail-Adresse hinterlegt'
+            : 'Erinnerungen deaktiviert',
       ).catch(() => {});
     }
 
-    if (d.sendInviteEmail && !nextPasswordHash && d.isActive) {
-      await issueAndMaybeSendStudentInvite({
+    let inviteResult: Awaited<ReturnType<typeof issueAndMaybeSendStudentInvite>> | null = null;
+    if (d.sendInviteEmail && cleanEmail && !nextPasswordHash && d.isActive) {
+      inviteResult = await issueAndMaybeSendStudentInvite({
         instructorId: nextPrimaryInstructorId ?? instructorId,
         studentId: id,
         studentName: d.fullName.trim(),
         studentEmail: cleanEmail,
         licenseClass: d.licenseClass,
-        sendEmail: Boolean(cleanEmail),
+        sendEmail: true,
         clientIp: extractClientIp(request),
       });
     }
@@ -1797,7 +1826,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
       loadSchoolLessons(ctx.schoolId),
     ]);
-    return reply.send({ students, lessons, schoolLessons });
+    return reply.send({ students, lessons, schoolLessons, inviteResult });
   });
 
   app.post(
@@ -1813,9 +1842,23 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       const inviteBodySchema = z
         .object({
           sendEmail: z.boolean().optional(),
+          email: z.preprocess(
+            (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+            z
+              .string()
+              .trim()
+              .email('Bitte eine gültige E-Mail-Adresse eingeben.')
+              .max(180)
+              .optional(),
+          ),
         })
         .optional();
       const parsedBody = inviteBodySchema.safeParse(request.body ?? {});
+      if (!parsedBody.success) {
+        return reply.code(400).send({
+          error: parsedBody.error.issues[0]?.message || 'Ungültige Einladungsdaten.',
+        });
+      }
 
       const stuRes = await getPool().query<{
         id: string;
@@ -1837,16 +1880,34 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         return reply.code(400).send({ error: 'Deaktivierter Fahrschüler kann nicht eingeladen werden.' });
       }
 
+      let targetEmail = student.email;
+      if (parsedBody.data?.email) {
+        const normalizedEmail = parsedBody.data.email.trim().toLowerCase();
+        const dup = await getPool().query<{ id: string }>(
+          'SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2',
+          [normalizedEmail, student.id],
+        );
+        if (dup.rowCount && dup.rowCount > 0) {
+          return reply.code(409).send({ error: 'Diese E-Mail-Adresse ist bereits vergeben.' });
+        }
+        await getPool().query(
+          'UPDATE users SET email = $1, updated_at = NOW() WHERE id = $2',
+          [normalizedEmail, student.id],
+        );
+        targetEmail = normalizedEmail;
+        await resyncUpcomingRemindersForStudent(student.id).catch(() => {});
+      }
+
       const sendEmailFlag =
-        parsedBody.success && parsedBody.data?.sendEmail !== undefined
-          ? parsedBody.data.sendEmail
-          : Boolean(student.email);
+        parsedBody.data?.sendEmail !== undefined
+          ? parsedBody.data.sendEmail && Boolean(targetEmail)
+          : Boolean(targetEmail);
 
       const res = await issueAndMaybeSendStudentInvite({
         instructorId: ctx.targetInstructorId!,
         studentId: student.id,
         studentName: student.full_name,
-        studentEmail: student.email,
+        studentEmail: targetEmail,
         licenseClass: student.license_class,
         sendEmail: sendEmailFlag,
         clientIp: extractClientIp(request),
@@ -1857,7 +1918,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         expiresAt: res.expiresAt,
         studentId: student.id,
         studentName: student.full_name,
-        studentEmail: student.email ?? null,
+        studentEmail: targetEmail ?? null,
         emailSent: res.emailSent,
         deliveryStatus: res.deliveryStatus,
         deliveryError: res.deliveryError,

@@ -1389,7 +1389,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'student-passwordless-onboarding',
-    title: 'Passwortloses Fahrschüler-Onboarding, Einladungslinks & Status „Wartet auf Aktivierung“',
+    title: 'Schüler mit oder ohne E-Mail anlegen, Einladungslinks & Portal-Upgrade',
     roles: ['instructor'],
     category: 'students',
     keywords: [
@@ -1397,6 +1397,8 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Einladung',
       'Einladungslink',
       'pending_activation',
+      'ohne E-Mail',
+      'Nur Planung',
       'Link kopieren',
       'Initialpasswort',
       'WhatsApp',
@@ -1404,15 +1406,15 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Aktivierung',
     ],
     summary:
-      'Beim Anlegen eines Fahrschülers wird kein Initialpasswort mehr vergeben. Optional versendet das System automatisch eine Einladungs-E-Mail — und auch ohne Aktivierung lässt sich der Schüler sofort verplanen.',
+      'Fahrschüler können sowohl mit E-Mail-Adresse (automatische Portal-Einladung) als auch komplett ohne E-Mail im Modus „Nur Planung“ angelegt werden — und lassen sich jederzeit nachträglich per E-Mail oder Link ins Portal einladen.',
     steps: [
-      'Lege unter „Fahrschüler“ den neuen Schüler mit Name, Adresse, Klasse und optionaler E-Mail-Adresse an. Ist eine E-Mail hinterlegt, versendet Fahrschulen RoutePilot direkt einen einmaligen Aktivierungslink (7 Tage gültig).',
-      'Bis zur Aktivierung durch den Schüler trägt die Schülerkarte das gelbe Badge „Wartet auf Aktivierung“. Alle Planungs-, Kalender- und KI-Funktionen stehen trotzdem ohne Einschränkung zur Verfügung.',
-      'Nutze auf der Schülerkarte jederzeit „Link kopieren“ (ohne eine bereits versendete E-Mail zu entwerten) für WhatsApp/Signal oder „Einladung erneut senden“ (erzeugt einen neuen Link und ersetzt ältere offene Tokens).',
-      'Schlägt die E-Mail-Zustellung (z. B. Tippfehler in der E-Mail-Adresse oder Bounce) fehl, bleibt der Schülerdatensatz vollständig erhalten und auf der Karte erscheint ein entsprechender Warnhinweis.',
-      'Der Schüler wählt beim Öffnen von „/#/invite?token=…“ sein eigenes Passwort (mind. 10 Zeichen inkl. Passwort-Generator), bestätigt AGB & Datenschutz und wird direkt eingeloggt.',
+      'Lege unter „Fahrschüler“ den neuen Schüler mit Name, Adresse, Klasse und optionaler E-Mail-Adresse an. Bleibt das E-Mail-Feld leer, startet der Schüler im Status „Nur Planung (ohne Portal)“ und kann sofort manuell sowie per KI verplant werden.',
+      'Für Schüler ohne E-Mail stehen im Kalender und im KI-Planer direkt der Hinweis „Ohne E-Mail“ sowie ein „Text kopieren“-Button bereit, um Termininfos mit einem Klick für WhatsApp/SMS zu kopieren.',
+      'Um einen Schüler ohne Portal jederzeit nachträglich einzuladen, klicke auf der Schülerkarte auf „Ins Portal einladen“: Trage entweder die E-Mail-Adresse für den direkten E-Mail-Versand nach oder erzeuge einen Einmal-Link für WhatsApp/Signal zum Selbst-Eintragen durch den Schüler.',
+      'Wurde eine Einladung verschickt oder ein Link erzeugt, trägt die Karte das gelbe Badge „Wartet auf Aktivierung“. Über „Link kopieren“ oder „Einladung erneut senden“ lassen sich Zugänge jederzeit nachreichen.',
+      'Der Schüler wählt beim Öffnen von „/#/invite?token=…“ sein eigenes Passwort (mind. 10 Zeichen inkl. Passwort-Generator), bestätigt AGB & Datenschutz und schaltet damit Status „Portal aktiv“ frei.',
     ],
-    tip: 'Tipp: Über die Checkbox „Automatische Terminerinnerungen per E-Mail“ in der Schülerkarte steuerst du individuell pro Fahrschüler, ob vor Fahrstunden Erinnerungs-E-Mails versendet werden.',
+    tip: 'Tipp: Bei Schülern ohne E-Mail bitte die DSGVO-Information (Art. 13 DSGVO) z. B. über den Ausbildungsvertrag abdecken. Über den Schalter „Automatische Terminerinnerungen per E-Mail“ steuerst du nach Hinterlegen einer E-Mail individuell, ob Erinnerungen gesendet werden.',
     deepLink: {
       role: 'instructor',
       tab: 'students',

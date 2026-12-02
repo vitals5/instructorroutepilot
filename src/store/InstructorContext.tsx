@@ -92,7 +92,10 @@ interface InstructorContextValue {
   bulkSetStudentFavorites: (studentIds: string[], isFavorite: boolean) => Promise<void>;
   applyHandoff: (substituteInstructorId: string, studentIds: string[]) => Promise<number>;
   createStudent: (payload: UpsertStudentPayload) => Promise<StudentInviteIssueResult | null>;
-  updateStudent: (id: string, payload: UpsertStudentPayload) => Promise<void>;
+  updateStudent: (
+    id: string,
+    payload: UpsertStudentPayload,
+  ) => Promise<StudentInviteIssueResult | null>;
   anonymizeStudent: (id: string) => Promise<void>;
   deleteStudent: (id: string) => Promise<void>;
   geocodeMissingCoordinates: () => Promise<{
@@ -419,6 +422,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         : prev,
     );
+    return res.inviteResult ?? null;
   }, []);
 
   const updateInstructorProfile = useCallback(

@@ -167,6 +167,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
   if (!workspace) return null;
 
+  const canSendCreationEmail =
+    (status === 'confirmed' || status === 'locked') &&
+    Boolean(selectedStudent?.isActive) &&
+    selectedStudent?.accountStatus !== 'disabled' &&
+    Boolean(selectedStudent?.email?.trim()) &&
+    selectedStudent?.reminderEmailsEnabled !== false;
+
   const previewTx: RideTransmissionType = selectedVehicle
     ? selectedSecondary &&
       selectedSecondary.transmission !== 'none' &&
@@ -230,7 +237,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         status,
         aiNote: aiNote.trim() || null,
         source: initialLesson?.source ?? ('manual' as const),
-        ...(!initialLesson ? { sendCreationEmail } : {}),
+        ...(!initialLesson
+          ? { sendCreationEmail: canSendCreationEmail && sendCreationEmail }
+          : {}),
       };
 
       if (initialLesson) {
@@ -510,12 +519,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
         {!initialLesson && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+            <label
+              className={`flex items-start gap-2.5 text-xs ${
+                canSendCreationEmail ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+              }`}
+            >
               <input
                 type="checkbox"
-                checked={sendCreationEmail}
+                disabled={!canSendCreationEmail}
+                checked={canSendCreationEmail && sendCreationEmail}
                 onChange={(e) => setSendCreationEmail(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 disabled:opacity-50"
               />
               <span>
                 <strong className="block text-slate-900">
