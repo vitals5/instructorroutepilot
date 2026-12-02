@@ -14,15 +14,19 @@ import {
   apiCreateBranch,
   apiCreateLesson,
   apiCreateStudent,
+  apiCreateTopicTemplate,
   apiCreateVehicle,
   apiDeleteBlockedPeriod,
   apiDeleteBranch,
   apiDeleteLesson,
   apiDeleteStudent,
+  apiDeleteTopicTemplate,
   apiDeleteVehicle,
   apiGenerateAiPlan,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
+  apiPatchRideDetails,
+  apiReorderTopicTemplates,
   apiSetStudentFavorite,
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
@@ -30,6 +34,7 @@ import {
   apiUpdateLesson,
   apiUpdateLessonStatus,
   apiUpdateStudent,
+  apiUpdateTopicTemplate,
   apiUpdateVehicle,
   apiUpdateWorkRules,
   setTargetInstructorHeader,
@@ -47,7 +52,9 @@ import type {
   BranchDto,
   InstructorWorkspaceDto,
   LessonStatus,
+  LessonTopicTemplateDto,
   PlannedRideDto,
+  RideCategory,
   StudentDto,
   VehicleDto,
   WorkRulesDto,
@@ -104,12 +111,30 @@ interface InstructorContextValue {
   }>;
   createLesson: (payload: UpsertLessonPayload) => Promise<{ notificationsQueued: number }>;
   updateLesson: (id: string, payload: UpsertLessonPayload) => Promise<void>;
+  patchLessonDetails: (
+    id: string,
+    payload: { lessonTopic?: string | null; internalNotes?: string | null },
+  ) => Promise<void>;
   updateLessonStatus: (
     id: string,
     status: LessonStatus,
     note?: string | null,
   ) => Promise<void>;
   deleteLesson: (id: string) => Promise<void>;
+  createTopicTemplate: (payload: {
+    category: RideCategory;
+    title: string;
+    sortOrder?: number;
+  }) => Promise<LessonTopicTemplateDto[]>;
+  updateTopicTemplate: (
+    id: string,
+    payload: { category?: RideCategory; title?: string; sortOrder?: number },
+  ) => Promise<LessonTopicTemplateDto[]>;
+  reorderTopicTemplates: (payload: {
+    category: RideCategory;
+    orderedIds: string[];
+  }) => Promise<LessonTopicTemplateDto[]>;
+  deleteTopicTemplate: (id: string) => Promise<LessonTopicTemplateDto[]>;
   generateAiPlan: (payload: {
     rangeStart: string;
     rangeEnd: string;
@@ -521,6 +546,61 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
+  const patchLessonDetails = useCallback(
+    async (
+      id: string,
+      payload: { lessonTopic?: string | null; internalNotes?: string | null },
+    ) => {
+      const res = await apiPatchRideDetails(id, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
+  const createTopicTemplate = useCallback(
+    async (payload: { category: RideCategory; title: string; sortOrder?: number }) => {
+      const res = await apiCreateTopicTemplate(payload);
+      setWorkspace((prev) => (prev ? { ...prev, topicTemplates: res.topicTemplates } : prev));
+      return res.topicTemplates;
+    },
+    [],
+  );
+
+  const updateTopicTemplate = useCallback(
+    async (
+      id: string,
+      payload: { category?: RideCategory; title?: string; sortOrder?: number },
+    ) => {
+      const res = await apiUpdateTopicTemplate(id, payload);
+      setWorkspace((prev) => (prev ? { ...prev, topicTemplates: res.topicTemplates } : prev));
+      return res.topicTemplates;
+    },
+    [],
+  );
+
+  const reorderTopicTemplates = useCallback(
+    async (payload: { category: RideCategory; orderedIds: string[] }) => {
+      const res = await apiReorderTopicTemplates(payload);
+      setWorkspace((prev) => (prev ? { ...prev, topicTemplates: res.topicTemplates } : prev));
+      return res.topicTemplates;
+    },
+    [],
+  );
+
+  const deleteTopicTemplate = useCallback(async (id: string) => {
+    const res = await apiDeleteTopicTemplate(id);
+    setWorkspace((prev) => (prev ? { ...prev, topicTemplates: res.topicTemplates } : prev));
+    return res.topicTemplates;
+  }, []);
+
   const updateLessonStatus = useCallback(
     async (id: string, status: LessonStatus, note?: string | null) => {
       const res = await apiUpdateLessonStatus(id, status, note);
@@ -603,6 +683,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         estimatedDeadheadMin: l.estimatedDeadheadMin,
         estimatedDeadheadKm: l.estimatedDeadheadKm,
         status: mode,
+        lessonTopic: l.lessonTopic ?? null,
         aiNote: l.aiNote,
         source: 'ai',
       }));
@@ -668,8 +749,13 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         geocodeMissingCoordinates,
         createLesson,
         updateLesson,
+        patchLessonDetails,
         updateLessonStatus,
         deleteLesson,
+        createTopicTemplate,
+        updateTopicTemplate,
+        reorderTopicTemplates,
+        deleteTopicTemplate,
         generateAiPlan,
         acceptStagedProposal,
       }}

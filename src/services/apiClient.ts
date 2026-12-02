@@ -25,6 +25,7 @@ import type {
   LegalDocType,
   LegalDocumentDto,
   LegalOperatorConfigDto,
+  LessonTopicTemplateDto,
   MyConsentsResponseDto,
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
@@ -1134,6 +1135,8 @@ export interface UpsertLessonPayload {
   estimatedDeadheadMin?: number;
   estimatedDeadheadKm?: number;
   status: PlannedRideDto['status'];
+  lessonTopic?: string | null;
+  internalNotes?: string | null;
   aiNote?: string | null;
   source?: 'manual' | 'ai';
   sendCreationEmail?: boolean;
@@ -1197,6 +1200,71 @@ export const apiDeleteLesson = (id: string) =>
   }>(`/api/instructor/lessons/${id}`, {
     method: 'DELETE',
   });
+
+export const apiPatchRideDetails = (
+  id: string,
+  payload: {
+    lessonTopic?: string | null;
+    internalNotes?: string | null;
+  },
+) =>
+  apiRequest<{
+    lesson: PlannedRideDto | null;
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+  }>(`/api/rides/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiGetTopicTemplates = () =>
+  apiRequest<{ topicTemplates: LessonTopicTemplateDto[] }>('/api/instructor/topic-templates');
+
+export const apiCreateTopicTemplate = (payload: {
+  category: RideCategory;
+  title: string;
+  sortOrder?: number;
+}) =>
+  apiRequest<{ topicTemplates: LessonTopicTemplateDto[] }>('/api/instructor/topic-templates', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateTopicTemplate = (
+  id: string,
+  payload: {
+    category?: RideCategory;
+    title?: string;
+    sortOrder?: number;
+  },
+) =>
+  apiRequest<{ topicTemplates: LessonTopicTemplateDto[] }>(
+    `/api/instructor/topic-templates/${id}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiReorderTopicTemplates = (payload: {
+  category: RideCategory;
+  orderedIds: string[];
+}) =>
+  apiRequest<{ topicTemplates: LessonTopicTemplateDto[] }>(
+    '/api/instructor/topic-templates/reorder',
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiDeleteTopicTemplate = (id: string) =>
+  apiRequest<{ topicTemplates: LessonTopicTemplateDto[] }>(
+    `/api/instructor/topic-templates/${id}`,
+    {
+      method: 'DELETE',
+    },
+  );
 
 export const apiGenerateAiPlan = (payload: {
   rangeStart: string;

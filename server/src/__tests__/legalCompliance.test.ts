@@ -628,6 +628,7 @@ async function runMockQuery(
     sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') ||
     sql.includes('FROM vehicles v') ||
     sql.startsWith('SELECT * FROM blocked_periods') ||
+    sql.includes('FROM lesson_topic_templates') ||
     sql.startsWith('SELECT pg_advisory_xact_lock')
   ) {
     return { rows: [], rowCount: 0 };

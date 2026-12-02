@@ -1590,4 +1590,36 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zum KI-Planer',
     },
   },
+  {
+    id: 'lesson-topics-and-templates',
+    title: 'Editierbares Thema der Fahrstunde, Themen-Vorlagen & interne Notizen',
+    roles: ['instructor', 'student'],
+    category: 'calendar',
+    keywords: [
+      'Thema der Fahrstunde',
+      'Thema',
+      'Themen-Vorlagen',
+      'Sonderfahrt',
+      'Ausbildungsnachweis',
+      'Interne Notiz',
+      'Datenschutz',
+      'Art. 9 DSGVO',
+      'Historie',
+      'Export',
+    ],
+    summary:
+      'Jeder Fahrstunde lässt sich vor, während und nach Abschluss ein konkretes Ausbildungsthema zuweisen – strikt getrennt von internen Fahrschul-Notizen.',
+    steps: [
+      'Wählen Sie im Termin-Dialog oder über „Thema & Notiz“ direkt in der Tagesansicht sowie der Schüler-Historie passende One-Tap-Themenvorschläge pro Kategorie (Übungs-, Überland-, Autobahn-, Beleuchtungs- oder Klassen-Sonderfahrt) oder geben Sie bis zu 250 Zeichen frei ein.',
+      'Bei Sonderfahrten schlägt der KI-Planer automatisch ein passendes Standardthema vor (z. B. „Überlandfahrt“, „Autobahnfahrt“, „Beleuchtungs-/Nachtfahrt“), und das Themenfeld wird im Dialog als empfohlener Ausbildungsnachweis hervorgehoben.',
+      'Eigene Fahrschul-Vorlagen lassen sich direkt über „+ Als Fahrschul-Vorlage speichern“ oder gesammelt unter „Fahrzeuge & Regeln → Themen-Vorlagen“ pro Kategorie verwalten und sortieren (für Zuteiler schreibgeschützt nutzbar).',
+      'Nutzen Sie für fahrschulinterne Hinweise ausschließlich das separat markierte Feld „Interne Notiz (nur für Fahrschule)“. Interne Notizen erscheinen niemals im Schüler-Portal, in Termin-E-Mails oder Schüler-.ics-Dateien. Beachten Sie den Datenschutz-Hinweis (Art. 9 DSGVO): keine Gesundheitsdaten in Themen- oder Notizfeldern erfassen.',
+    ],
+    tip: 'Das Feld „Thema der Fahrstunde“ erscheint automatisch im Schüler-Portal, in Termin-E-Mails und Erinnerungen, im WhatsApp-/SMS-Termintext sowie in CSV-, JSON-, .ics- und A4-Tourenzettel-Exporten direkt neben der Kategorie.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'rules',
+      label: 'Zu Themen-Vorlagen',
+    },
+  },
 ];

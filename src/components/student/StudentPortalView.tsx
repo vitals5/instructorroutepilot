@@ -498,6 +498,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                             transmission={lesson.transmission}
                           />
                         </div>
+                        {lesson.lessonTopic?.trim() && (
+                          <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-xs font-medium text-teal-900">
+                            <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                            <span>
+                              <strong>Thema:</strong> {lesson.lessonTopic.trim()}
+                            </span>
+                          </div>
+                        )}
                         <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2">
                           <div className="flex items-start gap-1.5">
                             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
@@ -623,14 +631,22 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                   Vergangene Termine ({pastLessons.length})
                 </h2>
                 <div className="mt-2 divide-y divide-slate-100 text-xs">
-                  {pastLessons.slice(0, 10).map((l) => (
+                  {pastLessons.slice(0, 25).map((l) => (
                     <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>
-                          {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
-                          {l.instructorName ? ` · ${l.instructorName}` : ''}
-                        </span>
-                        <CategoryBadge category={l.category ?? 'regular'} compact />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>
+                            {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
+                            {l.instructorName ? ` · ${l.instructorName}` : ''}
+                          </span>
+                          <CategoryBadge category={l.category ?? 'regular'} compact />
+                        </div>
+                        {l.lessonTopic?.trim() && (
+                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-teal-800">
+                            <BookOpen className="h-3 w-3 shrink-0 text-teal-700" />
+                            <span>Thema: {l.lessonTopic.trim()}</span>
+                          </div>
+                        )}
                       </div>
                       <VehicleBadge
                         code={l.vehicleCode}

@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Trash2 } from 'lucide-react';
+import { AlertTriangle, Lock, ShieldAlert, Trash2 } from 'lucide-react';
 import { SINGLE_LINE_ADDRESS_PLACEHOLDER } from '../../domain/address';
 import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import {
+  GDPR_ART9_NOTE_HINT,
+  getDefaultLessonTopicForCategory,
+} from '../../domain/lessonTopics';
 import { ALL_RIDE_CATEGORIES, isRideActiveStatus, RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
+import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -14,6 +19,7 @@ import type {
 } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
+import { LessonTopicPicker } from './LessonTopicPicker';
 
 interface LessonModalProps {
   isOpen: boolean;
@@ -30,8 +36,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   prefillStartTime,
   onClose,
 }) => {
-  const { workspace, createLesson, updateLesson, deleteLesson } = useInstructor();
+  const { user } = useAuth();
+  const { workspace, createLesson, updateLesson, deleteLesson, createTopicTemplate } =
+    useInstructor();
   const { pushToast } = useToast();
+  const canSaveAsTemplate =
+    user?.role === 'school_admin' || user?.role === 'instructor';
 
   const [studentId, setStudentId] = useState('');
   const [branchId, setBranchId] = useState('');
@@ -46,6 +56,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [dropoffType, setDropoffType] = useState<LessonLocationType>('home');
   const [dropoffAddress, setDropoffAddress] = useState('');
   const [status, setStatus] = useState<LessonStatus>('confirmed');
+  const [lessonTopic, setLessonTopic] = useState('');
+  const [internalNotes, setInternalNotes] = useState('');
   const [aiNote, setAiNote] = useState('');
   const [sendCreationEmail, setSendCreationEmail] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,6 +82,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setDropoffType(initialLesson.dropoffType);
       setDropoffAddress(initialLesson.dropoffAddress);
       setStatus(initialLesson.status);
+      setLessonTopic(initialLesson.lessonTopic ?? '');
+      setInternalNotes(initialLesson.internalNotes ?? '');
       setAiNote(initialLesson.aiNote ?? '');
       setSendCreationEmail(false);
     } else {
@@ -92,6 +106,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setDropoffType('home');
       setDropoffAddress('');
       setStatus('confirmed');
+      setLessonTopic('');
+      setInternalNotes('');
       setAiNote('');
       setSendCreationEmail(Boolean(workspace.instructorProfile.notifyStudentOnLessonCreated));
     }
@@ -189,7 +205,33 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setBranchId(stu.defaultBranchId ?? workspace.branches[0]?.id ?? '');
       setSecondaryVehicleId(stu.nextLessonVehicle.secondaryVehicleId ?? '');
       setEndTime(minutesToTime(timeToMinutes(startTime) + stu.lessonDurationMin));
+      if (category !== 'regular') {
+        const prevDef = getDefaultLessonTopicForCategory(
+          category,
+          selectedStudent?.licenseClass,
+        );
+        if (!lessonTopic.trim() || (prevDef && lessonTopic.trim() === prevDef)) {
+          setLessonTopic(
+            getDefaultLessonTopicForCategory(category, stu.licenseClass) ?? '',
+          );
+        }
+      }
     }
+  };
+
+  const handleCategoryChange = (nextCat: RideCategory) => {
+    if (!initialLesson) {
+      const prevDef = getDefaultLessonTopicForCategory(
+        category,
+        selectedStudent?.licenseClass,
+      );
+      if (!lessonTopic.trim() || (prevDef && lessonTopic.trim() === prevDef)) {
+        setLessonTopic(
+          getDefaultLessonTopicForCategory(nextCat, selectedStudent?.licenseClass) ?? '',
+        );
+      }
+    }
+    setCategory(nextCat);
   };
 
   const handleStartTimeChange = (nextStart: string) => {
@@ -235,6 +277,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           : '',
         dropoffAddress: isDropoffFree ? dropoffAddress : '',
         status,
+        lessonTopic: lessonTopic.trim() || null,
+        internalNotes: internalNotes.trim() || null,
         aiNote: aiNote.trim() || null,
         source: initialLesson?.source ?? ('manual' as const),
         ...(!initialLesson
@@ -335,7 +379,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             </label>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value as RideCategory)}
+              onChange={(e) => handleCategoryChange(e.target.value as RideCategory)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               {ALL_RIDE_CATEGORIES.map((cat) => (
@@ -506,14 +550,56 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Notiz</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Planungs- / KI-Hinweis (intern)
+            </label>
             <input
               type="text"
               value={aiNote}
               onChange={(e) => setAiNote(e.target.value)}
-              placeholder="Optionaler Hinweis"
+              placeholder="Optionaler Ablauf-Hinweis"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
+          </div>
+
+          <div className="sm:col-span-2">
+            <LessonTopicPicker
+              value={lessonTopic}
+              onChange={setLessonTopic}
+              category={category}
+              licenseClass={selectedStudent?.licenseClass}
+              customTemplates={workspace.topicTemplates ?? []}
+              canSaveAsTemplate={canSaveAsTemplate}
+              onSaveAsTemplate={async (title, cat) => {
+                await createTopicTemplate({ category: cat, title });
+                pushToast('success', 'Themen-Vorlage für Fahrschule gespeichert.');
+              }}
+              showGdprHint={false}
+            />
+          </div>
+
+          <div className="sm:col-span-2 rounded-xl border border-amber-200/80 bg-amber-50/35 p-3">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <Lock className="h-3.5 w-3.5 text-amber-700" />
+                <span>Interne Notiz (nur für Fahrschule)</span>
+              </label>
+              <span className="rounded-full border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                Nur intern – nicht für Schüler sichtbar
+              </span>
+            </div>
+            <textarea
+              rows={2}
+              maxLength={1500}
+              value={internalNotes}
+              onChange={(e) => setInternalNotes(e.target.value)}
+              placeholder="Interne Notizen zu Lernstand, Manöver-Schwerpunkt oder Prüfreife (niemals im Schüler-Portal)"
+              className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+            />
+            <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-snug text-slate-500">
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span>{GDPR_ART9_NOTE_HINT}</span>
+            </p>
           </div>
         </div>
 

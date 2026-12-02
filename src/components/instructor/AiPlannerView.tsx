@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Bug,
   CheckCircle2,
   ChevronDown,
@@ -658,6 +659,12 @@ export const AiPlannerView: React.FC = () => {
                           Angedockt
                         </span>
                       )}
+                      {l.lessonTopic?.trim() && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-800 ring-1 ring-teal-200">
+                          <BookOpen className="h-3 w-3 shrink-0" />
+                          <span>Thema: {l.lessonTopic.trim()}</span>
+                        </span>
+                      )}
                       {l.lessonNumberFrom !== undefined && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10.5px] font-medium text-slate-700 ring-1 ring-slate-200">
                           Termin #{l.lessonNumberFrom}
@@ -681,6 +688,7 @@ export const AiPlannerView: React.FC = () => {
                         startTime: l.startTime,
                         endTime: l.endTime,
                         category: l.category,
+                        lessonTopic: l.lessonTopic,
                         pickupLabel: l.pickupLabel,
                         pickupAddress: l.pickupAddress,
                         dropoffLabel: l.dropoffLabel,

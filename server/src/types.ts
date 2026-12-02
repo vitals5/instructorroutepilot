@@ -306,6 +306,15 @@ export interface StudentDto {
   requiredSpecialUnits: SpecialRideTargets;
 }
 
+export interface LessonTopicTemplateDto {
+  id: string;
+  schoolId: string;
+  category: RideCategory;
+  title: string;
+  sortOrder: number;
+  createdAt?: string;
+}
+
 export interface PlannedRideDto {
   id: string;
   schoolId?: string;
@@ -323,6 +332,8 @@ export interface PlannedRideDto {
   secondaryVehicleCode: string | null;
   secondaryVehicleLabel: string | null;
   category: RideCategory;
+  lessonTopic?: string | null;
+  internalNotes?: string | null;
   date: string;
   startTime: string;
   endTime: string;
@@ -467,4 +478,5 @@ export interface InstructorWorkspaceDto {
   students: StudentDto[];
   lessons: PlannedRideDto[];
   schoolLessons?: PlannedRideDto[];
+  topicTemplates?: LessonTopicTemplateDto[];
 }

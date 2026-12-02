@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
+  BookOpen,
   CalendarOff,
   CarFront,
+  Check,
   Clock3,
   Home,
   Info,
   Loader2,
+  Lock,
   MapPin,
   Pencil,
   Plus,
   Save,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { formatSingleLineAddress, parseSingleLineAddress } from '../../domain/address';
 import {
@@ -23,19 +29,25 @@ import {
   WEEKDAYS,
 } from '../../domain/dateUtils';
 import { GERMAN_STATES } from '../../domain/holidays';
+import { BUILT_IN_LESSON_TOPICS } from '../../domain/lessonTopics';
 import {
   ALL_LICENSE_CLASSES,
+  ALL_RIDE_CATEGORIES,
   ALL_VEHICLE_TYPES,
+  RIDE_CATEGORY_LABELS,
   VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
 import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
+import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   GermanState,
   HandoffAffectedStudentDto,
+  LessonTopicTemplateDto,
   LicenseClass,
+  RideCategory,
   TransmissionType,
   VehicleDto,
   VehicleType,
@@ -47,7 +59,7 @@ import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 
-type RulesTabId = 'fleet' | 'hours_b197' | 'blocked';
+type RulesTabId = 'fleet' | 'hours_b197' | 'blocked' | 'topics';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
   if (vt === 'car_automatic') return ['B78', 'B197'];
@@ -68,6 +80,7 @@ const VEHICLE_COLOR_PRESETS = [
 ] as const;
 
 export const ScheduleRulesView: React.FC = () => {
+  const { user } = useAuth();
   const {
     workspace,
     canManageSchool,
@@ -78,8 +91,14 @@ export const ScheduleRulesView: React.FC = () => {
     updateWorkRules,
     createBlockedPeriod,
     deleteBlockedPeriod,
+    createTopicTemplate,
+    updateTopicTemplate,
+    reorderTopicTemplates,
+    deleteTopicTemplate,
     applyHandoff,
   } = useInstructor();
+  const canEditTopicTemplates =
+    user?.role === 'school_admin' || user?.role === 'instructor';
   const { pushToast } = useToast();
 
   const [rulesTab, setRulesTab] = useState<RulesTabId>('fleet');
@@ -128,6 +147,14 @@ export const ScheduleRulesView: React.FC = () => {
   const [handoffSelectedIds, setHandoffSelectedIds] = useState<string[]>([]);
   const [handoffLoading, setHandoffLoading] = useState(false);
   const [handoffApplying, setHandoffApplying] = useState(false);
+
+  // Topic templates per category
+  const [selectedTopicCat, setSelectedTopicCat] = useState<RideCategory>('overland');
+  const [newTemplateTitle, setNewTemplateTitle] = useState('');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [editingTemplateTitle, setEditingTemplateTitle] = useState('');
+  const [busyTemplateId, setBusyTemplateId] = useState<string | null>(null);
 
   useEffect(() => {
     if (workspace) {
@@ -503,6 +530,16 @@ export const ScheduleRulesView: React.FC = () => {
             badge:
               workspace.blockedPeriods.length > 0 ? workspace.blockedPeriods.length : undefined,
             tone: 'rose',
+          },
+          {
+            id: 'topics',
+            label: 'Themen-Vorlagen',
+            icon: <BookOpen className="h-4 w-4" />,
+            badge:
+              (workspace.topicTemplates?.length ?? 0) > 0
+                ? workspace.topicTemplates?.length
+                : undefined,
+            tone: 'teal',
           },
         ]}
       />
@@ -1043,6 +1080,298 @@ export const ScheduleRulesView: React.FC = () => {
           </div>
         </SectionCard>
       )}
+
+      {rulesTab === 'topics' && (() => {
+        const customForCategory: LessonTopicTemplateDto[] = (workspace.topicTemplates ?? [])
+          .filter((t) => t.category === selectedTopicCat)
+          .slice()
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        const builtInForCategory = BUILT_IN_LESSON_TOPICS[selectedTopicCat] ?? [];
+
+        const handleCreateTemplate = async (e: React.FormEvent) => {
+          e.preventDefault();
+          const clean = newTemplateTitle.trim();
+          if (clean.length < 2 || !canEditTopicTemplates || savingTemplate) return;
+          setSavingTemplate(true);
+          try {
+            await createTopicTemplate({ category: selectedTopicCat, title: clean });
+            setNewTemplateTitle('');
+            pushToast('success', 'Themen-Vorlage hinzugefügt.');
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Vorlage konnte nicht gespeichert werden.',
+            );
+          } finally {
+            setSavingTemplate(false);
+          }
+        };
+
+        const handleMoveTemplate = async (index: number, delta: -1 | 1) => {
+          const targetIdx = index + delta;
+          if (targetIdx < 0 || targetIdx >= customForCategory.length) return;
+          const ordered = customForCategory.slice();
+          const [moved] = ordered.splice(index, 1);
+          ordered.splice(targetIdx, 0, moved);
+          setBusyTemplateId(moved.id);
+          try {
+            await reorderTopicTemplates({
+              category: selectedTopicCat,
+              orderedIds: ordered.map((t) => t.id),
+            });
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Reihenfolge konnte nicht gespeichert werden.',
+            );
+          } finally {
+            setBusyTemplateId(null);
+          }
+        };
+
+        const handleSaveTemplateEdit = async (templateId: string) => {
+          const clean = editingTemplateTitle.trim();
+          if (clean.length < 2) {
+            pushToast('error', 'Titel muss mindestens 2 Zeichen lang sein.');
+            return;
+          }
+          setBusyTemplateId(templateId);
+          try {
+            await updateTopicTemplate(templateId, { title: clean });
+            setEditingTemplateId(null);
+            pushToast('success', 'Vorlage aktualisiert.');
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Aktualisierung fehlgeschlagen.',
+            );
+          } finally {
+            setBusyTemplateId(null);
+          }
+        };
+
+        const handleDeleteTemplate = async (templateId: string) => {
+          setBusyTemplateId(templateId);
+          try {
+            await deleteTopicTemplate(templateId);
+            pushToast('info', 'Themen-Vorlage entfernt.');
+          } catch (err) {
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Löschen fehlgeschlagen.',
+            );
+          } finally {
+            setBusyTemplateId(null);
+          }
+        };
+
+        return (
+          <SectionCard
+            tone="teal"
+            icon={<BookOpen className="h-4.5 w-4.5" />}
+            title="Themen-Vorlagen je Fahrstunden-Kategorie"
+            subtitle="One-Tap-Chips für den Termin-Dialog und die Schnellbearbeitung im Kalender (pro Fahrschule verwaltet)."
+          >
+            <div className="space-y-4">
+              {!canEditTopicTemplates && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  <Lock className="h-4 w-4 shrink-0" />
+                  <span>
+                    Schreibgeschützte Ansicht: Als Zuteiler können Sie alle Vorlagen in Terminen
+                    per One-Tap wählen; das Bearbeiten oder Löschen ist Fahrlehrern und der
+                    Fahrschulleitung vorbehalten.
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_RIDE_CATEGORIES.map((cat) => {
+                  const count = (workspace.topicTemplates ?? []).filter(
+                    (t) => t.category === cat,
+                  ).length;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTopicCat(cat);
+                        setEditingTemplateId(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        selectedTopicCat === cat
+                          ? 'border-teal-700 bg-teal-700 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>{RIDE_CATEGORY_LABELS[cat]}</span>
+                      {count > 0 && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                            selectedTopicCat === cat
+                              ? 'bg-white/20 text-white'
+                              : 'bg-teal-50 text-teal-800'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {canEditTopicTemplates && (
+                <form
+                  onSubmit={(e) => void handleCreateTemplate(e)}
+                  className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3"
+                >
+                  <input
+                    type="text"
+                    minLength={2}
+                    maxLength={160}
+                    value={newTemplateTitle}
+                    onChange={(e) => setNewTemplateTitle(e.target.value)}
+                    placeholder={`Neue Vorlage für ${RIDE_CATEGORY_LABELS[selectedTopicCat]} (z. B. Kreisel B20)`}
+                    className="min-w-[220px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingTemplate || newTemplateTitle.trim().length < 2}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    {savingTemplate ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    <span>Vorlage hinzufügen</span>
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Eigene Fahrschul-Vorlagen ({customForCategory.length})
+                </h4>
+                {customForCategory.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-3 text-xs text-slate-500">
+                    Für „{RIDE_CATEGORY_LABELS[selectedTopicCat]}“ sind noch keine eigenen
+                    Schul-Vorlagen hinterlegt.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {customForCategory.map((tmpl, idx) => {
+                      const isEditing = editingTemplateId === tmpl.id;
+                      const isBusy = busyTemplateId === tmpl.id;
+                      return (
+                        <div
+                          key={tmpl.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5"
+                        >
+                          {isEditing ? (
+                            <div className="flex flex-1 flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                minLength={2}
+                                maxLength={160}
+                                value={editingTemplateTitle}
+                                onChange={(e) => setEditingTemplateTitle(e.target.value)}
+                                className="min-w-[200px] flex-1 rounded-lg border border-teal-400 px-2.5 py-1 text-sm"
+                              />
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleSaveTemplateEdit(tmpl.id)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Speichern</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingTemplateId(null)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                <span>Abbrechen</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <span className="text-sm font-medium text-slate-800">
+                                {tmpl.title}
+                              </span>
+                              {canEditTopicTemplates && (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || idx === 0}
+                                    onClick={() => void handleMoveTemplate(idx, -1)}
+                                    title="Nach oben"
+                                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                                  >
+                                    <ArrowUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || idx === customForCategory.length - 1}
+                                    onClick={() => void handleMoveTemplate(idx, 1)}
+                                    title="Nach unten"
+                                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                                  >
+                                    <ArrowDown className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                      setEditingTemplateId(tmpl.id);
+                                      setEditingTemplateTitle(tmpl.title);
+                                    }}
+                                    title="Bearbeiten"
+                                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDeleteTemplate(tmpl.id)}
+                                    title="Löschen"
+                                    className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="mb-1.5 text-xs font-semibold text-slate-700">
+                  Integrierte Standard-Chips für „{RIDE_CATEGORY_LABELS[selectedTopicCat]}“
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {builtInForCategory.map((item) => (
+                    <span
+                      key={item}
+                      className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-700"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </SectionCard>
+        );
+      })()}
 
       <Modal
         isOpen={vehModalOpen}

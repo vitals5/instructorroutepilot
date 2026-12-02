@@ -7,6 +7,7 @@ export interface SingleLessonIcsParams {
   endTime?: string;
   durationMin: number;
   categoryLabel: string;
+  lessonTopic?: string | null;
   vehicleLabel: string;
   studentName: string;
   instructorName: string;
@@ -111,7 +112,10 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
   const dtEnd = toBerlinIcsLocalStamp(params.lessonDate, endClean);
   const dtStamp = toUtcDtstamp(params.now ?? new Date());
 
-  const summary = `Fahrstunde (${params.categoryLabel}) · ${params.instructorName}`;
+  const cleanTopic = params.lessonTopic?.trim() || '';
+  const summary = cleanTopic
+    ? `Fahrstunde (${params.categoryLabel}: ${cleanTopic}) · ${params.instructorName}`
+    : `Fahrstunde (${params.categoryLabel}) · ${params.instructorName}`;
   const location =
     params.pickupAddress.trim() || params.pickupLabel.trim() || 'Treffpunkt laut Fahrschule';
   const pickupDisplay = formatLocationDisplay(params.pickupLabel, params.pickupAddress);
@@ -121,6 +125,7 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
     `Schüler: ${params.studentName}`,
     `Fahrlehrer: ${params.instructorName}`,
     `Ausbildungsart: ${params.categoryLabel}`,
+    ...(cleanTopic ? [`Thema: ${cleanTopic}`] : []),
     `Fahrzeug: ${params.vehicleLabel}`,
     `Dauer: ${durationMin} Min.`,
     `Abholort: ${pickupDisplay}`,

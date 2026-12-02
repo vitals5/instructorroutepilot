@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  BookOpen,
   CalendarDays,
   CarFront,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   ChevronRight,
   Clock3,
   Copy,
+  FileText,
   Loader2,
   Lock,
   LockOpen,
@@ -16,6 +18,7 @@ import {
   MapPin,
   Plus,
   RotateCcw,
+  ShieldAlert,
   Trash2,
   UserCheck,
   Users,
@@ -36,8 +39,10 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { isDateBlocked } from '../../domain/holidays';
+import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import { formatLessonShareText } from '../../domain/studentPortal';
 import { isRideActiveStatus } from '../../domain/trainingRules';
+import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { LessonStatus, PlannedRideDto } from '../../types/api';
@@ -48,6 +53,7 @@ import { SummaryStrip } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
+import { LessonTopicPicker } from './LessonTopicPicker';
 
 interface CalendarViewProps {
   onOpenLessonModal: (
@@ -57,14 +63,17 @@ interface CalendarViewProps {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal }) => {
+  const { user } = useAuth();
   const {
     workspace,
     canSwitchInstructor,
     setTargetInstructorId,
     selectedDate,
     setSelectedDate,
+    patchLessonDetails,
     updateLessonStatus,
     deleteLesson,
+    createTopicTemplate,
   } = useInstructor();
   const { pushToast } = useToast();
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'map'>('day');
@@ -73,6 +82,43 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const [cancelTarget, setCancelTarget] = useState<PlannedRideDto | null>(null);
   const [cancelWeatherReason, setCancelWeatherReason] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PlannedRideDto | null>(null);
+  const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null);
+  const [quickTopic, setQuickTopic] = useState('');
+  const [quickInternalNotes, setQuickInternalNotes] = useState('');
+  const [savingDetails, setSavingDetails] = useState(false);
+
+  const canSaveAsTemplate =
+    user?.role === 'school_admin' || user?.role === 'instructor';
+
+  const openQuickDetails = (lesson: PlannedRideDto) => {
+    if (editingDetailsId === lesson.id) {
+      setEditingDetailsId(null);
+      return;
+    }
+    setEditingDetailsId(lesson.id);
+    setQuickTopic(lesson.lessonTopic ?? '');
+    setQuickInternalNotes(lesson.internalNotes ?? '');
+  };
+
+  const handleSaveQuickDetails = async (lessonId: string) => {
+    if (savingDetails) return;
+    setSavingDetails(true);
+    try {
+      await patchLessonDetails(lessonId, {
+        lessonTopic: quickTopic.trim() || null,
+        internalNotes: quickInternalNotes.trim() || null,
+      });
+      pushToast('success', 'Thema & interne Notiz gespeichert.');
+      setEditingDetailsId(null);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Speichern von Thema & Notiz fehlgeschlagen.',
+      );
+    } finally {
+      setSavingDetails(false);
+    }
+  };
 
   if (!workspace) return null;
 
@@ -471,10 +517,40 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                           <MapPin className="h-3.5 w-3.5 text-teal-700" />
                           {lesson.pickupLabel} → {lesson.dropoffLabel}
                         </span>
+                        {lesson.lessonTopic?.trim() ? (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50/70 px-2 py-0.5 font-medium text-teal-900">
+                            <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                            <span>Thema: {lesson.lessonTopic.trim()}</span>
+                          </span>
+                        ) : lesson.category !== 'regular' ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openQuickDetails(lesson);
+                            }}
+                            className="no-print inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                          >
+                            <BookOpen className="h-3 w-3 shrink-0" />
+                            <span>Thema ergänzen</span>
+                          </button>
+                        ) : null}
                         {lesson.aiNote && (
                           <span className="text-slate-500 italic">{lesson.aiNote}</span>
                         )}
                       </div>
+
+                      {lesson.internalNotes?.trim() && (
+                        <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-200/80 bg-amber-50/45 px-2.5 py-1.5 text-xs text-slate-700">
+                          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                          <div>
+                            <span className="font-semibold text-amber-900">
+                              Interne Notiz (nur Fahrschule):
+                            </span>{' '}
+                            {lesson.internalNotes.trim()}
+                          </div>
+                        </div>
+                      )}
 
                       <div
                         onClick={(e) => e.stopPropagation()}
@@ -569,6 +645,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               startTime: lesson.startTime,
                               endTime: lesson.endTime,
                               category: lesson.category,
+                              lessonTopic: lesson.lessonTopic,
                               pickupLabel: lesson.pickupLabel,
                               pickupAddress: lesson.pickupAddress,
                               dropoffLabel: lesson.dropoffLabel,
@@ -596,6 +673,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         <button
                           type="button"
                           disabled={isBusy}
+                          onClick={() => openQuickDetails(lesson)}
+                          title="Thema & interne Notiz direkt bearbeiten (auch nach Fahrt-Abschluss)"
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                            editingDetailsId === lesson.id
+                              ? 'border-teal-600 bg-teal-50 text-teal-800'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>Thema &amp; Notiz</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
                           onClick={() => {
                             setCancelWeatherReason(false);
                             setCancelTarget(lesson);
@@ -617,6 +709,72 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                           <span>Löschen</span>
                         </button>
                       </div>
+
+                      {editingDetailsId === lesson.id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="no-print mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-slate-50/90 p-3"
+                        >
+                          <LessonTopicPicker
+                            compact
+                            value={quickTopic}
+                            onChange={setQuickTopic}
+                            category={lesson.category ?? 'regular'}
+                            licenseClass={student?.licenseClass}
+                            customTemplates={workspace.topicTemplates ?? []}
+                            canSaveAsTemplate={canSaveAsTemplate}
+                            onSaveAsTemplate={async (title, cat) => {
+                              await createTopicTemplate({ category: cat, title });
+                              pushToast('success', 'Themen-Vorlage gespeichert.');
+                            }}
+                            showGdprHint={false}
+                          />
+
+                          <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-2.5">
+                            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                                <Lock className="h-3.5 w-3.5 text-amber-700" />
+                                <span>Interne Notiz (nur für Fahrschule)</span>
+                              </label>
+                              <span className="rounded-full border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                Nur intern
+                              </span>
+                            </div>
+                            <textarea
+                              rows={2}
+                              maxLength={1500}
+                              value={quickInternalNotes}
+                              onChange={(e) => setQuickInternalNotes(e.target.value)}
+                              placeholder="Interne Notizen zu Lernstand / Details (niemals für Schüler sichtbar)"
+                              className="w-full rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-amber-500"
+                            />
+                            <p className="mt-1 flex items-start gap-1 text-[11px] leading-snug text-slate-500">
+                              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                              <span>{GDPR_ART9_NOTE_HINT}</span>
+                            </p>
+                          </div>
+
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={savingDetails}
+                              onClick={() => setEditingDetailsId(null)}
+                              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              Abbrechen
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingDetails}
+                              onClick={() => void handleSaveQuickDetails(lesson.id)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                            >
+                              {savingDetails && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              <span>Speichern</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </React.Fragment>
                 );
@@ -773,6 +931,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         <div className="truncate font-semibold text-slate-800">
                           {stu?.fullName ?? 'Schüler'}
                         </div>
+                        {l.lessonTopic?.trim() && (
+                          <div
+                            title={l.lessonTopic.trim()}
+                            className="truncate text-[10px] font-medium text-teal-800"
+                          >
+                            {l.lessonTopic.trim()}
+                          </div>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <VehicleBadge
                             code={l.vehicleCode}

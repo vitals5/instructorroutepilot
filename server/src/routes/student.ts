@@ -211,6 +211,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       end_time: string;
       duration_min: number;
       category: RideCategory | null;
+      lesson_topic?: string | null;
       transmission: RideTransmissionType;
       vehicle_code: string | null;
       vehicle_label: string | null;
@@ -228,7 +229,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     }>(
       `SELECT
          pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
-         pr.category, pr.transmission,
+         pr.category, pr.lesson_topic, pr.transmission,
          v.code AS vehicle_code, v.label AS vehicle_label,
          sv.code AS secondary_vehicle_code,
          b.name AS branch_name,
@@ -263,6 +264,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         endTime: normalizePgTime(r.end_time),
         durationMin: r.duration_min,
         category: r.category ?? 'regular',
+        lessonTopic: r.lesson_topic ?? null,
         transmission: r.transmission,
         vehicleCode: r.vehicle_code ?? fallbackLabel,
         vehicleLabel: r.vehicle_label ?? fallbackLabel,
@@ -283,6 +285,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
 
   app.get('/api/student/lessons', { preHandler: studentGuard }, async (request) => {
     return { lessons: await loadStudentLessons(request.authUser!.id) };
+  });
+
+  app.get('/api/student/rides', { preHandler: studentGuard }, async (request) => {
+    const rides = await loadStudentLessons(request.authUser!.id);
+    return { rides, lessons: rides };
   });
 
   app.patch('/api/student/preferences', { preHandler: studentGuard }, async (request, reply) => {

@@ -2,11 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BellOff,
+  BookOpen,
   Clock,
   Copy,
+  History,
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   Mail,
   MailCheck,
   MapPin,
@@ -15,6 +18,7 @@ import {
   Plus,
   Search,
   Send,
+  ShieldAlert,
   ShieldCheck,
   ShieldOff,
   Star,
@@ -27,7 +31,8 @@ import {
   formatSingleLineAddress,
   parseSingleLineAddress,
 } from '../../domain/address';
-import { todayIso } from '../../domain/dateUtils';
+import { formatDateDe, timeToMinutes, todayIso } from '../../domain/dateUtils';
+import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import {
   findDuplicateStudentNameMatches,
   getStudentPortalState,
@@ -37,6 +42,7 @@ import {
   ALL_LICENSE_CLASSES,
   getB197PhaseInfo,
   getRequiredSpecialUnits,
+  isRideActiveStatus,
   LICENSE_CLASS_LABELS,
 } from '../../domain/trainingRules';
 import {
@@ -47,11 +53,13 @@ import {
   geocodeAddressOsm,
   resolveFormCoordsOnSave,
 } from '../../services/routing';
+import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilitySlotDto,
   LicenseClass,
+  PlannedRideDto,
   StudentDto,
   StudentStatus,
   TransmissionType,
@@ -65,8 +73,9 @@ import {
   SummaryStrip,
   ToggleOptionCard,
 } from '../common/UiChrome';
-import { VehicleBadge } from '../common/VehicleBadge';
+import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { LessonTopicPicker } from './LessonTopicPicker';
 
 type StudentModalTabId = 'basic' | 'training' | 'portal';
 
@@ -86,6 +95,7 @@ export function buildStudentInviteLink(token: string): string {
 }
 
 export const StudentsView: React.FC = () => {
+  const { user } = useAuth();
   const {
     workspace,
     createStudent,
@@ -95,8 +105,18 @@ export const StudentsView: React.FC = () => {
     deleteStudent,
     toggleStudentFavorite,
     geocodeMissingCoordinates,
+    patchLessonDetails,
+    createTopicTemplate,
   } = useInstructor();
   const { pushToast } = useToast();
+  const canSaveAsTemplate =
+    user?.role === 'school_admin' || user?.role === 'instructor';
+
+  const [historyStudent, setHistoryStudent] = useState<StudentDto | null>(null);
+  const [historyEditRideId, setHistoryEditRideId] = useState<string | null>(null);
+  const [historyTopic, setHistoryTopic] = useState('');
+  const [historyNotes, setHistoryNotes] = useState('');
+  const [savingHistoryRide, setSavingHistoryRide] = useState(false);
 
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState<'all' | LicenseClass>('all');
@@ -1043,6 +1063,18 @@ export const StudentsView: React.FC = () => {
                   )}
                   <button
                     type="button"
+                    onClick={() => {
+                      setHistoryStudent(stu);
+                      setHistoryEditRideId(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/60 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                    title="Chronologische Ausbildungs- & Terminhistorie anzeigen"
+                  >
+                    <History className="h-3.5 w-3.5" />
+                    <span>Historie</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openEdit(stu)}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
@@ -1985,6 +2017,218 @@ export const StudentsView: React.FC = () => {
         }}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      <Modal
+        isOpen={Boolean(historyStudent)}
+        title={`Ausbildungs- & Terminhistorie: ${historyStudent?.fullName ?? ''}`}
+        onClose={() => {
+          setHistoryStudent(null);
+          setHistoryEditRideId(null);
+        }}
+        maxWidthClass="max-w-3xl"
+      >
+        {historyStudent && (() => {
+          const allStudentRides: PlannedRideDto[] = (
+            workspace.schoolLessons ?? workspace.lessons
+          )
+            .filter((l) => l.studentId === historyStudent.id)
+            .slice()
+            .sort((a, b) => {
+              const dateCmp = b.date.localeCompare(a.date);
+              if (dateCmp !== 0) return dateCmp;
+              return timeToMinutes(b.startTime) - timeToMinutes(a.startTime);
+            });
+          const completedRides = allStudentRides.filter((r) => r.status === 'completed');
+          const scheduledRides = allStudentRides.filter(
+            (r) => r.status !== 'completed' && isRideActiveStatus(r.status),
+          );
+          const specialRidesCount = allStudentRides.filter(
+            (r) => r.category !== 'regular' && isRideActiveStatus(r.status),
+          ).length;
+
+          const startHistoryEdit = (ride: PlannedRideDto) => {
+            if (historyEditRideId === ride.id) {
+              setHistoryEditRideId(null);
+              return;
+            }
+            setHistoryEditRideId(ride.id);
+            setHistoryTopic(ride.lessonTopic ?? '');
+            setHistoryNotes(ride.internalNotes ?? '');
+          };
+
+          const saveHistoryEdit = async (rideId: string) => {
+            if (savingHistoryRide) return;
+            setSavingHistoryRide(true);
+            try {
+              await patchLessonDetails(rideId, {
+                lessonTopic: historyTopic.trim() || null,
+                internalNotes: historyNotes.trim() || null,
+              });
+              pushToast('success', 'Thema & interne Notiz gespeichert.');
+              setHistoryEditRideId(null);
+            } catch (err) {
+              pushToast(
+                'error',
+                err instanceof Error ? err.message : 'Speichern fehlgeschlagen.',
+              );
+            } finally {
+              setSavingHistoryRide(false);
+            }
+          };
+
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-900">
+                  Absolviert: {completedRides.length}
+                </span>
+                <span className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-900">
+                  Geplant: {scheduledRides.length}
+                </span>
+                <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-900">
+                  Sonderfahrten: {specialRidesCount}
+                </span>
+              </div>
+
+              {allStudentRides.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                  Für diesen Fahrschüler sind noch keine Termine im Plan vorhanden.
+                </p>
+              ) : (
+                <div className="max-h-[65vh] space-y-2.5 overflow-y-auto pr-1">
+                  {allStudentRides.map((ride) => (
+                    <div
+                      key={ride.id}
+                      className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900">
+                            {formatDateDe(ride.date)} · {ride.startTime}–{ride.endTime} (
+                            {ride.durationMin} Min.)
+                          </span>
+                          <CategoryBadge category={ride.category ?? 'regular'} compact />
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                              ride.status === 'completed'
+                                ? 'bg-sky-50 text-sky-800'
+                                : ride.status === 'locked'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : isRideActiveStatus(ride.status)
+                                    ? 'bg-teal-50 text-teal-800'
+                                    : 'bg-rose-50 text-rose-800'
+                            }`}
+                          >
+                            {ride.status === 'completed'
+                              ? 'Absolviert'
+                              : ride.status === 'locked'
+                                ? 'Fixiert'
+                                : ride.status === 'confirmed'
+                                  ? 'Bestätigt'
+                                  : ride.status === 'draft'
+                                    ? 'KI-Entwurf'
+                                    : 'Abgesagt'}
+                          </span>
+                          {ride.instructorName && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] text-slate-700">
+                              {ride.instructorName}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => startHistoryEdit(ride)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Thema &amp; Notiz</span>
+                        </button>
+                      </div>
+
+                      <div className="mt-1.5 text-slate-600">
+                        Fahrzeug: <strong>{ride.vehicleCode}</strong>
+                        {ride.secondaryVehicleCode ? ` + ${ride.secondaryVehicleCode}` : ''} ·{' '}
+                        {ride.pickupLabel} → {ride.dropoffLabel}
+                      </div>
+
+                      {ride.lessonTopic?.trim() && (
+                        <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50/70 px-2 py-0.5 font-medium text-teal-900">
+                          <BookOpen className="h-3 w-3 shrink-0 text-teal-700" />
+                          <span>Thema: {ride.lessonTopic.trim()}</span>
+                        </div>
+                      )}
+
+                      {ride.internalNotes?.trim() && (
+                        <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-200/80 bg-amber-50/45 px-2.5 py-1.5 text-slate-700">
+                          <Lock className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
+                          <span>
+                            <strong>Interne Notiz:</strong> {ride.internalNotes.trim()}
+                          </span>
+                        </div>
+                      )}
+
+                      {historyEditRideId === ride.id && (
+                        <div className="mt-2.5 space-y-2 rounded-xl border border-teal-200 bg-slate-50/80 p-2.5">
+                          <LessonTopicPicker
+                            compact
+                            value={historyTopic}
+                            onChange={setHistoryTopic}
+                            category={ride.category ?? 'regular'}
+                            licenseClass={historyStudent.licenseClass}
+                            customTemplates={workspace.topicTemplates ?? []}
+                            canSaveAsTemplate={canSaveAsTemplate}
+                            onSaveAsTemplate={async (title, cat) => {
+                              await createTopicTemplate({ category: cat, title });
+                              pushToast('success', 'Themen-Vorlage gespeichert.');
+                            }}
+                            showGdprHint={false}
+                          />
+                          <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-2.5">
+                            <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                              <Lock className="h-3.5 w-3.5 text-amber-700" />
+                              <span>Interne Notiz (nur für Fahrschule)</span>
+                            </label>
+                            <textarea
+                              rows={2}
+                              maxLength={1500}
+                              value={historyNotes}
+                              onChange={(e) => setHistoryNotes(e.target.value)}
+                              className="w-full rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <p className="mt-1 flex items-start gap-1 text-[11px] text-slate-500">
+                              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                              <span>{GDPR_ART9_NOTE_HINT}</span>
+                            </p>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={savingHistoryRide}
+                              onClick={() => setHistoryEditRideId(null)}
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
+                            >
+                              Abbrechen
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingHistoryRide}
+                              onClick={() => void saveHistoryEdit(ride.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                            >
+                              {savingHistoryRide && <Loader2 className="h-3 w-3 animate-spin" />}
+                              <span>Speichern</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 };

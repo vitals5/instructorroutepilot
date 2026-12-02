@@ -18,6 +18,7 @@ import type {
 } from '../types.js';
 import type { AnonymizationSession } from './anonymizer.js';
 import { buildDarknessWindowsForRange, isTimeRangeInDarkness } from './darkness.js';
+import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
 import {
   formatDateDe,
   getDatesInRange,
@@ -725,6 +726,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               secondaryVehicleCode: reqVehicle.secondaryVehicleCode ?? null,
               secondaryVehicleLabel: reqVehicle.secondaryVehicleLabel ?? null,
               category: chosenCategory,
+              lessonTopic: getDefaultLessonTopicForCategory(chosenCategory, s.licenseClass),
               date,
               startTime: startStr,
               endTime: endStr,

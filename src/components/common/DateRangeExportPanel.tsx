@@ -55,6 +55,7 @@ interface PrintableLessonRow {
   title: string;
   subtitle: string;
   category: RideCategory;
+  lessonTopic: string | null;
   vehicleLabel: string;
   pickup: string;
   dropoff: string;
@@ -105,6 +106,10 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
       const studentMap = new Map(props.workspace.students.map((s) => [s.id, s]));
       return filterLessonsForExport(props.workspace.lessons, filter).map((l) => {
         const stu = studentMap.get(l.studentId);
+        const noteText =
+          [l.cancellationReason?.trim(), l.internalNotes?.trim(), l.aiNote?.trim()]
+            .filter((v): v is string => Boolean(v))
+            .join(' · ') || null;
         return {
           id: l.id,
           date: l.date,
@@ -114,13 +119,14 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
           title: stu?.fullName ?? 'Fahrschüler',
           subtitle: stu ? `Klasse ${stu.licenseClass}` : '',
           category: l.category,
+          lessonTopic: l.lessonTopic?.trim() || null,
           vehicleLabel: l.secondaryVehicleCode
             ? `${l.vehicleCode} + ${l.secondaryVehicleCode}`
             : l.vehicleCode,
           pickup: l.pickupAddress ? `${l.pickupLabel} (${l.pickupAddress})` : l.pickupLabel,
           dropoff: l.dropoffAddress ? `${l.dropoffLabel} (${l.dropoffAddress})` : l.dropoffLabel,
           status: l.status,
-          note: l.cancellationReason || l.aiNote || null,
+          note: noteText,
         };
       });
     }
@@ -135,6 +141,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
         ? `Fahrlehrer: ${props.studentProfile.instructorName}`
         : '',
       category: l.category,
+      lessonTopic: l.lessonTopic?.trim() || null,
       vehicleLabel: l.secondaryVehicleCode
         ? `${l.vehicleCode} + ${l.secondaryVehicleCode}`
         : `${l.vehicleCode} (${l.vehicleLabel})`,
@@ -500,6 +507,11 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                                     {RIDE_CATEGORY_LABELS[row.category] ?? row.category}
                                     {row.subtitle ? ` · ${row.subtitle}` : ''}
                                   </div>
+                                  {row.lessonTopic && (
+                                    <div className="text-[10px] font-medium text-teal-800">
+                                      Thema: {row.lessonTopic}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-1.5 pr-2 whitespace-nowrap text-slate-800">
                                   {row.vehicleLabel}

@@ -74,6 +74,7 @@ export interface LessonShareTextInput {
   startTime: string;
   endTime: string;
   category?: RideCategory | null;
+  lessonTopic?: string | null;
   pickupLabel?: string | null;
   pickupAddress?: string | null;
   dropoffLabel?: string | null;
@@ -98,6 +99,11 @@ export function formatLessonShareText(input: LessonShareTextInput): string {
     SHARE_CATEGORY_LABELS[input.category ?? 'regular'] ?? SHARE_CATEGORY_LABELS.regular;
 
   const lines = [greeting, `Termin: ${dateLabel}, ${timeRange} (${categoryLabel})`];
+
+  const lessonTopic = input.lessonTopic?.trim() || '';
+  if (lessonTopic) {
+    lines.push(`Thema: ${lessonTopic}`);
+  }
 
   const pickupLabel = input.pickupLabel?.trim() || '';
   const pickupAddress = input.pickupAddress?.trim() || '';

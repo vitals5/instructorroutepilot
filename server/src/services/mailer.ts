@@ -554,6 +554,7 @@ export interface StudentLessonEmailParams {
   endTime: string;
   durationMin: number;
   categoryLabel: string;
+  lessonTopic?: string | null;
   vehicleLabel: string;
   pickupLabel: string;
   pickupAddress: string;
@@ -572,6 +573,7 @@ async function sendStudentLessonNoticeEmail(
   const portalUrl = `${getFrontendOrigin()}/`;
 
   const durationMin = Math.max(15, Number(params.durationMin) || 45);
+  const cleanTopic = params.lessonTopic?.trim() || null;
   const effectiveEndTime =
     params.endTime.trim() || minutesToTime(timeToMinutes(params.startTime || '09:00') + durationMin);
 
@@ -585,6 +587,7 @@ async function sendStudentLessonNoticeEmail(
         endTime: effectiveEndTime,
         durationMin,
         categoryLabel: params.categoryLabel,
+        lessonTopic: cleanTopic,
         vehicleLabel: params.vehicleLabel,
         studentName: params.studentName,
         instructorName: params.instructorName,
@@ -620,6 +623,7 @@ async function sendStudentLessonNoticeEmail(
     `- Uhrzeit: ${params.startTime} – ${effectiveEndTime} Uhr (${durationMin} Min.)`,
     `- Fahrlehrer: ${params.instructorName}`,
     `- Ausbildungsart: ${params.categoryLabel}`,
+    ...(cleanTopic ? [`- Thema: ${cleanTopic}`] : []),
     `- Fahrzeug: ${params.vehicleLabel}`,
     `- Treffpunkt / Abholort: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
     `- Ziel / Absetzort: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
@@ -655,6 +659,7 @@ async function sendStudentLessonNoticeEmail(
         <div><strong>Datum:</strong> ${safeDate}</div>
         <div><strong>Uhrzeit:</strong> ${safeTime}</div>
         <div><strong>Art:</strong> ${safeCategory}</div>
+        ${cleanTopic ? `<div><strong>Thema:</strong> ${escapeHtml(cleanTopic)}</div>` : ''}
         <div><strong>Fahrzeug:</strong> ${safeVehicle}</div>
         <div><strong>Abholort:</strong> ${safePickup}</div>
         <div><strong>Absetzort:</strong> ${safeDropoff}</div>

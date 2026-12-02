@@ -14,6 +14,7 @@ import type {
   InstructorProfileDto,
   InstructorWorkspaceDto,
   InviteDeliveryStatus,
+  LessonTopicTemplateDto,
   LicenseClass,
   PlannedRideDto,
   RideCategory,
@@ -610,6 +611,8 @@ interface RawRideRow {
   secondary_vehicle_id: string | null;
   transmission: RideTransmissionType;
   category: RideCategory | null;
+  lesson_topic?: string | null;
+  internal_notes?: string | null;
   lesson_date: string;
   start_time: string;
   end_time: string;
@@ -656,6 +659,8 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       secondaryVehicleCode: secVeh?.code ?? null,
       secondaryVehicleLabel: secVeh?.label ?? null,
       category: r.category ?? 'regular',
+      lessonTopic: r.lesson_topic ?? null,
+      internalNotes: r.internal_notes ?? null,
       date: String(r.lesson_date).slice(0, 10),
       startTime: normalizePgTime(r.start_time),
       endTime: normalizePgTime(r.end_time),
@@ -967,6 +972,35 @@ export async function loadInstructorProfile(
   };
 }
 
+export async function loadLessonTopicTemplates(
+  schoolId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<LessonTopicTemplateDto[]> {
+  if (!schoolId) return [];
+  const res = await db.query<{
+    id: string;
+    school_id: string;
+    category: RideCategory;
+    title: string;
+    sort_order: number;
+    created_at?: Date | string;
+  }>(
+    `SELECT id, school_id, category, title, sort_order, created_at
+       FROM lesson_topic_templates
+      WHERE school_id = $1
+      ORDER BY category ASC, sort_order ASC, created_at ASC`,
+    [schoolId],
+  );
+  return res.rows.map((r) => ({
+    id: r.id,
+    schoolId: r.school_id,
+    category: r.category,
+    title: r.title,
+    sortOrder: Number(r.sort_order ?? 0),
+    ...(r.created_at ? { createdAt: new Date(r.created_at).toISOString() } : {}),
+  }));
+}
+
 export async function loadInstructorWorkspace(
   targetInstructorId: string,
   dbOrOptions?:
@@ -1001,6 +1035,7 @@ export async function loadInstructorWorkspace(
     workRules,
     blockedPeriods,
     favoriteStudentIds,
+    topicTemplates,
   ] = await Promise.all([
     opts.schoolId || instructorProfile.schoolId
       ? loadDrivingSchool(schoolOrLookupId, db)
@@ -1013,6 +1048,9 @@ export async function loadInstructorWorkspace(
     loadInstructorWorkRules(targetInstructorId, db),
     loadInstructorBlockedPeriods(targetInstructorId, db),
     loadInstructorFavoriteIds(targetInstructorId, db),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadLessonTopicTemplates(schoolOrLookupId, db)
+      : Promise.resolve([]),
   ]);
 
   const [students, lessons, schoolLessons] = await Promise.all([
@@ -1038,5 +1076,6 @@ export async function loadInstructorWorkspace(
     students,
     lessons,
     schoolLessons,
+    topicTemplates,
   };
 }

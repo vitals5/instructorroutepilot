@@ -31,6 +31,7 @@ import {
   sanitizeFreeTextForAi,
 } from './anonymizer.js';
 import { getIsoWeekNumber, getWeekdayNumber, timeToMinutes } from './dateUtils.js';
+import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
 import {
   estimateLocationTravel,
   formatAddress,
@@ -91,6 +92,7 @@ const aiPlannedRideSchema = z.object({
   duration_min: optionalFiniteNumber(480),
   units_count: optionalFiniteNumber(12),
   category: rideCategorySchema.optional(),
+  lesson_topic: z.string().max(250).nullable().optional(),
   is_combined_block: z.boolean().optional(),
   attached_to_locked_ride_id: z.string().nullable().optional(),
   lesson_number_from: optionalFiniteNumber(1000),
@@ -177,6 +179,7 @@ interface CanonicalRawRide {
   secondaryVehicleCodeOrAnon?: string | null;
   transmission?: RideTransmissionType;
   category?: RideCategory;
+  lessonTopic?: string | null;
   date: string;
   startTime: string;
   endTime: string;
@@ -789,6 +792,11 @@ function hydrateAiLessons(params: {
     const decodedNote = raw.routeChainReason?.trim()
       ? deanonymizeText(raw.routeChainReason.trim(), session).slice(0, 1000)
       : null;
+    const effectiveCategory = raw.category ?? 'regular';
+    const rawTopic = raw.lessonTopic?.trim();
+    const resolvedTopic = rawTopic
+      ? deanonymizeText(rawTopic, session).slice(0, 250)
+      : getDefaultLessonTopicForCategory(effectiveCategory, student?.licenseClass);
 
     hydratedSoFar.push({
       id: randomUUID(),
@@ -802,7 +810,8 @@ function hydrateAiLessons(params: {
       vehicleLabel: expectedVeh.vehicleLabel,
       secondaryVehicleCode: expectedVeh.secondaryVehicleCode ?? null,
       secondaryVehicleLabel: expectedVeh.secondaryVehicleLabel ?? null,
-      category: raw.category ?? 'regular',
+      category: effectiveCategory,
+      lessonTopic: resolvedTopic,
       date: raw.date,
       startTime: raw.startTime,
       endTime: raw.endTime,
@@ -975,6 +984,7 @@ export function parseAndHydrateAiResponse(params: {
           : r.secondary_vehicle_code ?? undefined,
       transmission: r.transmission,
       category: r.category ?? 'regular',
+      lessonTopic: r.lesson_topic ?? null,
       date: r.date,
       startTime: r.start_time,
       endTime: r.end_time,

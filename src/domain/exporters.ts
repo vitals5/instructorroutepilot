@@ -217,19 +217,24 @@ export function exportLessonsToCsv(
     'Getriebe',
     'Zweitfahrzeug',
     'Kategorie',
+    'Thema',
     'Abholung',
     'Ziel',
     'Leerfahrt (Min.)',
     'Status',
-    'Absagegrund / Notiz',
+    'Absagegrund / Interne Notiz',
   ].join(';');
 
   const rows = filtered.map((l) => {
     const stu = studentMap.get(l.studentId);
     const branch = l.branchId ? branchMap.get(l.branchId) : null;
-    const noteOrReason = l.cancellationReason?.trim()
-      ? `${l.cancellationReason}${l.aiNote ? ` · ${l.aiNote}` : ''}`
-      : l.aiNote ?? '';
+    const noteOrReason = [
+      l.cancellationReason?.trim(),
+      l.internalNotes?.trim(),
+      l.aiNote?.trim(),
+    ]
+      .filter((v): v is string => Boolean(v))
+      .join(' · ');
     return [
       escapeCsvCell(formatDateDe(l.date)),
       escapeCsvCell(formatWeekdayShortDe(l.date)),
@@ -244,6 +249,7 @@ export function exportLessonsToCsv(
       escapeCsvCell(formatTransmissionLabel(l.transmission)),
       escapeCsvCell(l.secondaryVehicleCode ?? ''),
       escapeCsvCell(RIDE_CATEGORY_LABELS[l.category] ?? l.category),
+      escapeCsvCell(l.lessonTopic ?? ''),
       escapeCsvCell(`${l.pickupLabel} (${l.pickupAddress})`),
       escapeCsvCell(`${l.dropoffLabel} (${l.dropoffAddress})`),
       escapeCsvCell(l.estimatedDeadheadMin),
@@ -287,7 +293,9 @@ export function exportLessonsToIcs(
     const dtEnd = toBerlinIcsLocalStamp(l.date, l.endTime);
     const summary = `${stu?.fullName ?? 'Fahrschüler'} (${l.vehicleCode}${
       l.secondaryVehicleCode ? `+${l.secondaryVehicleCode}` : ''
-    }) · ${RIDE_CATEGORY_LABELS[l.category] ?? l.category}`;
+    }) · ${RIDE_CATEGORY_LABELS[l.category] ?? l.category}${
+      l.lessonTopic?.trim() ? ` · ${l.lessonTopic.trim()}` : ''
+    }`;
     const descParts = [
       `Klasse: ${stu?.licenseClass ?? 'B'}`,
       `Fahrzeug: ${l.vehicleCode}${l.secondaryVehicleCode ? ` + ${l.secondaryVehicleCode}` : ''} (${formatTransmissionLabel(l.transmission)})`,
@@ -296,8 +304,10 @@ export function exportLessonsToIcs(
       `Abholung: ${l.pickupLabel} (${l.pickupAddress})`,
       `Ziel: ${l.dropoffLabel} (${l.dropoffAddress})`,
     ];
+    if (l.lessonTopic?.trim()) descParts.splice(1, 0, `Thema: ${l.lessonTopic.trim()}`);
     if (br) descParts.push(`Filiale: ${br.name}`);
     if (l.cancellationReason) descParts.push(`Absagegrund: ${l.cancellationReason}`);
+    if (l.internalNotes?.trim()) descParts.push(`Interne Notiz: ${l.internalNotes.trim()}`);
     if (l.aiNote) descParts.push(`Hinweis: ${l.aiNote}`);
 
     lines.push(
@@ -333,6 +343,7 @@ export function exportStudentLessonsToCsv(
     'Einheiten (à 45 Min.)',
     'Fahrschüler',
     'Kategorie',
+    'Thema',
     'Fahrzeug',
     'Abholung',
     'Ziel',
@@ -350,6 +361,7 @@ export function exportStudentLessonsToCsv(
       escapeCsvCell(formatUnits45(l.durationMin)),
       escapeCsvCell(studentName),
       escapeCsvCell(RIDE_CATEGORY_LABELS[l.category] ?? l.category),
+      escapeCsvCell(l.lessonTopic ?? ''),
       escapeCsvCell(
         l.secondaryVehicleCode
           ? `${l.vehicleCode} + ${l.secondaryVehicleCode}`
@@ -390,7 +402,9 @@ export function exportStudentLessonsToIcs(
   for (const l of filtered) {
     const dtStart = toBerlinIcsLocalStamp(l.date, l.startTime);
     const dtEnd = toBerlinIcsLocalStamp(l.date, l.endTime);
-    const summary = `Fahrstunde (${RIDE_CATEGORY_LABELS[l.category] ?? l.category}) · ${l.vehicleCode}`;
+    const summary = `Fahrstunde (${RIDE_CATEGORY_LABELS[l.category] ?? l.category}${
+      l.lessonTopic?.trim() ? ` · ${l.lessonTopic.trim()}` : ''
+    }) · ${l.vehicleCode}`;
     const descParts = [
       `Fahrzeug: ${l.vehicleCode}${l.secondaryVehicleCode ? ` + ${l.secondaryVehicleCode}` : ''} (${formatTransmissionLabel(l.transmission)})`,
       `Status: ${STATUS_LABELS[l.status] ?? l.status}`,
@@ -398,6 +412,7 @@ export function exportStudentLessonsToIcs(
       `Abholung: ${l.pickupLabel} (${l.pickupAddress})`,
       `Ziel: ${l.dropoffLabel} (${l.dropoffAddress})`,
     ];
+    if (l.lessonTopic?.trim()) descParts.unshift(`Thema: ${l.lessonTopic.trim()}`);
     if (l.cancellationReason) descParts.push(`Absagegrund: ${l.cancellationReason}`);
 
     lines.push(

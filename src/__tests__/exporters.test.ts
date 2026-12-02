@@ -192,7 +192,7 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
       vehicleLabel: 'Golf',
       secondaryVehicleCode: null,
       secondaryVehicleLabel: null,
-      category: 'regular',
+      category: 'overland',
       date: '2026-07-14',
       startTime: '14:00',
       endTime: '15:30',
@@ -210,6 +210,8 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
       estimatedDeadheadMin: 0,
       estimatedDeadheadKm: 0,
       status: 'confirmed',
+      lessonTopic: 'Überland – Kurventechnik & Geschwindigkeit',
+      internalNotes: 'Nur für Fahrlehrer: Prüfungsreife bald erreicht',
       aiNote: null,
       source: 'manual',
     };
@@ -256,10 +258,21 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
       includeCancelled: true,
     });
     expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv).toContain(';Kategorie;Thema;Abholung;');
+    expect(csv).toContain('Überland – Kurventechnik & Geschwindigkeit');
+    expect(csv).toContain('Nur für Fahrlehrer: Prüfungsreife bald erreicht');
     expect(csv).toContain(';90;2;');
     expect(csv).toContain('Vom Schüler abgesagt');
     expect(csv).toContain('Fieber');
     expect(csv).not.toContain('05.08.2026');
+
+    const ics = exportLessonsToIcs(sampleRides, [], [], {
+      startDate: '2026-07-13',
+      endDate: '2026-07-19',
+      includeCancelled: false,
+    });
+    expect(ics).toContain('Überland – Kurventechnik & Geschwindigkeit');
+    expect(ics).toContain('Nur für Fahrlehrer: Prüfungsreife bald erreicht');
 
     const studentLessons: StudentPortalLesson[] = [
       {
@@ -269,6 +282,7 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
         endTime: '11:30',
         durationMin: 90,
         category: 'overland',
+        lessonTopic: 'Überland – Überholen & Landstraße',
         transmission: 'manual',
         vehicleCode: 'RMB 828',
         vehicleLabel: 'Golf',
@@ -306,12 +320,15 @@ describe('CSV and iCal exporters with vehicle & transmission metadata', () => {
     });
     expect(stuIcs).toContain('TZID:Europe/Berlin');
     expect(stuIcs).toContain('sl-1@instructorroutepilot.local');
+    expect(stuIcs).toContain('Thema: Überland – Überholen & Landstraße');
     expect(stuIcs).not.toContain('sl-2@instructorroutepilot.local');
 
     const stuCsv = exportStudentLessonsToCsv(studentLessons, 'Lena Schülerin', {
       includeCancelled: true,
     });
     expect(stuCsv.startsWith('\uFEFF')).toBe(true);
+    expect(stuCsv).toContain(';Kategorie;Thema;Fahrzeug;');
+    expect(stuCsv).toContain('Überland – Überholen & Landstraße');
     expect(stuCsv).toContain('Vom Schüler abgesagt');
     expect(stuCsv).toContain('Krank');
   });

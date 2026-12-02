@@ -208,6 +208,9 @@ function runMockQuery(
   if (sql.startsWith('SELECT * FROM blocked_periods WHERE instructor_id = $1') || sql.includes('FROM blocked_periods')) {
     return { rows: [], rowCount: 0 };
   }
+  if (sql.includes('FROM lesson_topic_templates')) {
+    return { rows: [], rowCount: 0 };
+  }
   if (sql.startsWith('SELECT * FROM vehicles WHERE instructor_id = $1') || sql.includes('FROM vehicles v')) {
     const rows = memDb.vehicles.filter((v) => v.instructor_id === String(params[0]));
     return { rows: rows.map((v) => ({ ...v })), rowCount: rows.length };

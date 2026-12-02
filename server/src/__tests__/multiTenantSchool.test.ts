@@ -750,6 +750,10 @@ function runMockQuery(
     return { rows: rows.map((b) => ({ ...b })), rowCount: rows.length };
   }
 
+  if (sql.includes('FROM lesson_topic_templates')) {
+    return { rows: [], rowCount: 0 };
+  }
+
   if (sql.startsWith('SELECT instructor_id, reason, label FROM blocked_periods')) {
     const ids = (params[0] as string[]) ?? [];
     const targetDate = String(params[1]);

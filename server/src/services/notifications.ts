@@ -122,6 +122,7 @@ export async function syncRideReminderJob(
        r.end_time,
        r.duration_min,
        r.category,
+       r.lesson_topic,
        r.pickup_label,
        r.pickup_address,
        r.dropoff_label,
@@ -261,6 +262,7 @@ function buildStudentLessonEmailPayload(row: Record<string, any>) {
     durationMin,
     category: row.category as RideCategory,
     categoryLabel: RIDE_CATEGORY_LABELS[row.category as RideCategory] ?? 'Fahrstunde',
+    lessonTopic: row.lesson_topic ? String(row.lesson_topic).trim() : null,
     vehicleLabel: vehicleDisplay,
     pickupLabel: String(row.pickup_label ?? ''),
     pickupAddress: String(row.pickup_address ?? ''),
@@ -312,6 +314,7 @@ export async function enqueueRideCreatedNotice(
        r.end_time,
        r.duration_min,
        r.category,
+       r.lesson_topic,
        r.pickup_label,
        r.pickup_address,
        r.dropoff_label,
@@ -647,6 +650,7 @@ export async function processDueNotificationJobs(options?: {
           `SELECT r.status AS lesson_status,
                   to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
                   r.start_time,
+                  r.lesson_topic,
                   s.email AS student_email,
                   s.is_active AS student_is_active,
                   s.account_status AS student_account_status,
@@ -723,6 +727,14 @@ export async function processDueNotificationJobs(options?: {
           endTime: effectiveEndTime,
           durationMin: effectiveDurationMin,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          lessonTopic:
+            live.lesson_topic !== undefined
+              ? live.lesson_topic
+                ? String(live.lesson_topic).trim()
+                : null
+              : payload.lessonTopic
+                ? String(payload.lessonTopic).trim()
+                : null,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),
@@ -756,6 +768,7 @@ export async function processDueNotificationJobs(options?: {
                   to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
                   r.start_time,
                   r.end_time,
+                  r.lesson_topic,
                   s.email AS student_email,
                   s.is_active AS student_is_active,
                   s.account_status AS student_account_status,
@@ -813,6 +826,14 @@ export async function processDueNotificationJobs(options?: {
           endTime: liveEndTime,
           durationMin,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          lessonTopic:
+            live.lesson_topic !== undefined
+              ? live.lesson_topic
+                ? String(live.lesson_topic).trim()
+                : null
+              : payload.lessonTopic
+                ? String(payload.lessonTopic).trim()
+                : null,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),

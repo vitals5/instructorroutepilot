@@ -75,10 +75,11 @@ import {
   loadInstructorVehicles,
   loadInstructorWorkRules,
   loadInstructorWorkspace,
+  loadLessonTopicTemplates,
   loadSchoolInstructors,
   loadSchoolLessons,
 } from '../services/workspace.js';
-import type { AiPlanningOptions, LicenseClass, VehicleType } from '../types.js';
+import type { AiPlanningOptions, LicenseClass, RideCategory, VehicleType } from '../types.js';
 
 const branchSchema = z
   .object({
@@ -290,6 +291,8 @@ const lessonSchema = z.object({
   estimatedDeadheadMin: z.number().int().min(0).max(300).default(0),
   estimatedDeadheadKm: z.number().min(0).max(500).default(0),
   status: z.enum(INSTRUCTOR_LESSON_STATUSES).default('confirmed'),
+  lessonTopic: z.string().trim().max(250).nullable().optional(),
+  internalNotes: z.string().trim().max(1500).nullable().optional(),
   aiNote: z.string().max(1200).nullable().optional(),
   source: z.enum(['manual', 'ai']).default('manual'),
   sendCreationEmail: z.boolean().optional(),
@@ -406,6 +409,7 @@ async function validateSchoolInstructorId(
 
 export async function registerInstructorRoutes(app: FastifyInstance): Promise<void> {
   const staffGuard = requireRole('school_admin', 'instructor', 'dispatcher');
+  const templateManageGuard = requireRole('school_admin', 'instructor');
 
   app.get('/api/instructor/workspace', { preHandler: staffGuard }, async (request, reply) => {
     const ctx = await resolveSchoolActionContext(request, reply);
@@ -2166,9 +2170,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
          lesson_date, start_time, end_time, duration_min,
          pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
          dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
-         estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source
+         estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
+         lesson_topic, internal_notes
        ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
        ) RETURNING id`,
       [
         schoolId,
@@ -2199,6 +2204,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         effectiveStatus,
         item.aiNote ?? null,
         item.source,
+        item.lessonTopic?.trim() || null,
+        item.internalNotes?.trim() || null,
       ],
     );
     const lessonId = ins.rows[0].id;
@@ -2458,6 +2465,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              pickup_type=$11, pickup_label=$12, pickup_address=$13, pickup_lat=$14, pickup_lng=$15,
              dropoff_type=$16, dropoff_label=$17, dropoff_address=$18, dropoff_lat=$19, dropoff_lng=$20,
              estimated_deadhead_min=$21, estimated_deadhead_km=$22, status=$23, ai_note=$24, source=$25,
+             lesson_topic=$28, internal_notes=$29,
              updated_at=NOW()
            WHERE id=$26 AND instructor_id=$27`,
           [
@@ -2488,6 +2496,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             d.source,
             id,
             instructorId,
+            d.lessonTopic?.trim() || null,
+            d.internalNotes?.trim() || null,
           ],
         );
 
@@ -2522,6 +2532,219 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     ]);
     return reply.send({ lessons, schoolLessons, students });
   });
+
+  const handlePatchRideDetails = async (
+    request: import('fastify').FastifyRequest,
+    reply: import('fastify').FastifyReply,
+  ) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const detailsSchema = z
+      .object({
+        lessonTopic: z.string().trim().max(250).nullable().optional(),
+        lesson_topic: z.string().trim().max(250).nullable().optional(),
+        internalNotes: z.string().trim().max(1500).nullable().optional(),
+        internal_notes: z.string().trim().max(1500).nullable().optional(),
+      })
+      .refine(
+        (v) =>
+          v.lessonTopic !== undefined ||
+          v.lesson_topic !== undefined ||
+          v.internalNotes !== undefined ||
+          v.internal_notes !== undefined,
+        'Mindestens ein Feld (lessonTopic oder internalNotes) muss angegeben werden.',
+      );
+    const parsed = detailsSchema.safeParse(request.body ?? {});
+    if (!z.string().uuid().safeParse(id).success || !parsed.success) {
+      return reply.code(400).send({
+        error: parsed.success
+          ? 'Ungültige Fahrt-ID.'
+          : parsed.error.issues[0]?.message || 'Ungültige Themen-/Notizdaten.',
+      });
+    }
+
+    const rawTopic =
+      parsed.data.lessonTopic !== undefined
+        ? parsed.data.lessonTopic
+        : parsed.data.lesson_topic;
+    const rawNotes =
+      parsed.data.internalNotes !== undefined
+        ? parsed.data.internalNotes
+        : parsed.data.internal_notes;
+
+    const hasTopic = rawTopic !== undefined;
+    const hasNotes = rawNotes !== undefined;
+    const cleanTopic = hasTopic ? rawTopic?.trim() || null : null;
+    const cleanNotes = hasNotes ? rawNotes?.trim() || null : null;
+
+    const upd = await getPool().query<{ id: string }>(
+      `UPDATE planned_rides
+          SET lesson_topic = CASE WHEN $1::boolean THEN $2 ELSE lesson_topic END,
+              internal_notes = CASE WHEN $3::boolean THEN $4 ELSE internal_notes END,
+              updated_at = NOW()
+        WHERE id = $5
+          AND (school_id = $6 OR instructor_id = $6)
+        RETURNING id`,
+      [hasTopic, cleanTopic, hasNotes, cleanNotes, id, ctx.schoolId],
+    );
+    if (upd.rowCount === 0) {
+      return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    }
+
+    if (hasTopic) {
+      await syncRideReminderJob(id).catch(() => {});
+    }
+
+    const instructorId = ctx.targetInstructorId!;
+    const [lessons, schoolLessons] = await Promise.all([
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
+      loadSchoolLessons(ctx.schoolId),
+    ]);
+    const updatedLesson =
+      schoolLessons.find((l) => l.id === id) ?? lessons.find((l) => l.id === id) ?? null;
+    return reply.send({ lesson: updatedLesson, lessons, schoolLessons });
+  };
+
+  app.patch('/api/rides/:id', { preHandler: staffGuard }, handlePatchRideDetails);
+  app.patch('/api/instructor/lessons/:id', { preHandler: staffGuard }, handlePatchRideDetails);
+
+  // --- Lesson Topic Templates per Driving School ---
+  app.get('/api/instructor/topic-templates', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const topicTemplates = await loadLessonTopicTemplates(ctx.schoolId);
+    return reply.send({ topicTemplates });
+  });
+
+  app.post(
+    '/api/instructor/topic-templates',
+    { preHandler: templateManageGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const schema = z.object({
+        category: z.enum(ALL_RIDE_CATEGORIES as ['regular', ...RideCategory[]]),
+        title: z.string().trim().min(2, 'Titel muss mindestens 2 Zeichen lang sein.').max(160),
+        sortOrder: z.number().int().min(0).max(10000).optional(),
+      });
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: parsed.error.issues[0]?.message || 'Ungültige Themen-Vorlage.',
+        });
+      }
+
+      const existing = await loadLessonTopicTemplates(ctx.schoolId);
+      const nextSortOrder =
+        parsed.data.sortOrder ??
+        existing
+          .filter((t) => t.category === parsed.data.category)
+          .reduce((max, t) => Math.max(max, t.sortOrder), -1) + 1;
+
+      await getPool().query(
+        `INSERT INTO lesson_topic_templates (school_id, category, title, sort_order)
+         VALUES ($1, $2, $3, $4)`,
+        [ctx.schoolId, parsed.data.category, parsed.data.title, nextSortOrder],
+      );
+
+      const topicTemplates = await loadLessonTopicTemplates(ctx.schoolId);
+      return reply.code(201).send({ topicTemplates });
+    },
+  );
+
+  app.put(
+    '/api/instructor/topic-templates/reorder',
+    { preHandler: templateManageGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const schema = z.object({
+        category: z.enum(ALL_RIDE_CATEGORIES as ['regular', ...RideCategory[]]),
+        orderedIds: z.array(z.string().uuid()).min(1).max(200),
+      });
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Sortier-Reihenfolge.' });
+      }
+
+      await withTransaction(async (client) => {
+        for (const [idx, templateId] of parsed.data.orderedIds.entries()) {
+          await client.query(
+            `UPDATE lesson_topic_templates
+                SET sort_order = $1
+              WHERE id = $2 AND school_id = $3 AND category = $4`,
+            [idx, templateId, ctx.schoolId, parsed.data.category],
+          );
+        }
+      });
+
+      const topicTemplates = await loadLessonTopicTemplates(ctx.schoolId);
+      return reply.send({ topicTemplates });
+    },
+  );
+
+  app.put(
+    '/api/instructor/topic-templates/:id',
+    { preHandler: templateManageGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const { id } = request.params as { id: string };
+      const schema = z.object({
+        category: z.enum(ALL_RIDE_CATEGORIES as ['regular', ...RideCategory[]]).optional(),
+        title: z.string().trim().min(2).max(160).optional(),
+        sortOrder: z.number().int().min(0).max(10000).optional(),
+      });
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!z.string().uuid().safeParse(id).success || !parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Themen-Vorlage.' });
+      }
+
+      const upd = await getPool().query(
+        `UPDATE lesson_topic_templates
+            SET category = COALESCE($1, category),
+                title = COALESCE($2, title),
+                sort_order = COALESCE($3, sort_order)
+          WHERE id = $4 AND school_id = $5`,
+        [
+          parsed.data.category ?? null,
+          parsed.data.title ?? null,
+          parsed.data.sortOrder ?? null,
+          id,
+          ctx.schoolId,
+        ],
+      );
+      if (upd.rowCount === 0) {
+        return reply.code(404).send({ error: 'Themen-Vorlage nicht gefunden.' });
+      }
+
+      const topicTemplates = await loadLessonTopicTemplates(ctx.schoolId);
+      return reply.send({ topicTemplates });
+    },
+  );
+
+  app.delete(
+    '/api/instructor/topic-templates/:id',
+    { preHandler: templateManageGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const { id } = request.params as { id: string };
+      if (!z.string().uuid().safeParse(id).success) {
+        return reply.code(400).send({ error: 'Ungültige Vorlagen-ID.' });
+      }
+      const del = await getPool().query(
+        'DELETE FROM lesson_topic_templates WHERE id = $1 AND school_id = $2',
+        [id, ctx.schoolId],
+      );
+      if (del.rowCount === 0) {
+        return reply.code(404).send({ error: 'Themen-Vorlage nicht gefunden.' });
+      }
+      const topicTemplates = await loadLessonTopicTemplates(ctx.schoolId);
+      return reply.send({ topicTemplates });
+    },
+  );
 
   app.patch('/api/instructor/lessons/:id/status', { preHandler: staffGuard }, async (request, reply) => {
     const ctx = await resolveSchoolActionContext(request, reply);
@@ -3015,6 +3238,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   dropoff_lat = CASE WHEN dropoff_type = 'branch' THEN dropoff_lat ELSE NULL END,
                   dropoff_lng = CASE WHEN dropoff_type = 'branch' THEN dropoff_lng ELSE NULL END,
                   ai_note = NULL,
+                  internal_notes = NULL,
                   updated_at = NOW()
             WHERE student_id = $1 AND (school_id = $2 OR instructor_id = $2)`,
           [id, ctx.schoolId],
