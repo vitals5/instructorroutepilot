@@ -209,6 +209,55 @@ function makeAiRide(overrides: Partial<PlannedRideDto>): PlannedRideDto {
 describe('AI max block size & past-date guards', () => {
   it('validator flags MAX_BLOCK_EXCEEDED for oversized single rides and seamlessly adjacent rides, while allowing buffered blocks', () => {
     const student = makeStudent(4);
+    const single90 = makeAiRide({ startTime: '08:00', endTime: '09:30', durationMin: 90 });
+
+    const issuesMax1Single = validateSchedulePlan([single90], [], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [student],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      planningOptions: {
+        enabledCategories: ['regular'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 1,
+      },
+    });
+    expect(issuesMax1Single.some((i) => i.code === 'MAX_BLOCK_EXCEEDED' && i.severity === 'error')).toBe(
+      true,
+    );
+
+    const adj45a = makeAiRide({ startTime: '08:00', endTime: '08:45', durationMin: 45 });
+    const adj45b = makeAiRide({ startTime: '08:45', endTime: '09:30', durationMin: 45 });
+    const issuesMax1Adj = validateSchedulePlan([adj45a, adj45b], [], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [student],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      planningOptions: {
+        enabledCategories: ['regular'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 1,
+      },
+    });
+    expect(issuesMax1Adj.some((i) => i.code === 'MAX_BLOCK_EXCEEDED')).toBe(true);
+
+    const sep45b = makeAiRide({ startTime: '08:55', endTime: '09:40', durationMin: 45 });
+    const issuesMax1Sep = validateSchedulePlan([adj45a, sep45b], [], {
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [student],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      planningOptions: {
+        enabledCategories: ['regular'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 1,
+      },
+    });
+    expect(issuesMax1Sep.some((i) => i.code === 'MAX_BLOCK_EXCEEDED')).toBe(false);
+
     const single135 = makeAiRide({ startTime: '08:00', endTime: '10:15', durationMin: 135 });
 
     const issuesMax2Single = validateSchedulePlan([single135], [], {
@@ -291,7 +340,7 @@ describe('AI max block size & past-date guards', () => {
     expect(issuesSep.some((i) => i.code === 'MAX_BLOCK_EXCEEDED')).toBe(false);
   });
 
-  it('local heuristic optimizer caps block length at maxBlockUnits (2, 3, or 4 Std.)', () => {
+  it('local heuristic optimizer caps block length at maxBlockUnits (1, 2, 3, or 4 Std.)', () => {
     const student = makeStudent(4);
     const baseInput = {
       instructorId: INST_ID,
@@ -305,6 +354,33 @@ describe('AI max block size & past-date guards', () => {
       lockedLessons: [],
     };
     const session = createAnonymizationSession(baseInput);
+
+    const planMax1 = generateLocalHeuristicPlan({
+      ...baseInput,
+      session,
+      planningOptions: {
+        enabledCategories: ['regular'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 1,
+      },
+    });
+    expect(planMax1.lessons.length).toBeGreaterThan(0);
+    expect(planMax1.lessons.every((l) => l.durationMin <= 45 && (l.unitsCount ?? 1) === 1)).toBe(true);
+    expect(planMax1.validationIssues.some((i) => i.code === 'MAX_BLOCK_EXCEEDED')).toBe(false);
+
+    const planMax1Overland = generateLocalHeuristicPlan({
+      ...baseInput,
+      session,
+      planningOptions: {
+        enabledCategories: ['overland'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 1,
+      },
+    });
+    expect(planMax1Overland.lessons.length).toBeGreaterThan(0);
+    expect(planMax1Overland.lessons.every((l) => l.category === 'overland' && l.durationMin === 45)).toBe(
+      true,
+    );
 
     const planMax2 = generateLocalHeuristicPlan({
       ...baseInput,
@@ -346,6 +422,26 @@ describe('AI max block size & past-date guards', () => {
 
   it('promptBuilder includes max_block_units/max_block_minutes and API rejects past planning dates with 400', async () => {
     const student = makeStudent(4);
+    const builtMax1 = buildSchedulingPrompts({
+      rangeStart: '2099-07-06',
+      rangeEnd: '2099-07-10',
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: [student],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [],
+      planningOptions: {
+        enabledCategories: ['regular'],
+        preferSpecialBlocks: true,
+        maxBlockUnits: 1,
+      },
+    });
+    expect(builtMax1.systemPrompt).toContain('1 Std. = 45 Min.');
+    expect(builtMax1.userPrompt).toContain('"max_block_units": 1');
+    expect(builtMax1.userPrompt).toContain('"max_block_minutes": 45');
+    expect(builtMax1.userPrompt).toContain('maximal 1 Std. (45 Min.)');
+
     const built = buildSchedulingPrompts({
       rangeStart: '2099-07-06',
       rangeEnd: '2099-07-10',

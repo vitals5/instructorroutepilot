@@ -461,19 +461,25 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             } else if (
               enabledCategories.includes('overland') &&
               getRemainingSpecialNeed(s, 'overland') >= units &&
-              (!planningOptions.preferSpecialBlocks || units >= 2 || rem === 1)
+              (!planningOptions.preferSpecialBlocks ||
+                units >= 2 ||
+                rem === 1 ||
+                maxBlockUnits === 1)
             ) {
               chosenCategory = 'overland';
             } else if (
               enabledCategories.includes('highway') &&
               getRemainingSpecialNeed(s, 'highway') >= units &&
-              (!planningOptions.preferSpecialBlocks || units >= 2 || rem === 1)
+              (!planningOptions.preferSpecialBlocks ||
+                units >= 2 ||
+                rem === 1 ||
+                maxBlockUnits === 1)
             ) {
               chosenCategory = 'highway';
             } else if (
               enabledCategories.includes('special_class') &&
               ['BE', 'A', 'A2', 'A1', 'AM'].includes(s.licenseClass) &&
-              (!enabledCategories.includes('regular') || units >= 2)
+              (!enabledCategories.includes('regular') || units >= 2 || maxBlockUnits === 1)
             ) {
               chosenCategory = 'special_class';
             } else if (enabledCategories.includes('regular')) {

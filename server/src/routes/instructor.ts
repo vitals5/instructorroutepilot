@@ -309,7 +309,7 @@ const aiPlanRequestSchema = z.object({
         .array(z.enum(ALL_RIDE_CATEGORIES as ['regular', ...('overland' | 'highway' | 'night' | 'special_class')[]]))
         .min(1),
       preferSpecialBlocks: z.boolean().default(true),
-      maxBlockUnits: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
+      maxBlockUnits: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
     })
     .optional(),
 });

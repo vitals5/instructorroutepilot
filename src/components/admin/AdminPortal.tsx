@@ -92,11 +92,11 @@ const SYSTEM_PROMPT_PLACEHOLDERS: ReadonlyArray<{
   },
   {
     token: '{{max_block_units}}',
-    description: 'Ausgewählte maximale Blockgröße in Einheiten (z. B. 2, 3 oder 4 Std.)',
+    description: 'Ausgewählte maximale Blockgröße in Einheiten (z. B. 1, 2, 3 oder 4 Std.)',
   },
   {
     token: '{{max_block_minutes}}',
-    description: 'Ausgewählte maximale Blockgröße in Minuten (z. B. 90, 135 oder 180 Min.)',
+    description: 'Ausgewählte maximale Blockgröße in Minuten (z. B. 45, 90, 135 oder 180 Min.)',
   },
   {
     token: '{{first_vehicle_id}}',

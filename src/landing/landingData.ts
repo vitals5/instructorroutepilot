@@ -88,7 +88,7 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
     tabLabel: 'KI-Planungs-Panel',
     headline: 'KI-Planung ab morgen: Sonderfahrten, Blockgröße & Favoriten',
     description:
-      'Wählen Sie Planungszeitraum („Diese Woche“ plant automatisch ab morgen), gewünschte Blockgröße (2, 3 oder 4 Std. am Stück), aktivierte Sonderfahrten und Schüler-Favoriten.',
+      'Wählen Sie Planungszeitraum („Diese Woche“ plant automatisch ab morgen), gewünschte Blockgröße (1, 2, 3 oder 4 Std. am Stück), aktivierte Sonderfahrten und Schüler-Favoriten.',
     layout: 'desktop-single',
     highlights: [
       'DSGVO-Pseudonymisierung (S#, F#, X#) auf dem EU-Server vor jeder KI-Anfrage',
@@ -100,7 +100,7 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
         id: 'gallery-ai-planner',
         title: 'KI-Routen- & Fahrtenplaner mit Blockgröße & Favoriten',
         caption:
-          'Auswahl von Zeitraum, maximaler Blockgröße (2–4 Std.), Fahrten-Kategorien und als Favorit markierten Fahrschülern.',
+          'Auswahl von Zeitraum, maximaler Blockgröße (1–4 Std.), Fahrten-Kategorien und als Favorit markierten Fahrschülern.',
         badge: 'KI-Planer',
         device: 'desktop',
         webp: screenshotAssetUrl('ai-planner-desktop.webp'),

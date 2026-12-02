@@ -304,8 +304,8 @@ export const LandingPage: React.FC = () => {
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     Verknüpft Abhol- und Zielorte zwischen Fahrschülern und Filialen zu effizienten
-                    Tagesketten, dockt nahtlos an fixierte Termine an und bündelt Doppelstunden sowie
-                    Verbundblöcke (2, 3 oder 4 Std.).
+                    Tagesketten, dockt nahtlos an fixierte Termine an und plant auf Wunsch Einzel-
+                    oder Verbundblöcke (1, 2, 3 oder 4 Std.).
                   </p>
                 </article>
 

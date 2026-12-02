@@ -229,7 +229,7 @@ export interface SpecialRideTargets {
   specialClass: number;
 }
 
-export type MaxBlockUnits = 2 | 3 | 4;
+export type MaxBlockUnits = 1 | 2 | 3 | 4;
 
 export interface AiPlanningOptions {
   enabledCategories: RideCategory[];

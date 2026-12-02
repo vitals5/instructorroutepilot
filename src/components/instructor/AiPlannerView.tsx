@@ -29,7 +29,7 @@ import {
 } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { PlannedRideDto, RideCategory } from '../../types/api';
+import type { MaxBlockUnits, PlannedRideDto, RideCategory } from '../../types/api';
 import { BrandBenefitBadge } from '../common/BrandLogo';
 import { SectionCard } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
@@ -62,7 +62,7 @@ export const AiPlannerView: React.FC = () => {
   const [preferSpecialBlocks, setPreferSpecialBlocks] = useState<boolean>(
     DEFAULT_AI_PLANNING_OPTIONS.preferSpecialBlocks,
   );
-  const [maxBlockUnits, setMaxBlockUnits] = useState<2 | 3 | 4>(
+  const [maxBlockUnits, setMaxBlockUnits] = useState<MaxBlockUnits>(
     DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2,
   );
   const [customInstruction, setCustomInstruction] = useState('');

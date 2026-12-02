@@ -658,7 +658,11 @@ Beachte insbesondere:
 - Prüfe für Nachtfahrten (\`night\`) strikt die täglichen \`darkness_windows[date].night_windows\`.
 - Nutze nur passende Fahrzeuge/Gespanne (\`vehicle_id\` + ggf. \`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`completed_counts\` vs. \`required_special_units\` sowie pro B197-Schüler \`b197_switch_at_lesson\`.
 - Beachte pro Fahrzeug \`day_start_location\` und \`day_end_location\` (Privatfahrzeuge ab \`H1\`, Filialfahrzeuge ab zugeordneter Filiale; nicht-private Anhänger/Zweiräder am Depot).
-- Bündele zusammengehörige Einheiten eines Schülers als Verbundblock und docke nahtlos an \`existing_locked_rides\` an.
+${
+  maxBlockUnits === 1
+    ? '- Plane strikt Einzelfahrstunden von maximal 1 Std. (45 Min.) pro Block ohne nahtloses Aneinanderhängen desselben Schülers (auch nicht direkt an `existing_locked_rides`).'
+    : `- Bündele zusammengehörige Einheiten eines Schülers als Verbundblock (bis max. ${maxBlockUnits} Std.) und docke nahtlos an \`existing_locked_rides\` an, solange die maximale Blockgröße nicht überschritten wird.`
+}
 - Minimiere Leerfahrten zwischen Schülern, Filialen, Wohnort Fahrlehrer (\`H1\`), Treffpunkten und Anhänger-Depots.
 
 ### PLANUNGSZEITRAUM
