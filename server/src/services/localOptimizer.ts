@@ -40,6 +40,12 @@ import {
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
 import {
+  evaluateEvVehicleDayChain,
+  getEffectiveEvChargeDurationMinutes,
+  getEffectiveEvMaxDriveMinutes,
+  resolveEvChargingLocation,
+} from './evCharging.js';
+import {
   DEFAULT_AI_PLANNING_OPTIONS,
   getRequiredSpecialUnits,
   isRideActiveStatus,
@@ -455,6 +461,15 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               if (eStart - g - duration >= dayStart) candidateStarts.add(eStart - g - duration);
               if (eEnd + g + duration <= dayEnd) candidateStarts.add(eEnd + g);
             }
+            const usedEvs = [existing.vehicleId, existing.secondaryVehicleId]
+              .map((vid) => (vid ? input.vehicles.find((v) => v.id === vid) : undefined))
+              .filter((v): v is VehicleDto => Boolean(v && getEffectiveEvMaxDriveMinutes(v) > 0));
+            for (const ev of usedEvs) {
+              const ch = getEffectiveEvChargeDurationMinutes(ev);
+              if (ch > 0 && eEnd + ch + duration <= dayEnd) {
+                candidateStarts.add(eEnd + ch);
+              }
+            }
           }
 
           for (const startMin of candidateStarts) {
@@ -705,6 +720,76 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const secondaryVehObj = reqVehicle.secondaryVehicleId
               ? input.vehicles.find((v) => v.id === reqVehicle.secondaryVehicleId) ?? null
               : null;
+
+            const activeEvs = [primaryVehObj, secondaryVehObj].filter(
+              (v): v is VehicleDto => Boolean(v && getEffectiveEvMaxDriveMinutes(v) > 0),
+            );
+            let evBreakInsertedFor: { ev: VehicleDto; gapMin: number; lunchOverlap: boolean; chargeLabel: string } | null =
+              null;
+            if (activeEvs.length > 0) {
+              const candEvId = `__ev_cand_${s.id}_${startMin}`;
+              const candEvRide = {
+                id: candEvId,
+                studentId: s.id,
+                vehicleId: reqVehicle.vehicleId,
+                secondaryVehicleId: reqVehicle.secondaryVehicleId ?? null,
+                date,
+                startTime: startStr,
+                endTime: endStr,
+                durationMin: duration,
+                status: 'draft' as const,
+                source: 'ai' as const,
+              } as PlannedRideDto;
+              let evViolated = false;
+              for (const ev of activeEvs) {
+                const viols = evaluateEvVehicleDayChain({
+                  vehicle: ev,
+                  date,
+                  rides: [...dayLessons, candEvRide],
+                  externalVehicleBusySlots: input.externalVehicleBusySlots,
+                  proposedRideIds: new Set([candEvId]),
+                });
+                if (viols.some((v) => v.rideId === candEvId)) {
+                  evViolated = true;
+                  break;
+                }
+                const evRidesBefore = [
+                  ...dayLessons.filter(
+                    (l) =>
+                      isRideActiveStatus(l.status) &&
+                      (l.vehicleId === ev.id || l.secondaryVehicleId === ev.id) &&
+                      timeToMinutes(l.endTime) <= startMin,
+                  ),
+                  ...(input.externalVehicleBusySlots ?? [])
+                    .filter(
+                      (sl) =>
+                        sl.date === date &&
+                        !sl.blockId &&
+                        (sl.vehicleId === ev.id || sl.secondaryVehicleId === ev.id) &&
+                        timeToMinutes(sl.endTime) <= startMin,
+                    )
+                    .map((sl) => ({ endTime: sl.endTime })),
+                ].sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime));
+                if (evRidesBefore.length > 0) {
+                  const prevEvEndMin = timeToMinutes(evRidesBefore[0].endTime);
+                  const gapMin = startMin - prevEvEndMin;
+                  const reqCharge = getEffectiveEvChargeDurationMinutes(ev);
+                  if (gapMin >= reqCharge && reqCharge > 0) {
+                    const lunchOverlap = rangesOverlap(prevEvEndMin, startMin, 11 * 60 + 30, 14 * 60 + 30);
+                    evBreakInsertedFor = {
+                      ev,
+                      gapMin,
+                      lunchOverlap,
+                      chargeLabel: resolveEvChargingLocation(ev, input.branches).label,
+                    };
+                  }
+                }
+              }
+              if (evViolated) {
+                continue;
+              }
+            }
+
             const dayStartAnchor = resolveVehicleDayAnchorLocation({
               vehicle: primaryVehObj,
               secondaryVehicle: secondaryVehObj,
@@ -713,9 +798,15 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               role: 'start',
             });
 
-            const prevEndLoc = prevRide
-              ? rideToEndLocation(prevRide, input.students, input.branches)
-              : dayStartAnchor.location;
+            const evChargeLoc =
+              evBreakInsertedFor !== null
+                ? resolveEvChargingLocation(evBreakInsertedFor.ev, input.branches).location
+                : null;
+            const prevEndLoc = evChargeLoc
+              ? evChargeLoc
+              : prevRide
+                ? rideToEndLocation(prevRide, input.students, input.branches)
+                : dayStartAnchor.location;
             const deadheadEst = estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
 
             const isSwitchPrev =
@@ -769,6 +860,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             if (isSwitchPrev) score += 28;
             if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
             if (dockedAnchor) score -= 40;
+            if (evBreakInsertedFor?.lunchOverlap) score -= 12;
             if (units > 1) score -= Math.min(60, 18 + (units - 1) * 12);
             if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) score -= 18;
             if ((proposedCountByStudent.get(s.id) ?? 0) === 0) score -= 24;
@@ -835,6 +927,10 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 dockedAnchor ? ' · nahtlos angedockt' : ''
               } · Anfahrt ca. ${deadheadEst.minutes} Min.${
                 isSwitchPrev ? ' · inkl. Fahrzeugwechsel' : ''
+              }${
+                evBreakInsertedFor
+                  ? ` · nach E-Auto-Ladepause (${evBreakInsertedFor.chargeLabel})`
+                  : ''
               }`,
               source: 'ai',
             };

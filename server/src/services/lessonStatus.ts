@@ -7,6 +7,7 @@ export const INSTRUCTOR_LESSON_STATUSES = [
   'completed',
   'cancelled',
   'cancelled_by_student',
+  'cancelled_billable',
   'no_show',
 ] as const;
 
@@ -33,7 +34,11 @@ export function resolveStudentStatusChange(params: {
 }):
   | { ok: true; nextStatus: LessonStatus; nextNote: string | null; cleanReason: string | null }
   | { ok: false; error: string } {
-  if (params.currentStatus === 'completed' || params.currentStatus === 'no_show') {
+  if (
+    params.currentStatus === 'completed' ||
+    params.currentStatus === 'cancelled_billable' ||
+    params.currentStatus === 'no_show'
+  ) {
     return {
       ok: false,
       error: 'Abgeschlossene oder ausgefallene Termine können nicht mehr geändert werden.',

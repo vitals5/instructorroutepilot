@@ -169,6 +169,36 @@ function getBerlinWallClockAsUtcMs(utcMs: number): number {
 }
 
 /**
+ * Konvertiert einen UTC-Zeitstempel in Datum (`YYYY-MM-DD`), Uhrzeit (`HH:MM`)
+ * und Minuten seit Mitternacht in der Zeitzone Europe/Berlin.
+ */
+export function utcDateToBerlinParts(date: Date): {
+  date: string;
+  time: string;
+  minutes: number;
+} {
+  const parts = berlinWallFormatter.formatToParts(date);
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      map[part.type] = part.value;
+    }
+  }
+  const year = map.year ?? '1970';
+  const month = map.month ?? '01';
+  const day = map.day ?? '01';
+  const hourNum = Number(map.hour ?? 0) % 24;
+  const minNum = Number(map.minute ?? 0);
+  const hh = String(hourNum).padStart(2, '0');
+  const mm = String(minNum).padStart(2, '0');
+  return {
+    date: `${year}-${month}-${day}`,
+    time: `${hh}:${mm}`,
+    minutes: hourNum * 60 + minNum,
+  };
+}
+
+/**
  * Konvertiert ein lokales Datum + Uhrzeit in der Zeitzone Europe/Berlin (MEZ/MESZ)
  * exakt in ein UTC-Date-Objekt.
  */

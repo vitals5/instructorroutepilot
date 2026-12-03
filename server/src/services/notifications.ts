@@ -967,7 +967,7 @@ export async function processDueNotificationJobs(options?: {
              FROM planned_rides
             WHERE instructor_id = $1
               AND lesson_date = $2::date
-              AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')`,
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
           [String(job.instructor_id), offerDate],
         );
 

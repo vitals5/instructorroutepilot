@@ -14,6 +14,7 @@ import {
   verifyPassword,
 } from '../services/crypto.js';
 import {
+  berlinLocalToUtcDate,
   formatDateDe,
   minutesToTime,
   normalizePgTime,
@@ -70,6 +71,7 @@ import {
   isRideActiveStatus,
 } from '../services/trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
+import { loadSchoolVehicleBlockedPeriods } from '../services/vehicleBlockers.js';
 import {
   attachExamCountdownsToStudents,
   loadExternalBusySlots,
@@ -135,6 +137,14 @@ const vehicleSchema = z.object({
   isDefaultForTransmission: z.boolean().default(false),
   isActive: z.boolean().default(true),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0f766e'),
+  isElectric: z.boolean().default(false),
+  maxConsecutiveDriveMinutes: z.number().int().min(0).max(1440).nullable().optional(),
+  requiredChargeDurationMinutes: z.number().int().min(0).max(480).nullable().optional(),
+  preferredChargingLocation: z.string().trim().max(250).nullable().optional(),
+  electricSeasonProfile: z.enum(['summer', 'winter']).default('summer'),
+  nextInspectionDueDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(''), z.null()])
+    .optional(),
 });
 
 const instructorProfileSchema = z.object({
@@ -165,6 +175,12 @@ function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
   homeLocation: string;
   homeBranchId: string | null;
   defaultInstructorId: string | null;
+  isElectric: boolean;
+  maxConsecutiveDriveMinutes: number | null;
+  requiredChargeDurationMinutes: number | null;
+  preferredChargingLocation: string | null;
+  electricSeasonProfile: 'summer' | 'winter';
+  nextInspectionDueDate: string | null;
 } {
   const vehicleType: VehicleType =
     d.vehicleType ??
@@ -188,12 +204,23 @@ function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
       ? Array.from(new Set(d.compatibleClasses))
       : defaultClasses;
 
+  const isElectric = Boolean(d.isElectric);
   return {
     vehicleType,
     compatibleClasses,
     homeLocation: d.homeLocation.trim(),
     homeBranchId: d.homeBranchId ?? null,
     defaultInstructorId: d.defaultInstructorId ?? null,
+    isElectric,
+    maxConsecutiveDriveMinutes: isElectric ? (d.maxConsecutiveDriveMinutes ?? null) : null,
+    requiredChargeDurationMinutes: isElectric
+      ? (d.requiredChargeDurationMinutes ?? null)
+      : null,
+    preferredChargingLocation: isElectric
+      ? d.preferredChargingLocation?.trim() || null
+      : null,
+    electricSeasonProfile: isElectric && d.electricSeasonProfile === 'winter' ? 'winter' : 'summer',
+    nextInspectionDueDate: d.nextInspectionDueDate?.trim() || null,
   };
 }
 
@@ -703,13 +730,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
            WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND pickup_type = 'branch'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
           [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
         await client.query(
           `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
            WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND dropoff_type = 'branch'
-             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
+             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
           [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
       }
@@ -775,8 +802,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         `INSERT INTO vehicles (
            school_id, instructor_id, default_instructor_id, code, label, vehicle_type,
            transmission, compatible_classes, home_location, home_branch_id, used_privately,
-           is_default_for_transmission, is_active, color
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+           is_default_for_transmission, is_active, color,
+           is_electric, max_consecutive_drive_minutes, required_charge_duration_minutes,
+           preferred_charging_location, electric_season_profile, next_inspection_due_date
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::date)`,
         [
           ctx.schoolId,
           ctx.targetInstructorId,
@@ -792,6 +821,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.isDefaultForTransmission,
           d.isActive,
           d.color,
+          norm.isElectric,
+          norm.maxConsecutiveDriveMinutes,
+          norm.requiredChargeDurationMinutes,
+          norm.preferredChargingLocation,
+          norm.electricSeasonProfile,
+          norm.nextInspectionDueDate,
         ],
       );
     });
@@ -830,7 +865,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         `UPDATE vehicles
          SET code=$1, label=$2, vehicle_type=$3, transmission=$4, compatible_classes=$5,
              home_location=$6, home_branch_id=$7, default_instructor_id=$8, used_privately=$9,
-             is_default_for_transmission=$10, is_active=$11, color=$12
+             is_default_for_transmission=$10, is_active=$11, color=$12,
+             is_electric=$15, max_consecutive_drive_minutes=$16, required_charge_duration_minutes=$17,
+             preferred_charging_location=$18, electric_season_profile=$19, next_inspection_due_date=$20::date
          WHERE id=$13 AND (school_id=$14 OR instructor_id=$14)`,
         [
           d.code.trim(),
@@ -847,6 +884,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d.color,
           id,
           ctx.schoolId,
+          norm.isElectric,
+          norm.maxConsecutiveDriveMinutes,
+          norm.requiredChargeDurationMinutes,
+          norm.preferredChargingLocation,
+          norm.electricSeasonProfile,
+          norm.nextInspectionDueDate,
         ],
       );
       return (res.rowCount ?? 0) > 0;
@@ -854,6 +897,35 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!ok) return reply.code(404).send({ error: 'Fahrzeug nicht gefunden.' });
     return reply.send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
   });
+
+  app.patch(
+    '/api/instructor/vehicles/:id/electric-profile',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const { id } = request.params as { id: string };
+      const bodySchema = z.object({
+        electricSeasonProfile: z.enum(['summer', 'winter']),
+      });
+      const parsed = bodySchema.safeParse(request.body ?? {});
+      if (!z.string().uuid().safeParse(id).success || !parsed.success) {
+        return reply.code(400).send({ error: 'Ungültiges E-Auto-Saisonprofil.' });
+      }
+      const res = await getPool().query(
+        `UPDATE vehicles
+            SET electric_season_profile = $1
+          WHERE id = $2
+            AND (school_id = $3 OR instructor_id = $3)
+            AND is_electric = TRUE`,
+        [parsed.data.electricSeasonProfile, id, ctx.schoolId],
+      );
+      if ((res.rowCount ?? 0) === 0) {
+        return reply.code(404).send({ error: 'E-Fahrzeug nicht gefunden.' });
+      }
+      return reply.send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
+    },
+  );
 
   app.delete('/api/instructor/vehicles/:id', { preHandler: staffGuard }, async (request, reply) => {
     const ctx = await resolveSchoolActionContext(request, reply);
@@ -1279,7 +1351,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           AND (school_id = $2 OR instructor_id = $2)
           AND category = 'practical_exam'
           AND lesson_date >= $3::date
-          AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')
+          AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
         ORDER BY lesson_date ASC`,
       [params.studentId, params.schoolId, today],
     );
@@ -2022,13 +2094,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           await client.query(
             `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
              WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND pickup_type = 'home'
-               AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
+               AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
             [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
           );
           await client.query(
             `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
              WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND dropoff_type = 'home'
-               AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
+               AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
             [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
           );
         }
@@ -2374,7 +2446,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              FROM planned_rides
             WHERE school_id = $1
               AND lesson_date = $2::date
-              AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')`,
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
           [schoolId, d.date],
         )
         .catch(() => ({
@@ -2398,6 +2470,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       if (rangesOverlap(reqStart, reqEnd, sMin, eMin)) {
         if (r.vehicle_id) busyVehicleIds.add(r.vehicle_id);
         if (r.secondary_vehicle_id) busyVehicleIds.add(r.secondary_vehicle_id);
+      }
+    }
+    const dayBlockers = await loadSchoolVehicleBlockedPeriods(schoolId, {
+      fromIso: d.date,
+      toIso: d.date,
+    }).catch(() => []);
+    const reqStartUtc = berlinLocalToUtcDate(d.date, d.startTime);
+    const reqEndUtc = berlinLocalToUtcDate(d.date, d.endTime);
+    if (reqStartUtc && reqEndUtc && dayBlockers.length > 0) {
+      for (const blk of dayBlockers) {
+        const bStart = new Date(blk.startAt).getTime();
+        const bEnd = new Date(blk.endAt).getTime();
+        if (reqStartUtc.getTime() < bEnd && bStart < reqEndUtc.getTime()) {
+          busyVehicleIds.add(blk.vehicleId);
+        }
       }
     }
 
@@ -2864,6 +2951,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              dropoff_type=$16, dropoff_label=$17, dropoff_address=$18, dropoff_lat=$19, dropoff_lng=$20,
              estimated_deadhead_min=$21, estimated_deadhead_km=$22, status=$23, ai_note=$24, source=$25,
              lesson_topic=$28, internal_notes=$29,
+             billing_sync_status = CASE WHEN $23 IN ('completed', 'cancelled_billable') THEN billing_sync_status ELSE 'pending' END,
+             billing_synced_at = CASE WHEN $23 IN ('completed', 'cancelled_billable') THEN billing_synced_at ELSE NULL END,
+             billing_synced_by_user_id = CASE WHEN $23 IN ('completed', 'cancelled_billable') THEN billing_synced_by_user_id ELSE NULL END,
              updated_at=NOW()
            WHERE id=$26 AND instructor_id=$27`,
           [
@@ -3212,6 +3302,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           `UPDATE planned_rides
            SET status = $1,
                ai_note = CASE WHEN $2::boolean THEN $3 ELSE ai_note END,
+               billing_sync_status = CASE WHEN $1 IN ('completed', 'cancelled_billable') THEN billing_sync_status ELSE 'pending' END,
+               billing_synced_at = CASE WHEN $1 IN ('completed', 'cancelled_billable') THEN billing_synced_at ELSE NULL END,
+               billing_synced_by_user_id = CASE WHEN $1 IN ('completed', 'cancelled_billable') THEN billing_synced_by_user_id ELSE NULL END,
                updated_at = NOW()
            WHERE id = $4 AND instructor_id = $5`,
           [parsed.data.status, hasNoteUpdate, parsed.data.note ?? null, id, instructorId],
@@ -3944,6 +4037,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             loadInstructorFavoriteIds(effectiveInstructorId),
           ]);
 
+    const vehicleBlockedPeriods = await loadSchoolVehicleBlockedPeriods(ctx.schoolId, {
+      fromIso: d.date,
+      toIso: d.date,
+    }).catch(() => []);
+
     const result = computeGapFillerCandidates({
       request: d,
       instructorId: effectiveInstructorId,
@@ -3955,6 +4053,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       workRules,
       favoriteStudentIds,
       cancelledRide,
+      vehicleBlockedPeriods,
     });
 
     return reply.send(result);

@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
+  BatteryCharging,
   BookOpen,
   CalendarOff,
   CarFront,
@@ -17,13 +18,17 @@ import {
   Pencil,
   Plus,
   Save,
+  Snowflake,
+  Sun,
   Trash2,
   UserCheck,
+  Wrench,
   X,
 } from 'lucide-react';
 import { formatSingleLineAddress, parseSingleLineAddress } from '../../domain/address';
 import {
   formatDateDe,
+  todayIso,
   WEEKDAY_LABELS_LONG,
   WEEKDAY_TO_NUM,
   WEEKDAYS,
@@ -37,18 +42,29 @@ import {
   RIDE_CATEGORY_LABELS,
   VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
+import {
+  ALL_VEHICLE_BLOCK_TYPES,
+  VEHICLE_BLOCK_TYPE_LABELS,
+  formatBlockerRangeLabel,
+  getEffectiveEvMaxDriveMinutesClient,
+  getInspectionDueStatus,
+  getVehicleBlockBadgeClass,
+} from '../../domain/vehicleBlockers';
 import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
+  ElectricSeasonProfile,
   GermanState,
   HandoffAffectedStudentDto,
   LessonTopicTemplateDto,
   LicenseClass,
   RideCategory,
   TransmissionType,
+  VehicleBlockedPeriodDto,
+  VehicleBlockType,
   VehicleDto,
   VehicleType,
   WorkRulesDto,
@@ -58,8 +74,9 @@ import { Modal } from '../common/Modal';
 import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge, VehicleTypeIcon } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { VehicleBlockerModal } from './VehicleBlockerModal';
 
-type RulesTabId = 'fleet' | 'hours_b197' | 'blocked' | 'topics';
+type RulesTabId = 'fleet' | 'vehicle_blockers' | 'hours_b197' | 'blocked' | 'topics';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
   if (vt === 'car_automatic') return ['B78', 'B197', 'BE'];
@@ -88,6 +105,8 @@ export const ScheduleRulesView: React.FC = () => {
     createVehicle,
     updateVehicle,
     deleteVehicle,
+    setVehicleElectricProfile,
+    deleteVehicleBlocker,
     updateWorkRules,
     createBlockedPeriod,
     deleteBlockedPeriod,
@@ -126,6 +145,24 @@ export const ScheduleRulesView: React.FC = () => {
   const [vehDefault, setVehDefault] = useState(false);
   const [vehActive, setVehActive] = useState(true);
   const [vehColor, setVehColor] = useState<string>(VEHICLE_COLOR_PRESETS[0]);
+  const [vehIsElectric, setVehIsElectric] = useState(false);
+  const [vehMaxConsecutiveDriveMinutes, setVehMaxConsecutiveDriveMinutes] = useState<string>('270');
+  const [vehRequiredChargeDurationMinutes, setVehRequiredChargeDurationMinutes] = useState<string>('45');
+  const [vehPreferredChargingLocation, setVehPreferredChargingLocation] = useState<string>('');
+  const [vehElectricSeasonProfile, setVehElectricSeasonProfile] =
+    useState<ElectricSeasonProfile>('summer');
+  const [vehNextInspectionDueDate, setVehNextInspectionDueDate] = useState<string>('');
+
+  // Vehicle Blocker modal & filters
+  const [vehBlockerModalState, setVehBlockerModalState] = useState<{
+    isOpen: boolean;
+    blocker: VehicleBlockedPeriodDto | null;
+    prefillVehicleId?: string;
+    prefillBlockType?: VehicleBlockType;
+  }>({ isOpen: false, blocker: null });
+  const [blockerFilterVehicleId, setBlockerFilterVehicleId] = useState('');
+  const [blockerFilterType, setBlockerFilterType] = useState<'' | VehicleBlockType>('');
+  const [busyEvId, setBusyEvId] = useState<string | null>(null);
 
   // Blocked period form
   const [bpStart, setBpStart] = useState('');
@@ -261,6 +298,12 @@ export const ScheduleRulesView: React.FC = () => {
     setVehDefault(false);
     setVehActive(true);
     setVehColor(nextColor);
+    setVehIsElectric(false);
+    setVehMaxConsecutiveDriveMinutes('270');
+    setVehRequiredChargeDurationMinutes('45');
+    setVehPreferredChargingLocation('');
+    setVehElectricSeasonProfile('summer');
+    setVehNextInspectionDueDate('');
     setVehModalOpen(true);
   };
 
@@ -280,6 +323,16 @@ export const ScheduleRulesView: React.FC = () => {
     setVehDefault(v.isDefaultForTransmission);
     setVehActive(v.isActive);
     setVehColor(v.color || '#0f766e');
+    setVehIsElectric(Boolean(v.isElectric));
+    setVehMaxConsecutiveDriveMinutes(
+      v.maxConsecutiveDriveMinutes != null ? String(v.maxConsecutiveDriveMinutes) : '270',
+    );
+    setVehRequiredChargeDurationMinutes(
+      v.requiredChargeDurationMinutes != null ? String(v.requiredChargeDurationMinutes) : '45',
+    );
+    setVehPreferredChargingLocation(v.preferredChargingLocation ?? '');
+    setVehElectricSeasonProfile(v.electricSeasonProfile ?? 'summer');
+    setVehNextInspectionDueDate(v.nextInspectionDueDate ?? '');
     setVehModalOpen(true);
   };
 
@@ -322,6 +375,22 @@ export const ScheduleRulesView: React.FC = () => {
         isDefaultForTransmission: vehDefault,
         isActive: vehActive,
         color: vehColor || '#0f766e',
+        isElectric: vehIsElectric,
+        maxConsecutiveDriveMinutes: vehIsElectric
+          ? vehMaxConsecutiveDriveMinutes.trim() === ''
+            ? null
+            : Math.max(0, Number(vehMaxConsecutiveDriveMinutes) || 0)
+          : null,
+        requiredChargeDurationMinutes: vehIsElectric
+          ? vehRequiredChargeDurationMinutes.trim() === ''
+            ? null
+            : Math.max(0, Number(vehRequiredChargeDurationMinutes) || 0)
+          : null,
+        preferredChargingLocation: vehIsElectric
+          ? vehPreferredChargingLocation.trim() || null
+          : null,
+        electricSeasonProfile: vehIsElectric ? vehElectricSeasonProfile : 'summer',
+        nextInspectionDueDate: vehNextInspectionDueDate.trim() || null,
       };
       if (editingVeh) {
         await updateVehicle(editingVeh.id, payload);
@@ -467,6 +536,30 @@ export const ScheduleRulesView: React.FC = () => {
     }
   };
 
+  const handleToggleEvSeasonProfile = async (v: VehicleDto) => {
+    const nextProfile: ElectricSeasonProfile =
+      v.electricSeasonProfile === 'winter' ? 'summer' : 'winter';
+    setBusyEvId(v.id);
+    try {
+      await setVehicleElectricProfile(v.id, nextProfile);
+      pushToast(
+        'success',
+        `${v.code}: E-Auto-Reichweite auf ${
+          nextProfile === 'winter' ? 'Winter-Profil (−20 %)' : 'Sommer-Profil'
+        } umgestellt.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Saison-Profil konnte nicht umgestellt werden.',
+      );
+    } finally {
+      setBusyEvId((cur) => (cur === v.id ? null : cur));
+    }
+  };
+
+  const todayDateIso = todayIso();
+  const vehicleBlockers = workspace.vehicleBlockedPeriods ?? [];
   const activeVehiclesCount = workspace.vehicles.filter((v) => v.isActive).length;
   const activeWeekdaysCount = WEEKDAYS.filter((wd) => rulesDraft.daySchedules[wd].enabled).length;
 
@@ -517,6 +610,13 @@ export const ScheduleRulesView: React.FC = () => {
             icon: <CarFront className="h-4 w-4" />,
             badge: activeVehiclesCount,
             tone: 'emerald',
+          },
+          {
+            id: 'vehicle_blockers',
+            label: 'Fahrzeug-Blocker',
+            icon: <Wrench className="h-4 w-4" />,
+            badge: vehicleBlockers.length > 0 ? vehicleBlockers.length : undefined,
+            tone: 'amber',
           },
           {
             id: 'hours_b197',
@@ -727,6 +827,122 @@ export const ScheduleRulesView: React.FC = () => {
                           Hinweis: {v.homeLocation}
                         </div>
                       )}
+                      {(() => {
+                        const huInfo = getInspectionDueStatus(
+                          v.nextInspectionDueDate,
+                          todayDateIso,
+                        );
+                        const effMaxEv = getEffectiveEvMaxDriveMinutesClient(v);
+                        const prefChargeBranch = v.preferredChargingLocation
+                          ? workspace.branches.find((b) => b.id === v.preferredChargingLocation)
+                          : undefined;
+                        const prefChargeLabel = prefChargeBranch
+                          ? `Filiale ${prefChargeBranch.name}`
+                          : v.preferredChargingLocation ||
+                            (depotBranch ? `Filiale ${depotBranch.name}` : 'Wallbox / Filiale');
+                        return (
+                          <div className="mt-2 space-y-1.5">
+                            {huInfo.status !== 'none' && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
+                                    huInfo.status === 'overdue'
+                                      ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                                      : huInfo.status === 'due_soon'
+                                        ? 'bg-amber-50 text-amber-900 ring-amber-200'
+                                        : 'bg-slate-100 text-slate-600 ring-slate-200'
+                                  }`}
+                                >
+                                  <Wrench className="h-2.5 w-2.5" />
+                                  <span>{huInfo.label}</span>
+                                </span>
+                                {(huInfo.status === 'overdue' || huInfo.status === 'due_soon') && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setVehBlockerModalState({
+                                        isOpen: true,
+                                        blocker: null,
+                                        prefillVehicleId: v.id,
+                                        prefillBlockType: 'inspection',
+                                      })
+                                    }
+                                    className="rounded-md border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-200"
+                                  >
+                                    HU-Termin blocken
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {v.isElectric && (
+                              <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-2 text-[10.5px] text-sky-950">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="inline-flex items-center gap-1 font-bold text-sky-900">
+                                    <BatteryCharging className="h-3.5 w-3.5 text-sky-700" />
+                                    <span>E-Auto</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={busyEvId === v.id}
+                                    onClick={() => void handleToggleEvSeasonProfile(v)}
+                                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                                      v.electricSeasonProfile === 'winter'
+                                        ? 'border-indigo-300 bg-indigo-100 text-indigo-900 hover:bg-indigo-200'
+                                        : 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200'
+                                    }`}
+                                    title="Zwischen Sommer- und Winter-Reichweitenprofil (-20 %) umschalten"
+                                  >
+                                    {v.electricSeasonProfile === 'winter' ? (
+                                      <>
+                                        <Snowflake className="h-2.5 w-2.5" />
+                                        <span>Winter (−20 %)</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Sun className="h-2.5 w-2.5" />
+                                        <span>Sommer</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                                <div className="mt-1 text-sky-900">
+                                  {effMaxEv > 0
+                                    ? `Max. ${effMaxEv} Min. am Stück · Pause ${
+                                        v.requiredChargeDurationMinutes ?? 30
+                                      } Min.`
+                                    : 'Kein automatischer Zwangspuffer'}
+                                </div>
+                                <div className="truncate text-[10px] text-sky-800">
+                                  Ladeort: {prefChargeLabel}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setVehBlockerModalState({
+                                    isOpen: true,
+                                    blocker: null,
+                                    prefillVehicleId: v.id,
+                                    prefillBlockType: v.isElectric ? 'charging' : 'maintenance',
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                {v.isElectric ? (
+                                  <BatteryCharging className="h-3 w-3 text-sky-700" />
+                                ) : (
+                                  <Wrench className="h-3 w-3 text-amber-700" />
+                                )}
+                                <span>{v.isElectric ? 'Laden / Werkstatt' : 'Werkstatt-Blocker'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                     {canManageSchool && (
                       <div className="flex shrink-0 gap-1">
@@ -755,6 +971,164 @@ export const ScheduleRulesView: React.FC = () => {
           </SectionCard>
         </div>
       )}
+
+      {rulesTab === 'vehicle_blockers' && (() => {
+        const filteredBlockers = vehicleBlockers.filter((blk) => {
+          if (blockerFilterVehicleId && blk.vehicleId !== blockerFilterVehicleId) return false;
+          if (blockerFilterType && blk.blockType !== blockerFilterType) return false;
+          return true;
+        });
+
+        return (
+          <SectionCard
+            tone="amber"
+            icon={<Wrench className="h-4.5 w-4.5" />}
+            title="Fuhrpark-Blocker: Werkstatt, HU/AU, Reifenwechsel & E-Auto-Ladefenster"
+            subtitle="Zentrale Fahrzeugsperren blockieren betroffene Fahrzeuge über alle Fahrlehrer der Fahrschule und warnen direkt bei Terminkonflikten."
+            action={
+              <button
+                type="button"
+                onClick={() =>
+                  setVehBlockerModalState({
+                    isOpen: true,
+                    blocker: null,
+                    prefillVehicleId: blockerFilterVehicleId || undefined,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Fahrzeug-Blocker anlegen</span>
+              </button>
+            }
+          >
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Nach Fahrzeug filtern
+                </label>
+                <select
+                  value={blockerFilterVehicleId}
+                  onChange={(e) => setBlockerFilterVehicleId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                >
+                  <option value="">Alle Fahrzeuge ({workspace.vehicles.length})</option>
+                  {workspace.vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.code} · {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Nach Kategorie filtern
+                </label>
+                <select
+                  value={blockerFilterType}
+                  onChange={(e) => setBlockerFilterType(e.target.value as '' | VehicleBlockType)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                >
+                  <option value="">Alle Kategorien</option>
+                  {ALL_VEHICLE_BLOCK_TYPES.map((bt) => (
+                    <option key={bt} value={bt}>
+                      {VEHICLE_BLOCK_TYPE_LABELS[bt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {filteredBlockers.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+                Keine Fahrzeug-Blocker im ausgewählten Filter eingetragen.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredBlockers.map((blk) => {
+                  const veh = workspace.vehicles.find((v) => v.id === blk.vehicleId);
+                  return (
+                    <div
+                      key={blk.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <VehicleBadge
+                            code={blk.vehicleCode || veh?.code || 'Fahrzeug'}
+                            vehicleType={blk.vehicleType ?? veh?.vehicleType}
+                            transmission={veh?.transmission ?? 'manual'}
+                            compact
+                          />
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getVehicleBlockBadgeClass(
+                              blk.blockType,
+                            )}`}
+                          >
+                            {blk.blockType === 'charging' ? (
+                              <BatteryCharging className="h-3 w-3" />
+                            ) : (
+                              <Wrench className="h-3 w-3" />
+                            )}
+                            <span>{VEHICLE_BLOCK_TYPE_LABELS[blk.blockType]}</span>
+                          </span>
+                          <span className="font-mono text-xs font-bold text-slate-900">
+                            {formatBlockerRangeLabel(blk)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                          {(blk.locationBranchName || blk.locationLabel) && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5 text-teal-700" />
+                              <span>
+                                Rückgabe-/Standort:{' '}
+                                {blk.locationBranchName
+                                  ? `Filiale ${blk.locationBranchName}`
+                                  : blk.locationLabel}
+                              </span>
+                            </span>
+                          )}
+                          {blk.notes && <span>Notiz: {blk.notes}</span>}
+                          {blk.createdByName && (
+                            <span className="text-[11px] text-slate-400">
+                              Erstellt von {blk.createdByName}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVehBlockerModalState({ isOpen: true, blocker: blk })
+                          }
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                          title="Bearbeiten"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void deleteVehicleBlocker(blk.id).then(() =>
+                              pushToast('info', 'Fahrzeug-Blocker entfernt.'),
+                            )
+                          }
+                          className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                          title="Löschen"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SectionCard>
+        );
+      })()}
 
       {rulesTab === 'hours_b197' && (
         <SectionCard
@@ -1586,6 +1960,132 @@ export const ScheduleRulesView: React.FC = () => {
             )}
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Nächste HU / AU oder Inspektion fällig am (optional)
+              </label>
+              <input
+                type="date"
+                value={vehNextInspectionDueDate}
+                onChange={(e) => setVehNextInspectionDueDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+              <p className="mt-1 text-[10.5px] text-slate-500">
+                30 Tage vorher erscheint im Fuhrpark-Panel ein Hinweis-Badge.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/50 p-3">
+            <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-sky-950">
+              <input
+                type="checkbox"
+                checked={vehIsElectric}
+                onChange={(e) => setVehIsElectric(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="flex items-center gap-1.5">
+                <BatteryCharging className="h-4 w-4 text-sky-700" />
+                <span>Elektrofahrzeug (E-Auto) mit Ladefenster- &amp; Reichweitenregeln</span>
+              </span>
+            </label>
+
+            {vehIsElectric && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Max. durchgehende Fahrzeit (Min.; 0 = aus)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    value={vehMaxConsecutiveDriveMinutes}
+                    onChange={(e) => setVehMaxConsecutiveDriveMinutes(e.target.value)}
+                    placeholder="z. B. 270 (6×45 Min.)"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Erforderliche Ladepause (Min.)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={480}
+                    value={vehRequiredChargeDurationMinutes}
+                    onChange={(e) => setVehRequiredChargeDurationMinutes(e.target.value)}
+                    placeholder="z. B. 45"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Saison-Profil (Winter = −20 % Fahrzeit)
+                  </label>
+                  <select
+                    value={vehElectricSeasonProfile}
+                    onChange={(e) =>
+                      setVehElectricSeasonProfile(e.target.value as ElectricSeasonProfile)
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="summer">Sommer-Profil (100 %)</option>
+                    <option value="winter">Winter-Profil (−20 % Puffer)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Bevorzugter Ladeort (Filiale oder Sonderort)
+                  </label>
+                  <select
+                    value={
+                      workspace.branches.some((b) => b.id === vehPreferredChargingLocation)
+                        ? vehPreferredChargingLocation
+                        : vehPreferredChargingLocation
+                          ? '__custom__'
+                          : ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        if (
+                          !vehPreferredChargingLocation ||
+                          workspace.branches.some((b) => b.id === vehPreferredChargingLocation)
+                        ) {
+                          setVehPreferredChargingLocation('Schnellladepark');
+                        }
+                      } else {
+                        setVehPreferredChargingLocation(val);
+                      }
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">Heimat-/Standard-Filiale nutzen</option>
+                    {workspace.branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        Filiale {b.name} (Wallbox)
+                      </option>
+                    ))}
+                    <option value="__custom__">Eigener Schnellladepark / Adresse…</option>
+                  </select>
+                  {vehPreferredChargingLocation &&
+                    !workspace.branches.some((b) => b.id === vehPreferredChargingLocation) && (
+                      <input
+                        type="text"
+                        value={vehPreferredChargingLocation}
+                        onChange={(e) => setVehPreferredChargingLocation(e.target.value)}
+                        placeholder="z. B. Schnellladepark Autobahnausfahrt"
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-700">Kartenfarbe:</span>
             {VEHICLE_COLOR_PRESETS.map((c) => (
@@ -1817,6 +2317,13 @@ export const ScheduleRulesView: React.FC = () => {
           </div>
         </form>
       </Modal>
+      <VehicleBlockerModal
+        isOpen={vehBlockerModalState.isOpen}
+        initialBlocker={vehBlockerModalState.blocker}
+        prefillVehicleId={vehBlockerModalState.prefillVehicleId}
+        prefillBlockType={vehBlockerModalState.prefillBlockType}
+        onClose={() => setVehBlockerModalState({ isOpen: false, blocker: null })}
+      />
     </div>
   );
 };

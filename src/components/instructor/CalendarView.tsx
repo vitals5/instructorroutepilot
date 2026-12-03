@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  BatteryCharging,
   BookOpen,
   CalendarDays,
   CarFront,
@@ -16,6 +17,7 @@ import {
   LockOpen,
   Map as MapIcon,
   MapPin,
+  Pencil,
   Plus,
   Radar,
   RotateCcw,
@@ -23,6 +25,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import {
@@ -44,6 +47,12 @@ import { isDateBlocked } from '../../domain/holidays';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import { formatLessonShareText } from '../../domain/studentPortal';
 import { isRideActiveStatus } from '../../domain/trainingRules';
+import {
+  VEHICLE_BLOCK_TYPE_LABELS,
+  expandVehicleBlockerForDate,
+  formatBlockerRangeLabel,
+  getVehicleBlockBadgeClass,
+} from '../../domain/vehicleBlockers';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -52,6 +61,8 @@ import type {
   LessonStatus,
   PlannedRideDto,
   StudentDto,
+  VehicleBlockedPeriodDto,
+  VehicleBlockType,
 } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
@@ -63,6 +74,7 @@ import { RouteMap } from '../map/RouteMap';
 import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { GapFillerDrawer } from './GapFillerDrawer';
 import { LessonTopicPicker } from './LessonTopicPicker';
+import { VehicleBlockerModal } from './VehicleBlockerModal';
 
 interface CalendarViewProps {
   onOpenLessonModal: (
@@ -82,6 +94,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     patchLessonDetails,
     updateLessonStatus,
     deleteLesson,
+    deleteVehicleBlocker,
     createTopicTemplate,
     requestStudentAvailability,
   } = useInstructor();
@@ -91,8 +104,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const [calendarScope, setCalendarScope] = useState<'instructor' | 'school'>('instructor');
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PlannedRideDto | null>(null);
+  const [cancelBillable, setCancelBillable] = useState(false);
   const [cancelWeatherReason, setCancelWeatherReason] = useState(false);
   const [openRadarAfterCancel, setOpenRadarAfterCancel] = useState(true);
+  const [blockerModalState, setBlockerModalState] = useState<{
+    isOpen: boolean;
+    blocker: VehicleBlockedPeriodDto | null;
+    prefillDate?: string;
+    prefillBlockType?: VehicleBlockType;
+  }>({ isOpen: false, blocker: null });
   const [gapFillerRequest, setGapFillerRequest] = useState<GapFillerRequestDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PlannedRideDto | null>(null);
   const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null);
@@ -202,6 +222,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 
+  const dayVehicleBlockers = (workspace.vehicleBlockedPeriods ?? [])
+    .map((blocker) => ({
+      blocker,
+      window: expandVehicleBlockerForDate(blocker, selectedDate),
+    }))
+    .filter(
+      (x): x is { blocker: VehicleBlockedPeriodDto; window: { startTime: string; endTime: string } } =>
+        Boolean(x.window),
+    )
+    .sort((a, b) => timeToMinutes(a.window.startTime) - timeToMinutes(b.window.startTime));
+
   const weekDates = getWeekDates(selectedDate);
   const parsedSel = parseIsoDate(selectedDate);
   const monthGrid = getMonthGridDates(parsedSel.getFullYear(), parsedSel.getMonth());
@@ -246,8 +277,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
             ? 'Termin als Nicht erschienen markiert.'
             : nextStatus === 'locked'
               ? 'Termin fixiert (für KI gesperrt).'
-              : nextStatus === 'cancelled'
-                ? 'Termin abgesagt.'
+              : nextStatus === 'cancelled_billable'
+                ? 'Als kostenpflichtige Ausfallstunde markiert (im Abrechnungs-Abgleich).'
+                : nextStatus === 'cancelled'
+                  ? 'Termin abgesagt.'
                 : nextStatus === 'draft'
                   ? 'Als Entwurf markiert.'
                   : lesson.status === 'locked'
@@ -311,6 +344,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
           >
             <Radar className="h-3.5 w-3.5" />
             <span>Nachrücker-Radar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setBlockerModalState({
+                isOpen: true,
+                blocker: null,
+                prefillDate: selectedDate,
+                prefillBlockType: workspace.vehicles.some((v) => v.isElectric)
+                  ? 'charging'
+                  : 'maintenance',
+              })
+            }
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            title="E-Auto Ladefenster oder Werkstatt-/HU-Blocker eintragen"
+          >
+            {workspace.vehicles.some((v) => v.isElectric) ? (
+              <BatteryCharging className="h-3.5 w-3.5 text-sky-700" />
+            ) : (
+              <Wrench className="h-3.5 w-3.5 text-amber-700" />
+            )}
+            <span>Laden / Werkstatt</span>
           </button>
           <ContextHelpLink category="calendar" />
           {hasTeamPool && (
@@ -437,7 +492,79 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
             );
           })()}
 
-          {dayLessons.length === 0 && cancelledDayLessons.length === 0 ? (
+          {dayVehicleBlockers.length > 0 && (
+            <div className="space-y-2">
+              {dayVehicleBlockers.map(({ blocker, window }) => {
+                const veh = workspace.vehicles.find((v) => v.id === blocker.vehicleId);
+                const isCharging = blocker.blockType === 'charging';
+                return (
+                  <div
+                    key={blocker.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs ${getVehicleBlockBadgeClass(
+                      blocker.blockType,
+                    )}`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isCharging ? (
+                        <BatteryCharging className="h-4 w-4 shrink-0 text-sky-700" />
+                      ) : (
+                        <Wrench className="h-4 w-4 shrink-0 text-amber-700" />
+                      )}
+                      <span className="rounded bg-white/80 px-2 py-0.5 font-mono font-bold text-slate-900">
+                        {window.startTime}–{window.endTime}
+                      </span>
+                      <VehicleBadge
+                        code={blocker.vehicleCode || veh?.code || 'Fahrzeug'}
+                        vehicleType={blocker.vehicleType ?? veh?.vehicleType}
+                        transmission={veh?.transmission ?? 'manual'}
+                        compact
+                      />
+                      <span className="font-bold">
+                        {VEHICLE_BLOCK_TYPE_LABELS[blocker.blockType]}
+                      </span>
+                      {(blocker.locationBranchName || blocker.locationLabel) && (
+                        <span>
+                          · Ort:{' '}
+                          {blocker.locationBranchName
+                            ? `Filiale ${blocker.locationBranchName}`
+                            : blocker.locationLabel}
+                        </span>
+                      )}
+                      {blocker.notes && <span className="italic">({blocker.notes})</span>}
+                    </div>
+                    <div className="no-print flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBlockerModalState({ isOpen: true, blocker })
+                        }
+                        className="rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
+                      >
+                        <Pencil className="mr-1 inline h-3 w-3" />
+                        Bearbeiten
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void deleteVehicleBlocker(blocker.id).then(() =>
+                            pushToast('info', 'Fahrzeug-Blocker gelöscht.'),
+                          )
+                        }
+                        className="rounded-lg border border-rose-200 bg-white/90 p-1 text-rose-600 hover:bg-rose-50"
+                        title={`Blocker löschen (${formatBlockerRangeLabel(blocker)})`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {dayLessons.length === 0 &&
+          cancelledDayLessons.length === 0 &&
+          dayVehicleBlockers.length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="h-6 w-6" />}
               title={`Keine Fahrten am ${formatDateDe(selectedDate)}`}
@@ -967,7 +1094,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                                 ? 'Nicht erschienen'
                                 : lesson.status === 'cancelled_by_student'
                                   ? 'Vom Schüler abgesagt'
-                                  : 'Abgesagt'}
+                                  : lesson.status === 'cancelled_billable'
+                                    ? 'Kostenpflichtig abgesagt (Abrechnung)'
+                                    : 'Abgesagt (kostenfrei)'}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.cancellationReason && (
@@ -1003,6 +1132,30 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                                 <span>Lücke füllen (Nachrücker suchen)</span>
                               </button>
                             )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleStatusChange(
+                                  lesson,
+                                  lesson.status === 'cancelled_billable'
+                                    ? 'cancelled'
+                                    : 'cancelled_billable',
+                                );
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold disabled:opacity-50 ${
+                                lesson.status === 'cancelled_billable'
+                                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                  : 'border-rose-300 bg-white text-rose-800 hover:bg-rose-50'
+                              }`}
+                            >
+                              <span>
+                                {lesson.status === 'cancelled_billable'
+                                  ? 'Auf kostenfrei ändern'
+                                  : 'Als kostenpflichtig markieren'}
+                              </span>
+                            </button>
                             <button
                               type="button"
                               disabled={isBusy}
@@ -1102,6 +1255,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                     {blk.label}
                   </div>
                 )}
+                {(workspace.vehicleBlockedPeriods ?? [])
+                  .map((vb) => ({ vb, win: expandVehicleBlockerForDate(vb, d) }))
+                  .filter(
+                    (x): x is { vb: VehicleBlockedPeriodDto; win: { startTime: string; endTime: string } } =>
+                      Boolean(x.win),
+                  )
+                  .map(({ vb, win }) => (
+                    <button
+                      key={vb.id}
+                      type="button"
+                      onClick={() => setBlockerModalState({ isOpen: true, blocker: vb })}
+                      className={`mb-1 flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[10px] font-semibold ${getVehicleBlockBadgeClass(
+                        vb.blockType,
+                      )}`}
+                      title={`${vb.vehicleCode || ''} · ${VEHICLE_BLOCK_TYPE_LABELS[vb.blockType]} (${win.startTime}–${win.endTime})`}
+                    >
+                      {vb.blockType === 'charging' ? (
+                        <BatteryCharging className="h-2.5 w-2.5 shrink-0" />
+                      ) : (
+                        <Wrench className="h-2.5 w-2.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {vb.vehicleCode || 'Fzg'} {win.startTime}–{win.endTime}
+                      </span>
+                    </button>
+                  ))}
                 <div className="space-y-1.5">
                   {items.map((l) => {
                     const stu = workspace.students.find((s) => s.id === l.studentId);
@@ -1239,13 +1418,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
       <Modal
         isOpen={Boolean(cancelTarget)}
         title="Termin absagen?"
-        onClose={() => setCancelTarget(null)}
+        onClose={() => {
+          setCancelTarget(null);
+          setCancelBillable(false);
+        }}
         maxWidthClass="max-w-md"
         footer={
           <>
             <button
               type="button"
-              onClick={() => setCancelTarget(null)}
+              onClick={() => {
+                setCancelTarget(null);
+                setCancelBillable(false);
+              }}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Abbrechen
@@ -1255,6 +1440,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
               onClick={async () => {
                 if (!cancelTarget) return;
                 const target = cancelTarget;
+                const isBillable = cancelBillable;
                 const shouldOpenRadar = openRadarAfterCancel;
                 const weatherNote = cancelWeatherReason
                   ? target.aiNote
@@ -1262,15 +1448,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                     : 'Witterungsbedingt abgesagt (Schnee/Glätte/Unwetter)'
                   : undefined;
                 setCancelTarget(null);
+                setCancelBillable(false);
                 setCancelWeatherReason(false);
-                await handleStatusChange(target, 'cancelled', weatherNote);
+                await handleStatusChange(
+                  target,
+                  isBillable ? 'cancelled_billable' : 'cancelled',
+                  weatherNote,
+                );
                 if (shouldOpenRadar) {
                   openGapFillerForCancelledRide(target);
                 }
               }}
               className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
             >
-              Termin absagen
+              {cancelBillable ? 'Kostenpflichtig absagen' : 'Kostenfrei absagen'}
             </button>
           </>
         }
@@ -1285,6 +1476,36 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                 ? `Möchten Sie die Fahrstunde am ${formatDateDe(cancelTarget.date)} (${cancelTarget.startTime}–${cancelTarget.endTime}) wirklich absagen?`
                 : ''}
             </p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setCancelBillable(false)}
+              className={`rounded-xl border p-2.5 text-left text-xs transition-colors ${
+                !cancelBillable
+                  ? 'border-teal-600 bg-teal-50 text-teal-950 ring-1 ring-teal-600/20'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <div className="font-bold">Kostenfrei / Kulant</div>
+              <div className="mt-0.5 text-[11px] text-slate-600">
+                Erscheint nicht in der Abrechnungsliste.
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCancelBillable(true)}
+              className={`rounded-xl border p-2.5 text-left text-xs transition-colors ${
+                cancelBillable
+                  ? 'border-rose-600 bg-rose-50 text-rose-950 ring-1 ring-rose-600/20'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <div className="font-bold">Kostenpflichtig (kurzfristig)</div>
+              <div className="mt-0.5 text-[11px] text-slate-600">
+                Erscheint direkt im Abrechnungs-Abgleich.
+              </div>
+            </button>
           </div>
           <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
             <input
@@ -1339,6 +1560,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
         isOpen={Boolean(gapFillerRequest)}
         initialRequest={gapFillerRequest}
         onClose={() => setGapFillerRequest(null)}
+      />
+
+      <VehicleBlockerModal
+        isOpen={blockerModalState.isOpen}
+        initialBlocker={blockerModalState.blocker}
+        prefillDate={blockerModalState.prefillDate}
+        prefillBlockType={blockerModalState.prefillBlockType}
+        onClose={() => setBlockerModalState({ isOpen: false, blocker: null })}
       />
     </div>
   );

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveStudentStatusChange } from '../services/lessonStatus.js';
+import {
+  INSTRUCTOR_LESSON_STATUSES,
+  resolveStudentStatusChange,
+} from '../services/lessonStatus.js';
+import { isRideActiveStatus } from '../services/trainingRules.js';
 
 describe('Student lesson status transitions', () => {
   it('confirms a draft lesson for today or future dates', () => {
@@ -154,5 +158,29 @@ describe('Student lesson status transitions', () => {
       currentNote: null,
     });
     expect(noShowRes.ok).toBe(false);
+  });
+
+  it('treats cancelled_billable as inactive and blocks student modifications', () => {
+    expect(INSTRUCTOR_LESSON_STATUSES).toContain('cancelled_billable');
+    expect(isRideActiveStatus('cancelled_billable')).toBe(false);
+    expect(isRideActiveStatus('completed')).toBe(true);
+
+    const cancelAttempt = resolveStudentStatusChange({
+      currentStatus: 'cancelled_billable',
+      requestedStatus: 'cancelled',
+      lessonDate: '2026-12-05',
+      todayIso: '2026-11-30',
+      currentNote: null,
+    });
+    expect(cancelAttempt.ok).toBe(false);
+
+    const confirmAttempt = resolveStudentStatusChange({
+      currentStatus: 'cancelled_billable',
+      requestedStatus: 'confirmed',
+      lessonDate: '2026-12-05',
+      todayIso: '2026-11-30',
+      currentNote: null,
+    });
+    expect(confirmAttempt.ok).toBe(false);
   });
 });

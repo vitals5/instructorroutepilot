@@ -719,7 +719,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                                 ? 'Nicht erschienen'
                                 : lesson.status === 'cancelled_by_student'
                                   ? 'Von dir abgesagt'
-                                  : 'Abgesagt'}
+                                  : lesson.status === 'cancelled_billable'
+                                    ? 'Kostenpflichtig abgesagt'
+                                    : 'Abgesagt'}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.instructorName && (

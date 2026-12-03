@@ -15,6 +15,7 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { HelpManualView } from './components/help/HelpManualView';
 import { HelpQuickDrawer } from './components/help/HelpQuickDrawer';
 import { AiPlannerView } from './components/instructor/AiPlannerView';
+import { BillingSyncView } from './components/instructor/BillingSyncView';
 import { BranchesView } from './components/instructor/BranchesView';
 import { CalendarView } from './components/instructor/CalendarView';
 import { LessonModal } from './components/instructor/LessonModal';
@@ -133,6 +134,7 @@ const InstructorShell: React.FC = () => {
                 <CalendarView onOpenLessonModal={openLessonModal} />
               )}
               {activeTab === 'planner' && <AiPlannerView />}
+              {activeTab === 'billing' && <BillingSyncView />}
               {activeTab === 'students' && <StudentsView />}
               {activeTab === 'branches' && <BranchesView />}
               {activeTab === 'rules' && <ScheduleRulesView />}

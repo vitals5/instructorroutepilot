@@ -32,6 +32,10 @@ import {
   studentHomeToLocation,
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
+import {
+  evaluateEvVehicleDayChain,
+  resolveEvChargingLocation,
+} from './evCharging.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import {
   getRideUnitsCount,
@@ -640,15 +644,27 @@ export function validateLessonAgainstRules(
       const exStart = timeToMinutes(extVeh.startTime);
       const exEnd = timeToMinutes(extVeh.endTime);
       if (rangesOverlap(startMin, endMin, exStart, exEnd)) {
-        pushIssue(
-          'error',
-          'SHARED_VEHICLE_CONFLICT',
-          `Fahrzeug-Doppelbelegung am ${formatDateDe(lesson.date)}: ${
-            lesson.vehicleCode || extVeh.vehicleId
-          } ist um ${extVeh.startTime}–${extVeh.endTime} bereits durch ${
-            extVeh.instructorName
-          } belegt.`,
-        );
+        if (extVeh.blockId) {
+          pushIssue(
+            'error',
+            'VEHICLE_BLOCKED_CONFLICT',
+            `Fahrzeug-Sperrzeit am ${formatDateDe(lesson.date)}: ${
+              lesson.vehicleCode || extVeh.vehicleId
+            } ist um ${extVeh.startTime}–${extVeh.endTime} wegen „${
+              extVeh.instructorName
+            }“ (${extVeh.lastKnownLocationLabel}) gesperrt.`,
+          );
+        } else {
+          pushIssue(
+            'error',
+            'SHARED_VEHICLE_CONFLICT',
+            `Fahrzeug-Doppelbelegung am ${formatDateDe(lesson.date)}: ${
+              lesson.vehicleCode || extVeh.vehicleId
+            } ist um ${extVeh.startTime}–${extVeh.endTime} bereits durch ${
+              extVeh.instructorName
+            } belegt.`,
+          );
+        }
         continue;
       }
 
@@ -940,6 +956,51 @@ export function validateSchedulePlan(
         }
       }
       checkBlock(block);
+    }
+  }
+
+  // EV charging & consecutive driving limit validation per vehicle and date
+  const electricVehicles = context.vehicles.filter((v) => v.isActive && v.isElectric);
+  if (electricVehicles.length > 0) {
+    const proposedIdSet = new Set(proposedLessons.map((r) => r.id));
+    const datesToCheck = Array.from(
+      new Set(
+        proposedLessons
+          .filter((r) => isRideActiveStatus(r.status) && isValidIsoDate(r.date))
+          .map((r) => r.date),
+      ),
+    );
+    for (const veh of electricVehicles) {
+      const chargeLoc = resolveEvChargingLocation(veh, context.branches);
+      for (const date of datesToCheck) {
+        const evViolations = evaluateEvVehicleDayChain({
+          vehicle: veh,
+          date,
+          rides: combined,
+          externalVehicleBusySlots: context.externalVehicleBusySlots,
+          proposedRideIds: proposedIdSet,
+        });
+        for (const viol of evViolations) {
+          if (viol.isColleagueSlot) continue;
+          const isProposed = proposedIdSet.has(viol.rideId);
+          if (!isProposed) continue;
+          const ride = combined.find((r) => r.id === viol.rideId);
+          issues.push({
+            id: `EV_CHARGE_REQUIRED_${veh.id}_${viol.rideId}_${issues.length}`,
+            severity: ride?.source === 'ai' ? 'error' : 'warning',
+            code: 'EV_CHARGE_REQUIRED',
+            lessonId: viol.rideId,
+            date,
+            message: `E-Auto ${veh.code} überschreitet am ${formatDateDe(
+              date,
+            )} mit ${viol.cumulativeDriveMin} Min. die maximale Fahrzeit am Stück (${
+              viol.effectiveMaxDriveMinutes
+            } Min.): vor dieser Fahrt ist eine Ladepause von mind. ${
+              viol.requiredChargeDurationMinutes
+            } Min. (${chargeLoc.label}) erforderlich.`,
+          });
+        }
+      }
     }
   }
 

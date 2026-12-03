@@ -1,7 +1,14 @@
 import type pg from 'pg';
-import type { LessonStatus } from '../types.js';
-import { formatDateDe, normalizePgTime, rangesOverlap, timeToMinutes } from './dateUtils.js';
+import type { LessonStatus, VehicleBlockType } from '../types.js';
+import {
+  berlinLocalToUtcDate,
+  formatDateDe,
+  normalizePgTime,
+  rangesOverlap,
+  timeToMinutes,
+} from './dateUtils.js';
 import { isRideActiveStatus } from './trainingRules.js';
+import { VEHICLE_BLOCK_TYPE_LABELS } from './vehicleBlockers.js';
 
 export type ScheduleConflictCode =
   | 'VEHICLE_CONFLICT'
@@ -133,9 +140,37 @@ export async function checkRideConflictsTx(
        LEFT JOIN vehicles sv ON sv.id = r.secondary_vehicle_id
       WHERE (r.school_id = $1 OR (r.school_id IS NULL AND r.instructor_id = $1))
         AND r.lesson_date = ANY($2::date[])
-        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')`,
+        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
     [params.schoolId, dates],
   );
+
+  // Also load overlapping vehicle_blocked_periods (workshop/HU/charging blockers) across the school
+  const candidateVehicleIds = Array.from(
+    new Set(activeCandidates.flatMap((c) => vehicleSetForCandidate(c))),
+  );
+  const blockerRows =
+    candidateVehicleIds.length > 0
+      ? await client
+          .query<{
+            id: string;
+            vehicle_id: string;
+            vehicle_code: string | null;
+            block_type: VehicleBlockType;
+            start_at: Date | string;
+            end_at: Date | string;
+            location_label: string | null;
+          }>(
+            `SELECT vbp.id, vbp.vehicle_id, v.code AS vehicle_code,
+                    vbp.block_type, vbp.start_at, vbp.end_at, vbp.location_label
+               FROM vehicle_blocked_periods vbp
+               LEFT JOIN vehicles v ON v.id = vbp.vehicle_id
+              WHERE vbp.school_id = $1
+                AND vbp.vehicle_id = ANY($2::uuid[])`,
+            [params.schoolId, candidateVehicleIds],
+          )
+          .then((r) => r.rows)
+          .catch(() => [])
+      : [];
 
   for (const c of activeCandidates) {
     const cStart = timeToMinutes(c.startTime);
@@ -185,6 +220,27 @@ export async function checkRideConflictsTx(
         );
       }
     }
+
+    if (blockerRows.length > 0 && cVehicles.length > 0) {
+      const cStartUtc = berlinLocalToUtcDate(c.date, c.startTime);
+      const cEndUtc = berlinLocalToUtcDate(c.date, c.endTime);
+      if (cStartUtc && cEndUtc) {
+        for (const blk of blockerRows) {
+          if (!cVehicles.includes(blk.vehicle_id)) continue;
+          const bStartMs = new Date(blk.start_at).getTime();
+          const bEndMs = new Date(blk.end_at).getTime();
+          if (cStartUtc.getTime() < bEndMs && bStartMs < cEndUtc.getTime()) {
+            const vehLabel = blk.vehicle_code?.trim() || 'Fahrzeug';
+            const typeLabel =
+              VEHICLE_BLOCK_TYPE_LABELS[blk.block_type] ?? 'Fahrzeug-Sperrzeit';
+            throw new ScheduleConflictError(
+              'VEHICLE_CONFLICT',
+              `Fahrzeug-Sperrzeit am ${formatDateDe(c.date)} (${c.startTime}–${c.endTime}): ${vehLabel} ist wegen „${typeLabel}“ gesperrt.`,
+            );
+          }
+        }
+      }
+    }
   }
 }
 
@@ -192,6 +248,12 @@ export function mapPgConflictError(err: unknown): ScheduleConflictError | null {
   const e = err as { code?: string; message?: string } | null;
   if (!e || e.code !== '23P01') return null;
   const msg = String(e.message ?? '');
+  if (msg.includes('VEHICLE_BLOCKED_CONFLICT')) {
+    return new ScheduleConflictError(
+      'VEHICLE_CONFLICT',
+      'Fahrzeug-Sperrzeit: Das gewählte Fahrzeug ist in diesem Zeitraum durch einen Werkstatt-, Wartungs- oder Lade-Blocker gesperrt.',
+    );
+  }
   if (msg.includes('VEHICLE_TIME_CONFLICT')) {
     return new ScheduleConflictError(
       'VEHICLE_CONFLICT',

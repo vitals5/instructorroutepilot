@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Lock, ShieldAlert, Trash2 } from 'lucide-react';
 import { SINGLE_LINE_ADDRESS_PLACEHOLDER } from '../../domain/address';
+import { BILLING_SYNC_STATUS_LABELS } from '../../domain/billingSyncExport';
 import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import {
+  VEHICLE_BLOCK_TYPE_LABELS,
+  berlinDateTimeToIso,
+  formatBlockerRangeLabel,
+} from '../../domain/vehicleBlockers';
 import {
   GDPR_ART9_NOTE_HINT,
   getDefaultLessonTopicForCategory,
@@ -171,6 +177,31 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         msgs.push(
           `Zweitfahrzeug ${ex.secondaryVehicleCode || ex.vehicleCode} bereits ${ex.startTime}–${ex.endTime} durch ${colleague} belegt.`,
         );
+      }
+    }
+
+    const reqStartIso = berlinDateTimeToIso(date, startTime);
+    const reqEndIso = berlinDateTimeToIso(date, endTime);
+    if (reqStartIso && reqEndIso) {
+      const reqStartMs = new Date(reqStartIso).getTime();
+      const reqEndMs = new Date(reqEndIso).getTime();
+      for (const blk of workspace.vehicleBlockedPeriods ?? []) {
+        const bStart = new Date(blk.startAt).getTime();
+        const bEnd = new Date(blk.endAt).getTime();
+        if (!(reqStartMs < bEnd && bStart < reqEndMs)) continue;
+        if (effVehId && blk.vehicleId === effVehId) {
+          msgs.push(
+            `Fahrzeug-Blocker: ${blk.vehicleCode || 'Fahrzeug'} ist wegen „${
+              VEHICLE_BLOCK_TYPE_LABELS[blk.blockType]
+            }“ (${formatBlockerRangeLabel(blk)}) gesperrt.`,
+          );
+        } else if (effSecId && blk.vehicleId === effSecId) {
+          msgs.push(
+            `Zweitfahrzeug-Blocker: ${blk.vehicleCode || 'Zweitfahrzeug'} ist wegen „${
+              VEHICLE_BLOCK_TYPE_LABELS[blk.blockType]
+            }“ (${formatBlockerRangeLabel(blk)}) gesperrt.`,
+          );
+        }
       }
     }
     return msgs;
@@ -619,12 +650,24 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <option value="locked">Fixiert (gesperrt für KI)</option>
               <option value="completed">Absolviert / wahrgenommen (zählt auf Konto)</option>
               <option value="draft">KI-Entwurf</option>
-              <option value="cancelled">Abgesagt (blockiert nichts)</option>
+              <option value="cancelled">Abgesagt (kostenfrei · blockiert nichts)</option>
               <option value="cancelled_by_student">
-                Vom Schüler abgesagt (blockiert nichts)
+                Vom Schüler abgesagt (kostenfrei · blockiert nichts)
+              </option>
+              <option value="cancelled_billable">
+                Kostenpflichtig abgesagt (Abrechnung · blockiert nichts)
               </option>
               <option value="no_show">Nicht erschienen (blockiert nichts)</option>
             </select>
+            {(status === 'completed' || status === 'cancelled_billable') && (
+              <p className="mt-1 text-[11px] text-teal-800">
+                Erscheint automatisch im Abrechnungs-Abgleich (Status:{' '}
+                <strong>
+                  {BILLING_SYNC_STATUS_LABELS[initialLesson?.billingSyncStatus ?? 'pending']}
+                </strong>
+                ).
+              </p>
+            )}
           </div>
 
           <div>

@@ -12,6 +12,7 @@ import type {
   RideTransmissionType,
   StudentDto,
   TransmissionType,
+  VehicleBlockedPeriodDto,
   VehicleDto,
   VehicleType,
   WorkRulesDto,
@@ -19,6 +20,7 @@ import type {
 import { calculateDarknessWindow } from './darkness.js';
 import {
   addDays,
+  berlinLocalToUtcDate,
   formatWeekdayDateDe,
   getWeekdayNumber,
   rangesOverlap,
@@ -547,6 +549,7 @@ export interface ComputeGapFillersInput {
   workRules: WorkRulesDto;
   favoriteStudentIds: string[];
   cancelledRide?: PlannedRideDto | null;
+  vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
   todayIso?: string;
 }
 
@@ -565,6 +568,7 @@ export function computeGapFillerCandidates(
     workRules,
     favoriteStudentIds,
     cancelledRide,
+    vehicleBlockedPeriods = [],
   } = input;
 
   const date = request.date;
@@ -678,6 +682,19 @@ export function computeGapFillerCandidates(
     if (!rangesOverlap(startMin, endMin, rStart, rEnd)) continue;
     if (r.vehicleId) busyVehicleIds.add(r.vehicleId);
     if (r.secondaryVehicleId) busyVehicleIds.add(r.secondaryVehicleId);
+  }
+  const slotStartUtc = berlinLocalToUtcDate(date, startTime);
+  const slotEndUtc = berlinLocalToUtcDate(date, endTime);
+  if (slotStartUtc && slotEndUtc && vehicleBlockedPeriods.length > 0) {
+    const slotStartMs = slotStartUtc.getTime();
+    const slotEndMs = slotEndUtc.getTime();
+    for (const blk of vehicleBlockedPeriods) {
+      const bStart = new Date(blk.startAt).getTime();
+      const bEnd = new Date(blk.endAt).getTime();
+      if (slotStartMs < bEnd && bStart < slotEndMs) {
+        busyVehicleIds.add(blk.vehicleId);
+      }
+    }
   }
 
   const refBranch =

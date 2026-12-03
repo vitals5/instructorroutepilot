@@ -8,6 +8,7 @@ import {
   CarFront,
   Check,
   ChevronDown,
+  ClipboardCheck,
   Download,
   HelpCircle,
   Menu,
@@ -106,6 +107,12 @@ const TAB_TITLES: Record<
     subtitle: 'Anonymisierte Optimierung über den EU-Server mit Fahrzeug- & B197-Logik',
     icon: <Sparkles className="h-5 w-5" />,
     tone: 'indigo',
+  },
+  billing: {
+    title: 'Abrechnungs-Abgleichliste',
+    subtitle: 'Revisionssichere Übergabe an fahren-lernen, Click & Learn & Co. inkl. A4-Nachweis',
+    icon: <ClipboardCheck className="h-5 w-5" />,
+    tone: 'emerald',
   },
   students: {
     title: 'Fahrschüler & Ausbildungsklassen',

@@ -12,18 +12,21 @@ import {
   apiBatchCreateLessons,
   apiBulkSetStudentFavorites,
   apiCancelAiPlanJob,
+  apiCheckVehicleBlockerConflicts,
   apiCreateBlockedPeriod,
   apiCreateBranch,
   apiCreateLesson,
   apiCreateStudent,
   apiCreateTopicTemplate,
   apiCreateVehicle,
+  apiCreateVehicleBlocker,
   apiDeleteBlockedPeriod,
   apiDeleteBranch,
   apiDeleteLesson,
   apiDeleteStudent,
   apiDeleteTopicTemplate,
   apiDeleteVehicle,
+  apiDeleteVehicleBlocker,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiPatchRideDetails,
@@ -33,6 +36,7 @@ import {
   apiSearchGapFillers,
   apiSendShortNoticeOfferEmail,
   apiSetStudentFavorite,
+  apiSetVehicleElectricProfile,
   apiStartAiPlanJob,
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
@@ -42,6 +46,7 @@ import {
   apiUpdateStudent,
   apiUpdateTopicTemplate,
   apiUpdateVehicle,
+  apiUpdateVehicleBlocker,
   apiUpdateWorkRules,
   setTargetInstructorHeader,
   type InstructorNotificationSettingsPayload,
@@ -50,6 +55,7 @@ import {
   type UpsertInstructorProfilePayload,
   type UpsertLessonPayload,
   type UpsertStudentPayload,
+  type VehicleBlockerUpsertPayload,
 } from '../services/apiClient';
 import type {
   ActiveInstructorTab,
@@ -60,6 +66,7 @@ import type {
   AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
+  ElectricSeasonProfile,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   InstructorWorkspaceDto,
@@ -68,6 +75,8 @@ import type {
   PlannedRideDto,
   RideCategory,
   StudentDto,
+  VehicleBlockedPeriodDto,
+  VehicleBlockerConflictRideDto,
   VehicleDto,
   WorkRulesDto,
 } from '../types/api';
@@ -135,6 +144,33 @@ interface InstructorContextValue {
   createVehicle: (payload: Omit<VehicleDto, 'id' | 'instructorId'>) => Promise<void>;
   updateVehicle: (id: string, payload: Omit<VehicleDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteVehicle: (id: string) => Promise<void>;
+  setVehicleElectricProfile: (
+    id: string,
+    profile: ElectricSeasonProfile,
+  ) => Promise<void>;
+  checkVehicleBlockerConflicts: (payload: {
+    vehicleId: string;
+    startAt: string;
+    endAt: string;
+    excludeBlockerId?: string;
+  }) => Promise<VehicleBlockerConflictRideDto[]>;
+  createVehicleBlocker: (
+    payload: VehicleBlockerUpsertPayload,
+  ) => Promise<{
+    blocker: VehicleBlockedPeriodDto | null;
+    resolvedCount: number;
+    conflicts: VehicleBlockerConflictRideDto[];
+  }>;
+  updateVehicleBlocker: (
+    id: string,
+    payload: VehicleBlockerUpsertPayload,
+  ) => Promise<{
+    blocker: VehicleBlockedPeriodDto | null;
+    resolvedCount: number;
+    conflicts: VehicleBlockerConflictRideDto[];
+  }>;
+  deleteVehicleBlocker: (id: string) => Promise<void>;
+  setOpenBillingSyncCount: (count: number) => void;
   updateWorkRules: (payload: Omit<WorkRulesDto, 'instructorId'>) => Promise<void>;
   createBlockedPeriod: (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBlockedPeriod: (id: string) => Promise<void>;
@@ -394,6 +430,76 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspace((prev) => (prev ? { ...prev, vehicles: res.vehicles } : prev));
   }, []);
 
+  const setVehicleElectricProfile = useCallback(
+    async (id: string, profile: ElectricSeasonProfile) => {
+      const res = await apiSetVehicleElectricProfile(id, profile);
+      setWorkspace((prev) => (prev ? { ...prev, vehicles: res.vehicles } : prev));
+    },
+    [],
+  );
+
+  const checkVehicleBlockerConflicts = useCallback(
+    async (payload: {
+      vehicleId: string;
+      startAt: string;
+      endAt: string;
+      excludeBlockerId?: string;
+    }) => {
+      const res = await apiCheckVehicleBlockerConflicts(payload);
+      return res.conflicts;
+    },
+    [],
+  );
+
+  const createVehicleBlocker = useCallback(
+    async (payload: VehicleBlockerUpsertPayload) => {
+      const res = await apiCreateVehicleBlocker(payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, vehicleBlockedPeriods: res.blockers } : prev,
+      );
+      if (res.resolvedCount > 0) {
+        await reloadWorkspace();
+      }
+      return {
+        blocker: res.blocker,
+        resolvedCount: res.resolvedCount,
+        conflicts: res.conflicts,
+      };
+    },
+    [reloadWorkspace],
+  );
+
+  const updateVehicleBlocker = useCallback(
+    async (id: string, payload: VehicleBlockerUpsertPayload) => {
+      const res = await apiUpdateVehicleBlocker(id, payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, vehicleBlockedPeriods: res.blockers } : prev,
+      );
+      if (res.resolvedCount > 0) {
+        await reloadWorkspace();
+      }
+      return {
+        blocker: res.blocker,
+        resolvedCount: res.resolvedCount,
+        conflicts: res.conflicts,
+      };
+    },
+    [reloadWorkspace],
+  );
+
+  const deleteVehicleBlocker = useCallback(async (id: string) => {
+    const res = await apiDeleteVehicleBlocker(id);
+    setWorkspace((prev) =>
+      prev ? { ...prev, vehicleBlockedPeriods: res.blockers } : prev,
+    );
+  }, []);
+
+  const setOpenBillingSyncCount = useCallback((count: number) => {
+    setWorkspace((prev) =>
+      prev ? { ...prev, openBillingSyncCount: count } : prev,
+    );
+  }, []);
+
   const updateWorkRules = useCallback(async (payload: Omit<WorkRulesDto, 'instructorId'>) => {
     const res = await apiUpdateWorkRules(payload);
     setWorkspace((prev) =>
@@ -609,16 +715,26 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const updateLesson = useCallback(async (id: string, payload: UpsertLessonPayload) => {
     const res = await apiUpdateLesson(id, payload);
-    setWorkspace((prev) =>
-      prev
-        ? {
-            ...prev,
-            lessons: res.lessons,
-            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
-            students: res.students ?? prev.students,
-          }
-        : prev,
-    );
+    setWorkspace((prev) => {
+      if (!prev) return prev;
+      const scopeRides =
+        prev.currentUserRole === 'instructor'
+          ? res.lessons
+          : res.schoolLessons ?? res.lessons;
+      const openBillingSyncCount = scopeRides.filter(
+        (r) =>
+          (r.status === 'completed' || r.status === 'cancelled_billable') &&
+          (r.billingSyncStatus ?? 'pending') !== 'synced' &&
+          (r.billingSyncStatus ?? 'pending') !== 'ignored',
+      ).length;
+      return {
+        ...prev,
+        lessons: res.lessons,
+        schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+        students: res.students ?? prev.students,
+        openBillingSyncCount,
+      };
+    });
   }, []);
 
   const patchLessonDetails = useCallback(
@@ -689,16 +805,26 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const updateLessonStatus = useCallback(
     async (id: string, status: LessonStatus, note?: string | null) => {
       const res = await apiUpdateLessonStatus(id, status, note);
-      setWorkspace((prev) =>
-        prev
-          ? {
-              ...prev,
-              lessons: res.lessons,
-              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
-              students: res.students ?? prev.students,
-            }
-          : prev,
-      );
+      setWorkspace((prev) => {
+        if (!prev) return prev;
+        const scopeRides =
+          prev.currentUserRole === 'instructor'
+            ? res.lessons
+            : res.schoolLessons ?? res.lessons;
+        const openBillingSyncCount = scopeRides.filter(
+          (r) =>
+            (r.status === 'completed' || r.status === 'cancelled_billable') &&
+            (r.billingSyncStatus ?? 'pending') !== 'synced' &&
+            (r.billingSyncStatus ?? 'pending') !== 'ignored',
+        ).length;
+        return {
+          ...prev,
+          lessons: res.lessons,
+          schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+          students: res.students ?? prev.students,
+          openBillingSyncCount,
+        };
+      });
     },
     [],
   );
@@ -1045,6 +1171,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         createVehicle,
         updateVehicle,
         deleteVehicle,
+        setVehicleElectricProfile,
+        checkVehicleBlockerConflicts,
+        createVehicleBlocker,
+        updateVehicleBlocker,
+        deleteVehicleBlocker,
+        setOpenBillingSyncCount,
         updateWorkRules,
         createBlockedPeriod,
         deleteBlockedPeriod,

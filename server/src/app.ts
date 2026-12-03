@@ -7,14 +7,16 @@ import { registerAdminBackupRoutes } from './routes/adminBackups.js';
 import { registerAdminSystemPromptRoutes } from './routes/adminSystemPrompts.js';
 import { registerAiPlanningRoutes } from './routes/aiPlanning.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerBillingSyncRoutes } from './routes/billingSync.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerLegalRoutes } from './routes/legal.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
+import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.1.3';
+export const APP_VERSION = '2.2.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -182,6 +184,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerStudentRoutes(app);
   await registerStudentImportRoutes(app);
   await registerAiPlanningRoutes(app);
+  await registerBillingSyncRoutes(app);
+  await registerVehicleBlockerRoutes(app);
 
   return app;
 }

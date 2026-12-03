@@ -4,6 +4,7 @@ import {
   Building2,
   CalendarDays,
   CarFront,
+  ClipboardCheck,
   Download,
   Globe,
   LogOut,
@@ -53,6 +54,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const schoolInstructorsCount = workspace?.schoolInstructors?.filter((i) => i.isActive).length ?? 0;
   const draftLessonsCount =
     workspace?.lessons.filter((l) => l.status === 'draft').length ?? 0;
+  const openBillingCount = workspace?.openBillingSyncCount ?? 0;
+  const activeVehicleBlockersCount = workspace?.vehicleBlockedPeriods?.length ?? 0;
   const stagedCount = stagedProposal?.lessons.length ?? 0;
 
   const navGroups: Array<{ groupLabel: string; items: NavGroupItem[] }> = [
@@ -73,6 +76,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           icon: <Sparkles className="h-4 w-4" />,
           tone: 'indigo',
           badge: stagedCount > 0 ? stagedCount : undefined,
+          badgeTone: 'amber',
+        },
+        {
+          id: 'billing',
+          label: 'Abrechnungs-Abgleich',
+          icon: <ClipboardCheck className="h-4 w-4" />,
+          tone: 'emerald',
+          badge: openBillingCount > 0 ? `${openBillingCount} offen` : undefined,
           badgeTone: 'amber',
         },
       ],
@@ -101,7 +112,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           label: 'Fahrzeuge & Regeln',
           icon: <CarFront className="h-4 w-4" />,
           tone: 'amber',
-          badge: activeVehiclesCount,
+          badge:
+            activeVehicleBlockersCount > 0
+              ? `${activeVehiclesCount} · ${activeVehicleBlockersCount} Bl.`
+              : activeVehiclesCount,
           badgeTone: 'slate',
         },
         ...(canManageSchool

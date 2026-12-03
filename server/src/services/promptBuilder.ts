@@ -30,6 +30,10 @@ import {
   WEEKDAY_LABELS_LONG,
 } from './dateUtils.js';
 import type { RoadMatrix } from './distance.js';
+import {
+  getEffectiveEvChargeDurationMinutes,
+  getEffectiveEvMaxDriveMinutes,
+} from './evCharging.js';
 import { getHolidayOnDate } from './holidays.js';
 import {
   DEFAULT_AI_PLANNING_OPTIONS,
@@ -96,11 +100,14 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 6. **Saisonale Dunkelheit für Nachtfahrten (\`category: "night"\`):**
    - Nacht-/Dunkelheitsfahrten dürfen an jedem Tag **AUSSCHLIESSLICH** innerhalb der zugehörigen \`night_windows\` in \`darkness_windows\` (inkl. saisonaler Dämmerungsoffsets rund um Sonnenauf- und Sonnenuntergang) UND innerhalb von Arbeitszeit + Schülerverfügbarkeit geplant werden.
    - Gibt es am Tag oder bei den Schüler-Zeitfenstern keine Überschneidung mit \`darkness_windows[date].night_windows\`, darf **KEINE** Nachtfahrt geplant werden — weise dies dann mit \`"category": "night"\` in \`unscheduled_students\` aus.
-7. **Geteilter Fahrschul-Fuhrpark & Fahrzeug-Übergabe (\`vehicle_busy_slots\`):**
-   - In \`vehicle_busy_slots\` stehen alle Zeiträume, in denen Fahrzeuge des gemeinsamen Fahrschulpools bereits durch andere Fahrlehrer belegt sind. Diese Fahrzeuge dürfen im angegebenen Zeitfenster NIEMALS parallel eingeplant werden — weiche stattdessen auf ein anderes kompatibles, freies Fahrzeug oder ein anderes Zeitfenster aus.
-   - Berücksichtige bei geteilten Fahrzeugen zwingend \`last_known_location\` (Rückgabeort des Kollegen) und \`pickup_location_before\` (nächster Abholort des Kollegen), damit zwischen Kollegen-Fahrt und deiner Fahrt eine realistische Transfer-/Übergabezeit bleibt und keine unmöglichen Teleportsprünge zwischen entfernten Filialen entstehen.
+7. **Geteilter Fahrschul-Fuhrpark, Werkstatt-/Lade-Blocker & Fahrzeug-Übergabe (\`vehicle_busy_slots\`):**
+   - In \`vehicle_busy_slots\` stehen alle Zeiträume, in denen Fahrzeuge des gemeinsamen Fahrschulpools bereits durch andere Fahrlehrer belegt oder zentral durch Fuhrpark-Blocker (\`source: "vehicle_blocker"\`, \`reason\`: \`"maintenance"\`, \`"inspection"\`, \`"tire_change"\`, \`"repair"\`, \`"charging"\`, \`"other"\`) gesperrt sind. Diese Fahrzeuge dürfen im angegebenen Zeitfenster NIEMALS parallel eingeplant werden — weiche stattdessen auf ein anderes kompatibles, freies Fahrzeug oder ein anderes Zeitfenster aus.
+   - Berücksichtige bei geteilten Fahrzeugen wie auch nach Werkstatt-/Lade-Blockern zwingend \`last_known_location\` (Rückgabeort des Kollegen bzw. Werkstatt-/Lade-Übergabeort) und \`pickup_location_before\`, damit vor und nach dem Slot eine realistische Transfer-/Übergabezeit bleibt.
 8. **Fahrschulweiter Schüler-Doppelbuchungsschutz (\`student_busy_slots\`):**
    - In \`student_busy_slots\` stehen Zeiträume, in denen ausgewählte Schüler bereits bei einem anderen Fahrlehrer derselben Fahrschule gebucht sind. Plane diese Schüler niemals zeitgleich doppelt ein; bereits absolvierte/verplante Einheiten bei Kollegen sind in \`already_locked_units_this_week\` und \`remaining_units_target\` berücksichtigt.
+9. **E-Auto-Ladefenster & Reichweiten-Puffer (\`is_electric: true\`):**
+   - Ist ein Fahrzeug als Elektrofahrzeug markiert (\`is_electric: true\`) und besitzt \`max_consecutive_drive_minutes > 0\`, summiere die durchgehenden Fahrminuten dieses E-Autos im Tagesverlauf (inkl. \`existing_locked_rides\` und Kollegenfahrten aus \`vehicle_busy_slots\`).
+   - Bevor \`max_consecutive_drive_minutes\` überschritten wird, MUSS eine Ladepause von mindestens \`required_charge_duration_minutes\` Minuten (bevorzugt kombiniert mit der Mittagspause) eingeplant werden — idealerweise am hinterlegten \`preferred_charging_location\` (und Folgefahrt möglichst von dort starten) —, bevor weitere Fahrten auf diesem E-Fahrzeug folgen. Ein expliziter \`charging\`-Blocker in \`vehicle_busy_slots\` zählt ebenfalls als Ladepause.
 
 ### 3. OPTIMIERUNGSZIELE (VERBUNDFAHRTEN, FIXIERTE TERMINE & ANTI-LEERFAHRT-LOGIK)
 1. **Verbundstunden & Andocken an \`existing_locked_rides\` (höchste Priorität):** Mehrere Einheiten eines Schülers am selben Tag direkt als Block planen oder mit \`attached_to_locked_ride_id\` nahtlos an bestehende Termine mit selbem Fahrzeug/Gespann andocken.
@@ -440,6 +447,30 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     const useHomeAnchor = v.usedPrivately && session.hasInstructorHome;
     const hLabel = `Wohnort Fahrlehrer (${session.instructorHomeAnonId ?? 'H1'})`;
 
+    const effectiveMaxEvMin = getEffectiveEvMaxDriveMinutes(realVehicle);
+    const chargeDurationMin = getEffectiveEvChargeDurationMinutes(realVehicle);
+    let preferredChargeAnon: string | null = null;
+    if (realVehicle?.isElectric) {
+      const prefRaw = realVehicle.preferredChargingLocation?.trim() || '';
+      const prefBranch = prefRaw
+        ? session.branchByRealId[prefRaw] ??
+          session.branchByRealId[
+            input.branches.find(
+              (b) => b.name.trim().toLowerCase() === prefRaw.toLowerCase(),
+            )?.id ?? ''
+          ]
+        : v.homeBranchAnonId
+          ? { anonId: v.homeBranchAnonId }
+          : undefined;
+      if (prefBranch) {
+        preferredChargeAnon = `Filiale ${prefBranch.anonId}`;
+      } else if (prefRaw) {
+        preferredChargeAnon = 'Ladeort Fahrzeug';
+      } else {
+        preferredChargeAnon = branchOrDepotAnchor;
+      }
+    }
+
     return {
       vehicle_id: v.anonId,
       label: v.realCode,
@@ -450,6 +481,15 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         input.targetInstructorId && realVehicle?.defaultInstructorId === input.targetInstructorId,
       ),
       used_privately: v.usedPrivately,
+      is_electric: Boolean(realVehicle?.isElectric),
+      ...(realVehicle?.isElectric
+        ? {
+            electric_season_profile: realVehicle.electricSeasonProfile ?? 'summer',
+            max_consecutive_drive_minutes: effectiveMaxEvMin,
+            required_charge_duration_minutes: chargeDurationMin,
+            preferred_charging_location: preferredChargeAnon,
+          }
+        : {}),
       home_location: branchOrDepotAnchor,
       day_start_location: useHomeAnchor ? hLabel : branchOrDepotAnchor,
       day_end_location: useHomeAnchor ? hLabel : branchOrDepotEndAnchor,
@@ -528,6 +568,8 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         date: s.date,
         start_time: s.startTime,
         end_time: s.endTime,
+        source: s.blockId ? 'vehicle_blocker' : 'colleague_ride',
+        reason: s.blockType ?? 'colleague_ride',
         pickup_location_before: pBranch
           ? `Filiale ${pBranch.anonId}`
           : startCustom
@@ -724,7 +766,15 @@ ${
     ? '- Plane strikt Einzelfahrstunden von maximal 1 Std. (45 Min.) pro Block ohne nahtloses Aneinanderhängen desselben Schülers (auch nicht direkt an `existing_locked_rides`).'
     : `- Bündele zusammengehörige Einheiten eines Schülers als Verbundblock (bis max. ${maxBlockUnits} Std.) und docke nahtlos an \`existing_locked_rides\` an, solange die maximale Blockgröße nicht überschritten wird.`
 }
-- Minimiere Leerfahrten zwischen Schülern, Filialen, Wohnort Fahrlehrer (\`H1\`), Treffpunkten und Anhänger-Depots.
+- Minimiere Leerfahrten zwischen Schülern, Filialen, Wohnort Fahrlehrer (\`H1\`), Treffpunkten und Anhänger-Depots.${
+    vehiclesPayload.some((vp) => vp.is_electric && (vp.max_consecutive_drive_minutes ?? 0) > 0)
+      ? `\n- **E-Auto-Ladefenster:** Für Elektrofahrzeuge mit \`is_electric: true\` und \`max_consecutive_drive_minutes > 0\` vor Erreichen dieser Fahrzeitgrenze (inkl. \`existing_locked_rides\` und \`vehicle_busy_slots\`) zwingend eine Ladepause von mind. \`required_charge_duration_minutes\` Min. am \`preferred_charging_location\` (möglichst während der Mittagspause) freihalten.`
+      : ''
+  }${
+    vehicleBusySlotsPayload.some((sb) => sb.source === 'vehicle_blocker')
+      ? `\n- **Werkstatt- & Fahrzeug-Blocker:** Alle Einträge in \`vehicle_busy_slots\` mit \`source: "vehicle_blocker"\` (\`maintenance\`, \`inspection\`, \`repair\`, \`tire_change\`, \`charging\`) sperren das Fahrzeug hart über alle Fahrlehrer — beachte \`last_known_location\` als Rückgabeort nach Blocker-Ende.`
+      : ''
+  }
 
 ### PLANUNGSZEITRAUM
 - Von: ${input.rangeStart} (${formatDateDe(input.rangeStart)})
@@ -817,7 +867,8 @@ Behebe alle genannten Probleme mit **minimalen, gezielten Änderungen**:
 - Halte die maximale Blockgröße (\`planning_options.max_block_units\` / \`max_block_minutes\`) pro Einzel- oder Verbundtermin ein.
 - Plane Fahrten mit \`category: "night"\` ausschließlich innerhalb der \`darkness_windows[date].nightWindows\`.
 - Achte auf gültige Schüler-Zeitfenster (\`availabilities\` / \`exclusions\`), \`student_busy_slots\` (keine Parallelbuchung bei Kollegen), Arbeitszeiten und Sperrtage (\`blocked_periods\`).
-- Achte auf belegte Zeiträume geteilter Fahrzeuge (\`vehicle_busy_slots\`) inklusive Übergabe-Transferzeit (\`last_known_location\` / \`pickup_location_before\`) sowie exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle).
+- Achte auf belegte Zeiträume geteilter Fahrzeuge sowie Werkstatt-/Lade-Blocker (\`vehicle_busy_slots\`) inklusive Übergabe-Transferzeit (\`last_known_location\` / \`pickup_location_before\`) sowie exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle).
+- Halte bei Elektrofahrzeugen (\`is_electric: true\`) vor Überschreiten von \`max_consecutive_drive_minutes\` die erforderliche Ladepause von \`required_charge_duration_minutes\` Min. am \`preferred_charging_location\` ein (\`EV_CHARGE_REQUIRED\`).
 - Achte bei unterschiedlichen Schülern auf \`buffer_minutes\` und bei Fahrzeugwechsel zwischen Terminen auf einen Wechsel an einer Filiale (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mindestens \`vehicle_switch_buffer_minutes\` Pause.
 - Antworte erneut AUSSCHLIESSLICH mit validem JSON im Schema \`{ "planned_rides": [...], "unscheduled_students": [...], "summary": { ... } }\` unter Beibehaltung der pseudonymisierten IDs.
 

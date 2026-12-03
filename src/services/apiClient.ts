@@ -23,6 +23,8 @@ import type {
   BackupItemDto,
   BackupRestoreResultDto,
   BackupVerifyResultDto,
+  BillingSyncResponseDto,
+  BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
   CsvDuplicateStrategy,
@@ -36,6 +38,7 @@ import type {
   CsvUploadSessionResponseDto,
   DiskSpaceInfoDto,
   DrivingSchoolDto,
+  ElectricSeasonProfile,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   HandoffAffectedStudentDto,
@@ -71,6 +74,9 @@ import type {
   SystemPromptVersionDto,
   UpdateAdminSmtpPayload,
   UserRole,
+  VehicleBlockType,
+  VehicleBlockedPeriodDto,
+  VehicleBlockerConflictRideDto,
   VehicleDto,
   VerifyEmailResponseDto,
   WorkRulesDto,
@@ -1934,3 +1940,125 @@ export const apiDeleteStudentAccount = (password: string, confirmText: string) =
     method: 'DELETE',
     body: { password, confirmText },
   });
+
+// --- Abrechnungs-Abgleich (Billing Sync) ---
+export interface BillingSyncFilterParams {
+  startDate?: string;
+  endDate?: string;
+  instructorId?: string;
+  branchId?: string;
+  studentId?: string;
+  status?: 'open' | 'all' | 'pending' | 'exported' | 'synced' | 'ignored';
+}
+
+export const apiGetBillingSync = (filters: BillingSyncFilterParams = {}) => {
+  const qs = new URLSearchParams();
+  if (filters.startDate) qs.set('startDate', filters.startDate);
+  if (filters.endDate) qs.set('endDate', filters.endDate);
+  if (filters.instructorId) qs.set('instructorId', filters.instructorId);
+  if (filters.branchId) qs.set('branchId', filters.branchId);
+  if (filters.studentId) qs.set('studentId', filters.studentId);
+  if (filters.status) qs.set('status', filters.status);
+  const suffix = qs.toString();
+  return apiRequest<BillingSyncResponseDto>(`/api/billing-sync${suffix ? `?${suffix}` : ''}`);
+};
+
+export const apiMarkBillingSyncStatus = (payload: {
+  rideIds: string[];
+  status?: BillingSyncStatus;
+}) =>
+  apiRequest<{
+    updatedCount: number;
+    rideIds: string[];
+    status: BillingSyncStatus;
+    syncedAt: string | null;
+    syncedByUserId: string | null;
+    syncedByName: string | null;
+    openBillingSyncCount: number;
+  }>('/api/billing-sync/mark-synced', {
+    method: 'POST',
+    body: payload,
+  });
+
+// --- Fuhrpark-Werkstatt-, HU/AU- & E-Auto-Lade-Blocker ---
+export interface VehicleBlockerUpsertPayload {
+  vehicleId: string;
+  blockType: VehicleBlockType;
+  startAt: string;
+  endAt: string;
+  locationBranchId?: string | null;
+  locationLabel?: string | null;
+  notes?: string | null;
+  conflictAction?: 'none' | 'reassign_vehicle' | 'mark_reschedule';
+  reassignments?: Array<{ rideId: string; replacementVehicleId: string }>;
+  replacementVehicleId?: string | null;
+}
+
+export const apiGetVehicleBlockers = (params?: {
+  vehicleId?: string;
+  from?: string;
+  to?: string;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.vehicleId) qs.set('vehicleId', params.vehicleId);
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  const suffix = qs.toString();
+  return apiRequest<{ blockers: VehicleBlockedPeriodDto[] }>(
+    `/api/vehicle-blockers${suffix ? `?${suffix}` : ''}`,
+  );
+};
+
+export const apiCheckVehicleBlockerConflicts = (payload: {
+  vehicleId: string;
+  startAt: string;
+  endAt: string;
+  excludeBlockerId?: string;
+}) =>
+  apiRequest<{ conflicts: VehicleBlockerConflictRideDto[] }>(
+    '/api/vehicle-blockers/check-conflicts',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiCreateVehicleBlocker = (payload: VehicleBlockerUpsertPayload) =>
+  apiRequest<{
+    blocker: VehicleBlockedPeriodDto | null;
+    blockers: VehicleBlockedPeriodDto[];
+    resolvedCount: number;
+    conflicts: VehicleBlockerConflictRideDto[];
+  }>('/api/vehicle-blockers', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateVehicleBlocker = (id: string, payload: VehicleBlockerUpsertPayload) =>
+  apiRequest<{
+    blocker: VehicleBlockedPeriodDto | null;
+    blockers: VehicleBlockedPeriodDto[];
+    resolvedCount: number;
+    conflicts: VehicleBlockerConflictRideDto[];
+  }>(`/api/vehicle-blockers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiDeleteVehicleBlocker = (id: string) =>
+  apiRequest<{ blockers: VehicleBlockedPeriodDto[] }>(
+    `/api/vehicle-blockers/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiSetVehicleElectricProfile = (
+  id: string,
+  electricSeasonProfile: ElectricSeasonProfile,
+) =>
+  apiRequest<{ vehicles: VehicleDto[] }>(
+    `/api/instructor/vehicles/${encodeURIComponent(id)}/electric-profile`,
+    {
+      method: 'PATCH',
+      body: { electricSeasonProfile },
+    },
+  );

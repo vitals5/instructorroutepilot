@@ -34,7 +34,17 @@ export type LessonStatus =
   | 'completed'
   | 'cancelled'
   | 'cancelled_by_student'
+  | 'cancelled_billable'
   | 'no_show';
+export type BillingSyncStatus = 'pending' | 'exported' | 'synced' | 'ignored';
+export type VehicleBlockType =
+  | 'maintenance'
+  | 'inspection'
+  | 'tire_change'
+  | 'repair'
+  | 'charging'
+  | 'other';
+export type ElectricSeasonProfile = 'summer' | 'winter';
 export type LessonLocationType =
   | 'home'
   | 'branch'
@@ -149,6 +159,12 @@ export interface VehicleDto {
   isDefaultForTransmission: boolean;
   isActive: boolean;
   color: string;
+  isElectric?: boolean;
+  maxConsecutiveDriveMinutes?: number | null;
+  requiredChargeDurationMinutes?: number | null;
+  preferredChargingLocation?: string | null;
+  electricSeasonProfile?: ElectricSeasonProfile;
+  nextInspectionDueDate?: string | null;
 }
 
 export interface InstructorProfileDto {
@@ -422,11 +438,138 @@ export interface PlannedRideDto {
   lessonNumberFrom?: number;
   lessonNumberTo?: number;
   status: LessonStatus;
+  billingSyncStatus?: BillingSyncStatus;
+  billingSyncedAt?: string | null;
+  billingSyncedByUserId?: string | null;
   cancellationReason?: string | null;
   cancelledAt?: string | null;
   aiNote: string | null;
   source: 'manual' | 'ai';
   filledCancelledRideId?: string | null;
+}
+
+export interface VehicleBlockedPeriodDto {
+  id: string;
+  schoolId: string;
+  vehicleId: string;
+  vehicleCode?: string;
+  vehicleLabel?: string;
+  vehicleType?: VehicleType;
+  vehicleColor?: string;
+  blockType: VehicleBlockType;
+  startAt: string;
+  endAt: string;
+  locationBranchId: string | null;
+  locationBranchName?: string | null;
+  locationLabel: string | null;
+  notes: string | null;
+  createdByUserId: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+}
+
+export interface VehicleBlockerConflictRideDto {
+  rideId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  status: LessonStatus;
+  category: RideCategory;
+  instructorId: string;
+  instructorName: string;
+  studentId: string;
+  studentName: string;
+  licenseClass: LicenseClass;
+  vehicleId: string | null;
+  secondaryVehicleId: string | null;
+  isSecondaryVehicleBlocked: boolean;
+  compatibleReplacementVehicles: Array<{
+    id: string;
+    code: string;
+    label: string;
+    vehicleType: VehicleType;
+    transmission: TransmissionType;
+  }>;
+}
+
+export interface BillingSyncRideDto {
+  id: string;
+  schoolId: string;
+  instructorId: string;
+  instructorName: string;
+  studentId: string;
+  studentName: string;
+  studentShortCode: string | null;
+  licenseClass: LicenseClass;
+  branchId: string | null;
+  branchName: string | null;
+  vehicleId: string | null;
+  vehicleCode: string;
+  vehicleLabel: string;
+  vehicleType: VehicleType | null;
+  secondaryVehicleId: string | null;
+  secondaryVehicleCode: string | null;
+  secondaryVehicleLabel: string | null;
+  secondaryVehicleType: VehicleType | null;
+  category: RideCategory;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  unitsCount: number;
+  lessonTopic: string | null;
+  internalNotes: string | null;
+  status: 'completed' | 'cancelled_billable';
+  cancellationReason: string | null;
+  billingSyncStatus: BillingSyncStatus;
+  billingSyncedAt: string | null;
+  billingSyncedByUserId: string | null;
+  billingSyncedByName: string | null;
+  aiNote: string | null;
+}
+
+export interface BillingSyncCategoryBreakdownDto {
+  regular: { count: number; units: number };
+  overland: { count: number; units: number };
+  highway: { count: number; units: number };
+  night: { count: number; units: number };
+  specialClass: { count: number; units: number };
+  practicalExam: { count: number; units: number };
+  cancelledBillable: { count: number; units: number };
+}
+
+export interface BillingSyncStudentGroupDto {
+  studentId: string;
+  studentName: string;
+  studentShortCode: string | null;
+  licenseClass: LicenseClass;
+  defaultBranchId: string | null;
+  defaultBranchName: string | null;
+  totalRides: number;
+  totalUnits: number;
+  openRidesCount: number;
+  openUnitsCount: number;
+  breakdown: BillingSyncCategoryBreakdownDto;
+  rides: BillingSyncRideDto[];
+}
+
+export interface BillingSyncResponseDto {
+  summary: {
+    totalRides: number;
+    totalUnits: number;
+    openRidesCount: number;
+    openUnitsCount: number;
+    exportedRidesCount: number;
+    syncedRidesCount: number;
+    ignoredRidesCount: number;
+    billableCancelCount: number;
+    studentCount: number;
+  };
+  groups: BillingSyncStudentGroupDto[];
+  availableInstructors: Array<{ id: string; fullName: string }>;
+  availableBranches: Array<{ id: string; name: string }>;
+  availableStudents: Array<{ id: string; fullName: string; licenseClass: LicenseClass }>;
 }
 
 export interface ExternalVehicleBusySlot {
@@ -448,6 +591,9 @@ export interface ExternalVehicleBusySlot {
   dropoffLng: number | null;
   dropoffPostalCode?: string;
   lastKnownLocationLabel: string;
+  blockId?: string | null;
+  blockType?: VehicleBlockType | null;
+  reason?: string | null;
 }
 
 export interface ExternalStudentBusySlot {
@@ -568,6 +714,8 @@ export interface InstructorWorkspaceDto {
   lessons: PlannedRideDto[];
   schoolLessons?: PlannedRideDto[];
   topicTemplates?: LessonTopicTemplateDto[];
+  vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
+  openBillingSyncCount?: number;
   aiLimits?: AiPlanningLimitsDto;
 }
 

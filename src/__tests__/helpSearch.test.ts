@@ -16,6 +16,7 @@ describe('Static manual data integrity', () => {
     const validInstructorTabs = new Set([
       'calendar',
       'planner',
+      'billing',
       'students',
       'branches',
       'rules',

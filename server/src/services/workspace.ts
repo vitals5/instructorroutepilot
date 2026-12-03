@@ -3,10 +3,12 @@ import { getPool } from '../db.js';
 import type {
   AccountStatus,
   AvailabilitySlotDto,
+  BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
   DaySchedule,
   DrivingSchoolDto,
+  ElectricSeasonProfile,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
   GermanState,
@@ -26,6 +28,7 @@ import type {
   StudentStatus,
   TransmissionType,
   UserRole,
+  VehicleBlockedPeriodDto,
   VehicleDto,
   VehicleType,
   WeekdayKey,
@@ -37,12 +40,16 @@ import {
   sanitizeLegacyCustomNote,
 } from './anonymizer.js';
 import { decryptSecret } from './crypto.js';
-import { addDays, normalizePgTime } from './dateUtils.js';
+import { addDays, formatIsoDate, normalizePgTime } from './dateUtils.js';
 import {
   computeStudentExamCountdown,
   extractBerlinDateAndTime,
 } from './examCountdown.js';
 import { getBerlinTodayIso } from './lessonStatus.js';
+import {
+  loadSchoolVehicleBlockedPeriods,
+  vehicleBlockersToExternalBusySlots,
+} from './vehicleBlockers.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
@@ -283,6 +290,12 @@ export async function loadInstructorVehicles(
     is_default_for_transmission: boolean;
     is_active: boolean;
     color: string;
+    is_electric?: boolean | null;
+    max_consecutive_drive_minutes?: number | null;
+    required_charge_duration_minutes?: number | null;
+    preferred_charging_location?: string | null;
+    electric_season_profile?: ElectricSeasonProfile | null;
+    next_inspection_due_date?: string | Date | null;
   }>(
     `SELECT v.*, def_inst.full_name AS default_instructor_name
        FROM vehicles v
@@ -315,6 +328,24 @@ export async function loadInstructorVehicles(
     isDefaultForTransmission: r.is_default_for_transmission,
     isActive: r.is_active,
     color: r.color,
+    isElectric: Boolean(r.is_electric),
+    maxConsecutiveDriveMinutes:
+      r.max_consecutive_drive_minutes !== undefined &&
+      r.max_consecutive_drive_minutes !== null
+        ? Number(r.max_consecutive_drive_minutes)
+        : null,
+    requiredChargeDurationMinutes:
+      r.required_charge_duration_minutes !== undefined &&
+      r.required_charge_duration_minutes !== null
+        ? Number(r.required_charge_duration_minutes)
+        : null,
+    preferredChargingLocation: r.preferred_charging_location ?? null,
+    electricSeasonProfile: r.electric_season_profile === 'winter' ? 'winter' : 'summer',
+    nextInspectionDueDate: r.next_inspection_due_date
+      ? r.next_inspection_due_date instanceof Date
+        ? formatIsoDate(r.next_inspection_due_date)
+        : String(r.next_inspection_due_date).slice(0, 10)
+      : null,
   }));
 }
 
@@ -699,6 +730,9 @@ interface RawRideRow {
   estimated_deadhead_min: number;
   estimated_deadhead_km: number;
   status: PlannedRideDto['status'];
+  billing_sync_status?: BillingSyncStatus | null;
+  billing_synced_at?: Date | string | null;
+  billing_synced_by_user_id?: string | null;
   cancellation_reason?: string | null;
   cancelled_at?: Date | string | null;
   ai_note: string | null;
@@ -751,6 +785,11 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       estimatedDeadheadMin: r.estimated_deadhead_min,
       estimatedDeadheadKm: r.estimated_deadhead_km,
       status: r.status,
+      billingSyncStatus: r.billing_sync_status ?? 'pending',
+      billingSyncedAt: r.billing_synced_at
+        ? new Date(r.billing_synced_at).toISOString()
+        : null,
+      billingSyncedByUserId: r.billing_synced_by_user_id ?? null,
       cancellationReason: r.cancellation_reason ?? null,
       cancelledAt: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
       aiNote: sanitizeLegacyCustomNote(r.ai_note, r.pickup_address, r.dropoff_address),
@@ -858,7 +897,7 @@ export async function loadExternalBusySlots(params: {
         AND pr.instructor_id <> $2
         AND pr.lesson_date >= $3::date
         AND pr.lesson_date <= $4::date
-        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')
+        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [params.schoolId, params.targetInstructorId, weekStart, weekEnd],
   );
@@ -975,6 +1014,20 @@ export async function loadExternalBusySlots(params: {
       });
     }
   }
+
+  const blockers = await loadSchoolVehicleBlockedPeriods(params.schoolId, {
+    fromIso: params.rangeStart,
+    toIso: params.rangeEnd,
+    db,
+  }).catch(() => []);
+  externalVehicleBusySlots.push(
+    ...vehicleBlockersToExternalBusySlots(
+      blockers,
+      params.branches,
+      params.rangeStart,
+      params.rangeEnd,
+    ),
+  );
 
   return { externalVehicleBusySlots, externalStudentBusySlots };
 }
@@ -1127,19 +1180,44 @@ export async function loadInstructorWorkspace(
       : Promise.resolve([]),
   ]);
 
-  const [students, lessons, schoolLessons, aiLimits] = await Promise.all([
-    loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
-      targetInstructorId,
-      favoriteIds: favoriteStudentIds,
-    }),
-    loadInstructorLessons(targetInstructorId, vehicles, db, schoolOrLookupId),
-    loadSchoolLessons(schoolOrLookupId, vehicles, db),
-    getAiPlanningLimitsSnapshot({
-      instructorId: targetInstructorId,
-      schoolId: schoolOrLookupId,
-      db,
-    }).catch(() => undefined),
-  ]);
+  const effectiveRole = opts.currentUserRole ?? instructorProfile.role ?? 'instructor';
+  const [students, lessons, schoolLessons, vehicleBlockedPeriods, openBillingSyncCount, aiLimits] =
+    await Promise.all([
+      loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
+        targetInstructorId,
+        favoriteIds: favoriteStudentIds,
+      }),
+      loadInstructorLessons(targetInstructorId, vehicles, db, schoolOrLookupId),
+      loadSchoolLessons(schoolOrLookupId, vehicles, db),
+      opts.schoolId || instructorProfile.schoolId
+        ? loadSchoolVehicleBlockedPeriods(schoolOrLookupId, {
+            fromIso: addDays(getBerlinTodayIso(), -30),
+            db,
+          }).catch(() => [] as VehicleBlockedPeriodDto[])
+        : Promise.resolve([] as VehicleBlockedPeriodDto[]),
+      db
+        .query<{ cnt: string }>(
+          effectiveRole === 'instructor'
+            ? `SELECT COUNT(*)::text AS cnt
+                 FROM planned_rides
+                WHERE instructor_id = $1
+                  AND status IN ('completed', 'cancelled_billable')
+                  AND billing_sync_status IN ('pending', 'exported')`
+            : `SELECT COUNT(*)::text AS cnt
+                 FROM planned_rides
+                WHERE (school_id = $1 OR (school_id IS NULL AND instructor_id = $1))
+                  AND status IN ('completed', 'cancelled_billable')
+                  AND billing_sync_status IN ('pending', 'exported')`,
+          [effectiveRole === 'instructor' ? targetInstructorId : schoolOrLookupId],
+        )
+        .then((res) => Number(res.rows[0]?.cnt ?? 0))
+        .catch(() => 0),
+      getAiPlanningLimitsSnapshot({
+        instructorId: targetInstructorId,
+        schoolId: schoolOrLookupId,
+        db,
+      }).catch(() => undefined),
+    ]);
 
   const studentsWithCountdown = attachExamCountdownsToStudents(
     students,
@@ -1151,7 +1229,7 @@ export async function loadInstructorWorkspace(
 
   return {
     school,
-    currentUserRole: opts.currentUserRole ?? instructorProfile.role ?? 'instructor',
+    currentUserRole: effectiveRole,
     targetInstructorId,
     schoolInstructors,
     favoriteStudentIds,
@@ -1164,6 +1242,8 @@ export async function loadInstructorWorkspace(
     lessons,
     schoolLessons,
     topicTemplates,
+    vehicleBlockedPeriods,
+    openBillingSyncCount,
     ...(aiLimits ? { aiLimits } : {}),
   };
 }
