@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool } from '../db.js';
 import type {
+  AiPlanJobPhase,
+  AiPlanPhaseTimings,
   AiPlanProposal,
   AiPlanningOptions,
   AiUnscheduledItem,
@@ -20,6 +22,7 @@ import type {
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
+import { recordServerAiDiagnostic } from './aiDiagnostics.js';
 import {
   type AnonymizationSession,
   deanonymizeText,
@@ -52,6 +55,7 @@ import {
   getAiRuntimeConfig,
   normalizeOpenRouterReasoningEffort,
   normalizeOpenRouterTemperature,
+  normalizeOpenRouterTimeoutSeconds,
 } from './settings.js';
 import { DEFAULT_AI_PLANNING_OPTIONS, isRideActiveStatus } from './trainingRules.js';
 import { validateSchedulePlan } from './validator.js';
@@ -204,13 +208,18 @@ export interface OpenRouterModelInfo {
   completionPricePerMillion?: string;
 }
 
+export const OPENROUTER_STALL_TIMEOUT_MS = 75_000;
+const MAX_CAPTURED_REASONING_CHARS = 24_000;
+
 export class OpenRouterError extends Error {
   public readonly status: number;
+  public readonly errorCode?: string;
 
-  constructor(message: string, status = 0) {
+  constructor(message: string, status = 0, errorCode?: string) {
     super(message);
     this.name = 'OpenRouterError';
     this.status = status;
+    this.errorCode = errorCode;
   }
 }
 
@@ -317,14 +326,23 @@ export function buildOpenRouterReasoningParam(
   return { effort };
 }
 
-export function getOpenRouterTimeoutMs(reasoningEffort: OpenRouterReasoningEffort): number {
+export function getOpenRouterTimeoutMs(
+  reasoningEffort: OpenRouterReasoningEffort,
+  configuredTimeoutSeconds?: number,
+): number {
+  if (
+    typeof configuredTimeoutSeconds === 'number' &&
+    Number.isFinite(configuredTimeoutSeconds)
+  ) {
+    return normalizeOpenRouterTimeoutSeconds(configuredTimeoutSeconds) * 1000;
+  }
   if (reasoningEffort === 'high' || reasoningEffort === 'xhigh') {
-    return 120_000;
+    return 300_000;
   }
   if (reasoningEffort === 'medium') {
-    return 90_000;
+    return 180_000;
   }
-  return 60_000;
+  return 120_000;
 }
 
 export function buildOpenRouterChatRequestBody(params: {
@@ -334,6 +352,7 @@ export function buildOpenRouterChatRequestBody(params: {
   reasoningEffort: OpenRouterReasoningEffort;
   responseFormatJson?: boolean;
   maxTokens?: number;
+  stream?: boolean;
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: params.model,
@@ -345,6 +364,9 @@ export function buildOpenRouterChatRequestBody(params: {
   }
   if (typeof params.maxTokens === 'number') {
     body.max_tokens = params.maxTokens;
+  }
+  if (params.stream === true) {
+    body.stream = true;
   }
   const reasoning = buildOpenRouterReasoningParam(params.reasoningEffort);
   if (reasoning) {
@@ -1148,62 +1170,531 @@ function formatDebugRawResponse(rawText: string): string {
   }
 }
 
+export interface ExtractedOpenRouterDelta {
+  reasoning: string;
+  content: string;
+}
+
+export function extractReasoningAndContentFromDelta(
+  delta: Record<string, unknown> | null | undefined,
+): ExtractedOpenRouterDelta {
+  if (!delta || typeof delta !== 'object') {
+    return { reasoning: '', content: '' };
+  }
+  let reasoning = '';
+  if (typeof delta.reasoning === 'string' && delta.reasoning.length > 0) {
+    reasoning += delta.reasoning;
+  }
+  if (
+    typeof delta.reasoning_content === 'string' &&
+    delta.reasoning_content.length > 0 &&
+    delta.reasoning_content !== delta.reasoning
+  ) {
+    reasoning += delta.reasoning_content;
+  }
+  if (!reasoning && Array.isArray(delta.reasoning_details)) {
+    for (const item of delta.reasoning_details) {
+      if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.text === 'string' && rec.text.length > 0) {
+          reasoning += rec.text;
+        } else if (typeof rec.summary === 'string' && rec.summary.length > 0) {
+          reasoning += rec.summary;
+        }
+      }
+    }
+  }
+  const content = typeof delta.content === 'string' ? delta.content : '';
+  return { reasoning, content };
+}
+
+function longestTagPrefixMatch(tailLower: string, tag: string): number {
+  const maxCheck = Math.min(tailLower.length, tag.length - 1);
+  for (let len = maxCheck; len >= 1; len -= 1) {
+    if (tag.startsWith(tailLower.slice(tailLower.length - len))) {
+      return len;
+    }
+  }
+  return 0;
+}
+
+function createThinkTagSplitter(
+  onReasoning: (text: string) => void,
+  onContent: (text: string) => void,
+) {
+  let inThink = false;
+  let pending = '';
+
+  const pushContent = (chunk: string) => {
+    if (!chunk) return;
+    let buf = pending + chunk;
+    pending = '';
+    while (buf.length > 0) {
+      if (!inThink) {
+        const openIdx = buf.toLowerCase().indexOf('<think>');
+        if (openIdx >= 0) {
+          if (openIdx > 0) onContent(buf.slice(0, openIdx));
+          buf = buf.slice(openIdx + 7);
+          inThink = true;
+          continue;
+        }
+        const partialLen = longestTagPrefixMatch(buf.toLowerCase(), '<think>');
+        const emitEnd = buf.length - partialLen;
+        if (emitEnd > 0) onContent(buf.slice(0, emitEnd));
+        pending = partialLen > 0 ? buf.slice(emitEnd) : '';
+        break;
+      } else {
+        const closeIdx = buf.toLowerCase().indexOf('</think>');
+        if (closeIdx >= 0) {
+          if (closeIdx > 0) onReasoning(buf.slice(0, closeIdx));
+          buf = buf.slice(closeIdx + 8);
+          inThink = false;
+          continue;
+        }
+        const partialLen = longestTagPrefixMatch(buf.toLowerCase(), '</think>');
+        const emitEnd = buf.length - partialLen;
+        if (emitEnd > 0) onReasoning(buf.slice(0, emitEnd));
+        pending = partialLen > 0 ? buf.slice(emitEnd) : '';
+        break;
+      }
+    }
+  };
+
+  const flush = () => {
+    if (!pending) return;
+    if (inThink) onReasoning(pending);
+    else onContent(pending);
+    pending = '';
+  };
+
+  return { pushContent, flush };
+}
+
+function countStudentIdOccurrences(text: string): number {
+  const matches = text.match(/"student_id"\s*:|"studentId"\s*:/g);
+  return matches ? matches.length : 0;
+}
+
+export interface ParsedOpenRouterStreamResult {
+  content: string;
+  reasoningText: string;
+  reasoningChars: number;
+  detectedRidesCount: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  finishReason?: string;
+}
+
+export async function parseOpenRouterSseResponse(
+  stream: ReadableStream<Uint8Array>,
+  callbacks?: {
+    onActivity?: () => void;
+    onReasoningDelta?: (delta: string) => void;
+    onContentDelta?: (delta: string, detectedRidesCount: number) => void;
+  },
+): Promise<ParsedOpenRouterStreamResult> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let lineBuffer = '';
+  let dataLines: string[] = [];
+  let content = '';
+  let reasoningText = '';
+  let reasoningChars = 0;
+  let lastDetectedRidesCount = 0;
+  let promptTokens: number | undefined;
+  let completionTokens: number | undefined;
+  let finishReason: string | undefined;
+  let doneReceived = false;
+
+  const emitReasoning = (piece: string) => {
+    if (!piece) return;
+    reasoningChars += piece.length;
+    if (reasoningText.length < MAX_CAPTURED_REASONING_CHARS) {
+      reasoningText += piece.slice(0, MAX_CAPTURED_REASONING_CHARS - reasoningText.length);
+    }
+    callbacks?.onReasoningDelta?.(piece);
+  };
+
+  const emitContent = (piece: string) => {
+    if (!piece) return;
+    content += piece;
+    const count = countStudentIdOccurrences(content);
+    if (count > lastDetectedRidesCount) {
+      lastDetectedRidesCount = count;
+    }
+    callbacks?.onContentDelta?.(piece, lastDetectedRidesCount);
+  };
+
+  const splitter = createThinkTagSplitter(emitReasoning, emitContent);
+
+  const flushDataEvent = () => {
+    if (dataLines.length === 0) return;
+    const raw = dataLines.join('\n').trim();
+    dataLines = [];
+    if (!raw) return;
+    if (raw === '[DONE]') {
+      doneReceived = true;
+      return;
+    }
+    let parsed: {
+      error?: { message?: string; code?: number | string };
+      choices?: Array<{
+        delta?: Record<string, unknown>;
+        message?: Record<string, unknown>;
+        finish_reason?: unknown;
+      }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    try {
+      parsed = JSON.parse(raw) as typeof parsed;
+    } catch {
+      return;
+    }
+
+    if (parsed.error?.message) {
+      const numericCode =
+        typeof parsed.error.code === 'number' ? parsed.error.code : 502;
+      throw new OpenRouterError(
+        `OpenRouter-Stream-Fehler: ${parsed.error.message}`,
+        numericCode,
+        'OPENROUTER_HTTP_ERROR',
+      );
+    }
+
+    if (parsed.usage) {
+      if (typeof parsed.usage.prompt_tokens === 'number') {
+        promptTokens = parsed.usage.prompt_tokens;
+      }
+      if (typeof parsed.usage.completion_tokens === 'number') {
+        completionTokens = parsed.usage.completion_tokens;
+      }
+    }
+
+    const choice = parsed.choices?.[0];
+    if (choice) {
+      if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+        finishReason = choice.finish_reason;
+      }
+      const deltaObj = choice.delta ?? choice.message;
+      const extracted = extractReasoningAndContentFromDelta(deltaObj);
+      if (extracted.reasoning) {
+        emitReasoning(extracted.reasoning);
+      }
+      if (extracted.content) {
+        splitter.pushContent(extracted.content);
+      }
+    }
+  };
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '') {
+      flushDataEvent();
+      return;
+    }
+    if (line.startsWith(':')) {
+      return;
+    }
+    if (line.startsWith('data:')) {
+      if (dataLines.length > 0) {
+        const pendingJoined = dataLines.join('\n').trim();
+        if (pendingJoined === '[DONE]') {
+          flushDataEvent();
+        } else {
+          try {
+            JSON.parse(pendingJoined);
+            flushDataEvent();
+          } catch {
+            // Continuation of multi-line SSE event
+          }
+        }
+      }
+      dataLines.push(line.slice(5).trimStart());
+    }
+  };
+
+  try {
+    while (!doneReceived) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      callbacks?.onActivity?.();
+      lineBuffer += decoder.decode(value, { stream: true });
+      let nlIdx = lineBuffer.indexOf('\n');
+      while (nlIdx !== -1) {
+        const line = lineBuffer.slice(0, nlIdx);
+        lineBuffer = lineBuffer.slice(nlIdx + 1);
+        processLine(line);
+        if (doneReceived) break;
+        nlIdx = lineBuffer.indexOf('\n');
+      }
+    }
+    lineBuffer += decoder.decode();
+    if (lineBuffer.length > 0 && !doneReceived) {
+      processLine(lineBuffer);
+    }
+    flushDataEvent();
+    splitter.flush();
+  } finally {
+    reader.releaseLock();
+  }
+
+  return {
+    content,
+    reasoningText,
+    reasoningChars,
+    detectedRidesCount: Math.max(lastDetectedRidesCount, countStudentIdOccurrences(content)),
+    promptTokens,
+    completionTokens,
+    finishReason,
+  };
+}
+
 async function callOpenRouterJson(
   apiKey: string,
   model: string,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
-  options?: Pick<AiRuntimeConfig, 'temperature' | 'reasoningEffort'>,
-): Promise<{
-  content: string;
-  promptTokens?: number;
-  completionTokens?: number;
-  finishReason?: string;
-}> {
+  options?: Pick<AiRuntimeConfig, 'temperature' | 'reasoningEffort'> & {
+    timeoutMs?: number;
+    stallTimeoutMs?: number;
+    abortSignal?: AbortSignal;
+    onReasoningDelta?: (delta: string) => void;
+    onContentDelta?: (delta: string, detectedRidesCount: number) => void;
+  },
+): Promise<ParsedOpenRouterStreamResult> {
   const temperature = options?.temperature ?? 0.2;
   const reasoningEffort = options?.reasoningEffort ?? 'default';
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://instructorroutepilot.vs-net.uk',
-      'X-Title': 'InstructorRoutePilot',
-    },
-    body: JSON.stringify(
-      buildOpenRouterChatRequestBody({
-        model,
-        messages,
-        temperature,
-        reasoningEffort,
-        responseFormatJson: true,
-      }),
-    ),
-    signal: AbortSignal.timeout(getOpenRouterTimeoutMs(reasoningEffort)),
-  });
+  const totalTimeoutMs =
+    options?.timeoutMs ?? getOpenRouterTimeoutMs(reasoningEffort);
+  const stallTimeoutMs = options?.stallTimeoutMs ?? OPENROUTER_STALL_TIMEOUT_MS;
 
-  const bodyText = await res.text();
-  if (!res.ok) {
+  if (options?.abortSignal?.aborted) {
     throw new OpenRouterError(
-      `OpenRouter-Anfrage fehlgeschlagen (HTTP ${res.status}).`,
-      res.status,
+      'KI-Planung wurde vom Benutzer abgebrochen.',
+      499,
+      'CANCELLED',
     );
   }
-  const parsed = JSON.parse(bodyText) as {
-    choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
+
+  const controller = new AbortController();
+  let abortReason: 'cancelled' | 'total_timeout' | 'stall_timeout' | null = null;
+  const startedAt = Date.now();
+  let lastActivityAt = startedAt;
+  let hasReceivedModelTokens = false;
+
+  const onExternalAbort = () => {
+    if (!abortReason) abortReason = 'cancelled';
+    controller.abort();
   };
-  const firstChoice = parsed.choices?.[0];
-  const content = firstChoice?.message?.content;
-  if (typeof content !== 'string' || !content.trim()) {
-    throw new OpenRouterError('OpenRouter hat eine leere Antwort zurückgegeben.');
+  options?.abortSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const intervalMs = Math.min(2_000, Math.max(250, Math.floor(stallTimeoutMs / 4)));
+  const watchdog = setInterval(() => {
+    const now = Date.now();
+    if (options?.abortSignal?.aborted) {
+      onExternalAbort();
+      return;
+    }
+    if (now - startedAt >= totalTimeoutMs) {
+      abortReason = 'total_timeout';
+      controller.abort();
+      return;
+    }
+    const allowedIdleMs = hasReceivedModelTokens
+      ? stallTimeoutMs
+      : Math.min(
+          totalTimeoutMs,
+          Math.max(120_000, Math.round(totalTimeoutMs * 0.5)),
+        );
+    if (now - lastActivityAt >= allowedIdleMs) {
+      abortReason = 'stall_timeout';
+      controller.abort();
+    }
+  }, intervalMs);
+  watchdog.unref?.();
+
+  const mapAbortToError = (): OpenRouterError => {
+    if (abortReason === 'cancelled' || options?.abortSignal?.aborted) {
+      return new OpenRouterError(
+        'KI-Planung wurde vom Benutzer abgebrochen.',
+        499,
+        'CANCELLED',
+      );
+    }
+    if (abortReason === 'stall_timeout') {
+      return new OpenRouterError(
+        `Keine Antwortdaten von OpenRouter seit ${Math.round(stallTimeoutMs / 1000)} Sekunden (Inaktivitäts-Timeout).`,
+        504,
+        'OPENROUTER_STALL_TIMEOUT',
+      );
+    }
+    return new OpenRouterError(
+      `Zeitüberschreitung der KI-Anfrage nach ${Math.round(totalTimeoutMs / 1000)} Sekunden.`,
+      504,
+      'OPENROUTER_TIMEOUT',
+    );
+  };
+
+  try {
+    let res: Response;
+    try {
+      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream, application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://instructorroutepilot.vs-net.uk',
+          'X-Title': 'InstructorRoutePilot',
+        },
+        body: JSON.stringify(
+          buildOpenRouterChatRequestBody({
+            model,
+            messages,
+            temperature,
+            reasoningEffort,
+            responseFormatJson: true,
+            stream: true,
+          }),
+        ),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (abortReason || controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw mapAbortToError();
+      }
+      throw err;
+    }
+
+    lastActivityAt = Date.now();
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let detail = `HTTP ${res.status}`;
+      try {
+        const parsedErr = JSON.parse(errText) as { error?: { message?: string } };
+        if (parsedErr.error?.message) detail = parsedErr.error.message;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new OpenRouterError(
+        `OpenRouter-Anfrage fehlgeschlagen (${detail}).`,
+        res.status,
+        'OPENROUTER_HTTP_ERROR',
+      );
+    }
+
+    const contentType = (res.headers?.get?.('content-type') ?? '').toLowerCase();
+    const isSse = contentType.includes('text/event-stream') && res.body != null;
+
+    if (isSse && res.body) {
+      let streamRes: ParsedOpenRouterStreamResult;
+      try {
+        streamRes = await parseOpenRouterSseResponse(res.body, {
+          onActivity: () => {
+            lastActivityAt = Date.now();
+          },
+          onReasoningDelta: (delta) => {
+            hasReceivedModelTokens = true;
+            lastActivityAt = Date.now();
+            options?.onReasoningDelta?.(delta);
+          },
+          onContentDelta: (delta, detectedCount) => {
+            hasReceivedModelTokens = true;
+            lastActivityAt = Date.now();
+            options?.onContentDelta?.(delta, detectedCount);
+          },
+        });
+      } catch (err) {
+        if (
+          abortReason ||
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
+          throw mapAbortToError();
+        }
+        throw err;
+      }
+
+      if (!streamRes.content.trim()) {
+        throw new OpenRouterError(
+          'OpenRouter hat eine leere Antwort zurückgegeben.',
+          502,
+          'OPENROUTER_EMPTY',
+        );
+      }
+      return streamRes;
+    }
+
+    // Fallback for plain application/json responses or test mocks
+    const bodyText = await res.text();
+    const parsed = JSON.parse(bodyText) as {
+      error?: { message?: string };
+      choices?: Array<{
+        message?: Record<string, unknown>;
+        finish_reason?: unknown;
+      }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    if (parsed.error?.message) {
+      throw new OpenRouterError(
+        `OpenRouter-Fehler: ${parsed.error.message}`,
+        502,
+        'OPENROUTER_HTTP_ERROR',
+      );
+    }
+    const firstChoice = parsed.choices?.[0];
+    const extracted = extractReasoningAndContentFromDelta(firstChoice?.message);
+    let capturedReasoning = '';
+    let reasoningChars = 0;
+    let finalContent = '';
+    const splitter = createThinkTagSplitter(
+      (rPiece) => {
+        reasoningChars += rPiece.length;
+        if (capturedReasoning.length < MAX_CAPTURED_REASONING_CHARS) {
+          capturedReasoning += rPiece.slice(0, MAX_CAPTURED_REASONING_CHARS - capturedReasoning.length);
+        }
+        options?.onReasoningDelta?.(rPiece);
+      },
+      (cPiece) => {
+        finalContent += cPiece;
+      },
+    );
+    if (extracted.reasoning) {
+      reasoningChars += extracted.reasoning.length;
+      capturedReasoning = extracted.reasoning.slice(0, MAX_CAPTURED_REASONING_CHARS);
+      options?.onReasoningDelta?.(extracted.reasoning);
+    }
+    if (extracted.content) {
+      splitter.pushContent(extracted.content);
+    }
+    splitter.flush();
+
+    if (!finalContent.trim()) {
+      throw new OpenRouterError(
+        'OpenRouter hat eine leere Antwort zurückgegeben.',
+        502,
+        'OPENROUTER_EMPTY',
+      );
+    }
+    const detectedRidesCount = countStudentIdOccurrences(finalContent);
+    options?.onContentDelta?.(finalContent, detectedRidesCount);
+
+    return {
+      content: finalContent,
+      reasoningText: capturedReasoning,
+      reasoningChars,
+      detectedRidesCount,
+      promptTokens: parsed.usage?.prompt_tokens,
+      completionTokens: parsed.usage?.completion_tokens,
+      finishReason:
+        typeof firstChoice?.finish_reason === 'string'
+          ? firstChoice.finish_reason
+          : undefined,
+    };
+  } finally {
+    clearInterval(watchdog);
+    options?.abortSignal?.removeEventListener('abort', onExternalAbort);
   }
-  return {
-    content,
-    promptTokens: parsed.usage?.prompt_tokens,
-    completionTokens: parsed.usage?.completion_tokens,
-    finishReason:
-      typeof firstChoice?.finish_reason === 'string' ? firstChoice.finish_reason : undefined,
-  };
 }
 
 async function logAiPlanningRun(entry: {
@@ -1217,13 +1708,14 @@ async function logAiPlanningRun(entry: {
   durationMs: number;
   status: 'success' | 'fallback' | 'error';
   errorMessage?: string;
-}): Promise<void> {
+}): Promise<string | null> {
   try {
-    await getPool().query(
+    const res = await getPool().query<{ id: string }>(
       `INSERT INTO ai_planning_logs (
          instructor_id, model, period_start, period_end, lessons_proposed,
          prompt_tokens, completion_tokens, duration_ms, status, error_message
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id`,
       [
         entry.instructorId,
         entry.model,
@@ -1237,13 +1729,16 @@ async function logAiPlanningRun(entry: {
         entry.errorMessage ?? null,
       ],
     );
+    return res.rows[0]?.id ?? null;
   } catch {
     // Non-fatal logging
+    return null;
   }
 }
 
 export async function generateAiSchedulePlan(params: {
   instructorId: string;
+  schoolId?: string | null;
   instructorProfile?: InstructorProfileDto | null;
   rangeStart: string;
   rangeEnd: string;
@@ -1259,12 +1754,49 @@ export async function generateAiSchedulePlan(params: {
   customInstruction?: string;
   planningOptions?: AiPlanningOptions;
   modelOverride?: string;
+  abortSignal?: AbortSignal;
+  preTimings?: { geocodingMs?: number };
+  onModelResolved?: (info: {
+    model: string;
+    reasoningEffort: OpenRouterReasoningEffort;
+    timeoutMs: number;
+  }) => void;
+  onPhase?: (phase: AiPlanJobPhase, label: string, detail?: string) => void;
+  onReasoningDelta?: (delta: string) => void;
+  onContentProgress?: (detectedRidesCount: number) => void;
 }): Promise<AiPlanProposal> {
   const startedAt = Date.now();
+  const phaseTimings: AiPlanPhaseTimings = {
+    ...(params.preTimings ?? {}),
+  };
   const runtime = await getAiRuntimeConfig();
   const usedModel = params.modelOverride?.trim() || runtime.model;
+  const timeoutMs = getOpenRouterTimeoutMs(
+    runtime.reasoningEffort,
+    runtime.timeoutSeconds,
+  );
+  params.onModelResolved?.({
+    model: usedModel,
+    reasoningEffort: runtime.reasoningEffort,
+    timeoutMs,
+  });
+
+  const throwIfCancelled = () => {
+    if (params.abortSignal?.aborted) {
+      throw new OpenRouterError(
+        'KI-Planung wurde vom Benutzer abgebrochen.',
+        499,
+        'CANCELLED',
+      );
+    }
+  };
+
+  throwIfCancelled();
   const planningOptions = params.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
 
+  let currentPhase: AiPlanJobPhase = 'routing';
+  params.onPhase?.('routing', 'OSRM-Straßenmatrix wird berechnet');
+  const routingStart = Date.now();
   const coords = collectPlannableCoordinates(
     params.branches,
     params.students,
@@ -1279,7 +1811,10 @@ export async function generateAiSchedulePlan(params: {
     }
   }
   const routingResult = await fetchOsrmDistanceMatrix(coords, params.workRules.routingSettings);
+  phaseTimings.routingMs = Date.now() - routingStart;
+  throwIfCancelled();
 
+  currentPhase = 'prompt';
   const lockedLessons = params.existingLessons.filter((l) => isRideActiveStatus(l.status));
   const { systemPrompt, userPrompt, session, darknessWindows } = buildSchedulingPrompts({
     targetInstructorId: params.instructorId,
@@ -1300,6 +1835,11 @@ export async function generateAiSchedulePlan(params: {
     planningOptions,
     roadMatrix: routingResult.matrix,
   });
+  params.onPhase?.(
+    'prompt',
+    'Daten DSGVO-konform pseudonymisiert',
+    `${session.students.length} Schüler`,
+  );
   const darknessWindowsByDate = Object.fromEntries(darknessWindows.map((d) => [d.date, d]));
 
   // Safety barrier: assert zero student/branch/vehicle-depot/instructor-home PII leaked into prompts
@@ -1334,6 +1874,7 @@ export async function generateAiSchedulePlan(params: {
   };
 
   if (!runtime.apiKey) {
+    params.onPhase?.('fallback', 'Lokaler Optimierungs-Fallback', 'Kein OpenRouter API-Key hinterlegt');
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
       targetInstructorId: params.instructorId,
@@ -1357,12 +1898,16 @@ export async function generateAiSchedulePlan(params: {
       routingSource: routingResult.source,
       routingWarning: routingResult.warning,
     });
+    const totalMs = Date.now() - startedAt;
+    phaseTimings.totalMs = totalMs;
     fallback.anonymizedPreview = anonymizedPreview;
     fallback.debugInfo = {
       rawResponse: 'Kein externer KI-Aufruf (kein OpenRouter API-Key hinterlegt).',
-      durationMs: Date.now() - startedAt,
+      durationMs: totalMs,
       attempts: 0,
       fallbackReason: 'Kein OpenRouter API-Key hinterlegt',
+      phaseTimings,
+      timeoutMs,
     };
     await fillMissingLessonCoordinates(
       fallback.lessons,
@@ -1374,7 +1919,7 @@ export async function generateAiSchedulePlan(params: {
       periodStart: params.rangeStart,
       periodEnd: params.rangeEnd,
       lessonsProposed: fallback.lessons.length,
-      durationMs: Date.now() - startedAt,
+      durationMs: totalMs,
       status: 'fallback',
       errorMessage: 'Kein OpenRouter API-Key hinterlegt',
     });
@@ -1383,13 +1928,31 @@ export async function generateAiSchedulePlan(params: {
 
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
+  let totalReasoningChars = 0;
+  let capturedReasoning = '';
   let firstRawResponse = '';
   let latestRawResponse = '';
   let latestFinishReason: string | undefined;
   let attemptsDone = 0;
   let parseIssues: ValidationIssue[] = [];
 
+  const appendCapturedReasoning = (piece: string) => {
+    totalReasoningChars += piece.length;
+    if (capturedReasoning.length < MAX_CAPTURED_REASONING_CHARS) {
+      capturedReasoning += piece.slice(0, MAX_CAPTURED_REASONING_CHARS - capturedReasoning.length);
+    }
+    params.onReasoningDelta?.(piece);
+  };
+
   try {
+    currentPhase = 'ai_waiting';
+    params.onPhase?.('ai_waiting', 'Warte auf KI-Antwort', `Modell ${usedModel}`);
+    const firstCallStart = Date.now();
+    let firstTokenAt: number | null = null;
+    let firstReasoningAt: number | null = null;
+    let firstContentAt: number | null = null;
+    let maxDetectedRides = 0;
+
     const first = await callOpenRouterJson(
       runtime.apiKey,
       usedModel,
@@ -1400,8 +1963,50 @@ export async function generateAiSchedulePlan(params: {
       {
         temperature: runtime.temperature,
         reasoningEffort: runtime.reasoningEffort,
+        timeoutMs,
+        stallTimeoutMs: OPENROUTER_STALL_TIMEOUT_MS,
+        abortSignal: params.abortSignal,
+        onReasoningDelta: (delta) => {
+          const now = Date.now();
+          if (firstTokenAt === null) {
+            firstTokenAt = now;
+            phaseTimings.firstTokenMs = firstTokenAt - firstCallStart;
+          }
+          if (firstReasoningAt === null) {
+            firstReasoningAt = now;
+            currentPhase = 'ai_reasoning';
+            params.onPhase?.('ai_reasoning', 'KI analysiert Routen & Regeln');
+          }
+          appendCapturedReasoning(delta);
+        },
+        onContentDelta: (_delta, detectedCount) => {
+          const now = Date.now();
+          if (firstTokenAt === null) {
+            firstTokenAt = now;
+            phaseTimings.firstTokenMs = firstTokenAt - firstCallStart;
+          }
+          if (firstContentAt === null) {
+            firstContentAt = now;
+            if (firstReasoningAt !== null) {
+              phaseTimings.reasoningMs = firstContentAt - firstReasoningAt;
+            }
+            currentPhase = 'ai_generating';
+            params.onPhase?.('ai_generating', 'KI schreibt Fahrplan');
+          }
+          if (detectedCount > maxDetectedRides) {
+            maxDetectedRides = detectedCount;
+            params.onContentProgress?.(detectedCount);
+          }
+        },
       },
     );
+    const firstCallEnd = Date.now();
+    if (firstContentAt !== null) {
+      phaseTimings.generationMs = firstCallEnd - firstContentAt;
+    } else if (firstReasoningAt !== null) {
+      phaseTimings.reasoningMs = firstCallEnd - firstReasoningAt;
+    }
+
     attemptsDone = 1;
     firstRawResponse = first.content;
     latestRawResponse = first.content;
@@ -1412,6 +2017,10 @@ export async function generateAiSchedulePlan(params: {
     let rawContent = first.content;
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      throwIfCancelled();
+      currentPhase = 'validating';
+      params.onPhase?.('validating', 'Fahrplan wird gegen alle Regeln geprüft');
+      const valStart = Date.now();
       const outcome = parseAndHydrateAiResponse({
         rawContent,
         instructorId: params.instructorId,
@@ -1431,6 +2040,7 @@ export async function generateAiSchedulePlan(params: {
         darknessWindowsByDate,
         roadMatrix: routingResult.matrix,
       });
+      phaseTimings.validationMs = (phaseTimings.validationMs ?? 0) + (Date.now() - valStart);
 
       if (outcome.parseError && outcome.parseError.length > 0) {
         parseIssues = outcome.parseError;
@@ -1442,6 +2052,7 @@ export async function generateAiSchedulePlan(params: {
             params.workRules.routingSettings.geocodingMode,
           );
           const durationMs = Date.now() - startedAt;
+          phaseTimings.totalMs = durationMs;
           const result: AiPlanProposal = {
             summary: outcome.summary,
             summaryDetails: outcome.summaryDetails,
@@ -1457,11 +2068,15 @@ export async function generateAiSchedulePlan(params: {
                 attempt > 0 && firstRawResponse
                   ? formatDebugRawResponse(firstRawResponse)
                   : undefined,
+              reasoningText: capturedReasoning || undefined,
+              reasoningChars: totalReasoningChars || undefined,
               promptTokens: totalPromptTokens || undefined,
               completionTokens: totalCompletionTokens || undefined,
               durationMs,
               attempts: attemptsDone,
               finishReason: latestFinishReason,
+              phaseTimings,
+              timeoutMs,
             },
             darknessWindows,
             planningOptions,
@@ -1486,6 +2101,14 @@ export async function generateAiSchedulePlan(params: {
       }
 
       if (attempt === 0) {
+        throwIfCancelled();
+        currentPhase = 'ai_repairing';
+        params.onPhase?.(
+          'ai_repairing',
+          'Automatischer Korrekturlauf mit der KI',
+          `${parseIssues.length} Konflikt(e)/Hinweis(e) werden korrigiert`,
+        );
+        const repairStart = Date.now();
         const repairPrompt = buildRepairPrompt(
           rawContent,
           parseIssues,
@@ -1507,8 +2130,16 @@ export async function generateAiSchedulePlan(params: {
           {
             temperature: runtime.temperature,
             reasoningEffort: runtime.reasoningEffort,
+            timeoutMs,
+            stallTimeoutMs: OPENROUTER_STALL_TIMEOUT_MS,
+            abortSignal: params.abortSignal,
+            onReasoningDelta: (delta) => appendCapturedReasoning(delta),
+            onContentDelta: (_delta, detectedCount) => {
+              if (detectedCount > 0) params.onContentProgress?.(detectedCount);
+            },
           },
         );
+        phaseTimings.repairMs = Date.now() - repairStart;
         attemptsDone = 2;
         totalPromptTokens += repaired.promptTokens ?? 0;
         totalCompletionTokens += repaired.completionTokens ?? 0;
@@ -1520,10 +2151,37 @@ export async function generateAiSchedulePlan(params: {
 
     throw new OpenRouterError(
       `KI-Antwort konnte nach Korrektur nicht konfliktfrei übernommen werden (${parseIssues[0]?.code ?? 'VALIDATION'})`,
+      422,
+      'VALIDATION_FAILED',
     );
   } catch (err) {
+    if (
+      params.abortSignal?.aborted ||
+      (err instanceof OpenRouterError && err.errorCode === 'CANCELLED')
+    ) {
+      throw new OpenRouterError(
+        'KI-Planung wurde vom Benutzer abgebrochen.',
+        499,
+        'CANCELLED',
+      );
+    }
+
     const durationMs = Date.now() - startedAt;
+    phaseTimings.totalMs = durationMs;
     const rawErrMsg = err instanceof Error ? err.message : 'Unbekannter KI-Fehler';
+    const errorCode =
+      err instanceof OpenRouterError && err.errorCode
+        ? err.errorCode
+        : parseIssues.length > 0
+          ? 'VALIDATION_FAILED'
+          : 'AI_PLANNING_ERROR';
+    const diagOutcome =
+      errorCode === 'OPENROUTER_TIMEOUT' || errorCode === 'OPENROUTER_STALL_TIMEOUT'
+        ? ('timeout' as const)
+        : err instanceof OpenRouterError && err.status >= 400
+          ? ('error' as const)
+          : ('fallback' as const);
+
     const sanitizedFallbackReason = sanitizeFreeTextForAi(
       rawErrMsg,
       session,
@@ -1543,6 +2201,8 @@ export async function generateAiSchedulePlan(params: {
       );
       return `[${i.code}${i.date ? ` · ${i.date}` : ''}] ${msg}`;
     });
+
+    params.onPhase?.('fallback', 'KI-Fallback auf lokale Heuristik', sanitizedFallbackReason);
 
     const fallback = generateLocalHeuristicPlan({
       instructorId: params.instructorId,
@@ -1567,30 +2227,20 @@ export async function generateAiSchedulePlan(params: {
       routingSource: routingResult.source,
       routingWarning: rawErrMsg,
     });
-    fallback.anonymizedPreview = anonymizedPreview;
-    fallback.debugInfo = {
-      rawResponse: latestRawResponse
-        ? formatDebugRawResponse(latestRawResponse)
-        : `Keine KI-Antwort erhalten (${sanitizedFallbackReason}).`,
-      repairedFromRawResponse:
-        attemptsDone > 1 && firstRawResponse
-          ? formatDebugRawResponse(firstRawResponse)
-          : undefined,
-      promptTokens: totalPromptTokens || undefined,
-      completionTokens: totalCompletionTokens || undefined,
-      durationMs,
-      attempts: attemptsDone,
-      finishReason: latestFinishReason,
-      fallbackReason: sanitizedFallbackReason,
-      validationErrors:
-        sanitizedValidationErrors.length > 0 ? sanitizedValidationErrors : undefined,
-    };
+    const rawResponseFormatted = latestRawResponse
+      ? formatDebugRawResponse(latestRawResponse)
+      : `Keine KI-Antwort erhalten (${sanitizedFallbackReason}).`;
+    const repairedFromFormatted =
+      attemptsDone > 1 && firstRawResponse
+        ? formatDebugRawResponse(firstRawResponse)
+        : undefined;
+
     await fillMissingLessonCoordinates(
       fallback.lessons,
       params.workRules.routingSettings.geocodingMode,
     );
 
-    await logAiPlanningRun({
+    const planningLogId = await logAiPlanningRun({
       instructorId: params.instructorId,
       model: usedModel,
       periodStart: params.rangeStart,
@@ -1602,6 +2252,57 @@ export async function generateAiSchedulePlan(params: {
       status: 'fallback',
       errorMessage: rawErrMsg,
     });
+
+    const diagSaved = await recordServerAiDiagnostic({
+      planningLogId,
+      schoolId: params.schoolId ?? null,
+      instructorId: params.instructorId,
+      outcome: diagOutcome,
+      model: usedModel,
+      reasoningEffort: runtime.reasoningEffort,
+      temperature: runtime.temperature,
+      timeoutMs,
+      periodStart: params.rangeStart,
+      periodEnd: params.rangeEnd,
+      studentCount: session.students.length,
+      lessonsProposed: fallback.lessons.length,
+      routingSource: routingResult.source,
+      failedPhase: currentPhase,
+      errorCode,
+      errorMessage: sanitizedFallbackReason,
+      durationMs,
+      promptTokens: totalPromptTokens || undefined,
+      completionTokens: totalCompletionTokens || undefined,
+      reasoningChars: totalReasoningChars,
+      finishReason: latestFinishReason,
+      attempts: attemptsDone,
+      phaseTimings,
+      validationErrors: sanitizedValidationErrors,
+      reasoningExcerpt: capturedReasoning || undefined,
+      rawResponseExcerpt: rawResponseFormatted,
+      userPromptExcerpt: userPrompt,
+    });
+
+    fallback.anonymizedPreview = anonymizedPreview;
+    fallback.debugInfo = {
+      rawResponse: rawResponseFormatted,
+      repairedFromRawResponse: repairedFromFormatted,
+      reasoningText: capturedReasoning || undefined,
+      reasoningChars: totalReasoningChars || undefined,
+      promptTokens: totalPromptTokens || undefined,
+      completionTokens: totalCompletionTokens || undefined,
+      durationMs,
+      attempts: attemptsDone,
+      finishReason: latestFinishReason,
+      fallbackReason: sanitizedFallbackReason,
+      validationErrors:
+        sanitizedValidationErrors.length > 0 ? sanitizedValidationErrors : undefined,
+      phaseTimings,
+      diagnosticReportId: diagSaved?.id,
+      diagnosticReportCode: diagSaved?.reportCode,
+      errorCode,
+      timeoutMs,
+    };
 
     return fallback;
   }

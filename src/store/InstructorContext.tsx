@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { todayIso } from '../domain/dateUtils';
 import {
   isDispatcherRole,
@@ -6,10 +6,12 @@ import {
   isSchoolStaffRole,
 } from '../domain/roles';
 import {
+  ApiError,
   apiAnonymizeStudent,
   apiApplyHandoff,
   apiBatchCreateLessons,
   apiBulkSetStudentFavorites,
+  apiCancelAiPlanJob,
   apiCreateBlockedPeriod,
   apiCreateBranch,
   apiCreateLesson,
@@ -22,12 +24,13 @@ import {
   apiDeleteStudent,
   apiDeleteTopicTemplate,
   apiDeleteVehicle,
-  apiGenerateAiPlan,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiPatchRideDetails,
+  apiPollAiPlanJob,
   apiReorderTopicTemplates,
   apiSetStudentFavorite,
+  apiStartAiPlanJob,
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
   apiUpdateInstructorProfile,
@@ -46,6 +49,9 @@ import {
 } from '../services/apiClient';
 import type {
   ActiveInstructorTab,
+  AiPlanJobPhase,
+  AiPlanJobStatus,
+  AiPlanPhaseTimings,
   AiPlanProposal,
   AiPlanningOptions,
   BlockedPeriodDto,
@@ -64,6 +70,37 @@ import { useToast } from './ToastContext';
 
 function targetStorageKey(userId: string): string {
   return `irp_target_instructor_${userId}`;
+}
+
+export interface AiJobUiState {
+  jobId: string | null;
+  status: AiPlanJobStatus;
+  phase: AiPlanJobPhase;
+  phaseLabel: string;
+  phaseDetail?: string | null;
+  attempt: number;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  timeoutMs: number;
+  studentCount: number;
+  geocodingProgress?: { done: number; total: number } | null;
+  detectedRidesCount: number;
+  reasoningChars: number;
+  reasoningText: string;
+  reasoningTruncated: boolean;
+  elapsedMs: number;
+  phaseTimings: AiPlanPhaseTimings;
+  error?: string | null;
+  errorCode?: string | null;
+  httpStatus?: number | null;
+  diagnosticReportId?: string | null;
+  diagnosticReportCode?: string | null;
+  requestParams: {
+    rangeStart: string;
+    rangeEnd: string;
+    selectedStudentIds?: string[];
+    customInstructionLength: number;
+  };
 }
 
 interface InstructorContextValue {
@@ -142,6 +179,9 @@ interface InstructorContextValue {
     customInstruction?: string;
     planningOptions?: AiPlanningOptions;
   }) => Promise<AiPlanProposal>;
+  aiJobState: AiJobUiState | null;
+  cancelAiPlanJob: () => Promise<void>;
+  clearAiJobState: () => void;
   acceptStagedProposal: (
     mode: 'draft' | 'confirmed',
     lessonsSubset?: PlannedRideDto[],
@@ -175,6 +215,15 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     () => extractCalendarDateFromHash() ?? todayIso(),
   );
   const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
+  const [aiJobState, setAiJobState] = useState<AiJobUiState | null>(null);
+  const pollRunIdRef = useRef(0);
+  const activeJobIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      pollRunIdRef.current += 1;
+    };
+  }, []);
 
   const canManageSchool = isSchoolAdminRole(user?.role);
   const canSwitchInstructor =
@@ -250,6 +299,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!next) return;
       setTargetInstructorHeader(next);
       setTargetInstructorIdState(next);
+      pollRunIdRef.current += 1;
+      activeJobIdRef.current = null;
+      setAiJobState(null);
       setStagedProposal(null);
       if (typeof window !== 'undefined') {
         window.sessionStorage.setItem(targetStorageKey(user.id), next);
@@ -632,6 +684,34 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
+  const clearAiJobState = useCallback(() => {
+    pollRunIdRef.current += 1;
+    activeJobIdRef.current = null;
+    setAiJobState(null);
+  }, []);
+
+  const cancelAiPlanJob = useCallback(async () => {
+    const jobId = activeJobIdRef.current;
+    pollRunIdRef.current += 1;
+    activeJobIdRef.current = null;
+    setAiJobState((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: 'cancelled',
+            phase: 'cancelled',
+            phaseLabel: 'KI-Planung abgebrochen',
+            phaseDetail: null,
+            errorCode: 'CANCELLED',
+            error: 'KI-Planung wurde abgebrochen.',
+          }
+        : null,
+    );
+    if (jobId) {
+      await apiCancelAiPlanJob(jobId).catch(() => undefined);
+    }
+  }, []);
+
   const generateAiPlan = useCallback(
     async (payload: {
       rangeStart: string;
@@ -640,13 +720,209 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       customInstruction?: string;
       planningOptions?: AiPlanningOptions;
     }) => {
-      const proposal = await apiGenerateAiPlan(payload);
-      setStagedProposal(proposal);
-      // Sync any server-side auto-geocoded branch/student/lesson coordinates silently
-      void apiGetInstructorWorkspace()
-        .then((ws) => setWorkspace(ws))
-        .catch(() => {});
-      return proposal;
+      const myRunId = pollRunIdRef.current + 1;
+      pollRunIdRef.current = myRunId;
+      activeJobIdRef.current = null;
+      const clientStartAt = Date.now();
+      const requestParams = {
+        rangeStart: payload.rangeStart,
+        rangeEnd: payload.rangeEnd,
+        selectedStudentIds: payload.selectedStudentIds,
+        customInstructionLength: payload.customInstruction?.trim().length ?? 0,
+      };
+
+      setAiJobState({
+        jobId: null,
+        status: 'running',
+        phase: 'queued',
+        phaseLabel: 'KI-Planung wird gestartet',
+        phaseDetail: null,
+        attempt: 1,
+        model: null,
+        reasoningEffort: null,
+        timeoutMs: 300_000,
+        studentCount: payload.selectedStudentIds?.length ?? 0,
+        geocodingProgress: null,
+        detectedRidesCount: 0,
+        reasoningChars: 0,
+        reasoningText: '',
+        reasoningTruncated: false,
+        elapsedMs: 0,
+        phaseTimings: {},
+        error: null,
+        errorCode: null,
+        httpStatus: null,
+        diagnosticReportId: null,
+        diagnosticReportCode: null,
+        requestParams,
+      });
+
+      const clockTimer = window.setInterval(() => {
+        if (pollRunIdRef.current !== myRunId) return;
+        setAiJobState((prev) =>
+          prev && prev.status === 'running'
+            ? { ...prev, elapsedMs: Date.now() - clientStartAt }
+            : prev,
+        );
+      }, 1_000);
+
+      try {
+        const started = await apiStartAiPlanJob(payload);
+        if (pollRunIdRef.current !== myRunId) {
+          throw new Error('KI-Planung wurde abgebrochen.');
+        }
+
+        activeJobIdRef.current = started.jobId;
+        setAiJobState((prev) =>
+          prev
+            ? {
+                ...prev,
+                jobId: started.jobId,
+                status: started.status,
+                phase: started.phase,
+                phaseLabel: started.phaseLabel,
+                studentCount: started.studentCount,
+                timeoutMs: started.timeoutMs,
+              }
+            : prev,
+        );
+
+        let reasoningOffset = 0;
+        let consecutiveErrors = 0;
+
+        while (pollRunIdRef.current === myRunId) {
+          let poll;
+          try {
+            poll = await apiPollAiPlanJob(started.jobId, reasoningOffset);
+            consecutiveErrors = 0;
+          } catch (err) {
+            if (pollRunIdRef.current !== myRunId) {
+              throw new Error('KI-Planung wurde abgebrochen.');
+            }
+            const status = err instanceof ApiError ? err.status : 0;
+            const isPermanent = status === 401 || status === 403 || status === 404;
+            consecutiveErrors += 1;
+            if (!isPermanent && consecutiveErrors < 3) {
+              await new Promise((r) => setTimeout(r, 1_500));
+              continue;
+            }
+            const errMsg =
+              err instanceof Error
+                ? err.message
+                : 'Verbindung beim Abrufen des Planungsstatus verloren.';
+            setAiJobState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: 'failed',
+                    phase: 'failed',
+                    phaseLabel: 'Statusabfrage fehlgeschlagen',
+                    error: errMsg,
+                    errorCode:
+                      err instanceof ApiError && err.code
+                        ? err.code
+                        : status === 0
+                          ? 'POLL_NETWORK_ERROR'
+                          : `HTTP_${status}`,
+                    httpStatus: status || null,
+                    elapsedMs: Date.now() - clientStartAt,
+                  }
+                : prev,
+            );
+            throw err;
+          }
+
+          if (pollRunIdRef.current !== myRunId) {
+            throw new Error('KI-Planung wurde abgebrochen.');
+          }
+
+          reasoningOffset = poll.reasoningOffset;
+          setAiJobState((prev) => {
+            const baseText = prev?.reasoningText ?? '';
+            const appendedText = poll.reasoningDelta
+              ? (baseText + poll.reasoningDelta).slice(0, 64_000)
+              : baseText;
+            return {
+              jobId: poll.jobId,
+              status: poll.status,
+              phase: poll.phase,
+              phaseLabel: poll.phaseLabel,
+              phaseDetail: poll.phaseDetail ?? null,
+              attempt: poll.attempt,
+              model: poll.model ?? null,
+              reasoningEffort: poll.reasoningEffort ?? null,
+              timeoutMs: poll.timeoutMs,
+              studentCount: poll.studentCount,
+              geocodingProgress: poll.geocodingProgress ?? null,
+              detectedRidesCount: poll.detectedRidesCount,
+              reasoningChars: poll.reasoningChars,
+              reasoningText: appendedText,
+              reasoningTruncated: poll.reasoningTruncated,
+              elapsedMs: Math.max(poll.elapsedMs, Date.now() - clientStartAt),
+              phaseTimings: poll.phaseTimings,
+              error: poll.error ?? null,
+              errorCode: poll.errorCode ?? null,
+              httpStatus: null,
+              diagnosticReportId: poll.diagnosticReportId ?? null,
+              diagnosticReportCode: poll.diagnosticReportCode ?? null,
+              requestParams,
+            };
+          });
+
+          if (poll.status === 'completed' && poll.proposal) {
+            activeJobIdRef.current = null;
+            setStagedProposal(poll.proposal);
+            setAiJobState(null);
+            // Sync any server-side auto-geocoded branch/student/lesson coordinates silently
+            void apiGetInstructorWorkspace()
+              .then((ws) => setWorkspace(ws))
+              .catch(() => {});
+            return poll.proposal;
+          }
+
+          if (poll.status === 'cancelled') {
+            activeJobIdRef.current = null;
+            throw new Error('KI-Planung wurde abgebrochen.');
+          }
+
+          if (poll.status === 'failed') {
+            activeJobIdRef.current = null;
+            throw new Error(poll.error || 'KI-Planung fehlgeschlagen.');
+          }
+
+          await new Promise((r) => setTimeout(r, 1_050));
+        }
+
+        throw new Error('KI-Planung wurde abgebrochen.');
+      } catch (err) {
+        activeJobIdRef.current = null;
+        if (pollRunIdRef.current === myRunId) {
+          const msg = err instanceof Error ? err.message : 'KI-Planung fehlgeschlagen.';
+          const status = err instanceof ApiError ? err.status : null;
+          setAiJobState((prev) =>
+            prev && prev.status === 'running'
+              ? {
+                  ...prev,
+                  status: 'failed',
+                  phase: 'failed',
+                  phaseLabel: 'KI-Planung fehlgeschlagen',
+                  error: msg,
+                  errorCode:
+                    err instanceof ApiError && err.code
+                      ? err.code
+                      : status === 0
+                        ? 'NETWORK_TIMEOUT'
+                        : 'CLIENT_REQUEST_ERROR',
+                  httpStatus: status,
+                  elapsedMs: Date.now() - clientStartAt,
+                }
+              : prev,
+          );
+        }
+        throw err;
+      } finally {
+        window.clearInterval(clockTimer);
+      }
     },
     [],
   );
@@ -757,6 +1033,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         reorderTopicTemplates,
         deleteTopicTemplate,
         generateAiPlan,
+        aiJobState,
+        cancelAiPlanJob,
+        clearAiJobState,
         acceptStagedProposal,
       }}
     >

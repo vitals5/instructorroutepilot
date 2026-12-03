@@ -48,7 +48,9 @@ export type SecurityAuditEventType =
   | 'STAFF_ROLE_CHANGED'
   | 'STUDENT_CSV_IMPORTED'
   | 'STUDENT_CSV_IMPORT_AI_MAPPING'
-  | 'STUDENT_CSV_IMPORT_ROLLBACK';
+  | 'STUDENT_CSV_IMPORT_ROLLBACK'
+  | 'AI_DIAGNOSTIC_REPORTED'
+  | 'AI_DIAGNOSTIC_UPDATED';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

@@ -1,4 +1,5 @@
 import { getPool } from '../db.js';
+import { cleanupOldAiDiagnosticReports } from './aiDiagnostics.js';
 import { recordSecurityAuditEvent } from './audit.js';
 
 export const UNVERIFIED_CLEANUP_DEFAULT_HOURS = 48;
@@ -87,6 +88,7 @@ export function startUnverifiedCleanupScheduler(): { stop: () => void } {
     try {
       await cleanupExpiredUnverifiedAccounts(UNVERIFIED_CLEANUP_DEFAULT_HOURS);
       await cleanupInactiveStudentsByRetention();
+      await cleanupOldAiDiagnosticReports();
     } catch (err) {
       console.error(
         '[cleanup] unverified account cleanup failed:',

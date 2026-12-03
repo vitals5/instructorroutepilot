@@ -285,6 +285,8 @@ export async function ensureMissingCoordinatesForInstructor(params: {
   instructorProfile?: InstructorProfileDto | null;
   geocodingMode: RoutingSettings['geocodingMode'];
   maxItems?: number;
+  onProgress?: (done: number, total: number) => void;
+  abortSignal?: AbortSignal;
 }): Promise<{ updatedBranches: number; updatedStudents: number; updatedInstructor: boolean }> {
   const limit = Math.max(1, params.maxItems ?? 15);
   let remaining = limit;
@@ -294,16 +296,60 @@ export async function ensureMissingCoordinatesForInstructor(params: {
   const pool = getPool();
   const schoolScopeId = params.schoolId ?? params.instructorId;
 
-  if (
+  const needsInstructorHome = Boolean(
     params.instructorProfile &&
-    remaining > 0 &&
-    (params.instructorProfile.homeLat === null || params.instructorProfile.homeLng === null) &&
-    Boolean(
-      params.instructorProfile.homeStreet.trim() ||
+      (params.instructorProfile.homeLat === null || params.instructorProfile.homeLng === null) &&
+      (params.instructorProfile.homeStreet.trim() ||
         params.instructorProfile.homePostalCode.trim() ||
-        params.instructorProfile.homeCity.trim(),
+        params.instructorProfile.homeCity.trim()),
+  );
+
+  const missingBranches = [...params.branches]
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive))
+    .filter(
+      (b) =>
+        (b.lat === null || b.lng === null) &&
+        Boolean(b.street.trim() || b.postalCode.trim() || b.city.trim()),
+    );
+
+  const missingStudents = [...params.students]
+    .sort(
+      (a, b) =>
+        Number(b.isActive && b.studentStatus === 'active') -
+        Number(a.isActive && a.studentStatus === 'active'),
     )
-  ) {
+    .filter(
+      (s) =>
+        (s.homeLat === null || s.homeLng === null) &&
+        Boolean(s.homeStreet.trim() || s.homePostalCode.trim() || s.homeCity.trim()),
+    );
+
+  let missingOverridesCount = 0;
+  for (const student of params.students) {
+    for (const avail of student.availabilities) {
+      if (
+        !avail.isExclusion &&
+        avail.pickupOverrideAddress?.trim() &&
+        (avail.pickupOverrideLat == null || avail.pickupOverrideLng == null)
+      ) {
+        missingOverridesCount += 1;
+      }
+    }
+  }
+
+  const totalWork = Math.min(
+    limit,
+    (needsInstructorHome ? 1 : 0) +
+      missingBranches.length +
+      missingStudents.length +
+      missingOverridesCount,
+  );
+  let doneCount = 0;
+  if (totalWork > 0) {
+    params.onProgress?.(0, totalWork);
+  }
+
+  if (needsInstructorHome && params.instructorProfile && remaining > 0 && !params.abortSignal?.aborted) {
     remaining -= 1;
     const coords = await geocodeAddressServer(
       {
@@ -313,6 +359,8 @@ export async function ensureMissingCoordinatesForInstructor(params: {
       },
       params.geocodingMode,
     );
+    doneCount += 1;
+    params.onProgress?.(doneCount, totalWork);
     if (coords) {
       await pool.query(
         `UPDATE users SET home_lat = $1, home_lng = $2, updated_at = NOW()
@@ -325,21 +373,15 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     }
   }
 
-  const missingBranches = [...params.branches]
-    .sort((a, b) => Number(b.isActive) - Number(a.isActive))
-    .filter(
-      (b) =>
-        (b.lat === null || b.lng === null) &&
-        Boolean(b.street.trim() || b.postalCode.trim() || b.city.trim()),
-    );
-
   for (const branch of missingBranches) {
-    if (remaining <= 0) break;
+    if (remaining <= 0 || params.abortSignal?.aborted) break;
     remaining -= 1;
     const coords = await geocodeAddressServer(
       { street: branch.street, postalCode: branch.postalCode, city: branch.city },
       params.geocodingMode,
     );
+    doneCount += 1;
+    params.onProgress?.(doneCount, totalWork);
     if (!coords) continue;
 
     await pool.query(
@@ -363,20 +405,8 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     updatedBranches += 1;
   }
 
-  const missingStudents = [...params.students]
-    .sort(
-      (a, b) =>
-        Number(b.isActive && b.studentStatus === 'active') -
-        Number(a.isActive && a.studentStatus === 'active'),
-    )
-    .filter(
-      (s) =>
-        (s.homeLat === null || s.homeLng === null) &&
-        Boolean(s.homeStreet.trim() || s.homePostalCode.trim() || s.homeCity.trim()),
-    );
-
   for (const student of missingStudents) {
-    if (remaining <= 0) break;
+    if (remaining <= 0 || params.abortSignal?.aborted) break;
     remaining -= 1;
     const coords = await geocodeAddressServer(
       {
@@ -386,6 +416,8 @@ export async function ensureMissingCoordinatesForInstructor(params: {
       },
       params.geocodingMode,
     );
+    doneCount += 1;
+    params.onProgress?.(doneCount, totalWork);
     if (!coords) continue;
 
     await pool.query(
@@ -412,7 +444,7 @@ export async function ensureMissingCoordinatesForInstructor(params: {
 
   for (const student of params.students) {
     for (const avail of student.availabilities) {
-      if (remaining <= 0) break;
+      if (remaining <= 0 || params.abortSignal?.aborted) break;
       if (
         avail.isExclusion ||
         !avail.pickupOverrideAddress?.trim() ||
@@ -425,6 +457,8 @@ export async function ensureMissingCoordinatesForInstructor(params: {
         avail.pickupOverrideAddress.trim(),
         params.geocodingMode,
       );
+      doneCount += 1;
+      params.onProgress?.(doneCount, totalWork);
       if (!coords || !avail.id) continue;
       await pool.query(
         `UPDATE student_availabilities

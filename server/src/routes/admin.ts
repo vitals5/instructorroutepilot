@@ -31,6 +31,7 @@ const updateSettingsSchema = z.object({
   openrouterModel: z.string().min(2).max(200).optional(),
   openrouterTemperature: z.number().min(0).max(2).optional(),
   openrouterReasoningEffort: z.enum(OPENROUTER_REASONING_EFFORTS).optional(),
+  openrouterTimeoutSeconds: z.coerce.number().int().min(60).max(600).optional(),
   aiSystemPrompt: z.string().max(AI_SYSTEM_PROMPT_MAX_LENGTH).optional(),
   resetAiSystemPrompt: z.boolean().optional(),
 });
@@ -574,7 +575,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/admin/stats', { preHandler: adminGuard }, async () => {
     const pool = getPool();
-    const [usersRes, schoolsRes, ridesRes, logsRes] = await Promise.all([
+    const [usersRes, schoolsRes, ridesRes, logsRes, diagRes] = await Promise.all([
       pool.query<{ role: UserRole; count: string }>(
         'SELECT role, COUNT(*)::text AS count FROM users GROUP BY role',
       ),
@@ -597,6 +598,13 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
           COALESCE(SUM(completion_tokens), 0)::text AS completion_tokens
         FROM ai_planning_logs
       `),
+      pool
+        .query<{ count: string }>(
+          `SELECT COUNT(*)::text AS count
+           FROM ai_diagnostic_reports
+           WHERE user_reported = TRUE AND status <> 'resolved'`,
+        )
+        .catch(() => ({ rows: [{ count: '0' }] })),
     ]);
 
     const counts: Record<UserRole, number> = {
@@ -625,6 +633,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       aiFallbackRuns: Number(logRow?.fallback_runs ?? '0'),
       totalPromptTokens: Number(logRow?.prompt_tokens ?? '0'),
       totalCompletionTokens: Number(logRow?.completion_tokens ?? '0'),
+      openAiDiagnosticReports: Number(diagRes.rows[0]?.count ?? '0'),
     };
   });
 }

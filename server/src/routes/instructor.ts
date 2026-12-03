@@ -76,6 +76,7 @@ import {
   loadSchoolLessons,
 } from '../services/workspace.js';
 import type { AiPlanningOptions, LicenseClass, RideCategory, VehicleType } from '../types.js';
+import { aiPlanRequestSchema } from './aiPlanning.js';
 
 const branchSchema = z
   .object({
@@ -292,25 +293,6 @@ const lessonSchema = z.object({
   aiNote: z.string().max(1200).nullable().optional(),
   source: z.enum(['manual', 'ai']).default('manual'),
   sendCreationEmail: z.boolean().optional(),
-});
-
-const aiPlanRequestSchema = z.object({
-  rangeStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  rangeEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  targetInstructorId: z.string().uuid().optional(),
-  target_instructor_id: z.string().uuid().optional(),
-  selectedStudentIds: z.array(z.string().uuid()).optional(),
-  selected_students: z.array(z.string().uuid()).optional(),
-  customInstruction: z.string().max(1200).optional(),
-  planningOptions: z
-    .object({
-      enabledCategories: z
-        .array(z.enum(ALL_RIDE_CATEGORIES as ['regular', ...('overland' | 'highway' | 'night' | 'special_class')[]]))
-        .min(1),
-      preferSpecialBlocks: z.boolean().default(true),
-      maxBlockUnits: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
-    })
-    .optional(),
 });
 
 function normalizeIncomingAddress(raw: {
@@ -2942,6 +2924,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const proposal = await generateAiSchedulePlan({
       instructorId: targetInstructorId,
+      schoolId: ctx.schoolId,
       rangeStart: parsed.data.rangeStart,
       rangeEnd: parsed.data.rangeEnd,
       instructorProfile: ws.instructorProfile,

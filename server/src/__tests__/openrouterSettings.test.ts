@@ -170,6 +170,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     delete process.env.OPENROUTER_MODEL;
     delete process.env.OPENROUTER_TEMPERATURE;
     delete process.env.OPENROUTER_REASONING_EFFORT;
+    delete process.env.OPENROUTER_TIMEOUT_SECONDS;
     delete process.env.OPENROUTER_SYSTEM_PROMPT;
   });
 
@@ -178,6 +179,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     delete process.env.OPENROUTER_MODEL;
     delete process.env.OPENROUTER_TEMPERATURE;
     delete process.env.OPENROUTER_REASONING_EFFORT;
+    delete process.env.OPENROUTER_TIMEOUT_SECONDS;
     delete process.env.OPENROUTER_SYSTEM_PROMPT;
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -232,11 +234,14 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(reasoningBody.max_tokens).toBe(256);
     expect(reasoningBody.reasoning).toEqual({ effort: 'high' });
 
-    expect(getOpenRouterTimeoutMs('default')).toBe(60_000);
-    expect(getOpenRouterTimeoutMs('low')).toBe(60_000);
-    expect(getOpenRouterTimeoutMs('medium')).toBe(90_000);
-    expect(getOpenRouterTimeoutMs('high')).toBe(120_000);
-    expect(getOpenRouterTimeoutMs('xhigh')).toBe(120_000);
+    expect(getOpenRouterTimeoutMs('default')).toBe(120_000);
+    expect(getOpenRouterTimeoutMs('low')).toBe(120_000);
+    expect(getOpenRouterTimeoutMs('medium')).toBe(180_000);
+    expect(getOpenRouterTimeoutMs('high')).toBe(300_000);
+    expect(getOpenRouterTimeoutMs('xhigh')).toBe(300_000);
+    expect(getOpenRouterTimeoutMs('high', 240)).toBe(240_000);
+    expect(getOpenRouterTimeoutMs('low', 900)).toBe(600_000);
+    expect(getOpenRouterTimeoutMs('low', 10)).toBe(60_000);
   });
 
   it('persists, masks, validates and applies temperature & reasoning via /api/admin/settings and /api/admin/openrouter/test', async () => {
@@ -254,10 +259,12 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     const initialBody = initialRes.json();
     expect(initialBody.openrouterTemperature).toBe(0.2);
     expect(initialBody.openrouterReasoningEffort).toBe('default');
+    expect(initialBody.openrouterTimeoutSeconds).toBe(300);
 
-    // Env fallback works when DB has no temperature/reasoning rows
+    // Env fallback works when DB has no temperature/reasoning/timeout rows
     process.env.OPENROUTER_TEMPERATURE = '0.45';
     process.env.OPENROUTER_REASONING_EFFORT = 'low';
+    process.env.OPENROUTER_TIMEOUT_SECONDS = '420';
     const envFallbackRes = await app.inject({
       method: 'GET',
       url: '/api/admin/settings',
@@ -266,6 +273,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(envFallbackRes.statusCode).toBe(200);
     expect(envFallbackRes.json().openrouterTemperature).toBe(0.45);
     expect(envFallbackRes.json().openrouterReasoningEffort).toBe('low');
+    expect(envFallbackRes.json().openrouterTimeoutSeconds).toBe(420);
 
     // Non-admin blocked
     const forbiddenRes = await app.inject({
@@ -301,6 +309,22 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     });
     expect(badReasoning.statusCode).toBe(400);
 
+    const badTimeoutLow = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { openrouterTimeoutSeconds: 59 },
+    });
+    expect(badTimeoutLow.statusCode).toBe(400);
+
+    const badTimeoutHigh = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { openrouterTimeoutSeconds: 601 },
+    });
+    expect(badTimeoutHigh.statusCode).toBe(400);
+
     // Save valid settings
     const saveRes = await app.inject({
       method: 'PUT',
@@ -311,6 +335,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
         openrouterModel: 'openai/gpt-5-mini',
         openrouterTemperature: 0.75,
         openrouterReasoningEffort: 'high',
+        openrouterTimeoutSeconds: 360,
       },
     });
     expect(saveRes.statusCode).toBe(200);
@@ -318,6 +343,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(saved.openrouterModel).toBe('openai/gpt-5-mini');
     expect(saved.openrouterTemperature).toBe(0.75);
     expect(saved.openrouterReasoningEffort).toBe('high');
+    expect(saved.openrouterTimeoutSeconds).toBe(360);
     expect(saved.hasApiKey).toBe(true);
     expect(saved.apiKeyMasked).not.toContain('1234567890');
 
@@ -330,6 +356,7 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(reloadRes.statusCode).toBe(200);
     expect(reloadRes.json().openrouterTemperature).toBe(0.75);
     expect(reloadRes.json().openrouterReasoningEffort).toBe('high');
+    expect(reloadRes.json().openrouterTimeoutSeconds).toBe(360);
 
     // Test endpoint forwards stored & overridden temperature/reasoning to OpenRouter
     const capturedPayloads: Array<Record<string, unknown>> = [];

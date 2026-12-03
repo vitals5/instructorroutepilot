@@ -1,0 +1,670 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Bug,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Loader2,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import {
+  apiDeleteAdminAiDiagnostic,
+  apiGetAdminAiDiagnosticDetail,
+  apiGetAdminAiDiagnostics,
+  apiPatchAdminAiDiagnostic,
+} from '../../services/apiClient';
+import { useToast } from '../../store/ToastContext';
+import type {
+  AdminAiDiagnosticDetailDto,
+  AdminAiDiagnosticSummaryDto,
+  AiDiagnosticOutcome,
+  AiDiagnosticStatus,
+} from '../../types/api';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { SectionCard } from '../common/UiChrome';
+import { ContextHelpLink } from '../help/ContextHelpLink';
+
+type DiagFilter = 'open_reported' | 'reported' | 'issues' | 'all';
+
+const OUTCOME_BADGES: Record<
+  AiDiagnosticOutcome,
+  { label: string; className: string }
+> = {
+  timeout: {
+    label: 'Timeout',
+    className: 'bg-rose-100 text-rose-800 border-rose-200',
+  },
+  error: {
+    label: 'Fehler',
+    className: 'bg-rose-100 text-rose-800 border-rose-200',
+  },
+  client_error: {
+    label: 'Client-/Netzwerkfehler',
+    className: 'bg-orange-100 text-orange-800 border-orange-200',
+  },
+  fallback: {
+    label: 'Fallback',
+    className: 'bg-amber-100 text-amber-800 border-amber-200',
+  },
+  cancelled: {
+    label: 'Abgebrochen',
+    className: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+  success: {
+    label: 'Erfolg',
+    className: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  },
+};
+
+const STATUS_BADGES: Record<
+  AiDiagnosticStatus,
+  { label: string; className: string }
+> = {
+  open: {
+    label: 'Offen',
+    className: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+  acknowledged: {
+    label: 'In Prüfung',
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  resolved: {
+    label: 'Erledigt',
+    className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+};
+
+function formatDateTimeDe(iso: string | null | undefined): string {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatSec(ms: number | null | undefined): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '–';
+  return `${(ms / 1000).toFixed(2)} s`;
+}
+
+interface AdminAiDiagnosticsTabProps {
+  onDataChanged?: () => void;
+}
+
+export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
+  onDataChanged,
+}) => {
+  const { pushToast } = useToast();
+  const [filter, setFilter] = useState<DiagFilter>('all');
+  const [loadingList, setLoadingList] = useState(true);
+  const [reports, setReports] = useState<AdminAiDiagnosticSummaryDto[]>([]);
+  const [counts, setCounts] = useState({
+    total: 0,
+    openReported: 0,
+    unresolvedIssues: 0,
+  });
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detail, setDetail] = useState<AdminAiDiagnosticDetailDto | null>(null);
+  const [viewerTab, setViewerTab] = useState<'reasoning' | 'response' | 'prompt'>(
+    'reasoning',
+  );
+
+  const [statusDraft, setStatusDraft] = useState<AiDiagnosticStatus>('open');
+  const [adminNoteDraft, setAdminNoteDraft] = useState('');
+  const [savingDetail, setSavingDetail] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AdminAiDiagnosticSummaryDto | null>(
+    null,
+  );
+
+  const loadList = useCallback(
+    async (activeFilter: DiagFilter) => {
+      setLoadingList(true);
+      try {
+        const res = await apiGetAdminAiDiagnostics({
+          filter: activeFilter,
+          limit: 80,
+        });
+        setReports(res.reports);
+        setCounts(res.counts);
+      } catch (err) {
+        pushToast(
+          'error',
+          err instanceof Error
+            ? err.message
+            : 'KI-Diagnoseberichte konnten nicht geladen werden.',
+        );
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    [pushToast],
+  );
+
+  useEffect(() => {
+    void loadList(filter);
+  }, [filter, loadList]);
+
+  const handleSelectReport = async (id: string) => {
+    setSelectedId(id);
+    setDetailLoading(true);
+    try {
+      const d = await apiGetAdminAiDiagnosticDetail(id);
+      setDetail(d);
+      setStatusDraft(d.status);
+      setAdminNoteDraft(d.adminNote ?? '');
+      if (d.reasoningExcerpt) {
+        setViewerTab('reasoning');
+      } else if (d.rawResponseExcerpt) {
+        setViewerTab('response');
+      } else {
+        setViewerTab('prompt');
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Diagnosedetails nicht ladbar.',
+      );
+      setDetail(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleSaveDetail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSavingDetail(true);
+    try {
+      const updated = await apiPatchAdminAiDiagnostic(detail.id, {
+        status: statusDraft,
+        adminNote: adminNoteDraft.trim() || null,
+      });
+      setDetail(updated);
+      pushToast('success', `Diagnosebericht ${updated.reportCode} aktualisiert.`);
+      await loadList(filter);
+      onDataChanged?.();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Aktualisierung fehlgeschlagen.',
+      );
+    } finally {
+      setSavingDetail(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await apiDeleteAdminAiDiagnostic(deleteTarget.id);
+      pushToast('success', `Diagnosebericht ${deleteTarget.reportCode} gelöscht.`);
+      if (selectedId === deleteTarget.id) {
+        setSelectedId(null);
+        setDetail(null);
+      }
+      setDeleteTarget(null);
+      await loadList(filter);
+      onDataChanged?.();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Löschen fehlgeschlagen.',
+      );
+    }
+  };
+
+  const activeViewerText = detail
+    ? viewerTab === 'reasoning'
+      ? detail.reasoningExcerpt || 'Kein Reasoning-Auszug gespeichert.'
+      : viewerTab === 'response'
+        ? detail.rawResponseExcerpt || 'Keine KI-Rohantwort gespeichert.'
+        : detail.userPromptExcerpt || 'Kein User-Prompt gespeichert.'
+    : '';
+
+  return (
+    <div className="space-y-4">
+      <SectionCard
+        tone="rose"
+        icon={<Bug className="h-4.5 w-4.5" />}
+        title="KI-Diagnose & Fehlerberichte"
+        subtitle="Automatisch erfasste KI-Timeouts/Fallbacks sowie von Fahrschulen aktiv gemeldete Probleme (DSGVO-bereinigt, ohne Schüler-Klarnamen)."
+        action={
+          <>
+            <ContextHelpLink
+              category="admin-portal"
+              entryId="ai-live-status-and-diagnostics"
+            />
+            <button
+              type="button"
+              onClick={() => void loadList(filter)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`}
+              />
+              <span>Aktualisieren</span>
+            </button>
+          </>
+        }
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                {
+                  id: 'open_reported',
+                  label: `Offene Nutzermeldungen (${counts.openReported})`,
+                },
+                {
+                  id: 'reported',
+                  label: 'Alle Nutzermeldungen',
+                },
+                {
+                  id: 'issues',
+                  label: `Fehler & Fallbacks (${counts.unresolvedIssues})`,
+                },
+                {
+                  id: 'all',
+                  label: `Alle (${counts.total})`,
+                },
+              ] as Array<{ id: DiagFilter; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setFilter(opt.id)}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  filter === opt.id
+                    ? 'border-rose-600 bg-rose-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+            <ShieldCheck className="h-3.5 w-3.5" /> Pseudonymisiert (S#/F#/V#)
+          </span>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="space-y-2 lg:col-span-5">
+            {loadingList && reports.length === 0 ? (
+              <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-8 text-xs text-slate-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Lade Diagnoseberichte…
+              </div>
+            ) : reports.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                Keine Diagnoseberichte für diesen Filter vorhanden.
+              </div>
+            ) : (
+              <div className="max-h-[680px] space-y-2 overflow-y-auto pr-1">
+                {reports.map((r) => {
+                  const outcomeCfg = OUTCOME_BADGES[r.outcome] ?? OUTCOME_BADGES.error;
+                  const statusCfg = STATUS_BADGES[r.status] ?? STATUS_BADGES.open;
+                  const active = selectedId === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => void handleSelectReport(r.id)}
+                      className={`w-full rounded-xl border p-3 text-left transition-all ${
+                        active
+                          ? 'border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="font-mono text-xs font-bold text-slate-900">
+                          {r.reportCode}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${outcomeCfg.className}`}
+                          >
+                            {outcomeCfg.label}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${statusCfg.className}`}
+                          >
+                            {statusCfg.label}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-800">
+                          {r.schoolName || 'Unbekannte Fahrschule'}
+                        </span>
+                        {r.userReported && (
+                          <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
+                            Nutzermeldung
+                          </span>
+                        )}
+                        {r.adminEmailSent && (
+                          <span
+                            title="E-Mail-Benachrichtigung an Admin gesendet"
+                            className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+                          >
+                            <Mail className="h-2.5 w-2.5" /> Mail
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-slate-500">
+                        <span>{r.model || '–'}</span>
+                        <span>· {r.studentCount} Schüler</span>
+                        <span>· {formatSec(r.durationMs)}</span>
+                        {r.failedPhase && <span>· Phase: {r.failedPhase}</span>}
+                      </div>
+
+                      {r.errorMessage && (
+                        <p className="mt-1 line-clamp-2 text-[11px] text-rose-700">
+                          {r.errorMessage}
+                        </p>
+                      )}
+
+                      <div className="mt-1.5 text-[10.5px] text-slate-400">
+                        {formatDateTimeDe(r.createdAt)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-7">
+            {detailLoading ? (
+              <div className="flex h-64 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Lade Diagnosedetails…
+              </div>
+            ) : !detail ? (
+              <div className="flex h-64 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+                Wählen Sie links einen Diagnosebericht aus, um Phasen-Timings, Fehlermeldung, pseudonymisiertes Reasoning und Prompts einzusehen.
+              </div>
+            ) : (
+              <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-mono text-sm font-bold text-slate-900">
+                        {detail.reportCode}
+                      </h3>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          (OUTCOME_BADGES[detail.outcome] ?? OUTCOME_BADGES.error).className
+                        }`}
+                      >
+                        {(OUTCOME_BADGES[detail.outcome] ?? OUTCOME_BADGES.error).label}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          (STATUS_BADGES[detail.status] ?? STATUS_BADGES.open).className
+                        }`}
+                      >
+                        {(STATUS_BADGES[detail.status] ?? STATUS_BADGES.open).label}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {detail.schoolName || 'Ohne Fahrschule'} · Erstellt:{' '}
+                      {formatDateTimeDe(detail.createdAt)}
+                      {detail.userReportedAt
+                        ? ` · Gemeldet: ${formatDateTimeDe(detail.userReportedAt)}`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(detail)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Löschen</span>
+                  </button>
+                </div>
+
+                <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="rounded-xl bg-slate-50 p-2.5">
+                    <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
+                      Modell &amp; Config
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-800">
+                      {detail.model || '–'}
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Reasoning: {detail.reasoningEffort || 'default'} · Temp:{' '}
+                      {detail.temperature ?? '–'} · Timeout:{' '}
+                      {detail.timeoutMs ? `${Math.round(detail.timeoutMs / 1000)} s` : '–'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2.5">
+                    <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
+                      Umfang &amp; Laufzeit
+                    </div>
+                    <div className="mt-0.5 font-semibold text-slate-800">
+                      {detail.studentCount} Schüler · {detail.lessonsProposed} Std.
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Zeitraum: {detail.periodStart || '–'} .. {detail.periodEnd || '–'} · Dauer:{' '}
+                      {formatSec(detail.durationMs)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2.5">
+                    <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
+                      Tokens &amp; Stream
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-800">
+                      {detail.promptTokens ?? '–'} In / {detail.completionTokens ?? '–'} Out
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Reasoning: {detail.reasoningChars.toLocaleString('de-DE')} Z. · Versuche:{' '}
+                      {detail.attempts} · {detail.finishReason || '–'}
+                    </div>
+                  </div>
+                </div>
+
+                {(detail.errorMessage || detail.errorCode || detail.failedPhase) && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="h-4 w-4 text-rose-600" />
+                      <span>
+                        Fehlerbild {detail.failedPhase ? `(Phase: ${detail.failedPhase})` : ''}
+                        {detail.errorCode ? ` · ${detail.errorCode}` : ''}
+                      </span>
+                    </div>
+                    {detail.errorMessage && (
+                      <p className="mt-1 whitespace-pre-wrap text-rose-800">
+                        {detail.errorMessage}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {detail.userNote && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                    <div className="font-bold">
+                      Hinweis des Melders ({detail.reportedByRole || 'Nutzer'}):
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap">{detail.userNote}</p>
+                  </div>
+                )}
+
+                {Object.keys(detail.phaseTimings).length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                      <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>Phasen-Timings</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+                      {Object.entries(detail.phaseTimings).map(([k, v]) => (
+                        <span
+                          key={k}
+                          className="rounded-md bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200"
+                        >
+                          {k}: {formatSec(typeof v === 'number' ? v : null)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {detail.validationErrors.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                    <div className="font-bold">
+                      Validierungsfehler ({detail.validationErrors.length})
+                    </div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+                      {detail.validationErrors.map((errLine, idx) => (
+                        <li key={idx}>{errLine}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {Object.keys(detail.clientContext).length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
+                    <span className="font-bold text-slate-700">Client-Kontext: </span>
+                    <span className="font-mono">
+                      {JSON.stringify(detail.clientContext)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200">
+                      {(
+                        [
+                          { id: 'reasoning', label: 'Reasoning' },
+                          { id: 'response', label: 'KI-Response' },
+                          { id: 'prompt', label: 'User-Prompt' },
+                        ] as const
+                      ).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setViewerTab(t.id)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                            viewerTab === t.id
+                              ? 'bg-teal-700 text-white'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard
+                          ?.writeText(activeViewerText)
+                          .then(() =>
+                            pushToast('success', 'In Zwischenablage kopiert.'),
+                          )
+                          .catch(() =>
+                            pushToast('warning', 'Kopieren nicht möglich.'),
+                          );
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>Kopieren</span>
+                    </button>
+                  </div>
+                  <pre className="max-h-72 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap text-slate-100">
+                    {activeViewerText}
+                  </pre>
+                </div>
+
+                <form
+                  onSubmit={(e) => void handleSaveDetail(e)}
+                  className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                >
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Bearbeitungsstatus
+                      </label>
+                      <select
+                        value={statusDraft}
+                        onChange={(e) =>
+                          setStatusDraft(e.target.value as AiDiagnosticStatus)
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+                      >
+                        <option value="open">Offen</option>
+                        <option value="acknowledged">In Prüfung</option>
+                        <option value="resolved">Erledigt</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Interne Admin-Notiz
+                      </label>
+                      <input
+                        type="text"
+                        value={adminNoteDraft}
+                        onChange={(e) => setAdminNoteDraft(e.target.value)}
+                        placeholder="z. B. Timeout auf 300s erhöht / Prompt angepasst…"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">
+                      {detail.adminEmailError
+                        ? `E-Mail-Hinweis: ${detail.adminEmailError}`
+                        : detail.adminEmailSent
+                          ? 'Admin-Benachrichtigung per E-Mail wurde versendet.'
+                          : ''}
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={savingDetail}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        {savingDetail ? 'Speichere…' : 'Status & Notiz speichern'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        </div>
+      </SectionCard>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title="Diagnosebericht löschen"
+        message={
+          deleteTarget
+            ? `Soll der Diagnosebericht ${deleteTarget.reportCode} dauerhaft aus der Datenbank entfernt werden?`
+            : ''
+        }
+        confirmLabel="Dauerhaft löschen"
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
+    </div>
+  );
+};

@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { checkDatabaseHealth } from './db.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAdminBackupRoutes } from './routes/adminBackups.js';
+import { registerAiPlanningRoutes } from './routes/aiPlanning.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerLegalRoutes } from './routes/legal.js';
@@ -12,7 +13,7 @@ import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.0.9';
+export const APP_VERSION = '2.0.10';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -178,6 +179,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerSchoolRoutes(app);
   await registerStudentRoutes(app);
   await registerStudentImportRoutes(app);
+  await registerAiPlanningRoutes(app);
 
   return app;
 }

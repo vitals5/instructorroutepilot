@@ -469,6 +469,38 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Vorschläge prüfen',
     },
   },
+  {
+    id: 'ai-live-status-and-diagnostics',
+    title: 'Live-Fortschritt, Reasoning-Ansicht & Fehlerdiagnose im KI-Planer',
+    roles: ['instructor', 'admin'],
+    category: 'ai-planner',
+    keywords: [
+      'Timeout',
+      'Fortschritt',
+      'Live',
+      'Reasoning',
+      'Gedankengang',
+      'Streaming',
+      'Diagnose',
+      'Fehler melden',
+      'Abbrechen',
+      '300s',
+    ],
+    summary:
+      'Große KI-Planungen (z. B. 20+ Schüler) laufen asynchron mit Live-Phasenstatus und optional aufklappbarem Reasoning-Stream. Fehler oder Fallbacks lassen sich DSGVO-anonymisiert per Klick an den Admin melden.',
+    steps: [
+      'Während die KI rechnet, zeigt der Planer live die aktuelle Phase (GPS, OSRM-Routen, DSGVO-Pseudonymisierung, KI-Analyse, Fahrplan-Erzeugung, Validierung), die bisher entworfenen Fahrstunden sowie den Live-Timer bis zum konfigurierten Timeout (Standard 300 s).',
+      'Der KI-Gedankengang (Reasoning) ist standardmäßig eingeklappt und lässt sich bei Bedarf über „KI-Gedankengang (Reasoning) anzeigen“ live öffnen – alle Inhalte verwenden ausschließlich Pseudonyme (`S#`, `F#`, `V#`).',
+      'Bei unerwarteten Fehlern, Timeouts oder einem Fallback erscheint der Button „Diagnose an Admin senden“ (optional mit kurzem Hinweis, ohne Schüler-Klarnamen).',
+      'System-Administratoren sehen offene Meldungen und automatische Server-Diagnosen (inkl. Phasen-Timings, Reasoning-Auszug und optionaler E-Mail-Benachrichtigung) im Admin-Portal unter „KI-Diagnose“.',
+    ],
+    tip: 'Wenn ein Lauf zu lange dauert oder hängt, können Sie ihn jederzeit über „Abbrechen“ stoppen. Im Admin-Portal unter „OpenRouter API & Modell“ lässt sich das Gesamt-Timeout flexibel zwischen 60 und 600 Sekunden einstellen.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'planner',
+      label: 'Zum KI-Planer',
+    },
+  },
 
   // =========================================================================
   // 4. Fahrzeuge & Klassen
@@ -1156,7 +1188,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
     steps: [
       'Wechseln Sie in der Admin-Zentrale auf „OpenRouter API & Modell“.',
       'Tragen Sie bei Ersteinrichtung oder Wechsel einen gültigen API-Key (`sk-or-v1-…`) ein (leer lassen behält den bestehenden Key bei) und wählen Sie das gewünschte KI-Modell.',
-      'Stellen Sie die KI-Temperatur ein (Standard: `0,20` – niedrigere Werte planen deterministischer, höhere Werte kreativer) und wählen Sie bei Bedarf die gewünschte Reasoning-Tiefe (`Modell-Standard`, `Aus`, `Minimal` bis `Sehr hoch`).',
+      'Stellen Sie die KI-Temperatur ein (Standard: `0,20` – niedrigere Werte planen deterministischer, höhere Werte kreativer), die Reasoning-Tiefe sowie das KI-Antwort-Timeout (60–600 Sekunden, Standard: `300 s` für große Pläne mit Deep Reasoning).',
       'Passen Sie im Feld „KI-Systemprompt“ bei Bedarf die Planungsregeln und Hinweise an. Über die anklickbaren `{{…}}`-Platzhalter-Chips werden Laufzeitwerte wie `{{buffer_minutes}}`, `{{max_block_units}}` oder `{{first_vehicle_id}}` automatisch übernommen.',
       'Mit „Auf Standard zurücksetzen“ laden Sie den mitgelieferten Standard-Systemprompt wieder in das Eingabefeld; erst nach „Einstellungen speichern“ wird jede Änderung aktiv.',
     ],

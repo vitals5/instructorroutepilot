@@ -431,9 +431,22 @@ export interface AiUnscheduledItem {
   reason: string;
 }
 
+export interface AiPlanPhaseTimings {
+  geocodingMs?: number;
+  routingMs?: number;
+  firstTokenMs?: number;
+  reasoningMs?: number;
+  generationMs?: number;
+  validationMs?: number;
+  repairMs?: number;
+  totalMs?: number;
+}
+
 export interface AiPlanDebugInfo {
   rawResponse: string;
   repairedFromRawResponse?: string;
+  reasoningText?: string;
+  reasoningChars?: number;
   promptTokens?: number;
   completionTokens?: number;
   durationMs: number;
@@ -441,6 +454,11 @@ export interface AiPlanDebugInfo {
   finishReason?: string;
   fallbackReason?: string;
   validationErrors?: string[];
+  phaseTimings?: AiPlanPhaseTimings;
+  diagnosticReportId?: string;
+  diagnosticReportCode?: string;
+  errorCode?: string;
+  timeoutMs?: number;
 }
 
 export interface AiPlanProposal {
@@ -660,4 +678,155 @@ export interface CsvGeocodingStatusDto {
   resolvedCount: number;
   failedCount: number;
   skippedCount: number;
+}
+
+export type AiPlanJobPhase =
+  | 'queued'
+  | 'geocoding'
+  | 'routing'
+  | 'prompt'
+  | 'ai_waiting'
+  | 'ai_reasoning'
+  | 'ai_generating'
+  | 'validating'
+  | 'ai_repairing'
+  | 'fallback'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export type AiPlanJobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface AiPlanJobStartResponseDto {
+  jobId: string;
+  status: AiPlanJobStatus;
+  phase: AiPlanJobPhase;
+  phaseLabel: string;
+  studentCount: number;
+  timeoutMs: number;
+  startedAt: string;
+}
+
+export interface AiPlanJobPollResponseDto {
+  jobId: string;
+  status: AiPlanJobStatus;
+  phase: AiPlanJobPhase;
+  phaseLabel: string;
+  phaseDetail?: string | null;
+  attempt: number;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  timeoutMs: number;
+  studentCount: number;
+  geocodingProgress?: { done: number; total: number } | null;
+  detectedRidesCount: number;
+  reasoningChars: number;
+  reasoningDelta: string;
+  reasoningOffset: number;
+  reasoningTruncated: boolean;
+  elapsedMs: number;
+  phaseTimings: AiPlanPhaseTimings;
+  proposal?: AiPlanProposal | null;
+  error?: string | null;
+  errorCode?: string | null;
+  diagnosticReportId?: string | null;
+  diagnosticReportCode?: string | null;
+}
+
+export type AiDiagnosticOutcome =
+  | 'success'
+  | 'fallback'
+  | 'error'
+  | 'timeout'
+  | 'cancelled'
+  | 'client_error';
+
+export type AiDiagnosticStatus = 'open' | 'acknowledged' | 'resolved';
+
+export interface ReportAiDiagnosticPayload {
+  diagnosticReportId?: string;
+  jobId?: string;
+  outcome?: AiDiagnosticOutcome;
+  model?: string;
+  reasoningEffort?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  studentCount?: number;
+  failedPhase?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  durationMs?: number;
+  userNote?: string;
+  clientContext?: {
+    appVersion?: string;
+    httpStatus?: number;
+    userAgent?: string;
+    clientElapsedMs?: number;
+    customInstructionLength?: number;
+  };
+}
+
+export interface ReportAiDiagnosticResponseDto {
+  reportId: string;
+  reportCode: string;
+  emailSent: boolean;
+  emailWarning?: string | null;
+}
+
+export interface AdminAiDiagnosticSummaryDto {
+  id: string;
+  reportCode: string;
+  planningLogId: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  instructorId: string | null;
+  reportedByRole: string | null;
+  source: 'server_auto' | 'user_report';
+  status: AiDiagnosticStatus;
+  outcome: AiDiagnosticOutcome;
+  userReported: boolean;
+  userReportedAt: string | null;
+  userNote: string | null;
+  adminNote: string | null;
+  model: string | null;
+  reasoningEffort: string | null;
+  temperature: number | null;
+  timeoutMs: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  studentCount: number;
+  lessonsProposed: number;
+  routingSource: string | null;
+  failedPhase: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  durationMs: number | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  reasoningChars: number;
+  finishReason: string | null;
+  attempts: number;
+  adminEmailSent: boolean;
+  adminEmailError: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAiDiagnosticDetailDto extends AdminAiDiagnosticSummaryDto {
+  phaseTimings: AiPlanPhaseTimings;
+  clientContext: Record<string, unknown>;
+  validationErrors: string[];
+  reasoningExcerpt: string | null;
+  rawResponseExcerpt: string | null;
+  userPromptExcerpt: string | null;
+}
+
+export interface AdminAiDiagnosticsListResponseDto {
+  reports: AdminAiDiagnosticSummaryDto[];
+  counts: {
+    total: number;
+    openReported: number;
+    unresolvedIssues: number;
+  };
 }

@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { closePool, runMigrations } from './db.js';
+import { startAiPlanJobCleanup, stopAiPlanJobCleanup } from './services/aiPlanJobs.js';
 import { startBackupScheduler } from './services/backupScheduler.js';
 import { startGeocodingWorker, stopGeocodingWorker } from './services/geocodingWorker.js';
 import { startNotificationWorker, stopNotificationWorker } from './services/notifications.js';
@@ -22,6 +23,7 @@ async function main(): Promise<void> {
   const cleanupScheduler = startUnverifiedCleanupScheduler();
   startNotificationWorker();
   startGeocodingWorker();
+  startAiPlanJobCleanup();
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || '0.0.0.0';
 
@@ -30,6 +32,7 @@ async function main(): Promise<void> {
     cleanupScheduler.stop();
     stopNotificationWorker();
     stopGeocodingWorker();
+    stopAiPlanJobCleanup();
     await app.close().catch(() => undefined);
     await closePool().catch(() => undefined);
     process.exit(0);

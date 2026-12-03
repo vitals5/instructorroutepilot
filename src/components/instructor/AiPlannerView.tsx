@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -6,12 +6,16 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   Loader2,
+  Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   formatDateDe,
@@ -28,14 +32,62 @@ import {
   MAX_BLOCK_UNIT_OPTIONS,
   RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
+import { APP_VERSION_INFO } from '../../domain/version';
+import { apiReportAiDiagnostic } from '../../services/apiClient';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { MaxBlockUnits, PlannedRideDto, RideCategory } from '../../types/api';
+import type {
+  AiPlanJobPhase,
+  MaxBlockUnits,
+  PlannedRideDto,
+  ReportAiDiagnosticResponseDto,
+  RideCategory,
+} from '../../types/api';
 import { BrandBenefitBadge } from '../common/BrandLogo';
 import { SectionCard } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
+
+const PLANNER_PROGRESS_STEPS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'geocoding', label: 'GPS' },
+  { id: 'routing', label: 'Routen' },
+  { id: 'prompt', label: 'DSGVO' },
+  { id: 'ai_reasoning', label: 'KI-Analyse' },
+  { id: 'ai_generating', label: 'Fahrplan' },
+  { id: 'validating', label: 'Prüfung' },
+];
+
+function getPlannerStepIndex(phase: AiPlanJobPhase): number {
+  switch (phase) {
+    case 'queued':
+    case 'geocoding':
+      return 0;
+    case 'routing':
+      return 1;
+    case 'prompt':
+      return 2;
+    case 'ai_waiting':
+    case 'ai_reasoning':
+      return 3;
+    case 'ai_generating':
+    case 'ai_repairing':
+      return 4;
+    case 'validating':
+    case 'fallback':
+    case 'completed':
+      return 5;
+    default:
+      return 0;
+  }
+}
+
+function formatClockDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export const AiPlannerView: React.FC = () => {
   const {
@@ -43,6 +95,9 @@ export const AiPlannerView: React.FC = () => {
     stagedProposal,
     setStagedProposal,
     generateAiPlan,
+    aiJobState,
+    cancelAiPlanJob,
+    clearAiJobState,
     acceptStagedProposal,
   } = useInstructor();
   const { pushToast } = useToast();
@@ -71,17 +126,34 @@ export const AiPlannerView: React.FC = () => {
   const [accepting, setAccepting] = useState(false);
   const [sendCreationEmails, setSendCreationEmails] = useState(false);
   const [showPrivacyPreview, setShowPrivacyPreview] = useState(false);
-  const [promptPreviewMode, setPromptPreviewMode] = useState<'response' | 'user' | 'system'>(
-    'response',
-  );
+  const [showLiveReasoning, setShowLiveReasoning] = useState(false);
+  const [promptPreviewMode, setPromptPreviewMode] = useState<
+    'response' | 'reasoning' | 'user' | 'system'
+  >('response');
   const [mapDate, setMapDate] = useState('');
   const [includeExistingOnMap, setIncludeExistingOnMap] = useState(true);
+  const [showFallbackReportForm, setShowFallbackReportForm] = useState(false);
+  const [reportNoteDraft, setReportNoteDraft] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportResult, setReportResult] = useState<ReportAiDiagnosticResponseDto | null>(null);
+  const liveReasoningPreRef = useRef<HTMLPreElement | null>(null);
+
+  const isJobRunning = aiJobState?.status === 'running' || generating;
 
   useEffect(() => {
     setSendCreationEmails(
       Boolean(workspace?.instructorProfile.notifyStudentOnLessonCreated),
     );
   }, [stagedProposal, workspace?.instructorProfile.notifyStudentOnLessonCreated]);
+
+  useEffect(() => {
+    const el = liveReasoningPreRef.current;
+    if (!showLiveReasoning || !el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 80) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [showLiveReasoning, aiJobState?.reasoningText]);
 
   if (!workspace) return null;
 
@@ -150,6 +222,10 @@ export const AiPlannerView: React.FC = () => {
       return;
     }
     setGenerating(true);
+    setShowLiveReasoning(false);
+    setReportResult(null);
+    setShowFallbackReportForm(false);
+    setReportNoteDraft('');
     try {
       const prop = await generateAiPlan({
         rangeStart,
@@ -171,12 +247,96 @@ export const AiPlannerView: React.FC = () => {
           : `KI-Plan erstellt (${prop.lessons.length} Fahrstunden).`,
       );
     } catch (err) {
-      pushToast(
-        'error',
-        err instanceof Error ? err.message : 'KI-Planung fehlgeschlagen.',
-      );
+      const msg = err instanceof Error ? err.message : 'KI-Planung fehlgeschlagen.';
+      if (msg === 'KI-Planung wurde abgebrochen.') {
+        pushToast('info', msg);
+      } else {
+        pushToast('error', msg);
+      }
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleSubmitDiagnosticReport = async (sourceType: 'job_failure' | 'proposal_fallback') => {
+    setSubmittingReport(true);
+    try {
+      const targetStudentCount =
+        sourceType === 'job_failure' && aiJobState
+          ? aiJobState.studentCount > 0
+            ? aiJobState.studentCount
+            : selectedStudentIds.length || favoriteStudents.length || activeStudents.length
+          : stagedProposal?.anonymizedPreview.studentMappings.length ??
+            (selectedStudentIds.length || favoriteStudents.length || activeStudents.length);
+
+      const res = await apiReportAiDiagnostic(
+        sourceType === 'job_failure' && aiJobState
+          ? {
+              diagnosticReportId: aiJobState.diagnosticReportId ?? undefined,
+              jobId: aiJobState.jobId ?? undefined,
+              outcome:
+                aiJobState.errorCode === 'OPENROUTER_TIMEOUT' ||
+                aiJobState.errorCode === 'OPENROUTER_STALL_TIMEOUT'
+                  ? 'timeout'
+                  : aiJobState.status === 'cancelled'
+                    ? 'cancelled'
+                    : aiJobState.httpStatus !== null && aiJobState.httpStatus !== undefined
+                      ? 'client_error'
+                      : 'error',
+              model: aiJobState.model ?? undefined,
+              reasoningEffort: aiJobState.reasoningEffort ?? undefined,
+              periodStart: aiJobState.requestParams.rangeStart,
+              periodEnd: aiJobState.requestParams.rangeEnd,
+              studentCount: targetStudentCount,
+              failedPhase: aiJobState.phase,
+              errorCode: aiJobState.errorCode ?? undefined,
+              errorMessage: aiJobState.error ?? undefined,
+              durationMs: aiJobState.elapsedMs,
+              userNote: reportNoteDraft.trim() || undefined,
+              clientContext: {
+                appVersion: APP_VERSION_INFO.version,
+                httpStatus: aiJobState.httpStatus ?? undefined,
+                userAgent:
+                  typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+                clientElapsedMs: aiJobState.elapsedMs,
+                customInstructionLength: aiJobState.requestParams.customInstructionLength,
+              },
+            }
+          : {
+              diagnosticReportId: stagedProposal?.debugInfo?.diagnosticReportId,
+              outcome: 'fallback',
+              model: stagedProposal?.usedModel,
+              periodStart: rangeStart,
+              periodEnd: rangeEnd,
+              studentCount: targetStudentCount,
+              failedPhase: 'fallback',
+              errorCode: stagedProposal?.debugInfo?.errorCode ?? 'AI_FALLBACK',
+              errorMessage: stagedProposal?.debugInfo?.fallbackReason ?? stagedProposal?.routingWarning,
+              durationMs: stagedProposal?.debugInfo?.durationMs,
+              userNote: reportNoteDraft.trim() || undefined,
+              clientContext: {
+                appVersion: APP_VERSION_INFO.version,
+                userAgent:
+                  typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+                customInstructionLength: customInstruction.trim().length,
+              },
+            },
+      );
+      setReportResult(res);
+      setShowFallbackReportForm(false);
+      pushToast(
+        'success',
+        res.emailSent
+          ? `Diagnosebericht ${res.reportCode} an den Admin gesendet (inkl. E-Mail).`
+          : `Diagnosebericht ${res.reportCode} im Admin-Portal hinterlegt.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Diagnosebericht konnte nicht gesendet werden.',
+      );
+    } finally {
+      setSubmittingReport(false);
     }
   };
 
@@ -554,21 +714,267 @@ export const AiPlannerView: React.FC = () => {
               </div>
               <button
                 type="submit"
-                disabled={generating || activeStudents.length === 0}
+                disabled={isJobRunning || activeStudents.length === 0}
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-indigo-800 disabled:opacity-50"
               >
-                {generating ? (
+                {isJobRunning ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Sparkles className="h-4 w-4" />
                 )}
                 <span>
-                  {generating ? 'Optimiere Fahrplan…' : 'KI-Fahrplan berechnen'}
+                  {isJobRunning ? 'Optimiere Fahrplan…' : 'KI-Fahrplan berechnen'}
                 </span>
               </button>
             </div>
           </div>
         </form>
+
+        {aiJobState && aiJobState.status === 'running' && (() => {
+          const activeStepIdx = getPlannerStepIndex(aiJobState.phase);
+          return (
+            <div className="mt-4 rounded-2xl border border-indigo-200 bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-indigo-600" />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        {aiJobState.phaseLabel}
+                      </span>
+                      {aiJobState.attempt > 1 && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                          Korrekturlauf {aiJobState.attempt}/2
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {aiJobState.phaseDetail ||
+                        (aiJobState.geocodingProgress
+                          ? `${aiJobState.geocodingProgress.done}/${aiJobState.geocodingProgress.total} Adressen geocodiert`
+                          : aiJobState.detectedRidesCount > 0
+                            ? `${aiJobState.detectedRidesCount} Fahrstunden bislang entworfen`
+                            : 'Die Berechnung läuft asynchron auf dem EU-Server (kein Browser-/Proxy-Timeout).')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800">
+                    <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                    {formatClockDuration(aiJobState.elapsedMs)} /{' '}
+                    {formatClockDuration(aiJobState.timeoutMs)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void cancelAiPlanJob()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <Square className="h-3 w-3 fill-rose-600" />
+                    <span>Abbrechen</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+                {aiJobState.model && (
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-slate-700">
+                    {aiJobState.model}
+                  </span>
+                )}
+                {aiJobState.reasoningEffort && (
+                  <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
+                    Reasoning: {aiJobState.reasoningEffort}
+                  </span>
+                )}
+                {aiJobState.studentCount > 0 && (
+                  <span className="rounded-md bg-teal-50 px-2 py-0.5 font-medium text-teal-800">
+                    {aiJobState.studentCount} Schüler
+                  </span>
+                )}
+                {aiJobState.detectedRidesCount > 0 && (
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                    {aiJobState.detectedRidesCount} Fahrstunden entworfen
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                {PLANNER_PROGRESS_STEPS.map((step, idx) => {
+                  const done = idx < activeStepIdx;
+                  const current = idx === activeStepIdx;
+                  return (
+                    <div
+                      key={step.id}
+                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                        done
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : current
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-900'
+                            : 'border-slate-200 bg-slate-50 text-slate-400'
+                      }`}
+                    >
+                      {done ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      ) : current ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-600" />
+                      ) : (
+                        <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-slate-300" />
+                      )}
+                      <span className="truncate">{step.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => setShowLiveReasoning((prev) => !prev)}
+                  className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100/70"
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {showLiveReasoning
+                        ? 'KI-Gedankengang (Reasoning) ausblenden'
+                        : 'KI-Gedankengang (Reasoning) anzeigen'}
+                    </span>
+                    <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10.5px] font-medium text-slate-600 ring-1 ring-slate-200">
+                      {aiJobState.reasoningChars.toLocaleString('de-DE')} Zeichen
+                    </span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800 ring-1 ring-emerald-200">
+                      DSGVO-Pseudonyme (S#/F#/V#)
+                    </span>
+                  </span>
+                  {showLiveReasoning ? (
+                    <ChevronUp className="h-4 w-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-500" />
+                  )}
+                </button>
+                {showLiveReasoning && (
+                  <div className="border-t border-slate-200 p-3">
+                    {aiJobState.reasoningTruncated && (
+                      <p className="mb-1.5 text-[11px] text-amber-800">
+                        Live-Anzeige auf 64.000 Zeichen begrenzt (Stream läuft im Hintergrund weiter).
+                      </p>
+                    )}
+                    <pre
+                      ref={liveReasoningPreRef}
+                      className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-slate-100"
+                    >
+                      {aiJobState.reasoningText.trim()
+                        ? aiJobState.reasoningText
+                        : 'Warte auf Reasoning-Stream vom KI-Modell… (Manche Modelle liefern Denk-Tokens erst nach Abschluss der Analyse oder senden direkt das Ergebnis.)'}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {aiJobState && (aiJobState.status === 'failed' || aiJobState.status === 'cancelled') && (
+          <div
+            className={`mt-4 rounded-2xl border p-4 shadow-xs ${
+              aiJobState.status === 'failed'
+                ? 'border-rose-200 bg-rose-50/80'
+                : 'border-slate-200 bg-slate-50'
+            }`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className={`mt-0.5 h-5 w-5 shrink-0 ${
+                    aiJobState.status === 'failed' ? 'text-rose-600' : 'text-slate-500'
+                  }`}
+                />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900">
+                      {aiJobState.phaseLabel}
+                    </span>
+                    {aiJobState.diagnosticReportCode && (
+                      <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                        Diagnose-ID: {aiJobState.diagnosticReportCode}
+                      </span>
+                    )}
+                    <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200">
+                      Laufzeit: {formatClockDuration(aiJobState.elapsedMs)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-700">
+                    {aiJobState.error || 'Die KI-Planung konnte nicht abgeschlossen werden.'}
+                  </p>
+                  {(aiJobState.errorCode || aiJobState.httpStatus) && (
+                    <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                      Code: {aiJobState.errorCode ?? 'ERROR'}
+                      {aiJobState.httpStatus ? ` · HTTP ${aiJobState.httpStatus}` : ''}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearAiJobState}
+                title="Meldung schließen"
+                className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {aiJobState.status === 'failed' && (
+              <div className="mt-3 border-t border-rose-200/70 pt-3">
+                {reportResult ? (
+                  <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <span>
+                      Diagnosebericht <code className="font-mono font-bold">{reportResult.reportCode}</code> an Admin übermittelt
+                      {reportResult.emailSent
+                        ? ' (E-Mail-Benachrichtigung versendet).'
+                        : ' (im Admin-Portal gespeichert).'}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Diagnose für den Admin melden (DSGVO-anonymisiert, ohne Schüler-Klarnamen)
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={1200}
+                      value={reportNoteDraft}
+                      onChange={(e) => setReportNoteDraft(e.target.value)}
+                      placeholder="Optionaler kurzer Hinweis, was passiert ist (bitte keine Schüler-Klarnamen eintragen)…"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500">
+                        Sendet Modell, Phasen-Timings, Fehlercode und anonymisierte Debug-Daten per Portal &amp; E-Mail an den Admin.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={submittingReport}
+                        onClick={() => void handleSubmitDiagnosticReport('job_failure')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+                      >
+                        {submittingReport ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {submittingReport ? 'Sende Diagnose…' : 'Diagnose an Admin senden'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </SectionCard>
 
       {stagedProposal && (
@@ -599,6 +1005,67 @@ export const AiPlannerView: React.FC = () => {
               </span>
             </div>
           </div>
+
+          {stagedProposal.usedFallback && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-xs text-amber-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                  <span className="font-semibold">
+                    Lokaler Optimierungs-Fallback wurde aktiviert
+                    {stagedProposal.debugInfo?.fallbackReason
+                      ? `: ${stagedProposal.debugInfo.fallbackReason}`
+                      : '.'}
+                  </span>
+                  {stagedProposal.debugInfo?.diagnosticReportCode && (
+                    <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200">
+                      {stagedProposal.debugInfo.diagnosticReportCode}
+                    </span>
+                  )}
+                </div>
+                {reportResult ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-900">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    An Admin gemeldet ({reportResult.reportCode})
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowFallbackReportForm((p) => !p)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <Send className="h-3 w-3" />
+                    <span>Problem / Fallback an Admin melden</span>
+                  </button>
+                )}
+              </div>
+              {showFallbackReportForm && !reportResult && (
+                <div className="mt-2.5 space-y-2 border-t border-amber-200/80 pt-2.5">
+                  <textarea
+                    rows={2}
+                    maxLength={1200}
+                    value={reportNoteDraft}
+                    onChange={(e) => setReportNoteDraft(e.target.value)}
+                    placeholder="Optionaler Hinweis für den Admin (DSGVO: bitte keine Schüler-Klarnamen eingeben)…"
+                    className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={submittingReport}
+                      onClick={() => void handleSubmitDiagnosticReport('proposal_fallback')}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900 disabled:opacity-50"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>
+                        {submittingReport ? 'Sende…' : 'Diagnosebericht absenden'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {stagedProposal.validationIssues.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -835,7 +1302,9 @@ export const AiPlannerView: React.FC = () => {
                   ? stagedProposal.anonymizedPreview.systemPrompt
                   : promptPreviewMode === 'user'
                     ? stagedProposal.anonymizedPreview.userPrompt
-                    : dbg?.rawResponse ?? 'Keine KI-Rohantwort verfügbar.';
+                    : promptPreviewMode === 'reasoning'
+                      ? dbg?.reasoningText?.trim() || 'Kein Reasoning-Protokoll für diesen Lauf vorhanden.'
+                      : dbg?.rawResponse ?? 'Keine KI-Rohantwort verfügbar.';
 
               const totalAnonStudents = stagedProposal.anonymizedPreview.studentMappings.length;
               const coveredStudentIds = new Set<string>([
@@ -877,6 +1346,19 @@ export const AiPlannerView: React.FC = () => {
                         >
                           KI-Response (Debug)
                         </button>
+                        {(dbg?.reasoningText || (dbg?.reasoningChars ?? 0) > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => setPromptPreviewMode('reasoning')}
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              promptPreviewMode === 'reasoning'
+                                ? 'bg-teal-700 text-white'
+                                : 'text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            Reasoning ({(dbg?.reasoningChars ?? dbg?.reasoningText?.length ?? 0).toLocaleString('de-DE')} Z.)
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setPromptPreviewMode('user')}
@@ -936,6 +1418,31 @@ export const AiPlannerView: React.FC = () => {
                             <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
                               Dauer: {(dbg.durationMs / 1000).toFixed(2)}s
                             </span>
+                            {dbg.diagnosticReportCode && (
+                              <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
+                                Diagnose: {dbg.diagnosticReportCode}
+                              </span>
+                            )}
+                            {dbg.phaseTimings && (
+                              <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
+                                Timings: {[
+                                  dbg.phaseTimings.geocodingMs !== undefined
+                                    ? `GPS ${(dbg.phaseTimings.geocodingMs / 1000).toFixed(1)}s`
+                                    : null,
+                                  dbg.phaseTimings.routingMs !== undefined
+                                    ? `OSRM ${(dbg.phaseTimings.routingMs / 1000).toFixed(1)}s`
+                                    : null,
+                                  dbg.phaseTimings.reasoningMs !== undefined
+                                    ? `Reasoning ${(dbg.phaseTimings.reasoningMs / 1000).toFixed(1)}s`
+                                    : null,
+                                  dbg.phaseTimings.generationMs !== undefined
+                                    ? `JSON ${(dbg.phaseTimings.generationMs / 1000).toFixed(1)}s`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || '–'}
+                              </span>
+                            )}
                             {(dbg.promptTokens !== undefined || dbg.completionTokens !== undefined) && (
                               <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
                                 Tokens: {dbg.promptTokens ?? '?'} In / {dbg.completionTokens ?? '?'} Out

@@ -1,4 +1,6 @@
 import type {
+  AdminAiDiagnosticDetailDto,
+  AdminAiDiagnosticsListResponseDto,
   AdminBackupsOverviewDto,
   AdminLegalOverviewDto,
   AdminSettingsDto,
@@ -6,8 +8,13 @@ import type {
   AdminSmtpTestResultDto,
   AdminStatsDto,
   AdminUserRow,
+  AiDiagnosticStatus,
+  AiPlanJobPollResponseDto,
+  AiPlanJobStartResponseDto,
   AiPlanProposal,
   AiPlanningOptions,
+  ReportAiDiagnosticPayload,
+  ReportAiDiagnosticResponseDto,
   AuthUser,
   AvailabilitySlotDto,
   BackupConfigDto,
@@ -513,6 +520,7 @@ export const apiUpdateAdminSettings = (payload: {
   openrouterModel?: string;
   openrouterTemperature?: number;
   openrouterReasoningEffort?: OpenRouterReasoningEffort;
+  openrouterTimeoutSeconds?: number;
   aiSystemPrompt?: string;
   resetAiSystemPrompt?: boolean;
 }) =>
@@ -605,6 +613,43 @@ export const apiAdminDeleteUser = (id: string) =>
 
 export const apiGetAdminStats = () =>
   apiRequest<AdminStatsDto>('/api/admin/stats');
+
+// --- Admin AI Diagnostics ---
+export const apiGetAdminAiDiagnostics = (params?: {
+  filter?: 'all' | 'reported' | 'open_reported' | 'issues';
+  limit?: number;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.filter) qs.set('filter', params.filter);
+  if (typeof params?.limit === 'number') qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest<AdminAiDiagnosticsListResponseDto>(
+    `/api/admin/ai-diagnostics${query ? `?${query}` : ''}`,
+  );
+};
+
+export const apiGetAdminAiDiagnosticDetail = (id: string) =>
+  apiRequest<AdminAiDiagnosticDetailDto>(
+    `/api/admin/ai-diagnostics/${encodeURIComponent(id)}`,
+  );
+
+export const apiPatchAdminAiDiagnostic = (
+  id: string,
+  payload: { status?: AiDiagnosticStatus; adminNote?: string | null },
+) =>
+  apiRequest<AdminAiDiagnosticDetailDto>(
+    `/api/admin/ai-diagnostics/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
+
+export const apiDeleteAdminAiDiagnostic = (id: string) =>
+  apiRequest<{ ok: boolean }>(
+    `/api/admin/ai-diagnostics/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
 
 // --- Admin Backup & Restore ---
 export const apiGetAdminBackups = () =>
@@ -1410,6 +1455,47 @@ export const apiGenerateAiPlan = (payload: {
   apiRequest<AiPlanProposal>('/api/instructor/ai/plan', {
     method: 'POST',
     body: payload,
+    timeoutMs: 330_000,
+  });
+
+export const apiStartAiPlanJob = (payload: {
+  rangeStart: string;
+  rangeEnd: string;
+  selectedStudentIds?: string[];
+  targetInstructorId?: string;
+  customInstruction?: string;
+  planningOptions?: AiPlanningOptions;
+}) =>
+  apiRequest<AiPlanJobStartResponseDto>('/api/instructor/ai/plan/jobs', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 30_000,
+  });
+
+export const apiPollAiPlanJob = (jobId: string, reasoningOffset = 0) =>
+  apiRequest<AiPlanJobPollResponseDto>(
+    `/api/instructor/ai/plan/jobs/${encodeURIComponent(jobId)}?reasoningOffset=${Math.max(0, Math.floor(reasoningOffset))}`,
+    {
+      method: 'GET',
+      timeoutMs: 15_000,
+    },
+  );
+
+export const apiCancelAiPlanJob = (jobId: string) =>
+  apiRequest<{ ok: boolean; status: string }>(
+    `/api/instructor/ai/plan/jobs/${encodeURIComponent(jobId)}/cancel`,
+    {
+      method: 'POST',
+      body: {},
+      timeoutMs: 15_000,
+    },
+  );
+
+export const apiReportAiDiagnostic = (payload: ReportAiDiagnosticPayload) =>
+  apiRequest<ReportAiDiagnosticResponseDto>('/api/instructor/ai/diagnostics/report', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 25_000,
   });
 
 // --- Student Portal ---

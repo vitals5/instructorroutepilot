@@ -16,7 +16,8 @@ export type OutgoingEmailKind =
   | 'staff_invite'
   | 'ride_reminder'
   | 'ride_created_notice'
-  | 'student_cancellation_alert';
+  | 'student_cancellation_alert'
+  | 'admin_ai_diagnostic';
 
 export interface OutgoingEmailAttachment {
   filename: string;
@@ -880,6 +881,109 @@ export async function sendStaffInviteEmail(params: {
         inviteToken: params.inviteToken,
         inviteUrl,
       },
+    },
+    cfg,
+  );
+}
+
+export async function sendAdminAiDiagnosticEmail(params: {
+  to: string;
+  adminName?: string;
+  reportCode: string;
+  outcome: string;
+  schoolName?: string | null;
+  reporterRole?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  studentCount: number;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  failedPhase?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  durationMs?: number | null;
+  userNote?: string | null;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const adminUrl = getFrontendOrigin();
+  const durationLabel =
+    typeof params.durationMs === 'number' && Number.isFinite(params.durationMs)
+      ? `${(params.durationMs / 1000).toFixed(1)} s`
+      : 'unbekannt';
+  const periodLabel =
+    params.periodStart && params.periodEnd
+      ? `${params.periodStart} bis ${params.periodEnd}`
+      : 'nicht angegeben';
+
+  const subject = `[Fahrschulen RoutePilot] KI-Diagnose gemeldet (${params.reportCode})`;
+  const text = [
+    `Hallo ${params.adminName?.trim() || 'Admin'},`,
+    '',
+    `es wurde ein KI-Diagnosebericht im KI-Planer gemeldet (${params.reportCode}).`,
+    '',
+    `Eckdaten (DSGVO-anonymisiert, ohne Schüler-Klarnamen):`,
+    `- Diagnose-Code: ${params.reportCode}`,
+    `- Ergebnis / Typ: ${params.outcome}`,
+    ...(params.schoolName ? [`- Fahrschule: ${params.schoolName}`] : []),
+    ...(params.reporterRole ? [`- Melder-Rolle: ${params.reporterRole}`] : []),
+    `- Modell / Reasoning: ${params.model || 'unbekannt'} (${params.reasoningEffort || 'default'})`,
+    `- Zeitraum / Schüler: ${periodLabel} (${params.studentCount} Schüler)`,
+    `- Laufzeit: ${durationLabel}`,
+    ...(params.failedPhase ? [`- Abbruch-/Fehlerphase: ${params.failedPhase}`] : []),
+    ...(params.errorCode ? [`- Fehlercode: ${params.errorCode}`] : []),
+    ...(params.errorMessage ? [`- Meldung: ${params.errorMessage}`] : []),
+    ...(params.userNote ? ['', `Hinweis des Melders:`, params.userNote] : []),
+    '',
+    `Details im Admin-Portal unter „KI-Diagnose“ prüfen:`,
+    adminUrl,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 580px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #be123c;">KI-Diagnosebericht gemeldet (${escapeHtml(params.reportCode)})</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.adminName?.trim() || 'Admin')}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        im KI-Planer wurde ein Problem bzw. Diagnosebericht zur Prüfung im Admin-Portal gemeldet:
+      </p>
+      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
+        <div><strong>Diagnose-Code:</strong> <code>${escapeHtml(params.reportCode)}</code></div>
+        <div><strong>Typ / Ergebnis:</strong> ${escapeHtml(params.outcome)}</div>
+        ${params.schoolName ? `<div><strong>Fahrschule:</strong> ${escapeHtml(params.schoolName)}</div>` : ''}
+        ${params.reporterRole ? `<div><strong>Melder-Rolle:</strong> ${escapeHtml(params.reporterRole)}</div>` : ''}
+        <div><strong>Modell / Reasoning:</strong> ${escapeHtml(params.model || 'unbekannt')} (${escapeHtml(params.reasoningEffort || 'default')})</div>
+        <div><strong>Zeitraum / Umfang:</strong> ${escapeHtml(periodLabel)} (${params.studentCount} Schüler)</div>
+        <div><strong>Laufzeit:</strong> ${escapeHtml(durationLabel)}</div>
+        ${params.failedPhase ? `<div><strong>Phase:</strong> ${escapeHtml(params.failedPhase)}</div>` : ''}
+        ${params.errorCode ? `<div><strong>Fehlercode:</strong> <code>${escapeHtml(params.errorCode)}</code></div>` : ''}
+        ${params.errorMessage ? `<div><strong>Meldung:</strong> ${escapeHtml(params.errorMessage)}</div>` : ''}
+      </div>
+      ${
+        params.userNote
+          ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: 13px;">
+               <div style="font-weight: 700; margin-bottom: 4px;">Hinweis des Melders:</div>
+               <div style="white-space: pre-wrap;">${escapeHtml(params.userNote)}</div>
+             </div>`
+          : ''
+      }
+      <p style="margin: 18px 0;">
+        <a href="${escapeHtml(adminUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Im Admin-Portal öffnen
+        </a>
+      </p>
+      <p style="font-size: 11px; color: #64748b;">
+        DSGVO-Hinweis: Diagnoseberichte enthalten ausschließlich pseudonymisierte Kennungen (S#/F#/V#) und keine Schüler-Klarnamen.
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'admin_ai_diagnostic',
     },
     cfg,
   );

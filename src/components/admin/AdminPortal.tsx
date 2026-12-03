@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BookOpen,
   Bot,
+  Bug,
   CheckCircle2,
   Cpu,
   Eye,
@@ -117,11 +118,20 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 import { HelpManualView } from '../help/HelpManualView';
 import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
 import { LegalFooter } from '../legal/LegalFooter';
+import { AdminAiDiagnosticsTab } from './AdminAiDiagnosticsTab';
 import { AdminBackupTab } from './AdminBackupTab';
 import { AdminLegalTab } from './AdminLegalTab';
 import { AdminSmtpTab } from './AdminSmtpTab';
 
-type AdminPortalTab = 'ai' | 'smtp' | 'users' | 'backups' | 'stats' | 'legal' | 'help';
+type AdminPortalTab =
+  | 'ai'
+  | 'diagnostics'
+  | 'smtp'
+  | 'users'
+  | 'backups'
+  | 'stats'
+  | 'legal'
+  | 'help';
 
 export const AdminPortal: React.FC = () => {
   const [tab, setTab] = useState<AdminPortalTab>('ai');
@@ -164,6 +174,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const [temperatureText, setTemperatureText] = useState<string>('0.20');
   const [reasoningEffortDraft, setReasoningEffortDraft] =
     useState<OpenRouterReasoningEffort>('default');
+  const [timeoutSecondsDraft, setTimeoutSecondsDraft] = useState<number>(300);
   const [systemPromptDraft, setSystemPromptDraft] = useState('');
   const systemPromptRef = useRef<HTMLTextAreaElement | null>(null);
   const [models, setModels] = useState<OpenRouterModelInfo[]>([]);
@@ -212,6 +223,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       setModelDraft(sRes.openrouterModel);
       applyTemperatureValue(sRes.openrouterTemperature ?? 0.2);
       setReasoningEffortDraft(sRes.openrouterReasoningEffort ?? 'default');
+      setTimeoutSecondsDraft(sRes.openrouterTimeoutSeconds ?? 300);
       setSystemPromptDraft(sRes.aiSystemPrompt ?? sRes.defaultAiSystemPrompt ?? '');
       setUsers(uRes.users);
       setStats(stRes);
@@ -313,6 +325,10 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         openrouterApiKey: apiKeyDraft.trim() || undefined,
         openrouterTemperature: clampTemperature(temperatureDraft),
         openrouterReasoningEffort: reasoningEffortDraft,
+        openrouterTimeoutSeconds: Math.min(
+          600,
+          Math.max(60, Math.round(timeoutSecondsDraft || 300)),
+        ),
         ...(shouldResetPrompt
           ? { resetAiSystemPrompt: true }
           : { aiSystemPrompt: systemPromptDraft }),
@@ -320,6 +336,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       setSettings(updated);
       applyTemperatureValue(updated.openrouterTemperature);
       setReasoningEffortDraft(updated.openrouterReasoningEffort);
+      setTimeoutSecondsDraft(updated.openrouterTimeoutSeconds ?? 300);
       setSystemPromptDraft(updated.aiSystemPrompt);
       setApiKeyDraft('');
       pushToast('success', 'OpenRouter-Konfiguration gespeichert.');
@@ -609,6 +626,13 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               tone: 'indigo',
             },
             {
+              id: 'diagnostics',
+              label: 'KI-Diagnose',
+              icon: <Bug className="h-4 w-4" />,
+              badge: stats?.openAiDiagnosticReports || undefined,
+              tone: 'rose',
+            },
+            {
               id: 'smtp',
               label: 'E-Mail / SMTP',
               icon: <Mail className="h-4 w-4" />,
@@ -849,8 +873,63 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     ))}
                   </select>
                   <p className="mt-2 text-[11px] text-slate-500">
-                    Bei „Modell-Standard“ wird kein Reasoning-Parameter gesendet. Bei Modellen mit Reasoning erhöht sich ggf. die Antwortzeit (Server-Timeout bis 120 s).
+                    Bei „Modell-Standard“ wird kein Reasoning-Parameter gesendet. Bei Modellen mit Reasoning empfiehlt sich ein höheres Timeout (z. B. 300 s).
                   </p>
+
+                  <div className="mt-3 border-t border-slate-200/80 pt-3">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="openrouter-timeout-input"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        KI-Antwort-Timeout (60 – 600 Sekunden)
+                      </label>
+                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-800">
+                        {timeoutSecondsDraft} s
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id="openrouter-timeout-input"
+                        type="number"
+                        min={60}
+                        max={600}
+                        step={30}
+                        value={timeoutSecondsDraft}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) {
+                            setTimeoutSecondsDraft(parsed);
+                          }
+                        }}
+                        onBlur={() =>
+                          setTimeoutSecondsDraft((prev) =>
+                            Math.min(600, Math.max(60, Math.round(prev || 300))),
+                          )
+                        }
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {[120, 180, 300, 450, 600].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => setTimeoutSecondsDraft(sec)}
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                              timeoutSecondsDraft === sec
+                                ? 'border-teal-600 bg-teal-600 text-white'
+                                : 'border-slate-300 bg-white text-slate-600 hover:border-teal-500 hover:text-teal-700'
+                            }`}
+                          >
+                            {sec}s
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft die Planung bis zu diesem Gesamtlimit weiter.
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -1181,6 +1260,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             </div>
           </section>
         )}
+
+        {tab === 'diagnostics' && <AdminAiDiagnosticsTab onDataChanged={loadAll} />}
 
         {tab === 'smtp' && <AdminSmtpTab onDataChanged={loadAll} />}
 
