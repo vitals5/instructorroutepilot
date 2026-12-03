@@ -5,6 +5,7 @@ import { startBackupScheduler } from './services/backupScheduler.js';
 import { startGeocodingWorker, stopGeocodingWorker } from './services/geocodingWorker.js';
 import { startNotificationWorker, stopNotificationWorker } from './services/notifications.js';
 import { bootstrapSystemSettingsAndAdmin } from './services/settings.js';
+import { bootstrapSystemPromptVersions } from './services/systemPrompts.js';
 import { startUnverifiedCleanupScheduler } from './services/unverifiedCleanup.js';
 
 async function main(): Promise<void> {
@@ -17,6 +18,7 @@ async function main(): Promise<void> {
   if (bootstrapRes.createdAdminEmail) {
     console.log(`[bootstrap] initial admin ensured: ${bootstrapRes.createdAdminEmail}`);
   }
+  await bootstrapSystemPromptVersions();
 
   const app = await createApp();
   const scheduler = startBackupScheduler();

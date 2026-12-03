@@ -61,6 +61,7 @@ import {
   normalizeOpenRouterReasoningEffort,
   normalizeOpenRouterTemperature,
   normalizeOpenRouterTimeoutSeconds,
+  saveLastPlanningSnapshot,
 } from './settings.js';
 import { DEFAULT_AI_PLANNING_OPTIONS, isRideActiveStatus } from './trainingRules.js';
 import { validateSchedulePlan } from './validator.js';
@@ -279,6 +280,44 @@ export function extractJsonFromText(rawText: string): unknown {
   }
 
   throw new OpenRouterError('Die JSON-Antwort des KI-Modells konnte nicht geparst werden.');
+}
+
+export interface AiScheduleJsonValidationSummary {
+  jsonValid: boolean;
+  schemaValid: boolean;
+  schemaErrors: string[];
+  parsedData: z.infer<typeof aiNewResponseSchema> | null;
+}
+
+export function validateAiScheduleJsonOutput(rawText: string): AiScheduleJsonValidationSummary {
+  let extracted: unknown;
+  try {
+    extracted = extractJsonFromText(rawText);
+  } catch (err) {
+    return {
+      jsonValid: false,
+      schemaValid: false,
+      schemaErrors: [err instanceof Error ? err.message : 'Ungültiges JSON-Format.'],
+      parsedData: null,
+    };
+  }
+  const parsed = aiNewResponseSchema.safeParse(extracted);
+  if (!parsed.success) {
+    return {
+      jsonValid: true,
+      schemaValid: false,
+      schemaErrors: parsed.error.issues.map(
+        (iss) => `${iss.path.join('.') || 'json'}: ${iss.message}`,
+      ),
+      parsedData: null,
+    };
+  }
+  return {
+    jsonValid: true,
+    schemaValid: true,
+    schemaErrors: [],
+    parsedData: parsed.data,
+  };
 }
 
 function formatPricePerMillion(rawPrice: unknown): string | undefined {
@@ -1831,25 +1870,26 @@ export async function generateAiSchedulePlan(params: {
 
   currentPhase = 'prompt';
   const lockedLessons = params.existingLessons.filter((l) => isRideActiveStatus(l.status));
-  const { systemPrompt, userPrompt, session, darknessWindows } = buildSchedulingPrompts({
-    targetInstructorId: params.instructorId,
-    rangeStart: params.rangeStart,
-    rangeEnd: params.rangeEnd,
-    instructorProfile: params.instructorProfile,
-    branches: params.branches,
-    vehicles: params.vehicles,
-    students: params.students,
-    selectedStudentIds: params.selectedStudentIds,
-    workRules: params.workRules,
-    blockedPeriods: params.blockedPeriods,
-    lockedLessons,
-    externalVehicleBusySlots: params.externalVehicleBusySlots,
-    externalStudentBusySlots: params.externalStudentBusySlots,
-    customInstruction: params.customInstruction,
-    customSystemPrompt: runtime.systemPrompt || undefined,
-    planningOptions,
-    roadMatrix: routingResult.matrix,
-  });
+  const { systemPrompt, userPrompt, session, darknessWindows, templateVars } =
+    buildSchedulingPrompts({
+      targetInstructorId: params.instructorId,
+      rangeStart: params.rangeStart,
+      rangeEnd: params.rangeEnd,
+      instructorProfile: params.instructorProfile,
+      branches: params.branches,
+      vehicles: params.vehicles,
+      students: params.students,
+      selectedStudentIds: params.selectedStudentIds,
+      workRules: params.workRules,
+      blockedPeriods: params.blockedPeriods,
+      lockedLessons,
+      externalVehicleBusySlots: params.externalVehicleBusySlots,
+      externalStudentBusySlots: params.externalStudentBusySlots,
+      customInstruction: params.customInstruction,
+      customSystemPrompt: runtime.systemPrompt || undefined,
+      planningOptions,
+      roadMatrix: routingResult.matrix,
+    });
   params.onPhase?.(
     'prompt',
     'Daten DSGVO-konform pseudonymisiert',
@@ -1868,6 +1908,20 @@ export async function generateAiSchedulePlan(params: {
   if (leaks.length > 0) {
     throw new Error(`Datenschutz-Prüfung fehlgeschlagen (${leaks.join(', ')})`);
   }
+
+  void saveLastPlanningSnapshot(
+    {
+      capturedAt: new Date().toISOString(),
+      periodStart: params.rangeStart,
+      periodEnd: params.rangeEnd,
+      studentCount: session.students.length,
+      vehicleCount: session.vehicles.length,
+      branchCount: session.branches.length,
+      promptVars: templateVars,
+      userPrompt,
+    },
+    params.triggeredByUserId ?? params.instructorId,
+  ).catch(() => undefined);
 
   const anonymizedPreview = {
     systemPrompt,

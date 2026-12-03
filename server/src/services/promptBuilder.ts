@@ -155,6 +155,50 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
   }
 }`;
 
+export interface SystemPromptPlaceholderInfo {
+  token: string;
+  key: keyof AiSystemPromptVariables | string;
+  description: string;
+}
+
+export const REQUIRED_SYSTEM_PROMPT_PLACEHOLDERS: ReadonlyArray<SystemPromptPlaceholderInfo> = [
+  {
+    token: '{{buffer_minutes}}',
+    key: 'buffer_minutes',
+    description: 'Mindest-Pufferzeit zwischen verschiedenen Schülern (in Min.)',
+  },
+  {
+    token: '{{vehicle_switch_buffer_minutes}}',
+    key: 'vehicle_switch_buffer_minutes',
+    description: 'Pause beim Fahrzeug-/Gespannwechsel ohne Filialwechsel (in Min.)',
+  },
+  {
+    token: '{{b197_manual_from_lesson}}',
+    key: 'b197_manual_from_lesson',
+    description: 'B197-Standardschwelle (ab welcher Fahrstunde Schaltwagen genutzt wird)',
+  },
+  {
+    token: '{{b197_phase_end_hint}}',
+    key: 'b197_phase_end_hint',
+    description: 'Optionaler Zusatzhinweis zur Rückkehr auf Automatik nach erfüllter Schaltphase',
+  },
+  {
+    token: '{{max_block_units}}',
+    key: 'max_block_units',
+    description: 'Ausgewählte maximale Blockgröße in Einheiten (z. B. 1, 2, 3 oder 4 Std.)',
+  },
+  {
+    token: '{{max_block_minutes}}',
+    key: 'max_block_minutes',
+    description: 'Ausgewählte maximale Blockgröße in Minuten (z. B. 45, 90, 135 oder 180 Min.)',
+  },
+  {
+    token: '{{first_vehicle_id}}',
+    key: 'first_vehicle_id',
+    description: 'Pseudonymisierte ID des ersten Fahrzeugs (z. B. V1) für das JSON-Beispiel',
+  },
+];
+
 const SYSTEM_PROMPT_PLACEHOLDER_RE =
   /\{\{(buffer_minutes|vehicle_switch_buffer_minutes|b197_manual_from_lesson|b197_phase_end_hint|max_block_units|max_block_minutes|first_vehicle_id)\}\}/g;
 
@@ -205,6 +249,7 @@ export interface BuiltPrompts {
   session: AnonymizationSession;
   darknessWindows: DarknessWindowDto[];
   planningOptions: AiPlanningOptions;
+  templateVars: AiSystemPromptVariables;
 }
 
 function getEffectiveDayWindow(
@@ -733,7 +778,7 @@ ${proximityText}
 ${sanitizedNote ? `\n### ZUSATZHINWEIS (BEREINIGT)\n${sanitizedNote}\n` : ''}
 Antworte jetzt AUSSCHLIESSLICH mit dem geforderten JSON-Objekt (\`planned_rides\`, \`unscheduled_students\`, \`summary\`).`;
 
-  return { systemPrompt, userPrompt, session, darknessWindows, planningOptions };
+  return { systemPrompt, userPrompt, session, darknessWindows, planningOptions, templateVars };
 }
 
 export function buildRepairPrompt(

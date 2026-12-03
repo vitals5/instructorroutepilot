@@ -1,3 +1,4 @@
+import type pg from 'pg';
 import { getPool } from '../db.js';
 import {
   decryptSecret,
@@ -8,6 +9,7 @@ import {
 } from './crypto.js';
 import {
   AI_SYSTEM_PROMPT_MAX_LENGTH,
+  type AiSystemPromptVariables,
   DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
 } from './promptBuilder.js';
 
@@ -46,6 +48,19 @@ const KEY_AI_MAX_RUNS_PER_DAY = 'ai_max_runs_per_instructor_day';
 const KEY_AI_MONTHLY_TOKEN_BUDGET = 'ai_monthly_token_budget_school';
 const KEY_AI_ALLOW_AUTO_REPAIR = 'ai_allow_auto_repair';
 const KEY_AI_USD_TO_EUR_RATE = 'ai_usd_to_eur_rate';
+const KEY_AI_META_PROMPT_MODEL = 'openrouter_meta_prompt_model';
+const KEY_AI_LAST_PLANNING_SNAPSHOT = 'ai_last_planning_snapshot';
+
+export interface AnonymizedPlanningSnapshot {
+  capturedAt: string;
+  periodStart: string;
+  periodEnd: string;
+  studentCount: number;
+  vehicleCount: number;
+  branchCount: number;
+  promptVars: AiSystemPromptVariables;
+  userPrompt: string;
+}
 
 function normalizeBoundedInt(
   value: unknown,
@@ -353,6 +368,20 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     }
   }
 
+  try {
+    const activePromptRes = await pool.query<{ prompt_text: string }>(
+      `SELECT prompt_text
+       FROM system_prompt_versions
+       WHERE prompt_key = 'ride_planner_system' AND is_active = TRUE
+       LIMIT 1`,
+    );
+    if (activePromptRes.rowCount && activePromptRes.rows[0]?.prompt_text) {
+      systemPrompt = normalizeAiSystemPrompt(activePromptRes.rows[0].prompt_text);
+    }
+  } catch {
+    // Fallback gracefully to system_settings / DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE
+  }
+
   return {
     apiKey,
     model,
@@ -367,6 +396,105 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     usdToEurRate,
     systemPrompt,
   };
+}
+
+export async function getMetaPromptModelSetting(): Promise<string> {
+  try {
+    const res = await getPool().query<{ value_text: string | null }>(
+      'SELECT value_text FROM system_settings WHERE key = $1',
+      [KEY_AI_META_PROMPT_MODEL],
+    );
+    return res.rows[0]?.value_text?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function setMetaPromptModelSetting(
+  model: string,
+  adminUserId: string,
+): Promise<string> {
+  const clean = model.trim().slice(0, 200);
+  await getPool().query(
+    `INSERT INTO system_settings (key, value_text, updated_at, updated_by)
+     VALUES ($1, $2, NOW(), $3)
+     ON CONFLICT (key) DO UPDATE
+       SET value_text = EXCLUDED.value_text,
+           updated_at = NOW(),
+           updated_by = EXCLUDED.updated_by`,
+    [KEY_AI_META_PROMPT_MODEL, clean, adminUserId],
+  );
+  return clean;
+}
+
+export async function syncLegacySystemPromptSetting(
+  promptText: string,
+  adminUserId: string | null,
+  db?: pg.Pool | pg.PoolClient,
+): Promise<void> {
+  const client = db ?? getPool();
+  const normalized = normalizeAiSystemPrompt(promptText);
+  await client.query(
+    `INSERT INTO system_settings (key, value_text, updated_at, updated_by)
+     VALUES ($1, $2, NOW(), $3)
+     ON CONFLICT (key) DO UPDATE
+       SET value_text = EXCLUDED.value_text,
+           updated_at = NOW(),
+           updated_by = EXCLUDED.updated_by`,
+    [KEY_AI_SYSTEM_PROMPT, normalized, adminUserId],
+  );
+}
+
+export async function saveLastPlanningSnapshot(
+  snapshot: AnonymizedPlanningSnapshot,
+  userId?: string | null,
+): Promise<void> {
+  const truncatedUserPrompt = snapshot.userPrompt.slice(0, 48_000);
+  const serialized = JSON.stringify({
+    ...snapshot,
+    userPrompt: truncatedUserPrompt,
+  });
+  await getPool().query(
+    `INSERT INTO system_settings (key, value_text, updated_at, updated_by)
+     VALUES ($1, $2, NOW(), $3)
+     ON CONFLICT (key) DO UPDATE
+       SET value_text = EXCLUDED.value_text,
+           updated_at = NOW(),
+           updated_by = EXCLUDED.updated_by`,
+    [KEY_AI_LAST_PLANNING_SNAPSHOT, serialized, userId ?? null],
+  );
+}
+
+export async function getLastPlanningSnapshot(): Promise<AnonymizedPlanningSnapshot | null> {
+  try {
+    const res = await getPool().query<{ value_text: string | null }>(
+      'SELECT value_text FROM system_settings WHERE key = $1',
+      [KEY_AI_LAST_PLANNING_SNAPSHOT],
+    );
+    const raw = res.rows[0]?.value_text;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AnonymizedPlanningSnapshot>;
+    if (
+      typeof parsed.userPrompt === 'string' &&
+      parsed.userPrompt.trim().length > 0 &&
+      parsed.promptVars &&
+      typeof parsed.promptVars === 'object'
+    ) {
+      return {
+        capturedAt: typeof parsed.capturedAt === 'string' ? parsed.capturedAt : new Date().toISOString(),
+        periodStart: typeof parsed.periodStart === 'string' ? parsed.periodStart : '',
+        periodEnd: typeof parsed.periodEnd === 'string' ? parsed.periodEnd : '',
+        studentCount: typeof parsed.studentCount === 'number' ? parsed.studentCount : 0,
+        vehicleCount: typeof parsed.vehicleCount === 'number' ? parsed.vehicleCount : 0,
+        branchCount: typeof parsed.branchCount === 'number' ? parsed.branchCount : 0,
+        promptVars: parsed.promptVars,
+        userPrompt: parsed.userPrompt,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {

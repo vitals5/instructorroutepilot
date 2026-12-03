@@ -60,6 +60,15 @@ import type {
   StudentDto,
   StudentPortalLesson,
   StudentPortalProfile,
+  SystemPromptDiffStatsDto,
+  SystemPromptExportBundleDto,
+  SystemPromptImportResultDto,
+  SystemPromptOverviewDto,
+  SystemPromptProposeEditResponseDto,
+  SystemPromptRepairDraftResponseDto,
+  SystemPromptSandboxResultDto,
+  SystemPromptValidationResult,
+  SystemPromptVersionDto,
   UpdateAdminSmtpPayload,
   UserRole,
   VehicleDto,
@@ -652,6 +661,164 @@ export const apiAdminDeleteUser = (id: string) =>
 
 export const apiGetAdminStats = () =>
   apiRequest<AdminStatsDto>('/api/admin/stats');
+
+// --- Admin System-Prompt-Verwaltung & Versionierung ---
+export const apiGetAdminSystemPrompts = (params?: {
+  promptKey?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.promptKey) qs.set('promptKey', params.promptKey);
+  if (params?.search) qs.set('search', params.search);
+  if (typeof params?.limit === 'number') qs.set('limit', String(params.limit));
+  if (typeof params?.offset === 'number') qs.set('offset', String(params.offset));
+  const query = qs.toString();
+  return apiRequest<SystemPromptOverviewDto>(
+    `/api/admin/system-prompts${query ? `?${query}` : ''}`,
+  );
+};
+
+export const apiGetAdminSystemPromptById = (id: string) =>
+  apiRequest<{ version: SystemPromptVersionDto }>(
+    `/api/admin/system-prompts/${encodeURIComponent(id)}`,
+  );
+
+export const apiUpdateAdminSystemPromptConfig = (payload: { metaPromptModel: string }) =>
+  apiRequest<{ metaPromptModel: string; effectiveMetaPromptModel: string }>(
+    '/api/admin/system-prompts/config',
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiProposeAdminSystemPromptEdit = (payload: {
+  promptKey?: string;
+  instruction: string;
+  basePromptText?: string;
+  modelOverride?: string;
+}) =>
+  apiRequest<SystemPromptProposeEditResponseDto>(
+    '/api/admin/system-prompts/propose-edit',
+    {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 140_000,
+    },
+  );
+
+export const apiRepairAdminSystemPromptDraft = (payload: {
+  promptKey?: string;
+  basePromptText?: string;
+  draftPromptText: string;
+  changeInstruction?: string;
+  modelOverride?: string;
+}) =>
+  apiRequest<SystemPromptRepairDraftResponseDto>(
+    '/api/admin/system-prompts/repair-draft',
+    {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 110_000,
+    },
+  );
+
+export const apiValidateAdminSystemPromptDraft = (payload: {
+  promptText: string;
+  baselineText?: string;
+}) =>
+  apiRequest<{ validation: SystemPromptValidationResult; diffStats: SystemPromptDiffStatsDto }>(
+    '/api/admin/system-prompts/validate',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiRunAdminSystemPromptSandbox = (payload: {
+  promptText: string;
+  modelOverride?: string;
+}) =>
+  apiRequest<SystemPromptSandboxResultDto>('/api/admin/system-prompts/sandbox-test', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 195_000,
+  });
+
+export const apiCreateAdminSystemPromptVersion = (payload: {
+  promptKey?: string;
+  promptText: string;
+  changeInstruction?: string;
+}) =>
+  apiRequest<{
+    version: SystemPromptVersionDto;
+    validation: SystemPromptValidationResult;
+  }>('/api/admin/system-prompts', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiActivateAdminSystemPromptVersion = (
+  id: string,
+  payload: { mode?: 'switch' | 'clone_new'; changeInstruction?: string } = {},
+) =>
+  apiRequest<{ version: SystemPromptVersionDto; mode: 'switch' | 'clone_new' }>(
+    `/api/admin/system-prompts/${encodeURIComponent(id)}/activate`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiResetAdminSystemPromptDefault = (
+  payload: { promptKey?: string; mode?: 'switch' | 'clone_new' } = {},
+) =>
+  apiRequest<{ version: SystemPromptVersionDto; mode: 'switch' | 'clone_new' }>(
+    '/api/admin/system-prompts/reset-default',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiExportAdminSystemPrompts = async (
+  promptKey = 'ride_planner_system',
+): Promise<{ filename: string; sizeBytes: number; bundle: SystemPromptExportBundleDto }> => {
+  const res = await fetchWithAuthRetry(
+    `/api/admin/system-prompts/export?promptKey=${encodeURIComponent(promptKey)}`,
+    { method: 'GET' },
+  );
+  const text = await res.text();
+  const bundle = JSON.parse(text) as SystemPromptExportBundleDto;
+  const filename = parseFilenameFromDisposition(
+    res.headers.get('Content-Disposition'),
+    `routepilot-system-prompts-${promptKey}.json`,
+  );
+  const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return { filename, sizeBytes: blob.size, bundle };
+};
+
+export const apiImportAdminSystemPrompts = (payload: {
+  promptKey?: string;
+  promptText?: string;
+  changeInstruction?: string;
+  versions?: Array<{ promptText: string; changeInstruction?: string }>;
+  activateLatest?: boolean;
+}) =>
+  apiRequest<SystemPromptImportResultDto>('/api/admin/system-prompts/import', {
+    method: 'POST',
+    body: payload,
+  });
 
 // --- Admin AI Diagnostics ---
 export const apiGetAdminAiDiagnostics = (params?: {

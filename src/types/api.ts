@@ -1464,3 +1464,163 @@ export interface ShortNoticeOfferClaimResponseDto {
   lessonId?: string | null;
   message: string;
 }
+
+// --- System-Prompt-Verwaltung & Versionierung ---
+export type SystemPromptKey = 'ride_planner_system';
+
+export interface SystemPromptPlaceholderMeta {
+  token: string;
+  key: string;
+  description: string;
+}
+
+export interface SystemPromptValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  requiredPlaceholders: string[];
+  foundPlaceholders: string[];
+  missingPlaceholders: string[];
+  corruptedPlaceholders: string[];
+  missingJsonContractFields: string[];
+  section1Changed: boolean;
+  section4Changed: boolean;
+  charCount: number;
+  maxLength: number;
+}
+
+export interface SystemPromptDiffStatsDto {
+  addedLines: number;
+  removedLines: number;
+  unchangedLines: number;
+  hasChanges: boolean;
+}
+
+export interface SystemPromptVersionDto {
+  id: string;
+  promptKey: string;
+  versionNumber: number;
+  promptText: string;
+  changeInstruction: string;
+  createdByUserId: string | null;
+  createdByName: string | null;
+  isActive: boolean;
+  isFactoryDefault: boolean;
+  charCount: number;
+  createdAt: string;
+}
+
+export interface SystemPromptSnapshotMeta {
+  available: boolean;
+  source: 'last_planning_run' | 'diagnostic_report' | 'builtin_demo';
+  capturedAt: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  studentCount: number;
+  vehicleCount: number;
+  branchCount: number;
+  truncated: boolean;
+}
+
+export interface SystemPromptOverviewDto {
+  promptKey: SystemPromptKey;
+  activeVersion: SystemPromptVersionDto;
+  versions: SystemPromptVersionDto[];
+  totalVersionsCount: number;
+  limit: number;
+  offset: number;
+  search: string;
+  usingFallbackDefault: boolean;
+  metaPromptModel: string;
+  effectiveMetaPromptModel: string;
+  hasApiKey: boolean;
+  factoryDefaultPrompt: string;
+  maxLength: number;
+  requiredPlaceholders: SystemPromptPlaceholderMeta[];
+  latestSnapshot: SystemPromptSnapshotMeta;
+}
+
+export interface SystemPromptProposeEditResponseDto {
+  basePromptText: string;
+  draftPromptText: string;
+  changeInstruction: string;
+  model: string;
+  durationMs: number;
+  validation: SystemPromptValidationResult;
+  diffStats: SystemPromptDiffStatsDto;
+  promptTokens?: number;
+  completionTokens?: number;
+  costUsd?: number | null;
+}
+
+export interface SystemPromptRepairDraftResponseDto {
+  repairedPromptText: string;
+  repairMethod: 'deterministic' | 'ai' | 'ai_plus_fallback' | 'deterministic_fallback';
+  validation: SystemPromptValidationResult;
+  diffStats: SystemPromptDiffStatsDto;
+}
+
+export interface SystemPromptSandboxRidePreview {
+  studentId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  vehicleId: string;
+  secondaryVehicleId: string | null;
+  category: string;
+  unitsCount: number;
+  isCombinedBlock: boolean;
+  estimatedEmptyDriveMin: number | null;
+  routeChainReason: string;
+}
+
+export interface SystemPromptSandboxUnscheduledPreview {
+  studentId: string;
+  category: string | null;
+  missingLessons: number;
+  reason: string;
+}
+
+export interface SystemPromptSandboxResultDto {
+  ok: boolean;
+  model: string;
+  durationMs: number;
+  snapshotSource: SystemPromptSnapshotMeta['source'];
+  snapshotMeta: SystemPromptSnapshotMeta;
+  jsonValid: boolean;
+  schemaValid: boolean;
+  schemaErrors: string[];
+  ridesCount: number;
+  unscheduledCount: number;
+  estimatedTotalEmptyDriveMin: number;
+  vehicleSwitchesCount: number;
+  combinedBlocksCount: number;
+  vehicleBlocksNote: string;
+  notes: string;
+  ridesPreview: SystemPromptSandboxRidePreview[];
+  unscheduledPreview: SystemPromptSandboxUnscheduledPreview[];
+  rawResponsePreview: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  reasoningTokens?: number;
+  costUsd?: number | null;
+}
+
+export interface SystemPromptExportBundleDto {
+  schemaVersion: 1;
+  exportedAt: string;
+  promptKey: SystemPromptKey;
+  activeVersionNumber: number;
+  versions: Array<{
+    versionNumber: number;
+    changeInstruction: string;
+    promptText: string;
+    isActive: boolean;
+    createdAt: string;
+  }>;
+}
+
+export interface SystemPromptImportResultDto {
+  importedVersions: SystemPromptVersionDto[];
+  activatedVersion: SystemPromptVersionDto;
+}

@@ -24,6 +24,7 @@ describe('Static manual data integrity', () => {
     ]);
     const validAdminTabs = new Set([
       'ai',
+      'prompts',
       'diagnostics',
       'smtp',
       'users',
