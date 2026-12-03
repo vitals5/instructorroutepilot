@@ -14,6 +14,7 @@ import {
   describeSmtpError,
   sendRideCreatedEmail,
   sendRideReminderEmail,
+  sendShortNoticeOfferEmail,
   sendStudentCancellationAlertEmail,
 } from './mailer.js';
 import { getEffectiveSmtpConfig } from './smtpSettings.js';
@@ -390,6 +391,70 @@ export async function enqueueRideCreatedNotice(
       row.student_id,
       row.lesson_id,
       studentEmail,
+      JSON.stringify(payload),
+      now.toISOString(),
+    ],
+  );
+
+  return { queued: true };
+}
+
+export async function enqueueShortNoticeOfferJob(
+  params: {
+    instructorId: string;
+    studentId: string;
+    recipientEmail: string;
+    studentName: string;
+    instructorName: string;
+    lessonDate: string;
+    startTime: string;
+    endTime: string;
+    durationMin: number;
+    categoryLabel: string;
+    lessonTopic?: string | null;
+    vehicleLabel: string;
+    pickupAddress: string;
+    customMessage?: string | null;
+    offerToken: string;
+    filledCancelledRideId?: string | null;
+  },
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<{ queued: boolean }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+  const minuteBucket = now.toISOString().slice(0, 16);
+  const cleanEmail = params.recipientEmail.trim().toLowerCase();
+  const idempotencyKey = `short_notice_offer:${params.instructorId}:${params.studentId}:${params.lessonDate}:${params.startTime}:${params.endTime}:${minuteBucket}`;
+
+  const payload = {
+    studentName: params.studentName,
+    instructorName: params.instructorName,
+    lessonDate: params.lessonDate,
+    dateLabel: formatWeekdayDateDe(params.lessonDate),
+    startTime: params.startTime,
+    endTime: params.endTime,
+    durationMin: params.durationMin,
+    categoryLabel: params.categoryLabel,
+    lessonTopic: params.lessonTopic ?? null,
+    vehicleLabel: params.vehicleLabel,
+    pickupAddress: params.pickupAddress,
+    customMessage: params.customMessage ?? null,
+    offerToken: params.offerToken,
+    filledCancelledRideId: params.filledCancelledRideId ?? null,
+  };
+
+  await db.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('short_notice_offer', $1, $2, $3, NULL, $4, $5::jsonb, $6, 'pending', $6)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [
+      idempotencyKey,
+      params.instructorId,
+      params.studentId,
+      cleanEmail,
       JSON.stringify(payload),
       now.toISOString(),
     ],
@@ -891,6 +956,84 @@ export async function processDueNotificationJobs(options?: {
             WHERE id = $1`,
           [jobId],
         );
+        summary.sent += 1;
+      } else if (jobType === 'short_notice_offer') {
+        const offerDate = String(payload.lessonDate ?? '');
+        const offerStart = normalizePgTime(String(payload.startTime ?? ''));
+        const offerEnd = normalizePgTime(String(payload.endTime ?? ''));
+
+        const liveRides = await db.query(
+          `SELECT id, start_time, end_time, status
+             FROM planned_rides
+            WHERE instructor_id = $1
+              AND lesson_date = $2::date
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')`,
+          [String(job.instructor_id), offerDate],
+        );
+
+        const reqStartMin = timeToMinutes(offerStart);
+        const reqEndMin = timeToMinutes(offerEnd);
+        const isOccupied = liveRides.rows.some((r) => {
+          const st = String(r.status ?? '');
+          if (!isRideActiveStatus(st as LessonStatus)) return false;
+          const rStart = timeToMinutes(normalizePgTime(String(r.start_time ?? '00:00')));
+          const rEnd = timeToMinutes(normalizePgTime(String(r.end_time ?? '00:00')));
+          return reqStartMin < rEnd && rStart < reqEndMin;
+        });
+
+        if (isOccupied) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Slot bereits vergeben',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const recipient = String(job.recipient_email ?? '').trim().toLowerCase();
+        await sendShortNoticeOfferEmail({
+          to: recipient,
+          studentId: String(job.student_id),
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(offerDate)),
+          startTime: offerStart,
+          endTime: offerEnd,
+          durationMin: Number(payload.durationMin ?? 45),
+          categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          lessonTopic: payload.lessonTopic ? String(payload.lessonTopic) : null,
+          vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
+          pickupAddress: String(payload.pickupAddress ?? ''),
+          customMessage: payload.customMessage ? String(payload.customMessage) : null,
+          offerToken: String(payload.offerToken ?? ''),
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'SHORT_NOTICE_OFFER_SENT',
+          userId: String(job.student_id),
+          email: recipient,
+          details: {
+            instructorId: String(job.instructor_id),
+            lessonDate: offerDate,
+            startTime: offerStart,
+            endTime: offerEnd,
+          },
+        });
         summary.sent += 1;
       }
 

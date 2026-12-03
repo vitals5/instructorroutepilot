@@ -111,6 +111,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       practical_exam_has_time?: boolean | null;
       exam_auto_adjust_weekly_target?: boolean | null;
       practical_exam_failed_at?: Date | string | null;
+      open_for_short_notice?: boolean | null;
     }>(
       `SELECT
          u.id, u.email, u.full_name, u.phone, u.school_id,
@@ -132,7 +133,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.practical_exam_date, u.practical_exam_status, u.practical_exam_visible_to_student,
          u.estimated_remaining_regular_units, u.exam_countdown_buffer_days,
          u.practical_exam_has_time, u.exam_auto_adjust_weekly_target,
-         u.practical_exam_failed_at
+         u.practical_exam_failed_at, u.open_for_short_notice
        FROM users u
        LEFT JOIN driving_schools ds ON ds.id = u.school_id
        LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -309,6 +310,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         },
         practicalExamStatus: visibleToStudent ? rawExamStatus : 'none',
         examCountdown: studentExamCountdown,
+        openForShortNotice: row.open_for_short_notice ?? true,
       },
     };
   });
@@ -403,32 +405,62 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
   });
 
   app.patch('/api/student/preferences', { preHandler: studentGuard }, async (request, reply) => {
-    const schema = z.object({
-      reminderEmailsEnabled: z.boolean(),
-    });
+    const schema = z
+      .object({
+        reminderEmailsEnabled: z.boolean().optional(),
+        openForShortNotice: z.boolean().optional(),
+      })
+      .refine(
+        (v) => v.reminderEmailsEnabled !== undefined || v.openForShortNotice !== undefined,
+        { message: 'Mindestens eine Einstellung muss angegeben werden.' },
+      );
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Ungültige Benachrichtigungseinstellung.' });
     }
     const studentId = request.authUser!.id;
-    await getPool().query(
-      `UPDATE users
-          SET reminder_emails_enabled = $1,
-              updated_at = NOW()
-        WHERE id = $2 AND role = 'student'`,
-      [parsed.data.reminderEmailsEnabled, studentId],
-    );
+    const { reminderEmailsEnabled, openForShortNotice } = parsed.data;
 
-    if (parsed.data.reminderEmailsEnabled) {
+    if (reminderEmailsEnabled !== undefined && openForShortNotice !== undefined) {
+      await getPool().query(
+        `UPDATE users
+            SET reminder_emails_enabled = $1,
+                open_for_short_notice = $2,
+                updated_at = NOW()
+          WHERE id = $3 AND role = 'student'`,
+        [reminderEmailsEnabled, openForShortNotice, studentId],
+      );
+    } else if (reminderEmailsEnabled !== undefined) {
+      await getPool().query(
+        `UPDATE users
+            SET reminder_emails_enabled = $1,
+                updated_at = NOW()
+          WHERE id = $2 AND role = 'student'`,
+        [reminderEmailsEnabled, studentId],
+      );
+    } else if (openForShortNotice !== undefined) {
+      await getPool().query(
+        `UPDATE users
+            SET open_for_short_notice = $1,
+                updated_at = NOW()
+          WHERE id = $2 AND role = 'student'`,
+        [openForShortNotice, studentId],
+      );
+    }
+
+    if (reminderEmailsEnabled === true) {
       await resyncUpcomingRemindersForStudent(studentId).catch(() => {});
-    } else {
+    } else if (reminderEmailsEnabled === false) {
       await cancelPendingRemindersForStudent(
         studentId,
         'Vom Fahrschüler im Portal deaktiviert',
       ).catch(() => {});
     }
 
-    return reply.send({ reminderEmailsEnabled: parsed.data.reminderEmailsEnabled });
+    return reply.send({
+      ...(reminderEmailsEnabled !== undefined ? { reminderEmailsEnabled } : {}),
+      ...(openForShortNotice !== undefined ? { openForShortNotice } : {}),
+    });
   });
 
   app.patch('/api/student/lessons/:id/status', { preHandler: studentGuard }, async (request, reply) => {

@@ -20,6 +20,7 @@ import {
   Navigation,
   Pencil,
   Plus,
+  Radar,
   Search,
   Send,
   ShieldAlert,
@@ -170,6 +171,7 @@ export const StudentsView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showManualPassword, setShowManualPassword] = useState(false);
   const [reminderEmailsEnabled, setReminderEmailsEnabled] = useState(true);
+  const [openForShortNotice, setOpenForShortNotice] = useState(true);
   const [sendInviteEmailOnSave, setSendInviteEmailOnSave] = useState(true);
   const [inviteToggleTouched, setInviteToggleTouched] = useState(false);
   const [homeAddress, setHomeAddress] = useState('');
@@ -293,6 +295,7 @@ export const StudentsView: React.FC = () => {
     setPassword('');
     setShowManualPassword(false);
     setReminderEmailsEnabled(true);
+    setOpenForShortNotice(true);
     setSendInviteEmailOnSave(true);
     setInviteToggleTouched(false);
     setPendingDowngradeConfirm(false);
@@ -349,6 +352,7 @@ export const StudentsView: React.FC = () => {
     setPassword('');
     setShowManualPassword(false);
     setReminderEmailsEnabled(s.reminderEmailsEnabled ?? true);
+    setOpenForShortNotice(s.openForShortNotice ?? true);
     setSendInviteEmailOnSave(false);
     setInviteToggleTouched(false);
     setPendingDowngradeConfirm(false);
@@ -632,6 +636,7 @@ export const StudentsView: React.FC = () => {
         notes: notes.trim() || null,
         isActive: true,
         reminderEmailsEnabled,
+        openForShortNotice,
         sendInviteEmail: cleanEmailValue ? sendInviteEmailOnSave : false,
         availabilities,
         practicalExamStatus,
@@ -1051,6 +1056,14 @@ export const StudentsView: React.FC = () => {
                             className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
                           >
                             <BellOff className="h-3 w-3" /> Erinnerungen aus
+                          </span>
+                        )}
+                        {stu.openForShortNotice === false && (
+                          <span
+                            title="Nicht im Spontan-Nachrücker-Radar bei kurzfristigen Absagen berücksichtigen"
+                            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                          >
+                            <Radar className="h-3 w-3" /> Kein Spontan-Nachrücker
                           </span>
                         )}
                       </div>
@@ -2137,6 +2150,13 @@ export const StudentsView: React.FC = () => {
                       description="Versendet einen persönlichen Aktivierungslink per E-Mail."
                     />
                   )}
+                  <ToggleOptionCard
+                    tone="teal"
+                    checked={openForShortNotice}
+                    onChange={setOpenForShortNotice}
+                    title="Spontan verfügbar / Nachrücker-Liste"
+                    description="Bei kurzfristigen Terminabsagen im Nachrücker-Radar berücksichtigen."
+                  />
                 </div>
 
                 <p className="text-[11px] leading-relaxed text-slate-500">

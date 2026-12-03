@@ -30,6 +30,8 @@ import {
   apiPollAiPlanJob,
   apiReorderTopicTemplates,
   apiRequestStudentAvailability,
+  apiSearchGapFillers,
+  apiSendShortNoticeOfferEmail,
   apiSetStudentFavorite,
   apiStartAiPlanJob,
   apiUpdateBranch,
@@ -43,6 +45,7 @@ import {
   apiUpdateWorkRules,
   setTargetInstructorHeader,
   type InstructorNotificationSettingsPayload,
+  type SendShortNoticeOfferEmailPayload,
   type StudentInviteIssueResult,
   type UpsertInstructorProfilePayload,
   type UpsertLessonPayload,
@@ -57,6 +60,8 @@ import type {
   AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
+  GapFillerRequestDto,
+  GapFillerSearchResponseDto,
   InstructorWorkspaceDto,
   LessonStatus,
   LessonTopicTemplateDto,
@@ -177,6 +182,10 @@ interface InstructorContextValue {
     orderedIds: string[];
   }) => Promise<LessonTopicTemplateDto[]>;
   deleteTopicTemplate: (id: string) => Promise<LessonTopicTemplateDto[]>;
+  searchGapFillers: (payload: GapFillerRequestDto) => Promise<GapFillerSearchResponseDto>;
+  sendShortNoticeOfferEmail: (
+    payload: SendShortNoticeOfferEmailPayload,
+  ) => Promise<{ ok: boolean; queued: boolean; sentTo: string }>;
   generateAiPlan: (payload: {
     rangeStart: string;
     rangeEnd: string;
@@ -667,6 +676,16 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     return res.topicTemplates;
   }, []);
 
+  const searchGapFillers = useCallback(
+    async (payload: GapFillerRequestDto) => apiSearchGapFillers(payload),
+    [],
+  );
+
+  const sendShortNoticeOfferEmail = useCallback(
+    async (payload: SendShortNoticeOfferEmailPayload) => apiSendShortNoticeOfferEmail(payload),
+    [],
+  );
+
   const updateLessonStatus = useCallback(
     async (id: string, status: LessonStatus, note?: string | null) => {
       const res = await apiUpdateLessonStatus(id, status, note);
@@ -1047,6 +1066,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateTopicTemplate,
         reorderTopicTemplates,
         deleteTopicTemplate,
+        searchGapFillers,
+        sendShortNoticeOfferEmail,
         generateAiPlan,
         aiJobState,
         cancelAiPlanJob,

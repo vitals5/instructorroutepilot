@@ -7,6 +7,10 @@ import {
   extractUnsubscribeTokenFromUrl,
   UnsubscribeRemindersView,
 } from './components/auth/UnsubscribeRemindersView';
+import {
+  extractShortNoticeOfferTokenFromUrl,
+  ShortNoticeOfferView,
+} from './components/auth/ShortNoticeOfferView';
 import { ToastContainer } from './components/common/ToastContainer';
 import { HelpManualView } from './components/help/HelpManualView';
 import { HelpQuickDrawer } from './components/help/HelpQuickDrawer';
@@ -168,15 +172,31 @@ const AppContent: React.FC = () => {
   const [unsubscribeRouteActive, setUnsubscribeRouteActive] = useState<boolean>(() =>
     Boolean(extractUnsubscribeTokenFromUrl()),
   );
+  const [shortNoticeOfferRouteActive, setShortNoticeOfferRouteActive] = useState<boolean>(() =>
+    Boolean(extractShortNoticeOfferTokenFromUrl()),
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const checkRoute = () => {
       setUnsubscribeRouteActive(Boolean(extractUnsubscribeTokenFromUrl()));
+      setShortNoticeOfferRouteActive(Boolean(extractShortNoticeOfferTokenFromUrl()));
     };
     window.addEventListener('hashchange', checkRoute);
     return () => window.removeEventListener('hashchange', checkRoute);
   }, []);
+
+  if (shortNoticeOfferRouteActive) {
+    return (
+      <>
+        <div className="app-shell-print-hide">
+          <ShortNoticeOfferView />
+        </div>
+        <LegalDocumentModal />
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (unsubscribeRouteActive) {
     return (

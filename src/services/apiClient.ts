@@ -36,6 +36,8 @@ import type {
   CsvUploadSessionResponseDto,
   DiskSpaceInfoDto,
   DrivingSchoolDto,
+  GapFillerRequestDto,
+  GapFillerSearchResponseDto,
   HandoffAffectedStudentDto,
   InactiveStudentRetentionOverview,
   InstructorProfileDto,
@@ -52,6 +54,8 @@ import type {
   RideCategory,
   SchoolInstructorSummaryDto,
   SchoolStaffMemberDto,
+  ShortNoticeOfferClaimResponseDto,
+  ShortNoticeOfferStatusDto,
   StaffInviteDto,
   StudentDto,
   StudentPortalLesson,
@@ -110,6 +114,10 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     'Dein Fahrschüler-Konto wurde noch nicht aktiviert. Bitte öffne den Einladungslink deines Fahrlehrers.',
   INVALID_UNSUBSCRIBE_TOKEN:
     'Dieser Abmeldelink für Terminerinnerungen ist ungültig oder abgelaufen.',
+  INVALID_OFFER_TOKEN:
+    'Dieser Angebotslink für den spontanen Fahrtermin ist ungültig oder abgelaufen.',
+  SLOT_ALREADY_TAKEN:
+    'Dieser kurzfristige Termin wurde leider bereits vergeben.',
   EMAIL_NOT_VERIFIED:
     'Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse über den Link oder Bestätigungscode.',
   ADMIN_APPROVAL_REQUIRED:
@@ -272,7 +280,9 @@ async function apiRequest<T>(
     }
     if (
       targetInstructorHeaderId &&
-      (path.startsWith('/api/instructor') || path.startsWith('/api/plan'))
+      (path.startsWith('/api/instructor') ||
+        path.startsWith('/api/plan') ||
+        path.startsWith('/api/rides'))
     ) {
       headers['X-Target-Instructor-Id'] = targetInstructorHeaderId;
     }
@@ -519,6 +529,19 @@ export const apiUnsubscribeReminders = (token: string, enabled?: boolean) =>
     method: 'POST',
     auth: false,
     body: enabled !== undefined ? { token, enabled } : { token },
+  });
+
+export const apiGetShortNoticeOfferStatus = (token: string) =>
+  apiRequest<ShortNoticeOfferStatusDto>(
+    `/api/auth/short-notice-offer?token=${encodeURIComponent(token)}`,
+    { auth: false },
+  );
+
+export const apiClaimShortNoticeOffer = (token: string) =>
+  apiRequest<ShortNoticeOfferClaimResponseDto>('/api/auth/short-notice-offer/claim', {
+    method: 'POST',
+    auth: false,
+    body: { token },
   });
 
 // --- Admin ---
@@ -1128,6 +1151,7 @@ export interface UpsertStudentPayload {
   examAutoAdjustWeeklyTarget?: boolean;
   syncExamCalendarBlock?: boolean;
   removeExamCalendarBlock?: boolean;
+  openForShortNotice?: boolean;
 }
 
 export interface StudentInviteIssueResult {
@@ -1408,6 +1432,7 @@ export interface UpsertLessonPayload {
   aiNote?: string | null;
   source?: 'manual' | 'ai';
   sendCreationEmail?: boolean;
+  filledCancelledRideId?: string | null;
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
@@ -1526,6 +1551,40 @@ export const apiReorderTopicTemplates = (payload: {
     },
   );
 
+export const apiSearchGapFillers = (payload: GapFillerRequestDto) =>
+  apiRequest<GapFillerSearchResponseDto>('/api/rides/gap-fillers', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 15_000,
+  });
+
+export interface SendShortNoticeOfferEmailPayload {
+  studentId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
+  category?: RideCategory;
+  lessonTopic?: string | null;
+  pickupType?: 'home' | 'custom';
+  pickupLabel?: string;
+  pickupAddress?: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  filledCancelledRideId?: string | null;
+  customMessage?: string | null;
+}
+
+export const apiSendShortNoticeOfferEmail = (payload: SendShortNoticeOfferEmailPayload) =>
+  apiRequest<{ ok: boolean; queued: boolean; sentTo: string }>(
+    '/api/rides/gap-fillers/offer-email',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
 export const apiDeleteTopicTemplate = (id: string) =>
   apiRequest<{ topicTemplates: LessonTopicTemplateDto[] }>(
     `/api/instructor/topic-templates/${id}`,
@@ -1609,11 +1668,17 @@ export const apiUpdateStudentLessonStatus = (
     body: reason?.trim() ? { status, reason: reason.trim() } : { status },
   });
 
-export const apiUpdateStudentPreferences = (payload: { reminderEmailsEnabled: boolean }) =>
-  apiRequest<{ reminderEmailsEnabled: boolean }>('/api/student/preferences', {
-    method: 'PATCH',
-    body: payload,
-  });
+export const apiUpdateStudentPreferences = (payload: {
+  reminderEmailsEnabled?: boolean;
+  openForShortNotice?: boolean;
+}) =>
+  apiRequest<{ reminderEmailsEnabled?: boolean; openForShortNotice?: boolean }>(
+    '/api/student/preferences',
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
 
 export const apiGetStudentAvailabilities = () =>
   apiRequest<{ availabilities: AvailabilitySlotDto[] }>('/api/student/availabilities');

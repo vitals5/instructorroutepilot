@@ -1,0 +1,974 @@
+import type {
+  AvailabilitySlotDto,
+  BranchDto,
+  GapFillerAnchorLocation,
+  GapFillerCandidateDto,
+  GapFillerRequestDto,
+  GapFillerSearchResponseDto,
+  InstructorProfileDto,
+  PlannedRideDto,
+  ResolvedVehicleInfo,
+  RideCategory,
+  RideTransmissionType,
+  StudentDto,
+  TransmissionType,
+  VehicleDto,
+  WorkRulesDto,
+} from '../types.js';
+import { calculateDarknessWindow } from './darkness.js';
+import {
+  addDays,
+  formatWeekdayDateDe,
+  getWeekdayNumber,
+  rangesOverlap,
+  timeToMinutes,
+  todayBerlinIso,
+} from './dateUtils.js';
+import {
+  estimateLocationTravel,
+  formatAddress,
+  LocationDescriptor,
+  resolveVehicleDayAnchorLocation,
+  studentHomeToLocation,
+} from './distance.js';
+import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
+import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
+import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+
+export function normalizeWhatsappPhone(phone: string | null | undefined): string | null {
+  const raw = (phone ?? '').trim();
+  if (!raw) return null;
+
+  let digits: string;
+  if (raw.startsWith('00')) {
+    digits = raw.slice(2).replace(/\D/g, '');
+  } else if (raw.startsWith('+')) {
+    digits = raw.slice(1).replace(/\D/g, '');
+  } else {
+    digits = raw.replace(/\D/g, '');
+    if (digits.startsWith('0')) {
+      digits = `49${digits.slice(1)}`;
+    }
+  }
+
+  if (digits.length < 8 || digits.length > 15) {
+    return null;
+  }
+  return digits;
+}
+
+export function buildShortNoticeMessengerText(params: {
+  studentName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  pickupType: 'home' | 'custom';
+  pickupAddress?: string | null;
+  todayIso?: string;
+}): string {
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+  const today = params.todayIso ?? todayBerlinIso();
+  const tomorrow = addDays(today, 1);
+
+  const datePhrase =
+    params.date === today
+      ? 'heute'
+      : params.date === tomorrow
+        ? 'morgen'
+        : `am ${formatWeekdayDateDe(params.date)}`;
+
+  const cleanPickup = params.pickupAddress?.trim() || '';
+  const pickupPhrase =
+    params.pickupType === 'home'
+      ? 'Abholung wie gewohnt'
+      : cleanPickup
+        ? `Abholung/Treffpunkt: ${cleanPickup}`
+        : 'Abholung wie vereinbart';
+
+  return `Hallo ${firstName}, ${datePhrase} ist kurzfristig ein Termin von ${params.startTime} bis ${params.endTime} Uhr frei geworden (${pickupPhrase}). Hast du spontan Zeit? Gib mir kurz Bescheid!`;
+}
+
+export interface StudentVehicleMatchResult {
+  compatible: boolean;
+  requiresVehicleSwitch: boolean;
+  vehicleId: string | null;
+  secondaryVehicleId: string | null;
+  vehicleCode: string;
+  vehicleLabel: string;
+  secondaryVehicleCode: string | null;
+  transmission: RideTransmissionType;
+  reason: string;
+}
+
+function expectedTransmissionForStudent(
+  student: StudentDto,
+  rules: WorkRulesDto,
+): TransmissionType | null {
+  if (student.transmissionOverride) {
+    return student.transmissionOverride;
+  }
+  if (student.licenseClass === 'B' || ['A', 'A2', 'A1', 'AM'].includes(student.licenseClass)) {
+    return 'manual';
+  }
+  if (student.licenseClass === 'B78') {
+    return 'automatic';
+  }
+  if (student.licenseClass === 'B197') {
+    const baseRegular = student.completedRegularUnits ?? student.completedLessonsCount ?? 0;
+    const nextUnit = Math.max(1, baseRegular + 1);
+    const manualFrom = Math.max(1, student.b197SwitchAtLesson ?? rules.b197ManualFromLesson ?? 5);
+    const manualCount = rules.b197ManualLessonCount;
+    if (nextUnit < manualFrom) {
+      return 'automatic';
+    }
+    if (manualCount !== null && nextUnit >= manualFrom + manualCount) {
+      return 'automatic';
+    }
+    return 'manual';
+  }
+  return null;
+}
+
+function vehicleMatchesStudentHardRules(params: {
+  student: StudentDto;
+  primaryVehicle: VehicleDto;
+  secondaryVehicle: VehicleDto | null;
+  rules: WorkRulesDto;
+  busyVehicleIds: Set<string>;
+}): { ok: true; reason: string; transmission: RideTransmissionType } | { ok: false; reason: string } {
+  const { student, primaryVehicle, secondaryVehicle, rules, busyVehicleIds } = params;
+
+  if (!primaryVehicle.isActive) {
+    return { ok: false, reason: 'Fahrzeug ist deaktiviert.' };
+  }
+  if (busyVehicleIds.has(primaryVehicle.id)) {
+    return { ok: false, reason: 'Primärfahrzeug im Zeitraum bereits belegt.' };
+  }
+  if (secondaryVehicle && (!secondaryVehicle.isActive || busyVehicleIds.has(secondaryVehicle.id))) {
+    return { ok: false, reason: 'Zweitfahrzeug/Anhänger im Zeitraum bereits belegt.' };
+  }
+
+  if (student.vehicleOverrideId && primaryVehicle.id !== student.vehicleOverrideId) {
+    return { ok: false, reason: 'Schüler hat fest zugewiesenes Fahrzeug.' };
+  }
+  if (
+    student.secondaryVehicleOverrideId &&
+    secondaryVehicle?.id !== student.secondaryVehicleOverrideId
+  ) {
+    return { ok: false, reason: 'Schüler hat fest zugewiesenes Zweitfahrzeug.' };
+  }
+
+  if (['A', 'A2', 'A1', 'AM'].includes(student.licenseClass)) {
+    if (primaryVehicle.vehicleType !== 'motorcycle') {
+      return { ok: false, reason: `Klasse ${student.licenseClass} erfordert Motorrad/Zweirad.` };
+    }
+    if (!primaryVehicle.compatibleClasses.includes(student.licenseClass)) {
+      return {
+        ok: false,
+        reason: `Fahrzeug ${primaryVehicle.code} ist nicht für Klasse ${student.licenseClass} freigegeben.`,
+      };
+    }
+  } else if (student.licenseClass === 'BE') {
+    if (
+      primaryVehicle.vehicleType !== 'car_manual' &&
+      primaryVehicle.vehicleType !== 'car_automatic'
+    ) {
+      return { ok: false, reason: 'Klasse BE erfordert einen PKW als Zugfahrzeug.' };
+    }
+    if (!primaryVehicle.compatibleClasses.includes('BE')) {
+      return { ok: false, reason: `Zugfahrzeug ${primaryVehicle.code} ist nicht für BE freigegeben.` };
+    }
+    if (!secondaryVehicle || secondaryVehicle.vehicleType !== 'trailer') {
+      return { ok: false, reason: 'Klasse BE erfordert einen verfügbaren Anhänger.' };
+    }
+  } else {
+    if (
+      primaryVehicle.vehicleType !== 'car_manual' &&
+      primaryVehicle.vehicleType !== 'car_automatic'
+    ) {
+      return { ok: false, reason: `Klasse ${student.licenseClass} erfordert einen PKW.` };
+    }
+    if (!primaryVehicle.compatibleClasses.includes(student.licenseClass)) {
+      return {
+        ok: false,
+        reason: `Fahrzeug ${primaryVehicle.code} passt nicht zu Klasse ${student.licenseClass}.`,
+      };
+    }
+
+    const expectedTx = expectedTransmissionForStudent(student, rules);
+    if (expectedTx && expectedTx !== 'none' && primaryVehicle.transmission !== expectedTx) {
+      if (student.licenseClass === 'B197') {
+        const baseRegular = student.completedRegularUnits ?? student.completedLessonsCount ?? 0;
+        const nextUnit = Math.max(1, baseRegular + 1);
+        const manualFrom = Math.max(
+          1,
+          student.b197SwitchAtLesson ?? rules.b197ManualFromLesson ?? 5,
+        );
+        return {
+          ok: false,
+          reason:
+            expectedTx === 'automatic'
+              ? `B197 Einheit ${nextUnit}: benötigt Automatik (Schaltphase ab ${manualFrom}).`
+              : `B197 Einheit ${nextUnit}: benötigt Schaltgetriebe (Schaltphase ab ${manualFrom}).`,
+        };
+      }
+      return {
+        ok: false,
+        reason: `Klasse ${student.licenseClass} benötigt Getriebe ${expectedTx}.`,
+      };
+    }
+  }
+
+  const secTx = secondaryVehicle?.transmission;
+  const combinedTx: RideTransmissionType =
+    !secTx || secTx === 'none' || secTx === primaryVehicle.transmission
+      ? primaryVehicle.transmission
+      : primaryVehicle.transmission === 'none'
+        ? secTx
+        : 'mixed';
+
+  const reasonLabel =
+    student.licenseClass === 'B197'
+      ? `B197 passend (${primaryVehicle.code}, ${
+          primaryVehicle.transmission === 'automatic' ? 'Automatik' : 'Schalter'
+        })`
+      : `${primaryVehicle.code}${secondaryVehicle ? ` + ${secondaryVehicle.code}` : ''}`;
+
+  return { ok: true, reason: reasonLabel, transmission: combinedTx };
+}
+
+export function checkStudentVehicleCompatibility(params: {
+  student: StudentDto;
+  vehicles: VehicleDto[];
+  workRules: WorkRulesDto;
+  instructorId: string;
+  slotVehicle: VehicleDto | null;
+  slotSecondaryVehicle: VehicleDto | null;
+  busyVehicleIds: Set<string>;
+  allowVehicleSwitch: boolean;
+}): StudentVehicleMatchResult {
+  const {
+    student,
+    vehicles,
+    workRules,
+    instructorId,
+    slotVehicle,
+    slotSecondaryVehicle,
+    busyVehicleIds,
+    allowVehicleSwitch,
+  } = params;
+
+  if (slotVehicle) {
+    const direct = vehicleMatchesStudentHardRules({
+      student,
+      primaryVehicle: slotVehicle,
+      secondaryVehicle: slotSecondaryVehicle,
+      rules: workRules,
+      busyVehicleIds,
+    });
+    if (direct.ok) {
+      return {
+        compatible: true,
+        requiresVehicleSwitch: false,
+        vehicleId: slotVehicle.id,
+        secondaryVehicleId: slotSecondaryVehicle?.id ?? null,
+        vehicleCode: slotVehicle.code,
+        vehicleLabel: slotVehicle.label,
+        secondaryVehicleCode: slotSecondaryVehicle?.code ?? null,
+        transmission: direct.transmission,
+        reason: direct.reason,
+      };
+    }
+
+    if (!allowVehicleSwitch) {
+      return {
+        compatible: false,
+        requiresVehicleSwitch: false,
+        vehicleId: null,
+        secondaryVehicleId: null,
+        vehicleCode: slotVehicle.code,
+        vehicleLabel: slotVehicle.label,
+        secondaryVehicleCode: null,
+        transmission: 'none',
+        reason: direct.reason,
+      };
+    }
+  }
+
+  const resolved: ResolvedVehicleInfo = resolveRequiredVehicle({
+    student: {
+      licenseClass: student.licenseClass,
+      completedLessonsCount: student.completedLessonsCount,
+      completedRegularUnits: student.completedRegularUnits,
+      b197SwitchAtLesson: student.b197SwitchAtLesson,
+      vehicleOverrideId: student.vehicleOverrideId,
+      secondaryVehicleOverrideId: student.secondaryVehicleOverrideId,
+      transmissionOverride: student.transmissionOverride,
+    },
+    vehicles,
+    rules: workRules,
+    targetInstructorId: instructorId,
+    busyVehicleIds,
+  });
+
+  const poolPrimary = resolved.vehicleId
+    ? vehicles.find((v) => v.id === resolved.vehicleId) ?? null
+    : null;
+  const poolSecondary = resolved.secondaryVehicleId
+    ? vehicles.find((v) => v.id === resolved.secondaryVehicleId) ?? null
+    : null;
+
+  if (!poolPrimary) {
+    return {
+      compatible: false,
+      requiresVehicleSwitch: Boolean(slotVehicle),
+      vehicleId: null,
+      secondaryVehicleId: null,
+      vehicleCode: '',
+      vehicleLabel: '',
+      secondaryVehicleCode: null,
+      transmission: 'none',
+      reason: 'Kein passendes freies Fahrzeug im Fuhrpark verfügbar.',
+    };
+  }
+
+  const poolMatch = vehicleMatchesStudentHardRules({
+    student,
+    primaryVehicle: poolPrimary,
+    secondaryVehicle: poolSecondary,
+    rules: workRules,
+    busyVehicleIds,
+  });
+
+  if (!poolMatch.ok) {
+    return {
+      compatible: false,
+      requiresVehicleSwitch: Boolean(slotVehicle && poolPrimary.id !== slotVehicle.id),
+      vehicleId: null,
+      secondaryVehicleId: null,
+      vehicleCode: poolPrimary.code,
+      vehicleLabel: poolPrimary.label,
+      secondaryVehicleCode: null,
+      transmission: 'none',
+      reason: poolMatch.reason,
+    };
+  }
+
+  const switched = Boolean(
+    slotVehicle &&
+      (poolPrimary.id !== slotVehicle.id ||
+        (poolSecondary?.id ?? null) !== (slotSecondaryVehicle?.id ?? null)),
+  );
+
+  return {
+    compatible: true,
+    requiresVehicleSwitch: switched,
+    vehicleId: poolPrimary.id,
+    secondaryVehicleId: poolSecondary?.id ?? null,
+    vehicleCode: poolPrimary.code,
+    vehicleLabel: poolPrimary.label,
+    secondaryVehicleCode: poolSecondary?.code ?? null,
+    transmission: poolMatch.transmission,
+    reason: switched
+      ? `Fahrzeugwechsel möglich: ${poolMatch.reason}`
+      : poolMatch.reason,
+  };
+}
+
+interface TimeRange {
+  start: number;
+  end: number;
+  slot?: AvailabilitySlotDto;
+}
+
+function mergePositiveDaySlots(slots: AvailabilitySlotDto[]): TimeRange[] {
+  const sorted = slots
+    .map((slot) => ({
+      start: timeToMinutes(slot.startTime),
+      end: timeToMinutes(slot.endTime),
+      slot,
+    }))
+    .filter((iv) => iv.end > iv.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const merged: TimeRange[] = [];
+  for (const iv of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && iv.start <= last.end) {
+      last.end = Math.max(last.end, iv.end);
+      if (!last.slot?.pickupOverrideAddress && iv.slot?.pickupOverrideAddress) {
+        last.slot = iv.slot;
+      }
+    } else {
+      merged.push({ ...iv });
+    }
+  }
+  return merged;
+}
+
+function findMatchingAvailability(
+  availabilities: AvailabilitySlotDto[],
+  dateIso: string,
+  startMin: number,
+  endMin: number,
+):
+  | { status: 'exact_slot'; matchingSlot: AvailabilitySlotDto }
+  | { status: 'excluded' }
+  | { status: 'missing' } {
+  const wkNum = getWeekdayNumber(dateIso);
+  const forDay = availabilities.filter(
+    (a) => a.specificDate === dateIso || (a.specificDate === null && a.dayOfWeek === wkNum),
+  );
+
+  for (const ex of forDay.filter((a) => a.isExclusion)) {
+    const exStart = timeToMinutes(ex.startTime);
+    const exEnd = timeToMinutes(ex.endTime);
+    if (rangesOverlap(startMin, endMin, exStart, exEnd)) {
+      return { status: 'excluded' };
+    }
+  }
+
+  const positive = forDay.filter((a) => !a.isExclusion);
+  const exactSingle = positive.find((a) => {
+    const avStart = timeToMinutes(a.startTime);
+    const avEnd = timeToMinutes(a.endTime);
+    return avStart <= startMin && avEnd >= endMin;
+  });
+  if (exactSingle) {
+    return { status: 'exact_slot', matchingSlot: exactSingle };
+  }
+
+  const merged = mergePositiveDaySlots(positive);
+  const covered = merged.find((iv) => iv.start <= startMin && iv.end >= endMin);
+  if (covered?.slot) {
+    return { status: 'exact_slot', matchingSlot: covered.slot };
+  }
+
+  return { status: 'missing' };
+}
+
+function toAnchorLocation(loc: LocationDescriptor): GapFillerAnchorLocation {
+  return {
+    label: loc.label,
+    addressText: loc.addressText,
+    ...(loc.postalCode ? { postalCode: loc.postalCode } : {}),
+    ...(loc.city ? { city: loc.city } : {}),
+    ...(loc.street ? { street: loc.street } : {}),
+    lat: loc.lat ?? null,
+    lng: loc.lng ?? null,
+  };
+}
+
+function toLocationDescriptor(anchor: GapFillerAnchorLocation): LocationDescriptor {
+  return {
+    label: anchor.label,
+    addressText: anchor.addressText,
+    postalCode: anchor.postalCode,
+    city: anchor.city,
+    street: anchor.street,
+    lat: anchor.lat,
+    lng: anchor.lng,
+  };
+}
+
+export interface ComputeGapFillersInput {
+  request: GapFillerRequestDto;
+  instructorId: string;
+  instructorProfile?: InstructorProfileDto | null;
+  students: StudentDto[];
+  schoolLessons: PlannedRideDto[];
+  vehicles: VehicleDto[];
+  branches: BranchDto[];
+  workRules: WorkRulesDto;
+  favoriteStudentIds: string[];
+  cancelledRide?: PlannedRideDto | null;
+  todayIso?: string;
+}
+
+export function computeGapFillerCandidates(
+  input: ComputeGapFillersInput,
+): GapFillerSearchResponseDto {
+  const tStart = performance.now();
+  const {
+    request,
+    instructorId,
+    instructorProfile,
+    students,
+    schoolLessons,
+    vehicles,
+    branches,
+    workRules,
+    favoriteStudentIds,
+    cancelledRide,
+  } = input;
+
+  const date = request.date;
+  const startTime = request.startTime.slice(0, 5);
+  const endTime = request.endTime.slice(0, 5);
+  const startMin = timeToMinutes(startTime);
+  const endMin = timeToMinutes(endTime);
+  const durationMin = Math.max(15, endMin - startMin);
+  const allowVehicleSwitch = Boolean(request.allowVehicleSwitch);
+  const maxDetourMinutes = Math.max(0, Math.min(90, Math.round(request.maxDetourMinutes ?? 15)));
+  const includeWithoutAvailability = Boolean(request.includeWithoutAvailability);
+  const includeOptedOut = Boolean(request.includeOptedOut);
+  const excludedStudentId = request.excludedStudentId ?? cancelledRide?.studentId ?? null;
+  const cancelledStudent = excludedStudentId
+    ? students.find((s) => s.id === excludedStudentId) ?? null
+    : null;
+
+  const activeRidesOnDate = schoolLessons.filter(
+    (l) => l.date === date && isRideActiveStatus(l.status) && l.id !== cancelledRide?.id,
+  );
+
+  const instructorDayRides = activeRidesOnDate
+    .filter((l) => l.instructorId === instructorId)
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+  const slotAlreadyOccupied = instructorDayRides.some((r) =>
+    rangesOverlap(startMin, endMin, timeToMinutes(r.startTime), timeToMinutes(r.endTime)),
+  );
+
+  let prevRide: PlannedRideDto | null = null;
+  let nextRide: PlannedRideDto | null = null;
+  for (const r of instructorDayRides) {
+    const rEnd = timeToMinutes(r.endTime);
+    const rStart = timeToMinutes(r.startTime);
+    if (rEnd <= startMin) {
+      prevRide = r;
+    } else if (rStart >= endMin && !nextRide) {
+      nextRide = r;
+    }
+  }
+
+  const requestedVehicleId =
+    request.vehicleId !== undefined
+      ? request.vehicleId
+      : (cancelledRide?.vehicleId ??
+        prevRide?.vehicleId ??
+        nextRide?.vehicleId ??
+        vehicles.find((v) => v.isActive && v.defaultInstructorId === instructorId)?.id ??
+        vehicles.find((v) => v.isActive)?.id ??
+        null);
+  const requestedSecondaryVehicleId =
+    request.secondaryVehicleId !== undefined
+      ? request.secondaryVehicleId
+      : (cancelledRide?.secondaryVehicleId ?? null);
+
+  const slotVehicle = requestedVehicleId
+    ? vehicles.find((v) => v.id === requestedVehicleId) ?? null
+    : null;
+  const slotSecondaryVehicle = requestedSecondaryVehicleId
+    ? vehicles.find((v) => v.id === requestedSecondaryVehicleId) ?? null
+    : null;
+
+  const anchorBefore: GapFillerAnchorLocation = request.anchorBefore
+    ? request.anchorBefore
+    : prevRide
+      ? {
+          label: prevRide.dropoffLabel || prevRide.dropoffAddress || 'Vorheriger Termin',
+          addressText: prevRide.dropoffAddress,
+          lat: prevRide.dropoffLat,
+          lng: prevRide.dropoffLng,
+        }
+      : toAnchorLocation(
+          resolveVehicleDayAnchorLocation({
+            vehicle: slotVehicle,
+            secondaryVehicle: slotSecondaryVehicle,
+            branches,
+            instructorProfile,
+            role: 'start',
+          }).location,
+        );
+
+  const anchorAfter: GapFillerAnchorLocation = request.anchorAfter
+    ? request.anchorAfter
+    : nextRide
+      ? {
+          label: nextRide.pickupLabel || nextRide.pickupAddress || 'Nächster Termin',
+          addressText: nextRide.pickupAddress,
+          lat: nextRide.pickupLat,
+          lng: nextRide.pickupLng,
+        }
+      : toAnchorLocation(
+          resolveVehicleDayAnchorLocation({
+            vehicle: slotVehicle,
+            secondaryVehicle: slotSecondaryVehicle,
+            branches,
+            instructorProfile,
+            role: 'end',
+          }).location,
+        );
+
+  const anchorBeforeDesc = toLocationDescriptor(anchorBefore);
+  const anchorAfterDesc = toLocationDescriptor(anchorAfter);
+
+  const availableMinutesBefore = prevRide ? startMin - timeToMinutes(prevRide.endTime) : null;
+  const availableMinutesAfter = nextRide ? timeToMinutes(nextRide.startTime) - endMin : null;
+
+  const busyVehicleIds = new Set<string>();
+  for (const r of activeRidesOnDate) {
+    const rStart = timeToMinutes(r.startTime);
+    const rEnd = timeToMinutes(r.endTime);
+    if (!rangesOverlap(startMin, endMin, rStart, rEnd)) continue;
+    if (r.vehicleId) busyVehicleIds.add(r.vehicleId);
+    if (r.secondaryVehicleId) busyVehicleIds.add(r.secondaryVehicleId);
+  }
+
+  const refBranch =
+    branches.find((b) => b.isDefaultStart && b.lat !== null && b.lng !== null) ??
+    branches.find((b) => b.isActive && b.lat !== null && b.lng !== null) ??
+    branches[0];
+  const refLat = refBranch?.lat ?? 51.1657;
+  const refLng = refBranch?.lng ?? 10.4515;
+  const darkness = calculateDarknessWindow(date, refLat, refLng, 30);
+  const darkOverlapMin = darkness.nightWindows.reduce((sum, w) => {
+    const wStart = timeToMinutes(w.startTime);
+    const wEnd = timeToMinutes(w.endTime);
+    const overlapStart = Math.max(startMin, wStart);
+    const overlapEnd = Math.min(endMin, wEnd);
+    return sum + Math.max(0, overlapEnd - overlapStart);
+  }, 0);
+  const isDarknessSlot = darkOverlapMin >= 45;
+  const darknessWindowLabel = isDarknessSlot
+    ? `Dunkelfenster aktiv (ab ${darkness.eveningDarkFrom} / bis ${darkness.morningDarkUntil} Uhr)`
+    : null;
+
+  const wkNum = getWeekdayNumber(date);
+  const weekStartIso = addDays(date, -(wkNum - 1));
+  const weekEndIso = addDays(weekStartIso, 6);
+  const favSet = new Set(favoriteStudentIds);
+
+  const excludedCountByReason = {
+    excludedStudent: 0,
+    inactiveOrCompleted: 0,
+    optedOut: 0,
+    studentBusyConflict: 0,
+    availabilityOrExclusion: 0,
+    vehicleOrB197Incompatible: 0,
+    bufferOrSlotOverflow: 0,
+    detourTooFar: 0,
+  };
+
+  const candidates: GapFillerCandidateDto[] = [];
+  const fartherCandidates: GapFillerCandidateDto[] = [];
+
+  for (const stu of students) {
+    if (excludedStudentId && stu.id === excludedStudentId) {
+      excludedCountByReason.excludedStudent += 1;
+      continue;
+    }
+
+    const reqSpecial = stu.requiredSpecialUnits ?? getRequiredSpecialUnits(stu.licenseClass);
+    const openOverland = Math.max(0, reqSpecial.overland - (stu.completedOverlandUnits ?? 0));
+    const openHighway = Math.max(0, reqSpecial.highway - (stu.completedHighwayUnits ?? 0));
+    const openNight = Math.max(0, reqSpecial.night - (stu.completedNightUnits ?? 0));
+    const openSpecialClass = Math.max(0, reqSpecial.specialClass - (stu.completedSpecialUnits ?? 0));
+    const openSpecialTotal = openOverland + openHighway + openNight + openSpecialClass;
+    const estReg = Math.max(0, stu.estimatedRemainingRegularUnits ?? 0);
+    const hasCompletedAllExamNeed =
+      stu.practicalExamStatus === 'passed' ||
+      (stu.practicalExamStatus === 'scheduled' &&
+        Boolean(stu.examCountdown) &&
+        stu.examCountdown!.totalRemainingUnits === 0 &&
+        openSpecialTotal === 0 &&
+        estReg === 0);
+
+    if (!stu.isActive || stu.studentStatus !== 'active' || hasCompletedAllExamNeed) {
+      excludedCountByReason.inactiveOrCompleted += 1;
+      continue;
+    }
+
+    const isOpenForShortNotice = stu.openForShortNotice !== false;
+    if (!isOpenForShortNotice && !includeOptedOut) {
+      excludedCountByReason.optedOut += 1;
+      continue;
+    }
+
+    const hasBusyConflict = activeRidesOnDate.some(
+      (r) =>
+        r.studentId === stu.id &&
+        rangesOverlap(startMin, endMin, timeToMinutes(r.startTime), timeToMinutes(r.endTime)),
+    );
+    if (hasBusyConflict) {
+      excludedCountByReason.studentBusyConflict += 1;
+      continue;
+    }
+
+    const avCheck = findMatchingAvailability(stu.availabilities ?? [], date, startMin, endMin);
+    if (avCheck.status === 'excluded') {
+      excludedCountByReason.availabilityOrExclusion += 1;
+      continue;
+    }
+    if (avCheck.status === 'missing' && !includeWithoutAvailability) {
+      excludedCountByReason.availabilityOrExclusion += 1;
+      continue;
+    }
+
+    const vehMatch = checkStudentVehicleCompatibility({
+      student: stu,
+      vehicles,
+      workRules,
+      instructorId,
+      slotVehicle,
+      slotSecondaryVehicle,
+      busyVehicleIds,
+      allowVehicleSwitch,
+    });
+    if (!vehMatch.compatible) {
+      excludedCountByReason.vehicleOrB197Incompatible += 1;
+      continue;
+    }
+
+    const overrideAddr =
+      avCheck.status === 'exact_slot' ? avCheck.matchingSlot.pickupOverrideAddress?.trim() || '' : '';
+    const pickupType: 'home' | 'custom' = overrideAddr ? 'custom' : 'home';
+    const studentLoc: LocationDescriptor = overrideAddr
+      ? {
+          label: overrideAddr,
+          addressText: overrideAddr,
+          lat:
+            avCheck.status === 'exact_slot' ? (avCheck.matchingSlot.pickupOverrideLat ?? null) : null,
+          lng:
+            avCheck.status === 'exact_slot' ? (avCheck.matchingSlot.pickupOverrideLng ?? null) : null,
+        }
+      : studentHomeToLocation(stu);
+
+    const pickupAddress =
+      overrideAddr ||
+      formatAddress({
+        street: stu.homeStreet,
+        postalCode: stu.homePostalCode,
+        city: stu.homeCity,
+      });
+    const pickupLabel = overrideAddr || `Wohnort ${stu.fullName}`;
+
+    const beforeEst = estimateLocationTravel(anchorBeforeDesc, studentLoc);
+    const afterEst = estimateLocationTravel(studentLoc, anchorAfterDesc);
+    const detourBeforeMin = beforeEst.minutes;
+    const detourAfterMin = afterEst.minutes;
+    const totalDetourMin = detourBeforeMin + detourAfterMin;
+    const detourMaxMin = Math.max(detourBeforeMin, detourAfterMin);
+
+    const switchMinBuffer = vehMatch.requiresVehicleSwitch
+      ? workRules.vehicleSwitchBufferMinutes
+      : workRules.bufferMinutes;
+
+    if (
+      availableMinutesBefore !== null &&
+      availableMinutesBefore < Math.max(workRules.bufferMinutes, detourBeforeMin, switchMinBuffer)
+    ) {
+      excludedCountByReason.bufferOrSlotOverflow += 1;
+      continue;
+    }
+    if (
+      availableMinutesAfter !== null &&
+      availableMinutesAfter < Math.max(workRules.bufferMinutes, detourAfterMin, switchMinBuffer)
+    ) {
+      excludedCountByReason.bufferOrSlotOverflow += 1;
+      continue;
+    }
+
+    const plannedUnitsThisWeek = schoolLessons
+      .filter(
+        (r) =>
+          r.studentId === stu.id &&
+          isRideActiveStatus(r.status) &&
+          r.category !== 'practical_exam' &&
+          r.id !== cancelledRide?.id &&
+          r.date >= weekStartIso &&
+          r.date <= weekEndIso,
+      )
+      .reduce(
+        (sum, r) => sum + getRideUnitsCount(r, stu, workRules.defaultLessonDurationMin),
+        0,
+      );
+    const weeklyDeficitUnits = Math.max(0, (stu.desiredLessonsPerWeek ?? 0) - plannedUnitsThisWeek);
+
+    const cd = stu.examCountdown ?? null;
+    const examBoost =
+      cd && stu.practicalExamStatus === 'scheduled'
+        ? cd.readinessStatus === 'critical_bottleneck'
+          ? 120
+          : cd.readinessStatus === 'tight'
+            ? 75
+            : cd.daysUntilExam !== null && cd.daysUntilExam <= 42
+              ? 35
+              : 15
+        : 0;
+
+    const isFavorite = favSet.has(stu.id) || Boolean(stu.isFavorite);
+    const isPrimaryInstructor =
+      (stu.primaryInstructorId ?? stu.instructorId) === instructorId;
+    const favoriteOrOwnBoost = isFavorite ? 40 : isPrimaryInstructor ? 25 : 0;
+
+    const proximityBoost = Math.max(0, 40 - Math.round(totalDetourMin * 1.5));
+    const weeklyDeficitBoost = Math.min(30, weeklyDeficitUnits * 10);
+    const nightDarknessBoost = isDarknessSlot && openNight > 0 ? 30 : 0;
+    const penalties =
+      (avCheck.status === 'missing' ? 35 : 0) + (vehMatch.requiresVehicleSwitch ? 20 : 0);
+
+    const score =
+      examBoost +
+      favoriteOrOwnBoost +
+      proximityBoost +
+      weeklyDeficitBoost +
+      nightDarknessBoost -
+      penalties;
+
+    const suggestedCategory: RideCategory =
+      isDarknessSlot && openNight > 0
+        ? 'night'
+        : stu.licenseClass === 'BE' || ['A', 'A2', 'A1', 'AM'].includes(stu.licenseClass)
+          ? 'regular'
+          : 'regular';
+    const suggestedTopic = getDefaultLessonTopicForCategory(suggestedCategory, stu.licenseClass);
+
+    const detourSummaryLabel = prevRide
+      ? `Nur ${detourBeforeMin} Min. vom vorherigen Termin entfernt (An/Ab ${detourBeforeMin}/${detourAfterMin} Min.)`
+      : `Anfahrt ${detourBeforeMin} Min. · Weiterfahrt ${detourAfterMin} Min.`;
+
+    const matchReasons: string[] = [];
+    if (examBoost >= 120) matchReasons.push('Prüfungs-Engpass');
+    else if (examBoost >= 75) matchReasons.push('Erhöhter Prüfungs-Takt');
+    else if (examBoost > 0) matchReasons.push('Anstehende Prüfung');
+    if (isFavorite) matchReasons.push('Favorit');
+    else if (isPrimaryInstructor) matchReasons.push('Eigener Stammschüler');
+    else matchReasons.push(`Vertretung (${stu.primaryInstructorName || 'Kollege'})`);
+    if (nightDarknessBoost > 0) matchReasons.push('Nachtfahrt im Dunkelfenster');
+    if (weeklyDeficitUnits > 0) matchReasons.push(`-${weeklyDeficitUnits} Std. Wochen-Soll`);
+    if (avCheck.status === 'missing') matchReasons.push('Ohne Zeitfenster (Rücksprache)');
+
+    const candidate: GapFillerCandidateDto = {
+      studentId: stu.id,
+      fullName: stu.fullName,
+      shortCode: stu.shortCode,
+      licenseClass: stu.licenseClass,
+      email: stu.email,
+      phone: stu.phone,
+      whatsappPhone: normalizeWhatsappPhone(stu.phone),
+      hasLogin: stu.hasLogin,
+      accountStatus: stu.accountStatus ?? (stu.hasLogin ? 'active' : 'pending_activation'),
+      openForShortNotice: isOpenForShortNotice,
+      isFavorite,
+      isPrimaryInstructor,
+      primaryInstructorName: stu.primaryInstructorName ?? null,
+      desiredLessonsPerWeek: stu.desiredLessonsPerWeek,
+      plannedUnitsThisWeek,
+      weeklyDeficitUnits,
+      remainingUnitsSummary: {
+        openSpecialTotal,
+        openOverland,
+        openHighway,
+        openNight,
+        openSpecialClass,
+        estimatedRemainingRegular: estReg,
+        hasRemainingNeed: openSpecialTotal > 0 || estReg > 0,
+      },
+      examCountdown:
+        cd && stu.practicalExamStatus === 'scheduled'
+          ? {
+              daysUntilExam: cd.daysUntilExam,
+              examDateIso: cd.examDateIso,
+              readinessStatus: cd.readinessStatus,
+              requiredUnitsPerWeek: cd.requiredUnitsPerWeek,
+              totalRemainingUnits: cd.totalRemainingUnits,
+            }
+          : null,
+      vehicleMatch: {
+        vehicleId: vehMatch.vehicleId,
+        secondaryVehicleId: vehMatch.secondaryVehicleId,
+        vehicleCode: vehMatch.vehicleCode,
+        vehicleLabel: vehMatch.vehicleLabel,
+        secondaryVehicleCode: vehMatch.secondaryVehicleCode,
+        transmission: vehMatch.transmission,
+        requiresVehicleSwitch: vehMatch.requiresVehicleSwitch,
+        reason: vehMatch.reason,
+      },
+      pickupType,
+      pickupLabel,
+      pickupAddress,
+      pickupLat: studentLoc.lat ?? null,
+      pickupLng: studentLoc.lng ?? null,
+      availabilityMatch: avCheck.status === 'exact_slot' ? 'exact_slot' : 'no_slot_fallback',
+      detourBeforeMin,
+      detourAfterMin,
+      totalDetourMin,
+      detourMaxMin,
+      detourSummaryLabel,
+      suggestedCategory,
+      suggestedTopic,
+      messengerText: buildShortNoticeMessengerText({
+        studentName: stu.fullName,
+        date,
+        startTime,
+        endTime,
+        pickupType,
+        pickupAddress,
+        todayIso: input.todayIso,
+      }),
+      score,
+      scoreBreakdown: {
+        examBoost,
+        favoriteOrOwnBoost,
+        proximityBoost,
+        weeklyDeficitBoost,
+        nightDarknessBoost,
+        penalties,
+      },
+      matchReasons,
+    };
+
+    if (detourBeforeMin <= maxDetourMinutes && detourAfterMin <= maxDetourMinutes) {
+      candidates.push(candidate);
+    } else {
+      excludedCountByReason.detourTooFar += 1;
+      fartherCandidates.push(candidate);
+    }
+  }
+
+  const sortCandidates = (a: GapFillerCandidateDto, b: GapFillerCandidateDto): number => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.totalDetourMin !== b.totalDetourMin) return a.totalDetourMin - b.totalDetourMin;
+    return a.fullName.localeCompare(b.fullName, 'de');
+  };
+
+  candidates.sort(sortCandidates);
+  fartherCandidates.sort(sortCandidates);
+
+  const computedInMs = Math.max(1, Math.round(performance.now() - tStart));
+
+  return {
+    slot: {
+      cancelledRideId: cancelledRide?.id ?? null,
+      cancelledStudentId: excludedStudentId,
+      cancelledStudentName: cancelledStudent?.fullName ?? null,
+      instructorId,
+      date,
+      startTime,
+      endTime,
+      durationMin,
+      vehicleId: slotVehicle?.id ?? null,
+      secondaryVehicleId: slotSecondaryVehicle?.id ?? null,
+      vehicleCode: slotVehicle?.code ?? null,
+      vehicleLabel: slotVehicle?.label ?? null,
+      transmission: slotVehicle?.transmission ?? null,
+      allowVehicleSwitch,
+      maxDetourMinutes,
+      includeWithoutAvailability,
+      isDarknessSlot,
+      darknessWindowLabel,
+      slotAlreadyOccupied,
+      anchorBefore,
+      anchorAfter,
+      availableMinutesBefore,
+      availableMinutesAfter,
+      prevLessonEndTime: prevRide ? prevRide.endTime.slice(0, 5) : null,
+      nextLessonStartTime: nextRide ? nextRide.startTime.slice(0, 5) : null,
+    },
+    candidates,
+    fartherCandidates,
+    excludedCountByReason,
+    computedInMs,
+  };
+}

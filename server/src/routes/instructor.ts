@@ -10,6 +10,7 @@ import {
 } from '../services/conflicts.js';
 import {
   hashPassword,
+  signShortNoticeOfferToken,
   verifyPassword,
 } from '../services/crypto.js';
 import {
@@ -22,6 +23,7 @@ import {
 } from '../services/dateUtils.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { parseBerlinExamDateTime } from '../services/examCountdown.js';
+import { computeGapFillerCandidates } from '../services/gapFillers.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
 import { sendStudentAvailabilityRequestEmail } from '../services/mailer.js';
@@ -29,6 +31,7 @@ import {
   cancelPendingCreatedNoticeJobs,
   cancelPendingRemindersForStudent,
   enqueueRideCreatedNotice,
+  enqueueShortNoticeOfferJob,
   resyncUpcomingRemindersForInstructor,
   resyncUpcomingRemindersForStudent,
   syncRideReminderJob,
@@ -63,6 +66,8 @@ import {
   ALL_RIDE_CATEGORIES,
   ALL_VEHICLE_TYPES,
   DEFAULT_AI_PLANNING_OPTIONS,
+  RIDE_CATEGORY_LABELS,
+  isRideActiveStatus,
 } from '../services/trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
 import {
@@ -289,6 +294,7 @@ const studentSchema = z.object({
   examAutoAdjustWeeklyTarget: z.boolean().optional(),
   syncExamCalendarBlock: z.boolean().optional(),
   removeExamCalendarBlock: z.boolean().optional(),
+  openForShortNotice: z.boolean().optional(),
 });
 
 const lessonSchema = z.object({
@@ -321,6 +327,7 @@ const lessonSchema = z.object({
   aiNote: z.string().max(1200).nullable().optional(),
   source: z.enum(['manual', 'ai']).default('manual'),
   sendCreationEmail: z.boolean().optional(),
+  filledCancelledRideId: z.string().uuid().nullable().optional(),
 });
 
 function normalizeIncomingAddress(raw: {
@@ -1522,6 +1529,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const examBufferDays = d.examCountdownBufferDays ?? 2;
     const examAutoAdjustWeeklyTarget = d.examAutoAdjustWeeklyTarget ?? false;
     const examFailedAt = examStatus === 'failed' ? todayBerlinIso() : null;
+    const openForShortNotice = d.openForShortNotice ?? true;
 
     let createdStudentId: string;
     try {
@@ -1541,7 +1549,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              practical_exam_date, practical_exam_status, practical_exam_visible_to_student,
              estimated_remaining_regular_units, exam_countdown_buffer_days,
              practical_exam_has_time, practical_exam_duration_min,
-             exam_auto_adjust_weekly_target, practical_exam_failed_at
+             exam_auto_adjust_weekly_target, practical_exam_failed_at,
+             open_for_short_notice
            ) VALUES (
              $1,$2,$3,'student',$4,$5,$6,$7,$8,$9,
              $10,$11,$12,$13,$14,
@@ -1552,7 +1561,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              $27,$28,$29,$30,$31,
              TRUE,NOW(),TRUE,
              $32,$33,$34,$35,
-             $36,$37,$38,$39,$40,$41,$42,$43,$44
+             $36,$37,$38,$39,$40,$41,$42,$43,$44,$45
            ) RETURNING id`,
           [
             cleanEmail,
@@ -1599,6 +1608,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             examDurationMin,
             examAutoAdjustWeeklyTarget,
             examFailedAt,
+            openForShortNotice,
           ],
         );
         const studentId = ins.rows[0].id;
@@ -1741,6 +1751,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       exam_countdown_buffer_days?: number | null;
       exam_auto_adjust_weekly_target?: boolean | null;
       practical_exam_failed_at?: Date | string | null;
+      open_for_short_notice?: boolean | null;
     }>(
       `SELECT id, email, password_hash, primary_instructor_id,
               home_street, home_postal_code, home_city, home_lat, home_lng,
@@ -1748,7 +1759,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               practical_exam_date, practical_exam_status, practical_exam_has_time,
               practical_exam_duration_min, practical_exam_visible_to_student,
               estimated_remaining_regular_units, exam_countdown_buffer_days,
-              exam_auto_adjust_weekly_target, practical_exam_failed_at
+              exam_auto_adjust_weekly_target, practical_exam_failed_at,
+              open_for_short_notice
        FROM users
        WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'`,
       [id, ctx.schoolId],
@@ -1888,6 +1900,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           : cur.practical_exam_failed_at
             ? String(cur.practical_exam_failed_at).slice(0, 10)
             : null;
+    const nextOpenForShortNotice =
+      d.openForShortNotice ?? cur.open_for_short_notice ?? true;
 
     try {
       await withTransaction(async (client) => {
@@ -1936,6 +1950,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              practical_exam_duration_min = $41,
              exam_auto_adjust_weekly_target = $42,
              practical_exam_failed_at = $43,
+             open_for_short_notice = $44,
              updated_at = NOW()
            WHERE id = $28 AND (school_id = $29 OR instructor_id = $29)`,
           [
@@ -1982,6 +1997,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             nextExamDurationMin,
             nextExamAutoAdjustWeeklyTarget,
             nextExamFailedAt,
+            nextOpenForShortNotice,
           ],
         );
 
@@ -2541,6 +2557,19 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     h: HydratedLesson,
     effectiveStatus: z.infer<typeof lessonSchema>['status'],
   ): Promise<string> => {
+    let validatedCancelledRideId: string | null = null;
+    if (item.filledCancelledRideId) {
+      const refCheck = await client.query<{ id: string }>(
+        `SELECT id FROM planned_rides
+          WHERE id = $1 AND (school_id = $2 OR instructor_id = $2)
+          LIMIT 1`,
+        [item.filledCancelledRideId, schoolId],
+      );
+      if (refCheck.rows[0]) {
+        validatedCancelledRideId = refCheck.rows[0].id;
+      }
+    }
+
     const ins = await client.query<{ id: string }>(
       `INSERT INTO planned_rides (
          school_id, instructor_id, created_by_user_id, student_id, branch_id,
@@ -2549,9 +2578,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
          pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
          dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
          estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
-         lesson_topic, internal_notes
+         lesson_topic, internal_notes, filled_cancelled_ride_id
        ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
        ) RETURNING id`,
       [
         schoolId,
@@ -2584,6 +2613,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         item.source,
         item.lessonTopic?.trim() || null,
         item.internalNotes?.trim() || null,
+        validatedCancelledRideId,
       ],
     );
     const lessonId = ins.rows[0].id;
@@ -3847,6 +3877,228 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       message: 'Ihr Konto und die zugehörigen persönlichen Daten wurden unwiderruflich gelöscht.',
     });
   });
+
+  const gapAnchorSchema = z.object({
+    label: z.string().max(200).default('Standort'),
+    addressText: z.string().max(300).default(''),
+    postalCode: z.string().max(20).optional(),
+    city: z.string().max(120).optional(),
+    street: z.string().max(200).optional(),
+    lat: z.number().finite().nullable().optional().default(null),
+    lng: z.number().finite().nullable().optional().default(null),
+  });
+
+  const gapFillerSearchSchema = z.object({
+    cancelledRideId: z.string().uuid().nullable().optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    vehicleId: z.string().uuid().nullable().optional(),
+    secondaryVehicleId: z.string().uuid().nullable().optional(),
+    allowVehicleSwitch: z.boolean().optional().default(false),
+    maxDetourMinutes: z.number().int().min(0).max(90).optional().default(15),
+    includeWithoutAvailability: z.boolean().optional().default(false),
+    includeOptedOut: z.boolean().optional().default(false),
+    excludedStudentId: z.string().uuid().nullable().optional(),
+    anchorBefore: gapAnchorSchema.nullable().optional(),
+    anchorAfter: gapAnchorSchema.nullable().optional(),
+  });
+
+  const handleGapFillerSearch = async (request: any, reply: any) => {
+    const ctx = await resolveSchoolActionContext(request, reply);
+    if (!ctx) return;
+    const parsed = gapFillerSearchSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message || 'Ungültige Suchparameter für Nachrücker.',
+      });
+    }
+    const d = parsed.data;
+    if (d.endTime <= d.startTime) {
+      return reply.code(400).send({ error: 'Endzeit muss nach Startzeit liegen.' });
+    }
+
+    const baseInstructorId = ctx.targetInstructorId!;
+    const [hydrated, baseProfile, baseFavorites] = await Promise.all([
+      loadHydratedStudents(ctx.schoolId, baseInstructorId),
+      loadInstructorProfile(baseInstructorId),
+      loadInstructorFavoriteIds(baseInstructorId),
+    ]);
+
+    const cancelledRide = d.cancelledRideId
+      ? hydrated.schoolLessons.find((l) => l.id === d.cancelledRideId) ?? null
+      : null;
+    if (d.cancelledRideId && !cancelledRide) {
+      return reply.code(404).send({ error: 'Abgesagter Termin nicht gefunden.' });
+    }
+
+    const effectiveInstructorId = cancelledRide?.instructorId ?? baseInstructorId;
+    const [workRules, instructorProfile, favoriteStudentIds] =
+      effectiveInstructorId === baseInstructorId
+        ? [hydrated.workRules, baseProfile, baseFavorites]
+        : await Promise.all([
+            loadInstructorWorkRules(effectiveInstructorId),
+            loadInstructorProfile(effectiveInstructorId),
+            loadInstructorFavoriteIds(effectiveInstructorId),
+          ]);
+
+    const result = computeGapFillerCandidates({
+      request: d,
+      instructorId: effectiveInstructorId,
+      instructorProfile,
+      students: hydrated.students,
+      schoolLessons: hydrated.schoolLessons,
+      vehicles: hydrated.vehicles,
+      branches: hydrated.branches,
+      workRules,
+      favoriteStudentIds,
+      cancelledRide,
+    });
+
+    return reply.send(result);
+  };
+
+  app.post('/api/rides/gap-fillers', { preHandler: staffGuard }, handleGapFillerSearch);
+  app.post('/api/instructor/gap-fillers', { preHandler: staffGuard }, handleGapFillerSearch);
+
+  app.post(
+    '/api/rides/gap-fillers/offer-email',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
+
+      const schema = z.object({
+        studentId: z.string().uuid(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        vehicleId: z.string().uuid().nullable().optional(),
+        secondaryVehicleId: z.string().uuid().nullable().optional(),
+        category: z
+          .enum(ALL_RIDE_CATEGORIES as ['regular', ...import('../types.js').PlannableRideCategory[]])
+          .default('regular'),
+        lessonTopic: z.string().trim().max(250).nullable().optional(),
+        pickupType: z.enum(['home', 'custom']).default('home'),
+        pickupLabel: z.string().max(200).optional(),
+        pickupAddress: z.string().max(300).optional(),
+        pickupLat: z.number().finite().nullable().optional(),
+        pickupLng: z.number().finite().nullable().optional(),
+        filledCancelledRideId: z.string().uuid().nullable().optional(),
+        customMessage: z.string().trim().max(400).nullable().optional(),
+      });
+
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: parsed.error.issues[0]?.message || 'Ungültige Angebotsdaten.',
+        });
+      }
+      const d = parsed.data;
+      if (d.endTime <= d.startTime) {
+        return reply.code(400).send({ error: 'Endzeit muss nach Startzeit liegen.' });
+      }
+
+      const [hydrated, profile] = await Promise.all([
+        loadHydratedStudents(ctx.schoolId, instructorId),
+        loadInstructorProfile(instructorId),
+      ]);
+      const student = hydrated.students.find((s) => s.id === d.studentId);
+      if (!student || !student.isActive || student.studentStatus !== 'active') {
+        return reply.code(404).send({ error: 'Aktiver Fahrschüler nicht gefunden.' });
+      }
+
+      const cleanEmail = student.email?.trim().toLowerCase() || '';
+      if (!cleanEmail) {
+        return reply.code(400).send({
+          error: 'Für diesen Fahrschüler ist keine E-Mail-Adresse hinterlegt.',
+        });
+      }
+      if (student.accountStatus !== 'active') {
+        return reply.code(400).send({
+          error:
+            'Das Schülerkonto ist noch nicht aktiviert. Bitte für nicht aktivierte Konten WhatsApp/Messenger nutzen.',
+        });
+      }
+
+      const startMin = timeToMinutes(d.startTime);
+      const endMin = timeToMinutes(d.endTime);
+      const occupied = hydrated.schoolLessons.some(
+        (l) =>
+          l.instructorId === instructorId &&
+          l.date === d.date &&
+          isRideActiveStatus(l.status) &&
+          rangesOverlap(startMin, endMin, timeToMinutes(l.startTime), timeToMinutes(l.endTime)),
+      );
+      if (occupied) {
+        return reply.code(409).send({
+          error: 'Dieser Zeitslot ist inzwischen bereits belegt.',
+        });
+      }
+
+      const vehicle = d.vehicleId
+        ? hydrated.vehicles.find((v) => v.id === d.vehicleId) ?? null
+        : null;
+      const secondaryVehicle = d.secondaryVehicleId
+        ? hydrated.vehicles.find((v) => v.id === d.secondaryVehicleId) ?? null
+        : null;
+      const vehicleLabel = vehicle
+        ? `${vehicle.code} (${vehicle.label})${secondaryVehicle ? ` + ${secondaryVehicle.code}` : ''}`
+        : student.nextLessonVehicle?.vehicleCode || 'Ausbildungsfahrzeug';
+
+      const homeAddr = formatAddress({
+        street: student.homeStreet,
+        postalCode: student.homePostalCode,
+        city: student.homeCity,
+      });
+      const pickupAddress = d.pickupAddress?.trim() || homeAddr;
+      const pickupLabel = d.pickupLabel?.trim() || `Wohnort ${student.fullName}`;
+      const durationMin = Math.max(15, endMin - startMin);
+
+      const offerToken = signShortNoticeOfferToken({
+        schoolId: ctx.schoolId,
+        instructorId,
+        studentId: student.id,
+        date: d.date,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        durationMin,
+        vehicleId: d.vehicleId ?? student.nextLessonVehicle?.vehicleId ?? null,
+        secondaryVehicleId: d.secondaryVehicleId ?? student.nextLessonVehicle?.secondaryVehicleId ?? null,
+        category: d.category,
+        lessonTopic: d.lessonTopic?.trim() || null,
+        pickupType: d.pickupType,
+        pickupLabel,
+        pickupAddress,
+        pickupLat: d.pickupLat ?? student.homeLat ?? null,
+        pickupLng: d.pickupLng ?? student.homeLng ?? null,
+        filledCancelledRideId: d.filledCancelledRideId ?? null,
+      });
+
+      await enqueueShortNoticeOfferJob({
+        instructorId,
+        studentId: student.id,
+        recipientEmail: cleanEmail,
+        studentName: student.fullName,
+        instructorName: profile.fullName || 'Deine Fahrschule',
+        lessonDate: d.date,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        durationMin,
+        categoryLabel: RIDE_CATEGORY_LABELS[d.category] ?? 'Fahrstunde',
+        lessonTopic: d.lessonTopic?.trim() || null,
+        vehicleLabel,
+        pickupAddress,
+        customMessage: d.customMessage?.trim() || null,
+        offerToken,
+        filledCancelledRideId: d.filledCancelledRideId ?? null,
+      });
+      triggerNotificationWorkerSoon();
+
+      return reply.send({ ok: true, queued: true, sentTo: cleanEmail });
+    },
+  );
 
   // Unused helper reference guard in case isInstructorCapableRole is needed
   void isInstructorCapableRole;

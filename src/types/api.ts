@@ -385,6 +385,7 @@ export interface StudentDto {
   examAutoAdjustWeeklyTarget?: boolean;
   practicalExamFailedAt?: string | null;
   examCountdown?: ExamCountdownSummaryDto | null;
+  openForShortNotice?: boolean;
 }
 
 export interface LessonTopicTemplateDto {
@@ -441,6 +442,7 @@ export interface PlannedRideDto {
   cancelledAt?: string | null;
   aiNote: string | null;
   source: 'manual' | 'ai';
+  filledCancelledRideId?: string | null;
 }
 
 export interface ValidationIssue {
@@ -717,6 +719,7 @@ export interface StudentPortalProfile {
   };
   practicalExamStatus?: PracticalExamStatus;
   examCountdown?: ExamCountdownSummaryDto | null;
+  openForShortNotice?: boolean;
 }
 
 export interface StudentPortalLesson {
@@ -1301,4 +1304,163 @@ export interface AdminAiUsageReportDto {
   };
   bySchool: AdminAiUsageSchoolRowDto[];
   byModel: AdminAiUsageModelRowDto[];
+}
+
+export interface GapFillerAnchorLocation {
+  label: string;
+  addressText: string;
+  postalCode?: string;
+  city?: string;
+  street?: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface GapFillerRequestDto {
+  cancelledRideId?: string | null;
+  date: string;
+  startTime: string;
+  endTime: string;
+  vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
+  allowVehicleSwitch?: boolean;
+  maxDetourMinutes?: number;
+  includeWithoutAvailability?: boolean;
+  includeOptedOut?: boolean;
+  excludedStudentId?: string | null;
+  anchorBefore?: GapFillerAnchorLocation | null;
+  anchorAfter?: GapFillerAnchorLocation | null;
+}
+
+export interface GapFillerCandidateDto {
+  studentId: string;
+  fullName: string;
+  shortCode: string | null;
+  licenseClass: LicenseClass;
+  email: string | null;
+  phone: string | null;
+  whatsappPhone: string | null;
+  hasLogin: boolean;
+  accountStatus: AccountStatus;
+  openForShortNotice: boolean;
+  isFavorite: boolean;
+  isPrimaryInstructor: boolean;
+  primaryInstructorName: string | null;
+  desiredLessonsPerWeek: number;
+  plannedUnitsThisWeek: number;
+  weeklyDeficitUnits: number;
+  remainingUnitsSummary: {
+    openSpecialTotal: number;
+    openOverland: number;
+    openHighway: number;
+    openNight: number;
+    openSpecialClass: number;
+    estimatedRemainingRegular: number;
+    hasRemainingNeed: boolean;
+  };
+  examCountdown: {
+    daysUntilExam: number | null;
+    examDateIso: string | null;
+    readinessStatus: ExamReadinessStatus;
+    requiredUnitsPerWeek: number;
+    totalRemainingUnits: number;
+  } | null;
+  vehicleMatch: {
+    vehicleId: string | null;
+    secondaryVehicleId: string | null;
+    vehicleCode: string;
+    vehicleLabel: string;
+    secondaryVehicleCode: string | null;
+    transmission: RideTransmissionType;
+    requiresVehicleSwitch: boolean;
+    reason: string;
+  };
+  pickupType: LessonLocationType;
+  pickupLabel: string;
+  pickupAddress: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  availabilityMatch: 'exact_slot' | 'no_slot_fallback';
+  detourBeforeMin: number;
+  detourAfterMin: number;
+  totalDetourMin: number;
+  detourMaxMin: number;
+  detourSummaryLabel: string;
+  suggestedCategory: RideCategory;
+  suggestedTopic: string | null;
+  messengerText: string;
+  score: number;
+  scoreBreakdown: {
+    examBoost: number;
+    favoriteOrOwnBoost: number;
+    proximityBoost: number;
+    weeklyDeficitBoost: number;
+    nightDarknessBoost: number;
+    penalties: number;
+  };
+  matchReasons: string[];
+}
+
+export interface GapFillerSlotContextDto {
+  cancelledRideId: string | null;
+  cancelledStudentId: string | null;
+  cancelledStudentName: string | null;
+  instructorId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  vehicleId: string | null;
+  secondaryVehicleId: string | null;
+  vehicleCode: string | null;
+  vehicleLabel: string | null;
+  transmission: RideTransmissionType | null;
+  allowVehicleSwitch: boolean;
+  maxDetourMinutes: number;
+  includeWithoutAvailability: boolean;
+  isDarknessSlot: boolean;
+  darknessWindowLabel: string | null;
+  slotAlreadyOccupied: boolean;
+  anchorBefore: GapFillerAnchorLocation;
+  anchorAfter: GapFillerAnchorLocation;
+  availableMinutesBefore: number | null;
+  availableMinutesAfter: number | null;
+  prevLessonEndTime: string | null;
+  nextLessonStartTime: string | null;
+}
+
+export interface GapFillerSearchResponseDto {
+  slot: GapFillerSlotContextDto;
+  candidates: GapFillerCandidateDto[];
+  fartherCandidates: GapFillerCandidateDto[];
+  excludedCountByReason: {
+    excludedStudent: number;
+    inactiveOrCompleted: number;
+    optedOut: number;
+    studentBusyConflict: number;
+    availabilityOrExclusion: number;
+    vehicleOrB197Incompatible: number;
+    bufferOrSlotOverflow: number;
+    detourTooFar: number;
+  };
+  computedInMs: number;
+}
+
+export interface ShortNoticeOfferStatusDto {
+  valid: boolean;
+  alreadyTaken: boolean;
+  date: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  instructorName: string | null;
+  studentFirstName: string | null;
+  pickupAddress: string | null;
+  message: string;
+}
+
+export interface ShortNoticeOfferClaimResponseDto {
+  ok: boolean;
+  alreadyTaken: boolean;
+  lessonId?: string | null;
+  message: string;
 }

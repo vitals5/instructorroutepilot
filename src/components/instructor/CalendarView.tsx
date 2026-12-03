@@ -17,6 +17,7 @@ import {
   Map as MapIcon,
   MapPin,
   Plus,
+  Radar,
   RotateCcw,
   ShieldAlert,
   Trash2,
@@ -34,6 +35,7 @@ import {
   getIsoWeekNumber,
   getMonthGridDates,
   getWeekDates,
+  minutesToTime,
   parseIsoDate,
   timeToMinutes,
   todayIso,
@@ -45,7 +47,12 @@ import { isRideActiveStatus } from '../../domain/trainingRules';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { LessonStatus, PlannedRideDto, StudentDto } from '../../types/api';
+import type {
+  GapFillerRequestDto,
+  LessonStatus,
+  PlannedRideDto,
+  StudentDto,
+} from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
@@ -54,6 +61,7 @@ import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
 import { ExamCountdownWidget } from './ExamCountdownWidget';
+import { GapFillerDrawer } from './GapFillerDrawer';
 import { LessonTopicPicker } from './LessonTopicPicker';
 
 interface CalendarViewProps {
@@ -84,6 +92,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PlannedRideDto | null>(null);
   const [cancelWeatherReason, setCancelWeatherReason] = useState(false);
+  const [openRadarAfterCancel, setOpenRadarAfterCancel] = useState(true);
+  const [gapFillerRequest, setGapFillerRequest] = useState<GapFillerRequestDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PlannedRideDto | null>(null);
   const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null);
   const [quickTopic, setQuickTopic] = useState('');
@@ -196,6 +206,30 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const parsedSel = parseIsoDate(selectedDate);
   const monthGrid = getMonthGridDates(parsedSel.getFullYear(), parsedSel.getMonth());
 
+  const openGapFillerForCancelledRide = (lesson: PlannedRideDto) => {
+    setGapFillerRequest({
+      cancelledRideId: lesson.id,
+      date: lesson.date,
+      startTime: lesson.startTime,
+      endTime: lesson.endTime,
+      vehicleId: lesson.vehicleId ?? null,
+      secondaryVehicleId: lesson.secondaryVehicleId ?? null,
+      excludedStudentId: lesson.studentId,
+    });
+  };
+
+  const openGapFillerManual = (prefill?: Partial<GapFillerRequestDto>) => {
+    setGapFillerRequest({
+      date: prefill?.date ?? selectedDate,
+      startTime: prefill?.startTime ?? '14:00',
+      endTime: prefill?.endTime ?? '15:30',
+      vehicleId: prefill?.vehicleId ?? null,
+      secondaryVehicleId: prefill?.secondaryVehicleId ?? null,
+      anchorBefore: prefill?.anchorBefore ?? null,
+      anchorAfter: prefill?.anchorAfter ?? null,
+    });
+  };
+
   const handleStatusChange = async (
     lesson: PlannedRideDto,
     nextStatus: LessonStatus,
@@ -269,6 +303,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openGapFillerManual({ date: selectedDate, startTime: '14:00', endTime: '15:30' })}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+            title="Passende Nachrücker für eine freie Lücke oder Absage suchen"
+          >
+            <Radar className="h-3.5 w-3.5" />
+            <span>Nachrücker-Radar</span>
+          </button>
           <ContextHelpLink category="calendar" />
           {hasTeamPool && (
             <div className="flex gap-1 rounded-xl bg-indigo-50 p-1 text-xs font-semibold">
@@ -455,25 +498,63 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
                 return (
                   <React.Fragment key={lesson.id}>
-                    {calendarScope === 'instructor' && gapMin !== null && (
-                      <div className="flex items-center justify-center gap-2 text-[11px]">
-                        <span
-                          className={`rounded-full px-3 py-0.5 font-medium ${
-                            isVehicleSwitch
-                              ? gapMin < workspace.workRules.vehicleSwitchBufferMinutes
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          Pause: {gapMin} Min.
-                          {isVehicleSwitch &&
-                            ` · Fahrzeugwechsel ${prev?.vehicleCode} → ${lesson.vehicleCode}`}
-                          {lesson.estimatedDeadheadMin > 0 &&
-                            ` · Anfahrt ~${lesson.estimatedDeadheadMin} Min. (${lesson.estimatedDeadheadKm} km)`}
-                        </span>
-                      </div>
-                    )}
+                    {calendarScope === 'instructor' && gapMin !== null && (() => {
+                      const buf = workspace.workRules.bufferMinutes;
+                      const slotStart = prev ? timeToMinutes(prev.endTime) + buf : 0;
+                      const slotEnd = prev
+                        ? Math.min(slotStart + 90, timeToMinutes(lesson.startTime) - buf)
+                        : 0;
+                      const canFillGap = Boolean(prev && slotEnd - slotStart >= 45);
+                      return (
+                        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                          <span
+                            className={`rounded-full px-3 py-0.5 font-medium ${
+                              isVehicleSwitch
+                                ? gapMin < workspace.workRules.vehicleSwitchBufferMinutes
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            Pause: {gapMin} Min.
+                            {isVehicleSwitch &&
+                              ` · Fahrzeugwechsel ${prev?.vehicleCode} → ${lesson.vehicleCode}`}
+                            {lesson.estimatedDeadheadMin > 0 &&
+                              ` · Anfahrt ~${lesson.estimatedDeadheadMin} Min. (${lesson.estimatedDeadheadKm} km)`}
+                          </span>
+                          {canFillGap && prev && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openGapFillerManual({
+                                  date: selectedDate,
+                                  startTime: minutesToTime(slotStart),
+                                  endTime: minutesToTime(slotEnd),
+                                  vehicleId: prev.vehicleId ?? null,
+                                  secondaryVehicleId: prev.secondaryVehicleId ?? null,
+                                  anchorBefore: {
+                                    label: prev.dropoffLabel,
+                                    addressText: prev.dropoffAddress,
+                                    lat: prev.dropoffLat,
+                                    lng: prev.dropoffLng,
+                                  },
+                                  anchorAfter: {
+                                    label: lesson.pickupLabel,
+                                    addressText: lesson.pickupAddress,
+                                    lat: lesson.pickupLat,
+                                    lng: lesson.pickupLng,
+                                  },
+                                })
+                              }
+                              className="no-print inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                            >
+                              <Radar className="h-3 w-3" />
+                              <span>Lücke füllen</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div
                       onClick={() => {
@@ -848,6 +929,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                     const student = workspace.students.find(
                       (s) => s.id === lesson.studentId,
                     );
+                    const replacementRide = effectiveLessons.find(
+                      (l) =>
+                        isRideActiveStatus(l.status) &&
+                        (l.filledCancelledRideId === lesson.id ||
+                          (l.date === lesson.date &&
+                            l.instructorId === lesson.instructorId &&
+                            timeToMinutes(l.startTime) < timeToMinutes(lesson.endTime) &&
+                            timeToMinutes(lesson.startTime) < timeToMinutes(l.endTime))),
+                    );
+                    const replacementStudent = replacementRide
+                      ? workspace.students.find((s) => s.id === replacementRide.studentId)
+                      : undefined;
+                    const canOpenRadarForLesson =
+                      !replacementRide &&
+                      (calendarScope === 'instructor' ||
+                        lesson.instructorId === workspace.instructorProfile.id);
                     const isBusy = busyLessonId === lesson.id;
                     return (
                       <div
@@ -883,6 +980,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                             )}
                           </div>
                           <div className="no-print flex flex-wrap items-center gap-2">
+                            {replacementRide && (
+                              <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>
+                                  Nachbesetzt ({replacementStudent?.fullName ?? 'Nachrücker'})
+                                </span>
+                              </span>
+                            )}
+                            {canOpenRadarForLesson && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openGapFillerForCancelledRide(lesson);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-teal-800"
+                              >
+                                <Radar className="h-3.5 w-3.5" />
+                                <span>Lücke füllen (Nachrücker suchen)</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={isBusy}
@@ -930,9 +1048,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
             const items = effectiveLessons
               .filter((l) => l.date === d && isRideActiveStatus(l.status))
               .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-            const cancelledCount = effectiveLessons.filter(
+            const cancelledItems = effectiveLessons.filter(
               (l) => l.date === d && !isRideActiveStatus(l.status),
-            ).length;
+            );
+            const cancelledCount = cancelledItems.length;
+            const firstOpenCancelled = cancelledItems.find(
+              (c) =>
+                !effectiveLessons.some(
+                  (a) =>
+                    isRideActiveStatus(a.status) &&
+                    (a.filledCancelledRideId === c.id ||
+                      (a.date === c.date &&
+                        a.instructorId === c.instructorId &&
+                        timeToMinutes(a.startTime) < timeToMinutes(c.endTime) &&
+                        timeToMinutes(c.startTime) < timeToMinutes(a.endTime))),
+                ),
+            );
             const blk = isDateBlocked(
               d,
               workspace.workRules.federalState,
@@ -1012,9 +1143,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                   })}
                 </div>
                 {cancelledCount > 0 && (
-                  <div className="mt-1.5 text-[10px] font-medium text-rose-600">
-                    {cancelledCount} abgesagt
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(d);
+                      setViewMode('day');
+                      if (firstOpenCancelled) {
+                        openGapFillerForCancelledRide(firstOpenCancelled);
+                      }
+                    }}
+                    className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-rose-50 px-1.5 py-0.5 text-left text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <Radar className="h-3 w-3 shrink-0" />
+                    <span>
+                      {cancelledCount} abgesagt
+                      {firstOpenCancelled ? ' · Nachrücker suchen' : ''}
+                    </span>
+                  </button>
                 )}
               </div>
             );
@@ -1106,6 +1251,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
               onClick={async () => {
                 if (!cancelTarget) return;
                 const target = cancelTarget;
+                const shouldOpenRadar = openRadarAfterCancel;
                 const weatherNote = cancelWeatherReason
                   ? target.aiNote
                     ? `${target.aiNote} · Witterungsbedingt abgesagt (Schnee/Glätte/Unwetter)`
@@ -1114,6 +1260,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                 setCancelTarget(null);
                 setCancelWeatherReason(false);
                 await handleStatusChange(target, 'cancelled', weatherNote);
+                if (shouldOpenRadar) {
+                  openGapFillerForCancelledRide(target);
+                }
               }}
               className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
             >
@@ -1140,6 +1289,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
               onChange={(e) => setCancelWeatherReason(e.target.checked)}
             />
             <span>Witterungsbedingt abgesagt (Schnee / Glätte / Unwetter)</span>
+          </label>
+          <label className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs font-medium text-teal-900">
+            <input
+              type="checkbox"
+              checked={openRadarAfterCancel}
+              onChange={(e) => setOpenRadarAfterCancel(e.target.checked)}
+            />
+            <span>Direkt Nachrücker-Radar öffnen</span>
           </label>
         </div>
       </Modal>
@@ -1172,6 +1329,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
           }
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <GapFillerDrawer
+        isOpen={Boolean(gapFillerRequest)}
+        initialRequest={gapFillerRequest}
+        onClose={() => setGapFillerRequest(null)}
       />
     </div>
   );

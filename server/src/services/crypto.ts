@@ -356,3 +356,85 @@ export function verifyReminderUnsubscribeToken(token: string): string | null {
     return null;
   }
 }
+
+export interface ShortNoticeOfferTokenPayload {
+  scope: 'short_notice_offer';
+  schoolId: string;
+  instructorId: string;
+  studentId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  vehicleId: string | null;
+  secondaryVehicleId: string | null;
+  category: string;
+  lessonTopic: string | null;
+  pickupType: string;
+  pickupLabel: string;
+  pickupAddress: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  filledCancelledRideId: string | null;
+  iat: number;
+  exp: number;
+}
+
+export function signShortNoticeOfferToken(
+  data: Omit<ShortNoticeOfferTokenPayload, 'scope' | 'iat' | 'exp'>,
+  ttlSeconds = 24 * 60 * 60,
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload: ShortNoticeOfferTokenPayload = {
+    ...data,
+    scope: 'short_notice_offer',
+    iat: now,
+    exp: now + ttlSeconds,
+  };
+  const payloadPart = toBase64Url(JSON.stringify(payload));
+  const sig = toBase64Url(
+    createHmac('sha256', getJwtSecret())
+      .update(`short-notice-offer-v1:${payloadPart}`)
+      .digest(),
+  );
+  return `sno1.${payloadPart}.${sig}`;
+}
+
+export function verifyShortNoticeOfferToken(token: string): ShortNoticeOfferTokenPayload | null {
+  const trimmed = token.trim();
+  const parts = trimmed.split('.');
+  if (parts.length !== 3 || parts[0] !== 'sno1') {
+    return null;
+  }
+  const [, payloadPart, sigPart] = parts;
+  const expectedSig = toBase64Url(
+    createHmac('sha256', getJwtSecret())
+      .update(`short-notice-offer-v1:${payloadPart}`)
+      .digest(),
+  );
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  const actualBuf = Buffer.from(sigPart, 'utf8');
+  if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fromBase64Url(payloadPart)) as Partial<ShortNoticeOfferTokenPayload>;
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      parsed.scope !== 'short_notice_offer' ||
+      typeof parsed.schoolId !== 'string' ||
+      typeof parsed.instructorId !== 'string' ||
+      typeof parsed.studentId !== 'string' ||
+      typeof parsed.date !== 'string' ||
+      typeof parsed.startTime !== 'string' ||
+      typeof parsed.endTime !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= now
+    ) {
+      return null;
+    }
+    return parsed as ShortNoticeOfferTokenPayload;
+  } catch {
+    return null;
+  }
+}

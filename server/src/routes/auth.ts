@@ -20,7 +20,20 @@ import {
   verifyJwt,
   verifyPassword,
   verifyReminderUnsubscribeToken,
+  verifyShortNoticeOfferToken,
 } from '../services/crypto.js';
+import {
+  ScheduleConflictError,
+  checkRideConflictsTx,
+  mapPgConflictError,
+} from '../services/conflicts.js';
+import {
+  formatWeekdayDateDe,
+  normalizePgTime,
+  rangesOverlap,
+  timeToMinutes,
+} from '../services/dateUtils.js';
+import { formatAddress } from '../services/distance.js';
 import { validateEmailDomainPolicy } from '../services/emailPolicy.js';
 import { getAllLegalDocuments, recordUserConsents } from '../services/legal.js';
 import {
@@ -30,7 +43,10 @@ import {
 } from '../services/mailer.js';
 import {
   cancelPendingRemindersForStudent,
+  enqueueRideCreatedNotice,
   resyncUpcomingRemindersForStudent,
+  syncRideReminderJob,
+  triggerNotificationWorkerSoon,
 } from '../services/notifications.js';
 import { MAX_PASSWORD_LENGTH, validatePasswordPolicy } from '../services/passwordPolicy.js';
 import {
@@ -55,7 +71,15 @@ import {
 import {
   seedInstructorDefaults,
   seedInstructorWorkRules,
+  resolveRequiredVehicle,
 } from '../services/vehicles.js';
+import { getDefaultLessonTopicForCategory } from '../services/lessonTopics.js';
+import { isRideActiveStatus } from '../services/trainingRules.js';
+import {
+  loadInstructorBranches,
+  loadInstructorVehicles,
+  loadInstructorWorkRules,
+} from '../services/workspace.js';
 import {
   isDispatcherRole,
   isInstructorCapableRole,
@@ -2059,6 +2083,338 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       message: targetEnabled
         ? 'Terminerinnerungen per E-Mail wurden wieder aktiviert.'
         : 'Du erhältst ab sofort keine automatischen Terminerinnerungen mehr per E-Mail.',
+    });
+  });
+
+  app.get('/api/auth/short-notice-offer', async (request, reply) => {
+    const query = (request.query ?? {}) as { token?: string };
+    const rawToken = String(query.token ?? '').trim();
+    const offer = rawToken ? verifyShortNoticeOfferToken(rawToken) : null;
+    if (!offer) {
+      return reply.code(400).send({
+        error: 'INVALID_OFFER_TOKEN',
+        valid: false,
+        alreadyTaken: false,
+        message: 'Dieser Angebotslink ist ungültig oder bereits abgelaufen.',
+      });
+    }
+
+    const [instRes, stuRes, dayRidesRes, filledRes] = await Promise.all([
+      getPool().query<{ full_name: string }>(
+        'SELECT full_name FROM users WHERE id = $1 LIMIT 1',
+        [offer.instructorId],
+      ),
+      getPool().query<{ full_name: string; is_active: boolean; student_status: string }>(
+        "SELECT full_name, is_active, student_status FROM users WHERE id = $1 AND role = 'student' LIMIT 1",
+        [offer.studentId],
+      ),
+      getPool().query<{ id: string; start_time: string; end_time: string; status: string }>(
+        `SELECT id, start_time, end_time, status
+           FROM planned_rides
+          WHERE instructor_id = $1
+            AND lesson_date = $2::date
+            AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')`,
+        [offer.instructorId, offer.date],
+      ),
+      offer.filledCancelledRideId
+        ? getPool().query<{ id: string }>(
+            `SELECT id
+               FROM planned_rides
+              WHERE filled_cancelled_ride_id = $1
+                AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')
+              LIMIT 1`,
+            [offer.filledCancelledRideId],
+          )
+        : Promise.resolve({ rows: [] as Array<{ id: string }>, rowCount: 0 }),
+    ]);
+
+    const stuRow = stuRes.rows[0];
+    if (!stuRow || !stuRow.is_active || stuRow.student_status !== 'active') {
+      return reply.code(404).send({
+        error: 'STUDENT_NOT_FOUND',
+        valid: false,
+        alreadyTaken: false,
+        message: 'Zugehöriges Schüler-Konto wurde nicht gefunden oder ist nicht aktiv.',
+      });
+    }
+
+    const offerStartMin = timeToMinutes(offer.startTime);
+    const offerEndMin = timeToMinutes(offer.endTime);
+    const overlap = dayRidesRes.rows.some((r) => {
+      if (!isRideActiveStatus(r.status as Parameters<typeof isRideActiveStatus>[0])) return false;
+      return rangesOverlap(
+        offerStartMin,
+        offerEndMin,
+        timeToMinutes(normalizePgTime(r.start_time)),
+        timeToMinutes(normalizePgTime(r.end_time)),
+      );
+    });
+    const alreadyTaken = overlap || filledRes.rows.length > 0;
+    const instructorName = instRes.rows[0]?.full_name || 'Deine Fahrschule';
+    const studentFirstName = stuRow.full_name.trim().split(/\s+/)[0] || stuRow.full_name;
+
+    return reply.send({
+      valid: true,
+      alreadyTaken,
+      date: offer.date,
+      startTime: offer.startTime,
+      endTime: offer.endTime,
+      instructorName,
+      studentFirstName,
+      pickupAddress: offer.pickupAddress,
+      message: alreadyTaken
+        ? 'Dieser Termin wurde leider bereits an einen anderen Fahrschüler vergeben.'
+        : `Dieser freie Termin bei ${instructorName} am ${formatWeekdayDateDe(offer.date)} (${offer.startTime}–${offer.endTime} Uhr) ist noch verfügbar.`,
+    });
+  });
+
+  app.post('/api/auth/short-notice-offer/claim', async (request, reply) => {
+    const schema = z.object({ token: z.string().min(10).max(2048) });
+    const parsed = schema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        ok: false,
+        alreadyTaken: false,
+        error: 'INVALID_OFFER_TOKEN',
+        message: 'Ungültiger Angebots-Token.',
+      });
+    }
+
+    const offer = verifyShortNoticeOfferToken(parsed.data.token);
+    if (!offer) {
+      return reply.code(400).send({
+        ok: false,
+        alreadyTaken: false,
+        error: 'INVALID_OFFER_TOKEN',
+        message: 'Dieser Angebotslink ist ungültig oder abgelaufen.',
+      });
+    }
+
+    let createdLessonId: string;
+    let studentEmail: string | null = null;
+    try {
+      const txRes = await withTransaction(async (client) => {
+        const stuRes = await client.query<{
+          id: string;
+          email: string | null;
+          full_name: string;
+          license_class: LicenseClass;
+          completed_lessons_count: number;
+          completed_regular_units: number | null;
+          b197_switch_at_lesson: number | null;
+          vehicle_override_id: string | null;
+          secondary_vehicle_override_id: string | null;
+          transmission_override: 'manual' | 'automatic' | 'none' | null;
+          home_street: string | null;
+          home_postal_code: string | null;
+          home_city: string | null;
+          home_lat: number | null;
+          home_lng: number | null;
+          default_branch_id: string | null;
+          is_active: boolean;
+          student_status: string;
+        }>(
+          `SELECT id, email, full_name, license_class, completed_lessons_count,
+                  completed_regular_units, b197_switch_at_lesson,
+                  vehicle_override_id, secondary_vehicle_override_id, transmission_override,
+                  home_street, home_postal_code, home_city, home_lat, home_lng,
+                  default_branch_id, is_active, student_status
+             FROM users
+            WHERE id = $1 AND role = 'student'
+              AND (school_id = $2 OR instructor_id = $2)
+            LIMIT 1`,
+          [offer.studentId, offer.schoolId],
+        );
+        const stu = stuRes.rows[0];
+        if (!stu || !stu.is_active || stu.student_status !== 'active') {
+          throw Object.assign(new Error('Schülerkonto nicht aktiv.'), { statusCode: 404 });
+        }
+
+        if (offer.filledCancelledRideId) {
+          const filledRes = await client.query<{ id: string }>(
+            `SELECT id
+               FROM planned_rides
+              WHERE filled_cancelled_ride_id = $1
+                AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')
+              LIMIT 1`,
+            [offer.filledCancelledRideId],
+          );
+          if (filledRes.rows.length > 0) {
+            throw new ScheduleConflictError(
+              'INSTRUCTOR_CONFLICT',
+              'Dieser Termin wurde leider bereits vergeben.',
+            );
+          }
+        }
+
+        const [vehicles, branches, workRules] = await Promise.all([
+          loadInstructorVehicles(offer.schoolId, client),
+          loadInstructorBranches(offer.schoolId, client),
+          loadInstructorWorkRules(offer.instructorId, client),
+        ]);
+
+        const resolvedVeh = resolveRequiredVehicle({
+          student: {
+            licenseClass: stu.license_class,
+            completedLessonsCount: stu.completed_lessons_count,
+            completedRegularUnits: stu.completed_regular_units ?? stu.completed_lessons_count,
+            b197SwitchAtLesson: stu.b197_switch_at_lesson,
+            vehicleOverrideId: stu.vehicle_override_id,
+            secondaryVehicleOverrideId: stu.secondary_vehicle_override_id,
+            transmissionOverride: stu.transmission_override,
+          },
+          vehicles,
+          rules: workRules,
+          targetInstructorId: offer.instructorId,
+          lessonOverrideVehicleId: offer.vehicleId,
+          lessonOverrideSecondaryVehicleId: offer.secondaryVehicleId,
+        });
+
+        await checkRideConflictsTx(client, {
+          schoolId: offer.schoolId,
+          candidates: [
+            {
+              instructorId: offer.instructorId,
+              studentId: stu.id,
+              vehicleId: resolvedVeh.vehicleId,
+              secondaryVehicleId: resolvedVeh.secondaryVehicleId ?? null,
+              date: offer.date,
+              startTime: offer.startTime,
+              endTime: offer.endTime,
+              status: 'confirmed',
+            },
+          ],
+        });
+
+        const homeAddress = formatAddress({
+          street: stu.home_street ?? '',
+          postalCode: stu.home_postal_code ?? '',
+          city: stu.home_city ?? '',
+        });
+        const pickupAddress = offer.pickupAddress?.trim() || homeAddress;
+        const pickupLabel = offer.pickupLabel?.trim() || `Wohnort ${stu.full_name}`;
+        const branch =
+          (stu.default_branch_id
+            ? branches.find((b) => b.id === stu.default_branch_id && b.isActive)
+            : undefined) ??
+          branches.find((b) => b.isDefaultStart && b.isActive) ??
+          null;
+        const allowedCategory = ['regular', 'overland', 'highway', 'night', 'special_class'].includes(
+          offer.category,
+        )
+          ? (offer.category as 'regular' | 'overland' | 'highway' | 'night' | 'special_class')
+          : 'regular';
+        const effectiveTopic =
+          offer.lessonTopic?.trim() ||
+          getDefaultLessonTopicForCategory(allowedCategory, stu.license_class);
+
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO planned_rides (
+             school_id, instructor_id, created_by_user_id, student_id, branch_id,
+             vehicle_id, secondary_vehicle_id, transmission, category,
+             lesson_date, start_time, end_time, duration_min,
+             pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
+             dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
+             estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
+             lesson_topic, internal_notes, filled_cancelled_ride_id
+           ) VALUES (
+             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
+           ) RETURNING id`,
+          [
+            offer.schoolId,
+            offer.instructorId,
+            stu.id,
+            stu.id,
+            branch?.id ?? null,
+            resolvedVeh.vehicleId,
+            resolvedVeh.secondaryVehicleId ?? null,
+            resolvedVeh.transmission,
+            allowedCategory,
+            offer.date,
+            offer.startTime,
+            offer.endTime,
+            offer.durationMin,
+            offer.pickupType === 'custom' ? 'custom' : 'home',
+            pickupLabel,
+            pickupAddress,
+            offer.pickupLat ?? stu.home_lat ?? null,
+            offer.pickupLng ?? stu.home_lng ?? null,
+            offer.pickupType === 'custom' ? 'custom' : 'home',
+            pickupLabel,
+            pickupAddress,
+            offer.pickupLat ?? stu.home_lat ?? null,
+            offer.pickupLng ?? stu.home_lng ?? null,
+            0,
+            0,
+            'confirmed',
+            'Spontan über Nachrücker-Angebot bestätigt',
+            'manual',
+            effectiveTopic,
+            null,
+            offer.filledCancelledRideId ?? null,
+          ],
+        );
+
+        return { lessonId: ins.rows[0].id, studentEmail: stu.email };
+      });
+      createdLessonId = txRes.lessonId;
+      studentEmail = txRes.studentEmail;
+    } catch (err) {
+      if (err instanceof ScheduleConflictError) {
+        return reply.code(409).send({
+          ok: false,
+          alreadyTaken: true,
+          error: 'SLOT_ALREADY_TAKEN',
+          message: 'Dieser Termin wurde leider bereits vergeben.',
+        });
+      }
+      const mapped = mapPgConflictError(err);
+      if (mapped) {
+        return reply.code(409).send({
+          ok: false,
+          alreadyTaken: true,
+          error: 'SLOT_ALREADY_TAKEN',
+          message: 'Dieser Termin wurde leider bereits vergeben.',
+        });
+      }
+      if ((err as { statusCode?: number })?.statusCode === 404) {
+        return reply.code(404).send({
+          ok: false,
+          alreadyTaken: false,
+          error: 'STUDENT_NOT_FOUND',
+          message: 'Zugehöriges Schülerkonto nicht gefunden oder nicht aktiv.',
+        });
+      }
+      throw err;
+    }
+
+    await syncRideReminderJob(createdLessonId).catch(() => {});
+    const notice = await enqueueRideCreatedNotice(createdLessonId, { force: true }).catch(() => ({
+      queued: false,
+    }));
+    if (notice.queued) {
+      triggerNotificationWorkerSoon();
+    }
+
+    await recordSecurityAuditEvent({
+      eventType: 'SHORT_NOTICE_OFFER_CLAIMED',
+      userId: offer.studentId,
+      email: studentEmail,
+      ip: extractClientIp(request),
+      details: {
+        lessonId: createdLessonId,
+        instructorId: offer.instructorId,
+        lessonDate: offer.date,
+        startTime: offer.startTime,
+        endTime: offer.endTime,
+      },
+    });
+
+    return reply.code(201).send({
+      ok: true,
+      alreadyTaken: false,
+      lessonId: createdLessonId,
+      message: 'Super! Der freie Termin wurde verbindlich für dich eingebucht.',
     });
   });
 }

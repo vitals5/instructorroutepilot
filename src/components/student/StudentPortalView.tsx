@@ -15,6 +15,7 @@ import {
   MapPin,
   Moon,
   Plus,
+  Radar,
   RefreshCw,
   Save,
   ShieldAlert,
@@ -122,6 +123,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
   const [cancelTarget, setCancelTarget] = useState<StudentPortalLesson | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [savingReminderPref, setSavingReminderPref] = useState(false);
+  const [savingShortNoticePref, setSavingShortNoticePref] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -225,12 +227,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
     setSavingReminderPref(true);
     try {
       const res = await apiUpdateStudentPreferences({ reminderEmailsEnabled: nextEnabled });
+      const effective = res.reminderEmailsEnabled ?? nextEnabled;
       setProfile((prev) =>
-        prev ? { ...prev, reminderEmailsEnabled: res.reminderEmailsEnabled } : prev,
+        prev ? { ...prev, reminderEmailsEnabled: effective } : prev,
       );
       pushToast(
         'success',
-        res.reminderEmailsEnabled
+        effective
           ? 'Automatische Terminerinnerungen aktiviert.'
           : 'Automatische Terminerinnerungen deaktiviert.',
       );
@@ -243,6 +246,32 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
       );
     } finally {
       setSavingReminderPref(false);
+    }
+  };
+
+  const handleToggleShortNotice = async (nextOpen: boolean) => {
+    setSavingShortNoticePref(true);
+    try {
+      const res = await apiUpdateStudentPreferences({ openForShortNotice: nextOpen });
+      const effective = res.openForShortNotice ?? nextOpen;
+      setProfile((prev) =>
+        prev ? { ...prev, openForShortNotice: effective } : prev,
+      );
+      pushToast(
+        'success',
+        effective
+          ? 'Du stehst ab sofort für spontane Nachrücker-Anfragen bereit.'
+          : 'Du erhältst vorerst keine spontanen Nachrücker-Anfragen.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Nachrücker-Einstellung konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingShortNoticePref(false);
     }
   };
 
@@ -1023,6 +1052,26 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                   </p>
                 )}
               </div>
+            </SectionCard>
+
+            <SectionCard
+              tone="teal"
+              icon={<Radar className="h-4.5 w-4.5" />}
+              title="Spontan-Nachrücker-Liste"
+              subtitle="Kurzfristige Lückenfüller-Anfragen bei Terminabsagen anderer Fahrschüler."
+            >
+              <ToggleOptionCard
+                tone="teal"
+                checked={profile.openForShortNotice !== false}
+                disabled={savingShortNoticePref}
+                onChange={(checked) => void handleToggleShortNotice(checked)}
+                title={
+                  profile.openForShortNotice !== false
+                    ? 'Spontan verfügbar (aktiviert)'
+                    : 'Keine Spontan-Anfragen'
+                }
+                description="Erlaube deiner Fahrschule, dich bei kurzfristigen Terminabsagen für frei gewordene Fahrstunden anzufragen."
+              />
             </SectionCard>
 
             <ChangePasswordCard />

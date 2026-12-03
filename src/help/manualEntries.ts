@@ -352,6 +352,39 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zur Tageskette',
     },
   },
+  {
+    id: 'gap-filler-radar',
+    title: 'Lückenfüller- & Spontan-Nachrücker-Radar bei Terminabsagen',
+    roles: ['instructor'],
+    category: 'calendar',
+    keywords: [
+      'Lückenfüller',
+      'Nachrücker',
+      'Radar',
+      'Absage',
+      'Spontan',
+      'Leerlauf',
+      'WhatsApp',
+      'Anfrage',
+      'B197',
+    ],
+    summary:
+      'Findet bei kurzfristigen Terminabsagen oder freien Tageslücken in unter einer Sekunde passende, geprüfte Nachrücker ohne langsamen KI-Lauf.',
+    steps: [
+      'Klicken Sie bei einem abgesagten Termin auf „Lücke füllen (Nachrücker suchen)“, in der Tageskette zwischen zwei Fahrten auf „Lücke füllen“ oder oben im Kalender auf „Nachrücker-Radar“.',
+      'Das Radar prüft automatisch harte Ausschlusskriterien: Schüler-Zeitfenster (und harte Sperrzeiten), parallele Belegung in der gesamten Fahrschule, Fahrzeug-/Getriebepassung inkl. exakter B197-Wechselgrenze, Puffer/Wegezeiten sowie das Nachrücker-Opt-in.',
+      'Im Ranking stehen Prüfungskandidaten mit engem Countdown (oder Soll-Takt-Defizit) sowie Favoriten/Stammschüler und naheliegende Abholorte oben. Bei Dämmerungs-/Abendslots werden Schüler mit offenen Nachtfahrten gezielt bevorzugt.',
+      'Nutzen Sie optional die Filter „Umweg/Radius (Min.)“, „Auch weiter entfernte anzeigen“, „Ohne hinterlegtes Zeitfenster“ oder „Fahrzeugwechsel erlauben“.',
+      'Sprechen Sie passende Kandidaten mit einem Klick per WhatsApp / Messenger-Text oder per E-Mail-Spontananfrage (inkl. verbindlichem „Wer zuerst zusagt“-Link) an – oder buchen Sie einen telefonisch bestätigten Kandidaten über „Sofort einbuchen“ direkt ein (die Original-Absage bleibt sauber dokumentiert).',
+      'Schüler können die Option „Spontan verfügbar“ sowohl in der Schülerkartei (Tab „Portal“) als auch selbst im Schüler-Portal aktivieren oder deaktivieren.',
+    ],
+    tip: 'Bei E-Mail-Spontananfragen gilt das Windhund-Prinzip („Wer zuerst zusagt“): Sobald der Slot anderweitig besetzt wurde, werden weitere offene Zusagen automatisch abgelehnt.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Zum Kalender & Radar',
+    },
+  },
 
   // =========================================================================
   // 3. KI-Planung

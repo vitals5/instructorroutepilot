@@ -18,7 +18,8 @@ export type OutgoingEmailKind =
   | 'ride_created_notice'
   | 'student_cancellation_alert'
   | 'admin_ai_diagnostic'
-  | 'student_availability_request';
+  | 'student_availability_request'
+  | 'short_notice_offer';
 
 export interface OutgoingEmailAttachment {
   filename: string;
@@ -40,6 +41,7 @@ export interface OutgoingEmailPayload {
     inviteToken?: string;
     inviteUrl?: string;
     unsubscribeUrl?: string;
+    offerUrl?: string;
     lessonId?: string;
     studentId?: string;
   };
@@ -1090,6 +1092,89 @@ export async function sendStudentAvailabilityRequestEmail(params: {
       html,
       kind: 'student_availability_request',
       meta: { studentId: params.studentId },
+    },
+    cfg,
+  );
+}
+
+export async function sendShortNoticeOfferEmail(params: {
+  to: string;
+  studentId: string;
+  studentName: string;
+  instructorName: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  categoryLabel: string;
+  lessonTopic?: string | null;
+  vehicleLabel: string;
+  pickupAddress: string;
+  customMessage?: string | null;
+  offerToken: string;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const claimUrl = `${getFrontendOrigin()}/?short_notice_offer=${encodeURIComponent(
+    params.offerToken,
+  )}`;
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+  const topicText = params.lessonTopic?.trim() ? ` (${params.lessonTopic.trim()})` : '';
+  const subject = `Freier Fahrtermin ${params.dateLabel}, ${params.startTime}–${params.endTime} Uhr · ${params.instructorName}`;
+
+  const text = [
+    `Hallo ${firstName},`,
+    '',
+    `bei ${params.instructorName} ist kurzfristig ein Fahrtermin frei geworden:`,
+    `Datum: ${params.dateLabel}`,
+    `Uhrzeit: ${params.startTime}–${params.endTime} Uhr (${params.durationMin} Min.)`,
+    `Art: ${params.categoryLabel}${topicText}`,
+    `Fahrzeug: ${params.vehicleLabel}`,
+    `Abholung: ${params.pickupAddress || 'Wie vereinbart'}`,
+    ...(params.customMessage?.trim() ? ['', `Hinweis:`, params.customMessage.trim()] : []),
+    '',
+    `Hinweis: Wer zuerst zusagt, erhält den Termin.`,
+    `Jetzt spontan zusagen:`,
+    claimUrl,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Kurzfristig freier Fahrtermin</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        bei <strong>${escapeHtml(params.instructorName)}</strong> ist spontan eine Fahrstunde frei geworden. Wenn du Zeit hast, kannst du den Termin direkt mit einem Klick annehmen (First-Come-First-Served):
+      </p>
+      <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px 16px; margin: 14px 0; font-size: 13px; color: #115e59;">
+        <div><strong>Termin:</strong> ${escapeHtml(params.dateLabel)}, ${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)</div>
+        <div><strong>Art:</strong> ${escapeHtml(params.categoryLabel)}${params.lessonTopic?.trim() ? ` (${escapeHtml(params.lessonTopic.trim())})` : ''}</div>
+        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>Abholung:</strong> ${escapeHtml(params.pickupAddress || 'Wie vereinbart')}</div>
+      </div>
+      ${
+        params.customMessage?.trim()
+          ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px;">
+               <strong>Hinweis deiner Fahrschule:</strong> ${escapeHtml(params.customMessage.trim())}
+             </div>`
+          : ''
+      }
+      <p style="margin: 20px 0;">
+        <a href="${escapeHtml(claimUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 12px 20px; border-radius: 10px;">
+          Termin spontan annehmen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #64748b;">Falls der Button nicht funktioniert: ${escapeHtml(claimUrl)}</p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'short_notice_offer',
+      meta: { studentId: params.studentId, offerUrl: claimUrl },
     },
     cfg,
   );

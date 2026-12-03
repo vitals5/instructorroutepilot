@@ -457,6 +457,7 @@ export async function loadInstructorStudents(
     practical_exam_duration_min?: number | null;
     exam_auto_adjust_weekly_target?: boolean | null;
     practical_exam_failed_at?: Date | string | null;
+    open_for_short_notice?: boolean | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -633,6 +634,7 @@ export async function loadInstructorStudents(
       examCountdownBufferDays: Number(r.exam_countdown_buffer_days ?? 2),
       examAutoAdjustWeeklyTarget: Boolean(r.exam_auto_adjust_weekly_target),
       practicalExamFailedAt: failedAtIso,
+      openForShortNotice: r.open_for_short_notice ?? true,
     };
   });
 }
@@ -701,6 +703,7 @@ interface RawRideRow {
   cancelled_at?: Date | string | null;
   ai_note: string | null;
   source: 'manual' | 'ai';
+  filled_cancelled_ride_id?: string | null;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -750,6 +753,7 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       cancelledAt: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
       aiNote: sanitizeLegacyCustomNote(r.ai_note, r.pickup_address, r.dropoff_address),
       source: r.source,
+      filledCancelledRideId: r.filled_cancelled_ride_id ?? null,
     };
   });
 }
