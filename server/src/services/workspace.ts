@@ -30,6 +30,7 @@ import type {
   WeekdayKey,
   WorkRulesDto,
 } from '../types.js';
+import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
 import {
   sanitizeLegacyCustomLabel,
   sanitizeLegacyCustomNote,
@@ -1066,13 +1067,18 @@ export async function loadInstructorWorkspace(
       : Promise.resolve([]),
   ]);
 
-  const [students, lessons, schoolLessons] = await Promise.all([
+  const [students, lessons, schoolLessons, aiLimits] = await Promise.all([
     loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
       targetInstructorId,
       favoriteIds: favoriteStudentIds,
     }),
     loadInstructorLessons(targetInstructorId, vehicles, db, schoolOrLookupId),
     loadSchoolLessons(schoolOrLookupId, vehicles, db),
+    getAiPlanningLimitsSnapshot({
+      instructorId: targetInstructorId,
+      schoolId: schoolOrLookupId,
+      db,
+    }).catch(() => undefined),
   ]);
 
   return {
@@ -1090,5 +1096,6 @@ export async function loadInstructorWorkspace(
     lessons,
     schoolLessons,
     topicTemplates,
+    ...(aiLimits ? { aiLimits } : {}),
   };
 }

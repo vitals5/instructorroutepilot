@@ -240,7 +240,8 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(getOpenRouterTimeoutMs('high')).toBe(300_000);
     expect(getOpenRouterTimeoutMs('xhigh')).toBe(300_000);
     expect(getOpenRouterTimeoutMs('high', 240)).toBe(240_000);
-    expect(getOpenRouterTimeoutMs('low', 900)).toBe(600_000);
+    expect(getOpenRouterTimeoutMs('low', 900)).toBe(900_000);
+    expect(getOpenRouterTimeoutMs('low', 1200)).toBe(900_000);
     expect(getOpenRouterTimeoutMs('low', 10)).toBe(60_000);
   });
 
@@ -260,6 +261,12 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(initialBody.openrouterTemperature).toBe(0.2);
     expect(initialBody.openrouterReasoningEffort).toBe('default');
     expect(initialBody.openrouterTimeoutSeconds).toBe(300);
+    expect(initialBody.aiMaxStudentsPerPlan).toBe(24);
+    expect(initialBody.aiMaxPlanningDays).toBe(7);
+    expect(initialBody.aiMaxRunsPerInstructorPerDay).toBe(20);
+    expect(initialBody.aiMonthlyTokenBudgetPerSchool).toBe(0);
+    expect(initialBody.aiAllowAutoRepair).toBe(true);
+    expect(initialBody.aiUsdToEurRate).toBe(0.92);
 
     // Env fallback works when DB has no temperature/reasoning/timeout rows
     process.env.OPENROUTER_TEMPERATURE = '0.45';
@@ -321,9 +328,17 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
       method: 'PUT',
       url: '/api/admin/settings',
       headers: { authorization: `Bearer ${adminJwt}` },
-      payload: { openrouterTimeoutSeconds: 601 },
+      payload: { openrouterTimeoutSeconds: 901 },
     });
     expect(badTimeoutHigh.statusCode).toBe(400);
+
+    const badMaxStudents = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: { authorization: `Bearer ${adminJwt}` },
+      payload: { aiMaxStudentsPerPlan: 101 },
+    });
+    expect(badMaxStudents.statusCode).toBe(400);
 
     // Save valid settings
     const saveRes = await app.inject({
@@ -335,7 +350,13 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
         openrouterModel: 'openai/gpt-5-mini',
         openrouterTemperature: 0.75,
         openrouterReasoningEffort: 'high',
-        openrouterTimeoutSeconds: 360,
+        openrouterTimeoutSeconds: 900,
+        aiMaxStudentsPerPlan: 18,
+        aiMaxPlanningDays: 5,
+        aiMaxRunsPerInstructorPerDay: 12,
+        aiMonthlyTokenBudgetPerSchool: 2500000,
+        aiAllowAutoRepair: false,
+        aiUsdToEurRate: 0.95,
       },
     });
     expect(saveRes.statusCode).toBe(200);
@@ -343,7 +364,13 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(saved.openrouterModel).toBe('openai/gpt-5-mini');
     expect(saved.openrouterTemperature).toBe(0.75);
     expect(saved.openrouterReasoningEffort).toBe('high');
-    expect(saved.openrouterTimeoutSeconds).toBe(360);
+    expect(saved.openrouterTimeoutSeconds).toBe(900);
+    expect(saved.aiMaxStudentsPerPlan).toBe(18);
+    expect(saved.aiMaxPlanningDays).toBe(5);
+    expect(saved.aiMaxRunsPerInstructorPerDay).toBe(12);
+    expect(saved.aiMonthlyTokenBudgetPerSchool).toBe(2500000);
+    expect(saved.aiAllowAutoRepair).toBe(false);
+    expect(saved.aiUsdToEurRate).toBe(0.95);
     expect(saved.hasApiKey).toBe(true);
     expect(saved.apiKeyMasked).not.toContain('1234567890');
 
@@ -356,7 +383,13 @@ describe('OpenRouter Temperature & Reasoning Settings', () => {
     expect(reloadRes.statusCode).toBe(200);
     expect(reloadRes.json().openrouterTemperature).toBe(0.75);
     expect(reloadRes.json().openrouterReasoningEffort).toBe('high');
-    expect(reloadRes.json().openrouterTimeoutSeconds).toBe(360);
+    expect(reloadRes.json().openrouterTimeoutSeconds).toBe(900);
+    expect(reloadRes.json().aiMaxStudentsPerPlan).toBe(18);
+    expect(reloadRes.json().aiMaxPlanningDays).toBe(5);
+    expect(reloadRes.json().aiMaxRunsPerInstructorPerDay).toBe(12);
+    expect(reloadRes.json().aiMonthlyTokenBudgetPerSchool).toBe(2500000);
+    expect(reloadRes.json().aiAllowAutoRepair).toBe(false);
+    expect(reloadRes.json().aiUsdToEurRate).toBe(0.95);
 
     // Test endpoint forwards stored & overridden temperature/reasoning to OpenRouter
     const capturedPayloads: Array<Record<string, unknown>> = [];

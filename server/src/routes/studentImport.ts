@@ -329,6 +329,8 @@ export async function registerStudentImportRoutes(app: FastifyInstance): Promise
         defaultLicenseClass: parsed.data.defaultLicenseClass ?? 'B',
         defaultBranchId: parsed.data.defaultBranchId ?? null,
         headerRowIndex: session.parsed.detectedHeaderRowIndex,
+        schoolId: ctx.schoolId,
+        userId: ctx.authUser.id,
       });
 
       await recordSecurityAuditEvent({

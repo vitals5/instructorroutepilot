@@ -1,6 +1,6 @@
 {
   "name": "instructorroutepilot",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "private": true,
   "description": "Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen",
   "main": "dist-electron/main.js",

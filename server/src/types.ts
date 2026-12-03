@@ -449,6 +449,10 @@ export interface AiPlanDebugInfo {
   reasoningChars?: number;
   promptTokens?: number;
   completionTokens?: number;
+  reasoningTokens?: number;
+  tokensEstimated?: boolean;
+  costUsd?: number;
+  costIsEstimated?: boolean;
   durationMs: number;
   attempts: number;
   finishReason?: string;
@@ -502,6 +506,20 @@ export interface InstructorWorkspaceDto {
   lessons: PlannedRideDto[];
   schoolLessons?: PlannedRideDto[];
   topicTemplates?: LessonTopicTemplateDto[];
+  aiLimits?: AiPlanningLimitsDto;
+}
+
+export type AiUsageFeature = 'schedule_plan' | 'csv_import_mapping' | 'admin_test';
+
+export interface AiPlanningLimitsDto {
+  maxStudentsPerPlan: number;
+  maxPlanningDays: number;
+  maxRunsPerInstructorPerDay: number;
+  monthlyTokenBudgetPerSchool: number;
+  allowAutoRepair: boolean;
+  timeoutSeconds: number;
+  todayRunsUsed?: number;
+  monthTokensUsedSchool?: number;
 }
 
 export type ImportTargetField =
@@ -829,4 +847,72 @@ export interface AdminAiDiagnosticsListResponseDto {
     openReported: number;
     unresolvedIssues: number;
   };
+}
+
+export interface AdminAiUsageInstructorRowDto {
+  instructorId: string | null;
+  instructorName: string;
+  runsCount: number;
+  successRuns: number;
+  fallbackRuns: number;
+  estimatedRuns: number;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  costEur: number;
+  lastRunAt: string | null;
+}
+
+export interface AdminAiUsageSchoolRowDto {
+  schoolId: string | null;
+  schoolName: string;
+  runsCount: number;
+  successRuns: number;
+  fallbackRuns: number;
+  estimatedRuns: number;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  costEur: number;
+  lastRunAt: string | null;
+  instructors: AdminAiUsageInstructorRowDto[];
+}
+
+export interface AdminAiUsageModelRowDto {
+  model: string;
+  runsCount: number;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  costEur: number;
+}
+
+export interface AdminAiUsageReportDto {
+  range: 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
+  fromDate: string | null;
+  toDate: string | null;
+  featureFilter: 'all' | AiUsageFeature;
+  usdToEurRate: number;
+  totals: {
+    runsCount: number;
+    successRuns: number;
+    fallbackRuns: number;
+    estimatedRuns: number;
+    promptTokens: number;
+    completionTokens: number;
+    reasoningTokens: number;
+    totalTokens: number;
+    costUsd: number;
+    costEur: number;
+    avgTokensPerRun: number;
+    avgCostEurPerRun: number;
+  };
+  bySchool: AdminAiUsageSchoolRowDto[];
+  byModel: AdminAiUsageModelRowDto[];
 }

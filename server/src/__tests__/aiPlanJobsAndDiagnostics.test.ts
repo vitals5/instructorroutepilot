@@ -158,10 +158,13 @@ function runMockSql(
 
   if (sql.startsWith('INSERT INTO ai_planning_logs')) {
     const id = randomUUID();
+    const isExtended = params.length >= 19 || sql.includes('reasoning_tokens');
     memDb.planningLogs.set(id, {
       id,
-      status: String(params[8]),
-      error_message: params[9] ? String(params[9]) : null,
+      status: String(params[isExtended ? 17 : 8] ?? 'error'),
+      error_message: params[isExtended ? 18 : 9]
+        ? String(params[isExtended ? 18 : 9])
+        : null,
     });
     return { rows: [{ id }], rowCount: 1 };
   }

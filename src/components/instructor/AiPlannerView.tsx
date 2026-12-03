@@ -89,6 +89,23 @@ function formatClockDuration(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function computeInclusiveDaysLocal(rangeStart: string, rangeEnd: string): number {
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rangeStart);
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rangeEnd);
+  if (!m1 || !m2) return 0;
+  const startUtc = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const endUtc = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  if (endUtc < startUtc) return 0;
+  return Math.floor((endUtc - startUtc) / 86_400_000) + 1;
+}
+
+function addDaysIsoLocal(isoDate: string, deltaDays: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) return isoDate;
+  const utc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  return utc.toISOString().slice(0, 10);
+}
+
 export const AiPlannerView: React.FC = () => {
   const {
     workspace,
@@ -186,10 +203,58 @@ export const AiPlannerView: React.FC = () => {
       Boolean(s.homeStreet.trim() || s.homePostalCode.trim() || s.homeCity.trim()),
   ).length;
 
+  const aiLimits = workspace.aiLimits ?? {
+    maxStudentsPerPlan: 24,
+    maxPlanningDays: 7,
+    maxRunsPerInstructorPerDay: 20,
+    monthlyTokenBudgetPerSchool: 0,
+    allowAutoRepair: true,
+    timeoutSeconds: 300,
+    todayRunsUsed: 0,
+    monthTokensUsedSchool: 0,
+  };
+  const effectiveStudentIds =
+    selectedStudentIds.length > 0
+      ? selectedStudentIds
+      : favoriteStudents.length > 0
+        ? favoriteStudents.map((s) => s.id)
+        : activeStudents.map((s) => s.id);
+  const effectiveStudentCount = effectiveStudentIds.length;
+  const selectedDaysCount = computeInclusiveDaysLocal(rangeStart, rangeEnd);
+  const daysExceeded =
+    aiLimits.maxPlanningDays > 0 && selectedDaysCount > aiLimits.maxPlanningDays;
+  const studentsExceeded =
+    aiLimits.maxStudentsPerPlan > 0 && effectiveStudentCount > aiLimits.maxStudentsPerPlan;
+  const dailyLimitReached =
+    aiLimits.maxRunsPerInstructorPerDay > 0 &&
+    (aiLimits.todayRunsUsed ?? 0) >= aiLimits.maxRunsPerInstructorPerDay;
+  const monthlyBudgetReached =
+    aiLimits.monthlyTokenBudgetPerSchool > 0 &&
+    (aiLimits.monthTokensUsedSchool ?? 0) >= aiLimits.monthlyTokenBudgetPerSchool;
+  const hasHardLimitBlock =
+    daysExceeded || studentsExceeded || dailyLimitReached || monthlyBudgetReached;
+
   const toggleStudent = (id: string) => {
-    setSelectedStudentIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+    setSelectedStudentIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.filter((x) => x !== id);
+      }
+      if (aiLimits.maxStudentsPerPlan > 0 && prev.length >= aiLimits.maxStudentsPerPlan) {
+        pushToast(
+          'warning',
+          `Maximal ${aiLimits.maxStudentsPerPlan} Fahrschüler pro KI-Planungslauf auswählbar (Schulbestand bleibt unbegrenzt).`,
+        );
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const selectTopStudentsForPlan = () => {
+    const maxCount =
+      aiLimits.maxStudentsPerPlan > 0 ? aiLimits.maxStudentsPerPlan : activeStudents.length;
+    const source = favoriteStudents.length > 0 ? favoriteStudents : activeStudents;
+    setSelectedStudentIds(source.slice(0, maxCount).map((s) => s.id));
   };
 
   const toggleCategory = (cat: RideCategory) => {
@@ -219,6 +284,34 @@ export const AiPlannerView: React.FC = () => {
     }
     if (rangeEnd < rangeStart) {
       pushToast('error', 'Das Enddatum darf nicht vor dem Startdatum liegen.');
+      return;
+    }
+    if (daysExceeded) {
+      pushToast(
+        'error',
+        `Maximal ${aiLimits.maxPlanningDays} Planungstage pro KI-Lauf erlaubt (${selectedDaysCount} ausgewählt).`,
+      );
+      return;
+    }
+    if (studentsExceeded) {
+      pushToast(
+        'error',
+        `Maximal ${aiLimits.maxStudentsPerPlan} Schüler pro KI-Planungslauf erlaubt (${effectiveStudentCount} aktiv). Bitte Auswahl aufteilen.`,
+      );
+      return;
+    }
+    if (dailyLimitReached) {
+      pushToast(
+        'error',
+        `Tageslimit von ${aiLimits.maxRunsPerInstructorPerDay} KI-Planungsläufen erreicht.`,
+      );
+      return;
+    }
+    if (monthlyBudgetReached) {
+      pushToast(
+        'error',
+        'Monatliches Token-Budget dieser Fahrschule erreicht. Bitte Administrator kontaktieren.',
+      );
       return;
     }
     setGenerating(true);
@@ -414,12 +507,44 @@ export const AiPlannerView: React.FC = () => {
       >
         <form onSubmit={(e) => void handleGenerate(e)} className="space-y-4">
           <div className="space-y-4 rounded-xl border border-indigo-200/75 bg-indigo-50/35 p-4">
-            <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-indigo-900 uppercase">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
-                1
-              </span>
-              <span>Zeitraum &amp; Fahrten-Kategorien</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tracking-wide text-indigo-900 uppercase">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
+                  1
+                </span>
+                <span>Zeitraum &amp; Fahrten-Kategorien</span>
+              </div>
+              {aiLimits.maxPlanningDays > 0 && (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold normal-case ring-1 ${
+                    daysExceeded
+                      ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                      : 'bg-white text-indigo-800 ring-indigo-200'
+                  }`}
+                >
+                  {selectedDaysCount > 0 ? `${selectedDaysCount} / ` : ''}max.{' '}
+                  {aiLimits.maxPlanningDays} Tage pro Lauf
+                </span>
+              )}
             </div>
+
+            {daysExceeded && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                <span>
+                  Der Zeitraum umfasst <strong>{selectedDaysCount} Kalendertage</strong> (zulässig:
+                  maximal <strong>{aiLimits.maxPlanningDays} Tage</strong> pro KI-Planungslauf).
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRangeEnd(addDaysIsoLocal(rangeStart, Math.max(0, aiLimits.maxPlanningDays - 1)))
+                  }
+                  className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  Auf {aiLimits.maxPlanningDays} Tage kürzen
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
@@ -593,6 +718,17 @@ export const AiPlannerView: React.FC = () => {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                {aiLimits.maxStudentsPerPlan > 0 && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ${
+                      studentsExceeded
+                        ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                        : 'bg-white text-teal-800 ring-teal-200'
+                    }`}
+                  >
+                    {effectiveStudentCount} / max. {aiLimits.maxStudentsPerPlan} pro KI-Lauf
+                  </span>
+                )}
                 {schoolInstructors.length > 1 && (
                   <div className="inline-flex rounded-lg border border-teal-200 bg-white p-0.5 text-[11px]">
                     {(
@@ -639,6 +775,33 @@ export const AiPlannerView: React.FC = () => {
                   : 'alle aktiven Schüler der Fahrschule'}
                 . Für Urlaubs- oder Krankheitsvertretung einfach zusätzliche Schüler anklicken.
               </p>
+            )}
+            {aiLimits.maxStudentsPerPlan > 0 &&
+              activeStudents.length > aiLimits.maxStudentsPerPlan &&
+              !studentsExceeded && (
+                <p className="mb-2 text-[11px] text-teal-900/75">
+                  Hinweis: Das Limit von maximal {aiLimits.maxStudentsPerPlan} Schülern gilt nur{' '}
+                  <strong>pro KI-Planungslauf</strong> – in Ihrer Fahrschule können beliebig viele
+                  Schüler verwaltet werden.
+                </p>
+              )}
+            {studentsExceeded && (
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                <span>
+                  Für diesen Lauf wären <strong>{effectiveStudentCount} Schüler</strong> aktiv
+                  (maximal zulässig pro KI-Planungslauf: <strong>{aiLimits.maxStudentsPerPlan}</strong>
+                  ). Der gesamte Schülerbestand bleibt natürlich unberührt – bitte Planung in zwei
+                  Läufe aufteilen.
+                </span>
+                <button
+                  type="button"
+                  onClick={selectTopStudentsForPlan}
+                  className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  Erste {aiLimits.maxStudentsPerPlan}{' '}
+                  {favoriteStudents.length > 0 ? 'Favoriten' : 'Schüler'} auswählen
+                </button>
+              </div>
             )}
             {missingGpsCount > 0 && (
               <div className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -693,12 +856,56 @@ export const AiPlannerView: React.FC = () => {
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold tracking-wide text-slate-800 uppercase">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-white">
-                3
-              </span>
-              <span>Optionaler Hinweis &amp; Berechnung starten</span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold tracking-wide text-slate-800 uppercase">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-white">
+                  3
+                </span>
+                <span>Optionaler Hinweis &amp; Berechnung starten</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium normal-case">
+                <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-slate-200">
+                  Timeout: {aiLimits.timeoutSeconds} s
+                </span>
+                {aiLimits.maxRunsPerInstructorPerDay > 0 && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 ring-1 ${
+                      dailyLimitReached
+                        ? 'bg-rose-50 font-semibold text-rose-800 ring-rose-200'
+                        : 'bg-white text-slate-600 ring-slate-200'
+                    }`}
+                  >
+                    Heute: {aiLimits.todayRunsUsed ?? 0}/{aiLimits.maxRunsPerInstructorPerDay} Läufe
+                  </span>
+                )}
+                {aiLimits.monthlyTokenBudgetPerSchool > 0 && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 ring-1 ${
+                      monthlyBudgetReached
+                        ? 'bg-rose-50 font-semibold text-rose-800 ring-rose-200'
+                        : 'bg-white text-slate-600 ring-slate-200'
+                    }`}
+                  >
+                    Monat Schule:{' '}
+                    {(aiLimits.monthTokensUsedSchool ?? 0).toLocaleString('de-DE')} /{' '}
+                    {aiLimits.monthlyTokenBudgetPerSchool.toLocaleString('de-DE')} Tokens
+                  </span>
+                )}
+              </div>
             </div>
+
+            {hasHardLimitBlock && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                {dailyLimitReached
+                  ? `Das Tageslimit von ${aiLimits.maxRunsPerInstructorPerDay} KI-Planungsläufen ist heute erreicht.`
+                  : monthlyBudgetReached
+                    ? `Das monatliche Token-Budget dieser Fahrschule (${aiLimits.monthlyTokenBudgetPerSchool.toLocaleString('de-DE')} Tokens) ist ausgeschöpft.`
+                    : daysExceeded
+                      ? `Zeitraum überschreitet ${aiLimits.maxPlanningDays} Tage — bitte oben in Schritt 1 kürzen.`
+                      : `Mehr als ${aiLimits.maxStudentsPerPlan} Schüler aktiv — bitte oben in Schritt 2 auf max. ${aiLimits.maxStudentsPerPlan} eingrenzen.`}
+              </div>
+            )}
+
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <label className="mb-1 block text-xs font-medium text-slate-600">
@@ -714,7 +921,7 @@ export const AiPlannerView: React.FC = () => {
               </div>
               <button
                 type="submit"
-                disabled={isJobRunning || activeStudents.length === 0}
+                disabled={isJobRunning || activeStudents.length === 0 || hasHardLimitBlock}
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-indigo-800 disabled:opacity-50"
               >
                 {isJobRunning ? (
@@ -1445,7 +1652,18 @@ export const AiPlannerView: React.FC = () => {
                             )}
                             {(dbg.promptTokens !== undefined || dbg.completionTokens !== undefined) && (
                               <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                                Tokens: {dbg.promptTokens ?? '?'} In / {dbg.completionTokens ?? '?'} Out
+                                Tokens: {(dbg.promptTokens ?? 0).toLocaleString('de-DE')} In /{' '}
+                                {(dbg.completionTokens ?? 0).toLocaleString('de-DE')} Out
+                                {dbg.reasoningTokens !== undefined && dbg.reasoningTokens > 0
+                                  ? ` (${dbg.reasoningTokens.toLocaleString('de-DE')} Reasoning)`
+                                  : ''}
+                                {dbg.tokensEstimated ? ' · geschätzt' : ''}
+                              </span>
+                            )}
+                            {dbg.costUsd !== undefined && (
+                              <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
+                                Kosten: ${dbg.costUsd.toFixed(4)}
+                                {dbg.costIsEstimated ? ' (geschätzt)' : ''}
                               </span>
                             )}
                             {dbg.finishReason && (

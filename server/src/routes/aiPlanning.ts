@@ -15,6 +15,7 @@ import {
   pollAiPlanJob,
   startAiPlanJob,
 } from '../services/aiPlanJobs.js';
+import { validateAiPlanRequestLimits } from '../services/aiUsage.js';
 import { todayBerlinIso } from '../services/dateUtils.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
 import {
@@ -155,6 +156,22 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
         effectiveSelectedIds = Array.from(activeStudentMap.values())
           .filter((s) => favoriteSet.has(s.id))
           .map((s) => s.id);
+      }
+
+      if (effectiveSelectedIds.length > 0) {
+        const limitCheck = await validateAiPlanRequestLimits({
+          rangeStart: parsed.data.rangeStart,
+          rangeEnd: parsed.data.rangeEnd,
+          studentCount: effectiveSelectedIds.length,
+          instructorId: targetInstructorId,
+          schoolId: ctx.schoolId,
+        });
+        if (!limitCheck.ok) {
+          return reply.code(limitCheck.status).send({
+            error: limitCheck.error,
+            code: limitCheck.code,
+          });
+        }
       }
 
       const started = await startAiPlanJob({

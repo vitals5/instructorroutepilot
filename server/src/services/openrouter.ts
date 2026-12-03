@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { getPool } from '../db.js';
 import type {
   AiPlanJobPhase,
   AiPlanPhaseTimings,
@@ -23,6 +22,12 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import { recordServerAiDiagnostic } from './aiDiagnostics.js';
+import {
+  estimateModelCostUsd,
+  estimateTokensFromChars,
+  recordAiUsageLog,
+  setCachedModelPricing,
+} from './aiUsage.js';
 import {
   type AnonymizationSession,
   deanonymizeText,
@@ -307,6 +312,22 @@ export async function fetchOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
     .filter((item) => typeof item.id === 'string')
     .map((item) => {
       const pricing = (item.pricing as Record<string, unknown> | undefined) ?? {};
+      const pPrompt =
+        typeof pricing.prompt === 'string'
+          ? parseFloat(pricing.prompt)
+          : Number(pricing.prompt);
+      const pCompl =
+        typeof pricing.completion === 'string'
+          ? parseFloat(pricing.completion)
+          : Number(pricing.completion);
+      if (
+        Number.isFinite(pPrompt) &&
+        Number.isFinite(pCompl) &&
+        pPrompt >= 0 &&
+        pCompl >= 0
+      ) {
+        setCachedModelPricing(String(item.id), pPrompt, pCompl);
+      }
       return {
         id: String(item.id),
         name: typeof item.name === 'string' ? item.name : String(item.id),
@@ -353,6 +374,7 @@ export function buildOpenRouterChatRequestBody(params: {
   responseFormatJson?: boolean;
   maxTokens?: number;
   stream?: boolean;
+  includeUsage?: boolean;
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: params.model,
@@ -367,6 +389,9 @@ export function buildOpenRouterChatRequestBody(params: {
   }
   if (params.stream === true) {
     body.stream = true;
+  }
+  if (params.includeUsage === true) {
+    body.usage = { include: true };
   }
   const reasoning = buildOpenRouterReasoningParam(params.reasoningEffort);
   if (reasoning) {
@@ -1282,6 +1307,8 @@ export interface ParsedOpenRouterStreamResult {
   detectedRidesCount: number;
   promptTokens?: number;
   completionTokens?: number;
+  reasoningTokens?: number;
+  costUsd?: number;
   finishReason?: string;
 }
 
@@ -1303,6 +1330,8 @@ export async function parseOpenRouterSseResponse(
   let lastDetectedRidesCount = 0;
   let promptTokens: number | undefined;
   let completionTokens: number | undefined;
+  let reasoningTokens: number | undefined;
+  let costUsd: number | undefined;
   let finishReason: string | undefined;
   let doneReceived = false;
 
@@ -1343,7 +1372,12 @@ export async function parseOpenRouterSseResponse(
         message?: Record<string, unknown>;
         finish_reason?: unknown;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        cost?: number;
+        completion_tokens_details?: { reasoning_tokens?: number };
+      };
     };
     try {
       parsed = JSON.parse(raw) as typeof parsed;
@@ -1367,6 +1401,12 @@ export async function parseOpenRouterSseResponse(
       }
       if (typeof parsed.usage.completion_tokens === 'number') {
         completionTokens = parsed.usage.completion_tokens;
+      }
+      if (typeof parsed.usage.completion_tokens_details?.reasoning_tokens === 'number') {
+        reasoningTokens = parsed.usage.completion_tokens_details.reasoning_tokens;
+      }
+      if (typeof parsed.usage.cost === 'number' && Number.isFinite(parsed.usage.cost)) {
+        costUsd = parsed.usage.cost;
       }
     }
 
@@ -1445,6 +1485,8 @@ export async function parseOpenRouterSseResponse(
     detectedRidesCount: Math.max(lastDetectedRidesCount, countStudentIdOccurrences(content)),
     promptTokens,
     completionTokens,
+    reasoningTokens,
+    costUsd,
     finishReason,
   };
 }
@@ -1554,6 +1596,7 @@ async function callOpenRouterJson(
             reasoningEffort,
             responseFormatJson: true,
             stream: true,
+            includeUsage: true,
           }),
         ),
         signal: controller.signal,
@@ -1633,7 +1676,12 @@ async function callOpenRouterJson(
         message?: Record<string, unknown>;
         finish_reason?: unknown;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        cost?: number;
+        completion_tokens_details?: { reasoning_tokens?: number };
+      };
     };
     if (parsed.error?.message) {
       throw new OpenRouterError(
@@ -1686,6 +1734,11 @@ async function callOpenRouterJson(
       detectedRidesCount,
       promptTokens: parsed.usage?.prompt_tokens,
       completionTokens: parsed.usage?.completion_tokens,
+      reasoningTokens: parsed.usage?.completion_tokens_details?.reasoning_tokens,
+      costUsd:
+        typeof parsed.usage?.cost === 'number' && Number.isFinite(parsed.usage.cost)
+          ? parsed.usage.cost
+          : undefined,
       finishReason:
         typeof firstChoice?.finish_reason === 'string'
           ? firstChoice.finish_reason
@@ -1697,48 +1750,10 @@ async function callOpenRouterJson(
   }
 }
 
-async function logAiPlanningRun(entry: {
-  instructorId: string;
-  model: string;
-  periodStart: string;
-  periodEnd: string;
-  lessonsProposed: number;
-  promptTokens?: number;
-  completionTokens?: number;
-  durationMs: number;
-  status: 'success' | 'fallback' | 'error';
-  errorMessage?: string;
-}): Promise<string | null> {
-  try {
-    const res = await getPool().query<{ id: string }>(
-      `INSERT INTO ai_planning_logs (
-         instructor_id, model, period_start, period_end, lessons_proposed,
-         prompt_tokens, completion_tokens, duration_ms, status, error_message
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING id`,
-      [
-        entry.instructorId,
-        entry.model,
-        entry.periodStart,
-        entry.periodEnd,
-        entry.lessonsProposed,
-        entry.promptTokens ?? null,
-        entry.completionTokens ?? null,
-        entry.durationMs,
-        entry.status,
-        entry.errorMessage ?? null,
-      ],
-    );
-    return res.rows[0]?.id ?? null;
-  } catch {
-    // Non-fatal logging
-    return null;
-  }
-}
-
 export async function generateAiSchedulePlan(params: {
   instructorId: string;
   schoolId?: string | null;
+  triggeredByUserId?: string | null;
   instructorProfile?: InstructorProfileDto | null;
   rangeStart: string;
   rangeEnd: string;
@@ -1913,12 +1928,17 @@ export async function generateAiSchedulePlan(params: {
       fallback.lessons,
       params.workRules.routingSettings.geocodingMode,
     );
-    await logAiPlanningRun({
+    await recordAiUsageLog({
+      schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
       instructorId: params.instructorId,
+      triggeredByUserId: params.triggeredByUserId ?? null,
+      feature: 'schedule_plan',
       model: usedModel,
       periodStart: params.rangeStart,
       periodEnd: params.rangeEnd,
+      studentCount: session.students.length,
       lessonsProposed: fallback.lessons.length,
+      attempts: 0,
       durationMs: totalMs,
       status: 'fallback',
       errorMessage: 'Kein OpenRouter API-Key hinterlegt',
@@ -1928,6 +1948,10 @@ export async function generateAiSchedulePlan(params: {
 
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
+  let totalReasoningTokens = 0;
+  let hasReasoningTokenBreakdown = false;
+  let totalCostUsd = 0;
+  let hasExplicitCostUsd = false;
   let totalReasoningChars = 0;
   let capturedReasoning = '';
   let firstRawResponse = '';
@@ -2013,6 +2037,14 @@ export async function generateAiSchedulePlan(params: {
     latestFinishReason = first.finishReason;
     totalPromptTokens += first.promptTokens ?? 0;
     totalCompletionTokens += first.completionTokens ?? 0;
+    if (typeof first.reasoningTokens === 'number') {
+      totalReasoningTokens += first.reasoningTokens;
+      hasReasoningTokenBreakdown = true;
+    }
+    if (typeof first.costUsd === 'number') {
+      totalCostUsd += first.costUsd;
+      hasExplicitCostUsd = true;
+    }
 
     let rawContent = first.content;
 
@@ -2053,6 +2085,12 @@ export async function generateAiSchedulePlan(params: {
           );
           const durationMs = Date.now() - startedAt;
           phaseTimings.totalMs = durationMs;
+          const resolvedCostUsd = hasExplicitCostUsd
+            ? totalCostUsd
+            : estimateModelCostUsd(usedModel, totalPromptTokens, totalCompletionTokens);
+          const costEstimatedFlag =
+            !hasExplicitCostUsd && resolvedCostUsd !== null;
+
           const result: AiPlanProposal = {
             summary: outcome.summary,
             summaryDetails: outcome.summaryDetails,
@@ -2072,6 +2110,11 @@ export async function generateAiSchedulePlan(params: {
               reasoningChars: totalReasoningChars || undefined,
               promptTokens: totalPromptTokens || undefined,
               completionTokens: totalCompletionTokens || undefined,
+              reasoningTokens: hasReasoningTokenBreakdown
+                ? totalReasoningTokens
+                : undefined,
+              costUsd: resolvedCostUsd ?? undefined,
+              costIsEstimated: costEstimatedFlag || undefined,
               durationMs,
               attempts: attemptsDone,
               finishReason: latestFinishReason,
@@ -2084,14 +2127,25 @@ export async function generateAiSchedulePlan(params: {
             routingWarning: routingResult.warning,
           };
 
-          await logAiPlanningRun({
+          await recordAiUsageLog({
+            schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
             instructorId: params.instructorId,
+            triggeredByUserId: params.triggeredByUserId ?? null,
+            feature: 'schedule_plan',
             model: usedModel,
             periodStart: params.rangeStart,
             periodEnd: params.rangeEnd,
+            studentCount: session.students.length,
             lessonsProposed: outcome.lessons.length,
+            attempts: attemptsDone,
             promptTokens: totalPromptTokens || undefined,
             completionTokens: totalCompletionTokens || undefined,
+            reasoningTokens: hasReasoningTokenBreakdown
+              ? totalReasoningTokens
+              : undefined,
+            isEstimated: false,
+            costUsd: resolvedCostUsd,
+            costIsEstimated: costEstimatedFlag,
             durationMs,
             status: 'success',
           });
@@ -2102,6 +2156,22 @@ export async function generateAiSchedulePlan(params: {
 
       if (attempt === 0) {
         throwIfCancelled();
+        const remainingMs = timeoutMs - (Date.now() - startedAt);
+        if (!runtime.allowAutoRepair) {
+          throw new OpenRouterError(
+            `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e); automatischer Korrekturlauf ist im Admin-Bereich deaktiviert.`,
+            422,
+            'VALIDATION_FAILED',
+          );
+        }
+        if (remainingMs < 45_000) {
+          throw new OpenRouterError(
+            `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e), aber die verbleibende Restlaufzeit (${Math.max(0, Math.round(remainingMs / 1000))} s) reicht nicht für einen Korrekturlauf.`,
+            504,
+            'OPENROUTER_TIMEOUT',
+          );
+        }
+
         currentPhase = 'ai_repairing';
         params.onPhase?.(
           'ai_repairing',
@@ -2130,7 +2200,7 @@ export async function generateAiSchedulePlan(params: {
           {
             temperature: runtime.temperature,
             reasoningEffort: runtime.reasoningEffort,
-            timeoutMs,
+            timeoutMs: Math.max(45_000, remainingMs),
             stallTimeoutMs: OPENROUTER_STALL_TIMEOUT_MS,
             abortSignal: params.abortSignal,
             onReasoningDelta: (delta) => appendCapturedReasoning(delta),
@@ -2143,6 +2213,14 @@ export async function generateAiSchedulePlan(params: {
         attemptsDone = 2;
         totalPromptTokens += repaired.promptTokens ?? 0;
         totalCompletionTokens += repaired.completionTokens ?? 0;
+        if (typeof repaired.reasoningTokens === 'number') {
+          totalReasoningTokens += repaired.reasoningTokens;
+          hasReasoningTokenBreakdown = true;
+        }
+        if (typeof repaired.costUsd === 'number') {
+          totalCostUsd += repaired.costUsd;
+          hasExplicitCostUsd = true;
+        }
         rawContent = repaired.content;
         latestRawResponse = repaired.content;
         latestFinishReason = repaired.finishReason ?? latestFinishReason;
@@ -2159,6 +2237,43 @@ export async function generateAiSchedulePlan(params: {
       params.abortSignal?.aborted ||
       (err instanceof OpenRouterError && err.errorCode === 'CANCELLED')
     ) {
+      const cancelDurationMs = Date.now() - startedAt;
+      const hasReal = totalPromptTokens > 0 || totalCompletionTokens > 0;
+      const estPrompt = hasReal
+        ? totalPromptTokens
+        : estimateTokensFromChars(systemPrompt.length + userPrompt.length);
+      const estReasoning = hasReasoningTokenBreakdown
+        ? totalReasoningTokens
+        : estimateTokensFromChars(totalReasoningChars);
+      const estCompletion = hasReal
+        ? totalCompletionTokens
+        : estimateTokensFromChars(totalReasoningChars + latestRawResponse.length);
+      const cancelCostUsd = hasExplicitCostUsd
+        ? totalCostUsd
+        : estimateModelCostUsd(usedModel, estPrompt, estCompletion);
+
+      await recordAiUsageLog({
+        schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
+        instructorId: params.instructorId,
+        triggeredByUserId: params.triggeredByUserId ?? null,
+        feature: 'schedule_plan',
+        model: usedModel,
+        periodStart: params.rangeStart,
+        periodEnd: params.rangeEnd,
+        studentCount: session.students.length,
+        lessonsProposed: 0,
+        attempts: attemptsDone,
+        promptTokens: estPrompt || undefined,
+        completionTokens: estCompletion || undefined,
+        reasoningTokens: estReasoning || undefined,
+        isEstimated: !hasReal,
+        costUsd: cancelCostUsd,
+        costIsEstimated: !hasExplicitCostUsd && cancelCostUsd !== null,
+        durationMs: cancelDurationMs,
+        status: 'cancelled',
+        errorMessage: 'KI-Planung wurde vom Benutzer abgebrochen.',
+      });
+
       throw new OpenRouterError(
         'KI-Planung wurde vom Benutzer abgebrochen.',
         499,
@@ -2175,12 +2290,34 @@ export async function generateAiSchedulePlan(params: {
         : parseIssues.length > 0
           ? 'VALIDATION_FAILED'
           : 'AI_PLANNING_ERROR';
-    const diagOutcome =
-      errorCode === 'OPENROUTER_TIMEOUT' || errorCode === 'OPENROUTER_STALL_TIMEOUT'
-        ? ('timeout' as const)
-        : err instanceof OpenRouterError && err.status >= 400
-          ? ('error' as const)
-          : ('fallback' as const);
+    const isTimeoutErr =
+      errorCode === 'OPENROUTER_TIMEOUT' || errorCode === 'OPENROUTER_STALL_TIMEOUT';
+    const diagOutcome = isTimeoutErr
+      ? ('timeout' as const)
+      : err instanceof OpenRouterError && err.status >= 400
+        ? ('error' as const)
+        : ('fallback' as const);
+
+    const hasRealTokens = totalPromptTokens > 0 || totalCompletionTokens > 0;
+    const recordedPromptTokens = hasRealTokens
+      ? totalPromptTokens
+      : estimateTokensFromChars(systemPrompt.length + userPrompt.length);
+    const recordedReasoningTokens = hasReasoningTokenBreakdown
+      ? totalReasoningTokens
+      : estimateTokensFromChars(totalReasoningChars);
+    const recordedCompletionTokens = hasRealTokens
+      ? totalCompletionTokens
+      : estimateTokensFromChars(totalReasoningChars + latestRawResponse.length);
+    const tokensEstimatedFlag = !hasRealTokens;
+    const resolvedCostUsd = hasExplicitCostUsd
+      ? totalCostUsd
+      : estimateModelCostUsd(
+          usedModel,
+          recordedPromptTokens,
+          recordedCompletionTokens,
+        );
+    const costEstimatedFlag =
+      (!hasExplicitCostUsd && resolvedCostUsd !== null) || tokensEstimatedFlag;
 
     const sanitizedFallbackReason = sanitizeFreeTextForAi(
       rawErrMsg,
@@ -2240,22 +2377,31 @@ export async function generateAiSchedulePlan(params: {
       params.workRules.routingSettings.geocodingMode,
     );
 
-    const planningLogId = await logAiPlanningRun({
+    const planningLogId = await recordAiUsageLog({
+      schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
       instructorId: params.instructorId,
+      triggeredByUserId: params.triggeredByUserId ?? null,
+      feature: 'schedule_plan',
       model: usedModel,
       periodStart: params.rangeStart,
       periodEnd: params.rangeEnd,
+      studentCount: session.students.length,
       lessonsProposed: fallback.lessons.length,
-      promptTokens: totalPromptTokens || undefined,
-      completionTokens: totalCompletionTokens || undefined,
+      attempts: attemptsDone,
+      promptTokens: recordedPromptTokens || undefined,
+      completionTokens: recordedCompletionTokens || undefined,
+      reasoningTokens: recordedReasoningTokens || undefined,
+      isEstimated: tokensEstimatedFlag,
+      costUsd: resolvedCostUsd,
+      costIsEstimated: costEstimatedFlag,
       durationMs,
-      status: 'fallback',
+      status: isTimeoutErr ? 'timeout' : 'fallback',
       errorMessage: rawErrMsg,
     });
 
     const diagSaved = await recordServerAiDiagnostic({
       planningLogId,
-      schoolId: params.schoolId ?? null,
+      schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
       instructorId: params.instructorId,
       outcome: diagOutcome,
       model: usedModel,
@@ -2271,8 +2417,8 @@ export async function generateAiSchedulePlan(params: {
       errorCode,
       errorMessage: sanitizedFallbackReason,
       durationMs,
-      promptTokens: totalPromptTokens || undefined,
-      completionTokens: totalCompletionTokens || undefined,
+      promptTokens: recordedPromptTokens || undefined,
+      completionTokens: recordedCompletionTokens || undefined,
       reasoningChars: totalReasoningChars,
       finishReason: latestFinishReason,
       attempts: attemptsDone,
@@ -2289,8 +2435,12 @@ export async function generateAiSchedulePlan(params: {
       repairedFromRawResponse: repairedFromFormatted,
       reasoningText: capturedReasoning || undefined,
       reasoningChars: totalReasoningChars || undefined,
-      promptTokens: totalPromptTokens || undefined,
-      completionTokens: totalCompletionTokens || undefined,
+      promptTokens: recordedPromptTokens || undefined,
+      completionTokens: recordedCompletionTokens || undefined,
+      reasoningTokens: recordedReasoningTokens || undefined,
+      tokensEstimated: tokensEstimatedFlag || undefined,
+      costUsd: resolvedCostUsd ?? undefined,
+      costIsEstimated: costEstimatedFlag || undefined,
       durationMs,
       attempts: attemptsDone,
       finishReason: latestFinishReason,

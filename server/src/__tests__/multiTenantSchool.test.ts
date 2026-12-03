@@ -194,11 +194,19 @@ function runMockQuery(
   if (
     sql.includes('FROM smtp_settings WHERE id = 1') ||
     sql.startsWith('SELECT value_text, updated_at FROM system_settings') ||
+    sql.startsWith('SELECT key, value_text, value_encrypted FROM system_settings') ||
     sql.startsWith('SELECT doc_type, version, content_markdown, updated_at FROM legal_documents') ||
     sql.startsWith('SELECT * FROM student_availabilities') ||
     sql.startsWith('SELECT DISTINCT ON (student_id) student_id, token_encrypted, expires_at FROM student_invites')
   ) {
     return { rows: [], rowCount: 0 };
+  }
+
+  if (
+    sql.startsWith('SELECT COUNT(*)::text AS count FROM ai_planning_logs') ||
+    sql.startsWith('SELECT COALESCE(SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0)::text AS tokens FROM ai_planning_logs')
+  ) {
+    return { rows: [{ count: '0', tokens: '0' }], rowCount: 1 };
   }
 
   if (

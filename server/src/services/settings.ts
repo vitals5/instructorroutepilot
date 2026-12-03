@@ -15,7 +15,13 @@ export const DEFAULT_OPENROUTER_MODEL = '~deepseek/deepseek-flash-latest';
 export const DEFAULT_OPENROUTER_TEMPERATURE = 0.2;
 export const DEFAULT_OPENROUTER_TIMEOUT_SECONDS = 300;
 export const MIN_OPENROUTER_TIMEOUT_SECONDS = 60;
-export const MAX_OPENROUTER_TIMEOUT_SECONDS = 600;
+export const MAX_OPENROUTER_TIMEOUT_SECONDS = 900;
+export const DEFAULT_AI_MAX_STUDENTS_PER_PLAN = 24;
+export const DEFAULT_AI_MAX_PLANNING_DAYS = 7;
+export const DEFAULT_AI_MAX_RUNS_PER_INSTRUCTOR_DAY = 20;
+export const DEFAULT_AI_MONTHLY_TOKEN_BUDGET_SCHOOL = 0;
+export const DEFAULT_AI_ALLOW_AUTO_REPAIR = true;
+export const DEFAULT_AI_USD_TO_EUR_RATE = 0.92;
 export const OPENROUTER_REASONING_EFFORTS = [
   'default',
   'none',
@@ -34,10 +40,18 @@ const KEY_OPENROUTER_TEMPERATURE = 'openrouter_temperature';
 const KEY_OPENROUTER_REASONING_EFFORT = 'openrouter_reasoning_effort';
 const KEY_OPENROUTER_TIMEOUT_SECONDS = 'openrouter_timeout_seconds';
 const KEY_AI_SYSTEM_PROMPT = 'openrouter_system_prompt';
+const KEY_AI_MAX_STUDENTS = 'ai_max_students_per_plan';
+const KEY_AI_MAX_PLANNING_DAYS = 'ai_max_planning_days';
+const KEY_AI_MAX_RUNS_PER_DAY = 'ai_max_runs_per_instructor_day';
+const KEY_AI_MONTHLY_TOKEN_BUDGET = 'ai_monthly_token_budget_school';
+const KEY_AI_ALLOW_AUTO_REPAIR = 'ai_allow_auto_repair';
+const KEY_AI_USD_TO_EUR_RATE = 'ai_usd_to_eur_rate';
 
-export function normalizeOpenRouterTimeoutSeconds(
+function normalizeBoundedInt(
   value: unknown,
-  fallback = DEFAULT_OPENROUTER_TIMEOUT_SECONDS,
+  fallback: number,
+  minVal: number,
+  maxVal: number,
 ): number {
   const num =
     typeof value === 'number'
@@ -46,11 +60,75 @@ export function normalizeOpenRouterTimeoutSeconds(
         ? Number(value.trim())
         : Number.NaN;
   if (!Number.isFinite(num)) return fallback;
-  const rounded = Math.round(num);
-  return Math.min(
+  return Math.min(maxVal, Math.max(minVal, Math.round(num)));
+}
+
+export function normalizeOpenRouterTimeoutSeconds(
+  value: unknown,
+  fallback = DEFAULT_OPENROUTER_TIMEOUT_SECONDS,
+): number {
+  return normalizeBoundedInt(
+    value,
+    fallback,
+    MIN_OPENROUTER_TIMEOUT_SECONDS,
     MAX_OPENROUTER_TIMEOUT_SECONDS,
-    Math.max(MIN_OPENROUTER_TIMEOUT_SECONDS, rounded),
   );
+}
+
+export function normalizeAiMaxStudentsPerPlan(
+  value: unknown,
+  fallback = DEFAULT_AI_MAX_STUDENTS_PER_PLAN,
+): number {
+  return normalizeBoundedInt(value, fallback, 0, 100);
+}
+
+export function normalizeAiMaxPlanningDays(
+  value: unknown,
+  fallback = DEFAULT_AI_MAX_PLANNING_DAYS,
+): number {
+  return normalizeBoundedInt(value, fallback, 0, 31);
+}
+
+export function normalizeAiMaxRunsPerInstructorDay(
+  value: unknown,
+  fallback = DEFAULT_AI_MAX_RUNS_PER_INSTRUCTOR_DAY,
+): number {
+  return normalizeBoundedInt(value, fallback, 0, 500);
+}
+
+export function normalizeAiMonthlyTokenBudgetSchool(
+  value: unknown,
+  fallback = DEFAULT_AI_MONTHLY_TOKEN_BUDGET_SCHOOL,
+): number {
+  return normalizeBoundedInt(value, fallback, 0, 100_000_000);
+}
+
+export function normalizeAiAllowAutoRepair(
+  value: unknown,
+  fallback = DEFAULT_AI_ALLOW_AUTO_REPAIR,
+): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const trimmed = value.trim().toLowerCase();
+    if (trimmed === 'true' || trimmed === '1') return true;
+    if (trimmed === 'false' || trimmed === '0') return false;
+  }
+  return fallback;
+}
+
+export function normalizeAiUsdToEurRate(
+  value: unknown,
+  fallback = DEFAULT_AI_USD_TO_EUR_RATE,
+): number {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value.trim())
+        : Number.NaN;
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.min(5, Math.max(0.1, num));
+  return Math.round(clamped * 10_000) / 10_000;
 }
 
 export function normalizeOpenRouterTemperature(
@@ -95,6 +173,12 @@ export interface MaskedAdminSettings {
   openrouterTemperature: number;
   openrouterReasoningEffort: OpenRouterReasoningEffort;
   openrouterTimeoutSeconds: number;
+  aiMaxStudentsPerPlan: number;
+  aiMaxPlanningDays: number;
+  aiMaxRunsPerInstructorPerDay: number;
+  aiMonthlyTokenBudgetPerSchool: number;
+  aiAllowAutoRepair: boolean;
+  aiUsdToEurRate: number;
   aiSystemPrompt: string;
   defaultAiSystemPrompt: string;
   isCustomSystemPrompt: boolean;
@@ -109,6 +193,12 @@ export interface AiRuntimeConfig {
   temperature: number;
   reasoningEffort: OpenRouterReasoningEffort;
   timeoutSeconds: number;
+  maxStudentsPerPlan: number;
+  maxPlanningDays: number;
+  maxRunsPerInstructorPerDay: number;
+  monthlyTokenBudgetPerSchool: number;
+  allowAutoRepair: boolean;
+  usdToEurRate: number;
   systemPrompt: string;
 }
 
@@ -194,6 +284,12 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
         KEY_OPENROUTER_TEMPERATURE,
         KEY_OPENROUTER_REASONING_EFFORT,
         KEY_OPENROUTER_TIMEOUT_SECONDS,
+        KEY_AI_MAX_STUDENTS,
+        KEY_AI_MAX_PLANNING_DAYS,
+        KEY_AI_MAX_RUNS_PER_DAY,
+        KEY_AI_MONTHLY_TOKEN_BUDGET,
+        KEY_AI_ALLOW_AUTO_REPAIR,
+        KEY_AI_USD_TO_EUR_RATE,
         KEY_AI_SYSTEM_PROMPT,
       ],
     ],
@@ -204,6 +300,16 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
   let temperature = normalizeOpenRouterTemperature(process.env.OPENROUTER_TEMPERATURE);
   let reasoningEffort = normalizeOpenRouterReasoningEffort(process.env.OPENROUTER_REASONING_EFFORT);
   let timeoutSeconds = normalizeOpenRouterTimeoutSeconds(process.env.OPENROUTER_TIMEOUT_SECONDS);
+  let maxStudentsPerPlan = normalizeAiMaxStudentsPerPlan(process.env.AI_MAX_STUDENTS_PER_PLAN);
+  let maxPlanningDays = normalizeAiMaxPlanningDays(process.env.AI_MAX_PLANNING_DAYS);
+  let maxRunsPerInstructorPerDay = normalizeAiMaxRunsPerInstructorDay(
+    process.env.AI_MAX_RUNS_PER_INSTRUCTOR_DAY,
+  );
+  let monthlyTokenBudgetPerSchool = normalizeAiMonthlyTokenBudgetSchool(
+    process.env.AI_MONTHLY_TOKEN_BUDGET_SCHOOL,
+  );
+  let allowAutoRepair = normalizeAiAllowAutoRepair(process.env.AI_ALLOW_AUTO_REPAIR);
+  let usdToEurRate = normalizeAiUsdToEurRate(process.env.AI_USD_TO_EUR_RATE);
   let systemPrompt = normalizeAiSystemPrompt(process.env.OPENROUTER_SYSTEM_PROMPT);
 
   for (const row of res.rows) {
@@ -215,6 +321,24 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
       reasoningEffort = normalizeOpenRouterReasoningEffort(row.value_text, reasoningEffort);
     } else if (row.key === KEY_OPENROUTER_TIMEOUT_SECONDS && row.value_text !== null) {
       timeoutSeconds = normalizeOpenRouterTimeoutSeconds(row.value_text, timeoutSeconds);
+    } else if (row.key === KEY_AI_MAX_STUDENTS && row.value_text !== null) {
+      maxStudentsPerPlan = normalizeAiMaxStudentsPerPlan(row.value_text, maxStudentsPerPlan);
+    } else if (row.key === KEY_AI_MAX_PLANNING_DAYS && row.value_text !== null) {
+      maxPlanningDays = normalizeAiMaxPlanningDays(row.value_text, maxPlanningDays);
+    } else if (row.key === KEY_AI_MAX_RUNS_PER_DAY && row.value_text !== null) {
+      maxRunsPerInstructorPerDay = normalizeAiMaxRunsPerInstructorDay(
+        row.value_text,
+        maxRunsPerInstructorPerDay,
+      );
+    } else if (row.key === KEY_AI_MONTHLY_TOKEN_BUDGET && row.value_text !== null) {
+      monthlyTokenBudgetPerSchool = normalizeAiMonthlyTokenBudgetSchool(
+        row.value_text,
+        monthlyTokenBudgetPerSchool,
+      );
+    } else if (row.key === KEY_AI_ALLOW_AUTO_REPAIR && row.value_text !== null) {
+      allowAutoRepair = normalizeAiAllowAutoRepair(row.value_text, allowAutoRepair);
+    } else if (row.key === KEY_AI_USD_TO_EUR_RATE && row.value_text !== null) {
+      usdToEurRate = normalizeAiUsdToEurRate(row.value_text, usdToEurRate);
     } else if (row.key === KEY_AI_SYSTEM_PROMPT && row.value_text !== null) {
       systemPrompt = normalizeAiSystemPrompt(row.value_text);
     } else if (row.key === KEY_OPENROUTER_API_KEY && row.value_encrypted) {
@@ -229,7 +353,20 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     }
   }
 
-  return { apiKey, model, temperature, reasoningEffort, timeoutSeconds, systemPrompt };
+  return {
+    apiKey,
+    model,
+    temperature,
+    reasoningEffort,
+    timeoutSeconds,
+    maxStudentsPerPlan,
+    maxPlanningDays,
+    maxRunsPerInstructorPerDay,
+    monthlyTokenBudgetPerSchool,
+    allowAutoRepair,
+    usdToEurRate,
+    systemPrompt,
+  };
 }
 
 export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
@@ -246,6 +383,12 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
         KEY_OPENROUTER_TEMPERATURE,
         KEY_OPENROUTER_REASONING_EFFORT,
         KEY_OPENROUTER_TIMEOUT_SECONDS,
+        KEY_AI_MAX_STUDENTS,
+        KEY_AI_MAX_PLANNING_DAYS,
+        KEY_AI_MAX_RUNS_PER_DAY,
+        KEY_AI_MONTHLY_TOKEN_BUDGET,
+        KEY_AI_ALLOW_AUTO_REPAIR,
+        KEY_AI_USD_TO_EUR_RATE,
         KEY_AI_SYSTEM_PROMPT,
       ],
     ],
@@ -266,6 +409,12 @@ export async function getMaskedAdminSettings(): Promise<MaskedAdminSettings> {
     openrouterTemperature: runtime.temperature,
     openrouterReasoningEffort: runtime.reasoningEffort,
     openrouterTimeoutSeconds: runtime.timeoutSeconds,
+    aiMaxStudentsPerPlan: runtime.maxStudentsPerPlan,
+    aiMaxPlanningDays: runtime.maxPlanningDays,
+    aiMaxRunsPerInstructorPerDay: runtime.maxRunsPerInstructorPerDay,
+    aiMonthlyTokenBudgetPerSchool: runtime.monthlyTokenBudgetPerSchool,
+    aiAllowAutoRepair: runtime.allowAutoRepair,
+    aiUsdToEurRate: runtime.usdToEurRate,
     aiSystemPrompt: runtime.systemPrompt || DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
     defaultAiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE,
     isCustomSystemPrompt: runtime.systemPrompt.length > 0,
@@ -282,6 +431,12 @@ export async function updateAdminSettings(
     openrouterTemperature?: number;
     openrouterReasoningEffort?: OpenRouterReasoningEffort;
     openrouterTimeoutSeconds?: number;
+    aiMaxStudentsPerPlan?: number;
+    aiMaxPlanningDays?: number;
+    aiMaxRunsPerInstructorPerDay?: number;
+    aiMonthlyTokenBudgetPerSchool?: number;
+    aiAllowAutoRepair?: boolean;
+    aiUsdToEurRate?: number;
     aiSystemPrompt?: string;
     resetAiSystemPrompt?: boolean;
   },
@@ -329,6 +484,63 @@ export async function updateAdminSettings(
     await upsertTextSetting(
       KEY_OPENROUTER_TIMEOUT_SECONDS,
       String(normalizeOpenRouterTimeoutSeconds(input.openrouterTimeoutSeconds)),
+    );
+  }
+
+  if (
+    typeof input.aiMaxStudentsPerPlan === 'number' &&
+    Number.isFinite(input.aiMaxStudentsPerPlan)
+  ) {
+    await upsertTextSetting(
+      KEY_AI_MAX_STUDENTS,
+      String(normalizeAiMaxStudentsPerPlan(input.aiMaxStudentsPerPlan)),
+    );
+  }
+
+  if (
+    typeof input.aiMaxPlanningDays === 'number' &&
+    Number.isFinite(input.aiMaxPlanningDays)
+  ) {
+    await upsertTextSetting(
+      KEY_AI_MAX_PLANNING_DAYS,
+      String(normalizeAiMaxPlanningDays(input.aiMaxPlanningDays)),
+    );
+  }
+
+  if (
+    typeof input.aiMaxRunsPerInstructorPerDay === 'number' &&
+    Number.isFinite(input.aiMaxRunsPerInstructorPerDay)
+  ) {
+    await upsertTextSetting(
+      KEY_AI_MAX_RUNS_PER_DAY,
+      String(normalizeAiMaxRunsPerInstructorDay(input.aiMaxRunsPerInstructorPerDay)),
+    );
+  }
+
+  if (
+    typeof input.aiMonthlyTokenBudgetPerSchool === 'number' &&
+    Number.isFinite(input.aiMonthlyTokenBudgetPerSchool)
+  ) {
+    await upsertTextSetting(
+      KEY_AI_MONTHLY_TOKEN_BUDGET,
+      String(normalizeAiMonthlyTokenBudgetSchool(input.aiMonthlyTokenBudgetPerSchool)),
+    );
+  }
+
+  if (typeof input.aiAllowAutoRepair === 'boolean') {
+    await upsertTextSetting(
+      KEY_AI_ALLOW_AUTO_REPAIR,
+      input.aiAllowAutoRepair ? 'true' : 'false',
+    );
+  }
+
+  if (
+    typeof input.aiUsdToEurRate === 'number' &&
+    Number.isFinite(input.aiUsdToEurRate)
+  ) {
+    await upsertTextSetting(
+      KEY_AI_USD_TO_EUR_RATE,
+      String(normalizeAiUsdToEurRate(input.aiUsdToEurRate)),
     );
   }
 

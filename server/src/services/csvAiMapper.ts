@@ -9,6 +9,7 @@ import type {
   LicenseClass,
   MaxBlockUnits,
 } from '../types.js';
+import { recordAiUsageLog } from './aiUsage.js';
 import {
   buildOpenRouterChatRequestBody,
   getOpenRouterTimeoutMs,
@@ -466,6 +467,8 @@ export async function suggestColumnMappingWithAi(params: {
   defaultDesiredLessonsPerWeek?: number;
   defaultMaxBlockUnits?: MaxBlockUnits | null;
   headerRowIndex?: number;
+  schoolId?: string | null;
+  userId?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<{
   mappingConfig: CsvMappingConfig;
@@ -521,6 +524,7 @@ export async function suggestColumnMappingWithAi(params: {
   const temperature = normalizeOpenRouterTemperature(runtime.temperature);
   const reasoningEffort = normalizeOpenRouterReasoningEffort(runtime.reasoningEffort);
   const timeoutMs = Math.min(getOpenRouterTimeoutMs(reasoningEffort), 30_000);
+  const startedAt = Date.now();
 
   try {
     const res = await doFetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -542,6 +546,7 @@ export async function suggestColumnMappingWithAi(params: {
           reasoningEffort,
           responseFormatJson: true,
           maxTokens: 1500,
+          includeUsage: true,
         }),
       ),
       signal: AbortSignal.timeout(timeoutMs),
@@ -553,6 +558,12 @@ export async function suggestColumnMappingWithAi(params: {
 
     const parsedJson = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        cost?: number;
+        completion_tokens_details?: { reasoning_tokens?: number };
+      };
     };
     const rawContent = parsedJson.choices?.[0]?.message?.content ?? '';
     const jsonMatch = /\{[\s\S]*\}/.exec(rawContent);
@@ -594,6 +605,28 @@ export async function suggestColumnMappingWithAi(params: {
       };
     });
 
+    await recordAiUsageLog({
+      schoolId: params.schoolId ?? null,
+      instructorId: params.userId ?? null,
+      triggeredByUserId: params.userId ?? null,
+      feature: 'csv_import_mapping',
+      model: runtime.model,
+      studentCount: params.dataRows.length,
+      lessonsProposed: 0,
+      attempts: 1,
+      promptTokens: parsedJson.usage?.prompt_tokens ?? null,
+      completionTokens: parsedJson.usage?.completion_tokens ?? null,
+      reasoningTokens:
+        parsedJson.usage?.completion_tokens_details?.reasoning_tokens ?? null,
+      costUsd:
+        typeof parsedJson.usage?.cost === 'number' &&
+        Number.isFinite(parsedJson.usage.cost)
+          ? parsedJson.usage.cost
+          : null,
+      durationMs: Date.now() - startedAt,
+      status: 'success',
+    });
+
     return {
       syntheticProfiles: profiles,
       mappingConfig: {
@@ -611,6 +644,21 @@ export async function suggestColumnMappingWithAi(params: {
       },
     };
   } catch (err) {
+    const errMessage =
+      err instanceof Error ? err.message : 'KI-Spaltenerkennung fehlgeschlagen';
+    await recordAiUsageLog({
+      schoolId: params.schoolId ?? null,
+      instructorId: params.userId ?? null,
+      triggeredByUserId: params.userId ?? null,
+      feature: 'csv_import_mapping',
+      model: runtime.model,
+      studentCount: params.dataRows.length,
+      lessonsProposed: 0,
+      attempts: 1,
+      durationMs: Date.now() - startedAt,
+      status: 'fallback',
+      errorMessage: errMessage,
+    });
     return {
       mappingConfig: heuristic.mappingConfig,
       syntheticProfiles: profiles,

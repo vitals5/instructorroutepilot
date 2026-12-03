@@ -13,7 +13,7 @@ import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.0.10';
+export const APP_VERSION = '2.0.11';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [

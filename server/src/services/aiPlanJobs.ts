@@ -106,7 +106,7 @@ function resolveDefaultTimeoutMs(
   timeoutSeconds?: number,
 ): number {
   if (typeof timeoutSeconds === 'number' && Number.isFinite(timeoutSeconds)) {
-    return Math.min(600, Math.max(60, Math.round(timeoutSeconds))) * 1000;
+    return Math.min(900, Math.max(60, Math.round(timeoutSeconds))) * 1000;
   }
   if (reasoningEffort === 'high' || reasoningEffort === 'xhigh') return 300_000;
   if (reasoningEffort === 'medium') return 180_000;
@@ -339,6 +339,7 @@ async function runAiPlanJobAsync(
     const proposal = await generateAiSchedulePlan({
       instructorId: params.instructorId,
       schoolId: params.schoolId,
+      triggeredByUserId: job.createdByUserId,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       instructorProfile: ws.instructorProfile,

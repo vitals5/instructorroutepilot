@@ -1,6 +1,7 @@
 import type {
   AdminAiDiagnosticDetailDto,
   AdminAiDiagnosticsListResponseDto,
+  AdminAiUsageReportDto,
   AdminBackupsOverviewDto,
   AdminLegalOverviewDto,
   AdminSettingsDto,
@@ -13,6 +14,7 @@ import type {
   AiPlanJobStartResponseDto,
   AiPlanProposal,
   AiPlanningOptions,
+  AiUsageFeature,
   ReportAiDiagnosticPayload,
   ReportAiDiagnosticResponseDto,
   AuthUser,
@@ -138,6 +140,14 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   REFRESH_TOKEN_EXPIRED: 'Sitzung abgelaufen. Bitte neu anmelden.',
   MAINTENANCE_MODE:
     'Wartungsmodus aktiv: Datenbank-Wiederherstellung läuft. Bitte in wenigen Sekunden erneut versuchen.',
+  AI_LIMIT_MAX_STUDENTS:
+    'Für diesen KI-Planungslauf sind zu viele Fahrschüler ausgewählt.',
+  AI_LIMIT_MAX_DAYS:
+    'Der ausgewählte Planungszeitraum überschreitet das maximal zulässige Limit.',
+  AI_LIMIT_DAILY_RUNS:
+    'Das tägliche KI-Planungslimit für diesen Fahrlehrer ist heute erreicht.',
+  AI_LIMIT_MONTHLY_BUDGET:
+    'Das monatliche Token-Budget dieser Fahrschule ist ausgeschöpft.',
 };
 
 let onUnauthorizedCallback: (() => void) | null = null;
@@ -521,6 +531,12 @@ export const apiUpdateAdminSettings = (payload: {
   openrouterTemperature?: number;
   openrouterReasoningEffort?: OpenRouterReasoningEffort;
   openrouterTimeoutSeconds?: number;
+  aiMaxStudentsPerPlan?: number;
+  aiMaxPlanningDays?: number;
+  aiMaxRunsPerInstructorPerDay?: number;
+  aiMonthlyTokenBudgetPerSchool?: number;
+  aiAllowAutoRepair?: boolean;
+  aiUsdToEurRate?: number;
   aiSystemPrompt?: string;
   resetAiSystemPrompt?: boolean;
 }) =>
@@ -650,6 +666,56 @@ export const apiDeleteAdminAiDiagnostic = (id: string) =>
     `/api/admin/ai-diagnostics/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   );
+
+// --- Admin AI Usage & Costs ---
+export const apiGetAdminAiUsage = (params?: {
+  range?: 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
+  from?: string;
+  to?: string;
+  feature?: 'all' | AiUsageFeature;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.range) qs.set('range', params.range);
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  if (params?.feature) qs.set('feature', params.feature);
+  const query = qs.toString();
+  return apiRequest<AdminAiUsageReportDto>(
+    `/api/admin/ai-usage${query ? `?${query}` : ''}`,
+  );
+};
+
+export const apiDownloadAdminAiUsageCsv = async (params?: {
+  range?: 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
+  from?: string;
+  to?: string;
+  feature?: 'all' | AiUsageFeature;
+}): Promise<{ filename: string; sizeBytes: number }> => {
+  const qs = new URLSearchParams();
+  if (params?.range) qs.set('range', params.range);
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  if (params?.feature) qs.set('feature', params.feature);
+  const query = qs.toString();
+  const res = await fetchWithAuthRetry(
+    `/api/admin/ai-usage/export.csv${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+  );
+  const blob = await res.blob();
+  const filename = parseFilenameFromDisposition(
+    res.headers.get('Content-Disposition'),
+    'routepilot-ki-verbrauch.csv',
+  );
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return { filename, sizeBytes: blob.size };
+};
 
 // --- Admin Backup & Restore ---
 export const apiGetAdminBackups = () =>
@@ -1455,7 +1521,7 @@ export const apiGenerateAiPlan = (payload: {
   apiRequest<AiPlanProposal>('/api/instructor/ai/plan', {
     method: 'POST',
     body: payload,
-    timeoutMs: 330_000,
+    timeoutMs: 930_000,
   });
 
 export const apiStartAiPlanJob = (payload: {

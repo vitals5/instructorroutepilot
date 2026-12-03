@@ -76,6 +76,7 @@ import {
   loadSchoolLessons,
 } from '../services/workspace.js';
 import type { AiPlanningOptions, LicenseClass, RideCategory, VehicleType } from '../types.js';
+import { validateAiPlanRequestLimits } from '../services/aiUsage.js';
 import { aiPlanRequestSchema } from './aiPlanning.js';
 
 const branchSchema = z
@@ -2893,6 +2894,20 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
+    const limitCheck = await validateAiPlanRequestLimits({
+      rangeStart: parsed.data.rangeStart,
+      rangeEnd: parsed.data.rangeEnd,
+      studentCount: effectiveSelectedIds.length,
+      instructorId: targetInstructorId,
+      schoolId: ctx.schoolId,
+    });
+    if (!limitCheck.ok) {
+      return reply.code(limitCheck.status).send({
+        error: limitCheck.error,
+        code: limitCheck.code,
+      });
+    }
+
     const geoRes = await ensureMissingCoordinatesForInstructor({
       instructorId: targetInstructorId,
       schoolId: ctx.schoolId,
@@ -2925,6 +2940,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const proposal = await generateAiSchedulePlan({
       instructorId: targetInstructorId,
       schoolId: ctx.schoolId,
+      triggeredByUserId: ctx.authUser.id,
       rangeStart: parsed.data.rangeStart,
       rangeEnd: parsed.data.rangeEnd,
       instructorProfile: ws.instructorProfile,

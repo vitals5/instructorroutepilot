@@ -119,6 +119,7 @@ import { HelpManualView } from '../help/HelpManualView';
 import { HelpQuickDrawer } from '../help/HelpQuickDrawer';
 import { LegalFooter } from '../legal/LegalFooter';
 import { AdminAiDiagnosticsTab } from './AdminAiDiagnosticsTab';
+import { AdminAiUsageTab } from './AdminAiUsageTab';
 import { AdminBackupTab } from './AdminBackupTab';
 import { AdminLegalTab } from './AdminLegalTab';
 import { AdminSmtpTab } from './AdminSmtpTab';
@@ -175,6 +176,14 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const [reasoningEffortDraft, setReasoningEffortDraft] =
     useState<OpenRouterReasoningEffort>('default');
   const [timeoutSecondsDraft, setTimeoutSecondsDraft] = useState<number>(300);
+  const [maxStudentsPerPlanDraft, setMaxStudentsPerPlanDraft] = useState<number>(24);
+  const [maxPlanningDaysDraft, setMaxPlanningDaysDraft] = useState<number>(7);
+  const [maxRunsPerInstructorPerDayDraft, setMaxRunsPerInstructorPerDayDraft] =
+    useState<number>(20);
+  const [monthlyTokenBudgetPerSchoolDraft, setMonthlyTokenBudgetPerSchoolDraft] =
+    useState<number>(0);
+  const [allowAutoRepairDraft, setAllowAutoRepairDraft] = useState<boolean>(true);
+  const [usdToEurRateDraft, setUsdToEurRateDraft] = useState<number>(0.92);
   const [systemPromptDraft, setSystemPromptDraft] = useState('');
   const systemPromptRef = useRef<HTMLTextAreaElement | null>(null);
   const [models, setModels] = useState<OpenRouterModelInfo[]>([]);
@@ -224,6 +233,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       applyTemperatureValue(sRes.openrouterTemperature ?? 0.2);
       setReasoningEffortDraft(sRes.openrouterReasoningEffort ?? 'default');
       setTimeoutSecondsDraft(sRes.openrouterTimeoutSeconds ?? 300);
+      setMaxStudentsPerPlanDraft(sRes.aiMaxStudentsPerPlan ?? 24);
+      setMaxPlanningDaysDraft(sRes.aiMaxPlanningDays ?? 7);
+      setMaxRunsPerInstructorPerDayDraft(sRes.aiMaxRunsPerInstructorPerDay ?? 20);
+      setMonthlyTokenBudgetPerSchoolDraft(sRes.aiMonthlyTokenBudgetPerSchool ?? 0);
+      setAllowAutoRepairDraft(sRes.aiAllowAutoRepair ?? true);
+      setUsdToEurRateDraft(sRes.aiUsdToEurRate ?? 0.92);
       setSystemPromptDraft(sRes.aiSystemPrompt ?? sRes.defaultAiSystemPrompt ?? '');
       setUsers(uRes.users);
       setStats(stRes);
@@ -326,8 +341,29 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         openrouterTemperature: clampTemperature(temperatureDraft),
         openrouterReasoningEffort: reasoningEffortDraft,
         openrouterTimeoutSeconds: Math.min(
-          600,
+          900,
           Math.max(60, Math.round(timeoutSecondsDraft || 300)),
+        ),
+        aiMaxStudentsPerPlan: Math.min(
+          100,
+          Math.max(1, Math.round(maxStudentsPerPlanDraft || 24)),
+        ),
+        aiMaxPlanningDays: Math.min(
+          31,
+          Math.max(1, Math.round(maxPlanningDaysDraft || 7)),
+        ),
+        aiMaxRunsPerInstructorPerDay: Math.min(
+          200,
+          Math.max(0, Math.round(maxRunsPerInstructorPerDayDraft ?? 20)),
+        ),
+        aiMonthlyTokenBudgetPerSchool: Math.min(
+          100_000_000,
+          Math.max(0, Math.round(monthlyTokenBudgetPerSchoolDraft ?? 0)),
+        ),
+        aiAllowAutoRepair: allowAutoRepairDraft,
+        aiUsdToEurRate: Math.min(
+          5,
+          Math.max(0.1, Math.round((usdToEurRateDraft || 0.92) * 10000) / 10000),
         ),
         ...(shouldResetPrompt
           ? { resetAiSystemPrompt: true }
@@ -337,6 +373,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       applyTemperatureValue(updated.openrouterTemperature);
       setReasoningEffortDraft(updated.openrouterReasoningEffort);
       setTimeoutSecondsDraft(updated.openrouterTimeoutSeconds ?? 300);
+      setMaxStudentsPerPlanDraft(updated.aiMaxStudentsPerPlan ?? 24);
+      setMaxPlanningDaysDraft(updated.aiMaxPlanningDays ?? 7);
+      setMaxRunsPerInstructorPerDayDraft(updated.aiMaxRunsPerInstructorPerDay ?? 20);
+      setMonthlyTokenBudgetPerSchoolDraft(updated.aiMonthlyTokenBudgetPerSchool ?? 0);
+      setAllowAutoRepairDraft(updated.aiAllowAutoRepair ?? true);
+      setUsdToEurRateDraft(updated.aiUsdToEurRate ?? 0.92);
       setSystemPromptDraft(updated.aiSystemPrompt);
       setApiKeyDraft('');
       pushToast('success', 'OpenRouter-Konfiguration gespeichert.');
@@ -882,7 +924,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         htmlFor="openrouter-timeout-input"
                         className="text-xs font-semibold text-slate-700"
                       >
-                        KI-Antwort-Timeout (60 – 600 Sekunden)
+                        KI-Antwort-Timeout (60 – 900 Sekunden)
                       </label>
                       <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-800">
                         {timeoutSecondsDraft} s
@@ -893,7 +935,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         id="openrouter-timeout-input"
                         type="number"
                         min={60}
-                        max={600}
+                        max={900}
                         step={30}
                         value={timeoutSecondsDraft}
                         onChange={(e) => {
@@ -904,13 +946,13 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         }}
                         onBlur={() =>
                           setTimeoutSecondsDraft((prev) =>
-                            Math.min(600, Math.max(60, Math.round(prev || 300))),
+                            Math.min(900, Math.max(60, Math.round(prev || 300))),
                           )
                         }
                         className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
                       />
                       <div className="flex flex-wrap gap-1">
-                        {[120, 180, 300, 450, 600].map((sec) => (
+                        {[180, 300, 600, 900].map((sec) => (
                           <button
                             key={sec}
                             type="button"
@@ -927,8 +969,233 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       </div>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft die Planung bis zu diesem Gesamtlimit weiter.
+                      Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft die Planung bis zu diesem Gesamtlimit weiter (bei 24 Schülern + hohem Reasoning werden ca. 450–900 s empfohlen).
                     </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+                      KI-Planungs-Limits &amp; Kostenschutz
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Begrenzt die Komplexität pro KI-Planungslauf (schützt vor Timeouts &amp; überhöhtem Tokenverbrauch) – Schülerkontingente in der Fahrschule bleiben davon unberührt.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200">
+                    Kostenkontrolle aktiv
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <label
+                      htmlFor="ai-max-students-input"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Max. Schüler pro KI-Planung (1–100)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        id="ai-max-students-input"
+                        type="number"
+                        min={1}
+                        max={100}
+                        step={1}
+                        value={maxStudentsPerPlanDraft}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) setMaxStudentsPerPlanDraft(parsed);
+                        }}
+                        onBlur={() =>
+                          setMaxStudentsPerPlanDraft((prev) =>
+                            Math.min(100, Math.max(1, Math.round(prev || 24))),
+                          )
+                        }
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {[12, 24, 36].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setMaxStudentsPerPlanDraft(n)}
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                              maxStudentsPerPlanDraft === n
+                                ? 'border-teal-600 bg-teal-600 text-white'
+                                : 'border-slate-300 bg-white text-slate-600 hover:border-teal-500'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <label
+                      htmlFor="ai-max-days-input"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Max. Planungstage pro Lauf (1–31)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        id="ai-max-days-input"
+                        type="number"
+                        min={1}
+                        max={31}
+                        step={1}
+                        value={maxPlanningDaysDraft}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) setMaxPlanningDaysDraft(parsed);
+                        }}
+                        onBlur={() =>
+                          setMaxPlanningDaysDraft((prev) =>
+                            Math.min(31, Math.max(1, Math.round(prev || 7))),
+                          )
+                        }
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {[5, 7, 14].map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => setMaxPlanningDaysDraft(d)}
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                              maxPlanningDaysDraft === d
+                                ? 'border-teal-600 bg-teal-600 text-white'
+                                : 'border-slate-300 bg-white text-slate-600 hover:border-teal-500'
+                            }`}
+                          >
+                            {d}T
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <label
+                      htmlFor="ai-max-runs-day-input"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Max. Läufe/Tag &amp; Fahrlehrer (0 = unbegrenzt)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        id="ai-max-runs-day-input"
+                        type="number"
+                        min={0}
+                        max={200}
+                        step={1}
+                        value={maxRunsPerInstructorPerDayDraft}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) setMaxRunsPerInstructorPerDayDraft(parsed);
+                        }}
+                        onBlur={() =>
+                          setMaxRunsPerInstructorPerDayDraft((prev) =>
+                            Math.min(200, Math.max(0, Math.round(prev ?? 20))),
+                          )
+                        }
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <span className="text-[11px] text-slate-500">
+                        {maxRunsPerInstructorPerDayDraft === 0
+                          ? 'Kein Tageslimit'
+                          : `${maxRunsPerInstructorPerDayDraft}/Tag`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <label
+                      htmlFor="ai-monthly-budget-input"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Monats-Tokenlimit je Fahrschule (0 = unbegrenzt)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        id="ai-monthly-budget-input"
+                        type="number"
+                        min={0}
+                        max={100000000}
+                        step={50000}
+                        value={monthlyTokenBudgetPerSchoolDraft}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) setMonthlyTokenBudgetPerSchoolDraft(parsed);
+                        }}
+                        onBlur={() =>
+                          setMonthlyTokenBudgetPerSchoolDraft((prev) =>
+                            Math.min(100_000_000, Math.max(0, Math.round(prev ?? 0))),
+                          )
+                        }
+                        className="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <span className="text-[11px] text-slate-500">
+                        {monthlyTokenBudgetPerSchoolDraft <= 0
+                          ? 'Unbegrenzt'
+                          : `${(monthlyTokenBudgetPerSchoolDraft / 1_000_000).toFixed(2)} Mio.`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <label
+                      htmlFor="ai-usd-eur-rate-input"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Wechselkurs USD → EUR (Kostenanzeige)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        id="ai-usd-eur-rate-input"
+                        type="number"
+                        min={0.1}
+                        max={5}
+                        step={0.01}
+                        value={usdToEurRateDraft}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) setUsdToEurRateDraft(parsed);
+                        }}
+                        onBlur={() =>
+                          setUsdToEurRateDraft((prev) =>
+                            Math.min(5, Math.max(0.1, Math.round((prev || 0.92) * 10000) / 10000)),
+                          )
+                        }
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <span className="text-[11px] text-slate-500">EUR / 1 USD</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start rounded-lg border border-slate-200 bg-white p-3">
+                    <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={allowAutoRepairDraft}
+                        onChange={(e) => setAllowAutoRepairDraft(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      />
+                      <span>
+                        <span className="block font-semibold text-slate-800">
+                          Auto-Reparatur bei ungültigem KI-JSON
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          Max. 1 Korrekturlauf, nur wenn noch ≥ 45 s Restzeit verbleiben. Deaktivieren spart Token bei sehr großen Läufen.
+                        </span>
+                      </span>
+                    </label>
                   </div>
                 </div>
               </div>
@@ -1301,6 +1568,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                 ]}
               />
             )}
+
+            <AdminAiUsageTab />
 
             <ChangePasswordCard />
           </div>

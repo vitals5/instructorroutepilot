@@ -2,6 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
+import {
+  buildAdminAiUsageCsv,
+  getAdminAiUsageReport,
+} from '../services/aiUsage.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import { hashPassword } from '../services/crypto.js';
 import { sendAdminTestEmail } from '../services/mailer.js';
@@ -31,7 +35,13 @@ const updateSettingsSchema = z.object({
   openrouterModel: z.string().min(2).max(200).optional(),
   openrouterTemperature: z.number().min(0).max(2).optional(),
   openrouterReasoningEffort: z.enum(OPENROUTER_REASONING_EFFORTS).optional(),
-  openrouterTimeoutSeconds: z.coerce.number().int().min(60).max(600).optional(),
+  openrouterTimeoutSeconds: z.coerce.number().int().min(60).max(900).optional(),
+  aiMaxStudentsPerPlan: z.coerce.number().int().min(0).max(100).optional(),
+  aiMaxPlanningDays: z.coerce.number().int().min(0).max(31).optional(),
+  aiMaxRunsPerInstructorPerDay: z.coerce.number().int().min(0).max(500).optional(),
+  aiMonthlyTokenBudgetPerSchool: z.coerce.number().int().min(0).max(100_000_000).optional(),
+  aiAllowAutoRepair: z.boolean().optional(),
+  aiUsdToEurRate: z.coerce.number().min(0.1).max(5).optional(),
   aiSystemPrompt: z.string().max(AI_SYSTEM_PROMPT_MAX_LENGTH).optional(),
   resetAiSystemPrompt: z.boolean().optional(),
 });
@@ -593,7 +603,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         SELECT
           COUNT(*)::text AS total_runs,
           COUNT(*) FILTER (WHERE status = 'success')::text AS success_runs,
-          COUNT(*) FILTER (WHERE status = 'fallback')::text AS fallback_runs,
+          COUNT(*) FILTER (WHERE status IN ('fallback', 'timeout'))::text AS fallback_runs,
           COALESCE(SUM(prompt_tokens), 0)::text AS prompt_tokens,
           COALESCE(SUM(completion_tokens), 0)::text AS completion_tokens
         FROM ai_planning_logs
@@ -636,4 +646,57 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       openAiDiagnosticReports: Number(diagRes.rows[0]?.count ?? '0'),
     };
   });
+
+  const usageQuerySchema = z.object({
+    range: z
+      .enum(['today', '7d', '30d', 'month', 'all', 'custom'])
+      .optional()
+      .default('30d'),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    feature: z
+      .enum(['all', 'schedule_plan', 'csv_import_mapping', 'admin_test'])
+      .optional()
+      .default('all'),
+  });
+
+  app.get(
+    '/api/admin/ai-usage',
+    { preHandler: adminGuard },
+    async (request, reply) => {
+      const parsed = usageQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Filterparameter.' });
+      }
+      const report = await getAdminAiUsageReport(parsed.data);
+      return reply.send(report);
+    },
+  );
+
+  app.get(
+    '/api/admin/ai-usage/export.csv',
+    { preHandler: adminGuard },
+    async (request, reply) => {
+      const parsed = usageQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Ungültige Filterparameter.' });
+      }
+      const report = await getAdminAiUsageReport(parsed.data);
+      const csv = buildAdminAiUsageCsv(report);
+      const todayStamp = new Date().toISOString().slice(0, 10);
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header(
+          'Content-Disposition',
+          `attachment; filename="routepilot-ki-verbrauch-${todayStamp}.csv"`,
+        )
+        .send(csv);
+    },
+  );
 }
