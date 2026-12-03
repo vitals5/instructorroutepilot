@@ -15,12 +15,14 @@ import {
   LockKeyhole,
   Menu,
   Moon,
+  Radar,
   Route,
   Server,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Sun,
+  Upload,
   UserCheck,
   Users,
   X,
@@ -228,9 +230,10 @@ export const LandingPage: React.FC = () => {
                 </h1>
 
                 <p className="text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-                  Fahrschulen RoutePilot plant Ihre Fahrstunden automatisch unter Berücksichtigung von
-                  Wohnorten, Filialen, Sonderfahrten und Getriebearten – nahtlos auf dem PC im
-                  Büro und auf dem Smartphone im Fahrschulwagen.
+                  Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI unter Berücksichtigung
+                  von Wohnorten, Filialen, Prüfungs-Countdown, Sonderfahrten und Fuhrpark –
+                  inklusive Spontan-Nachrücker-Radar bei Absagen und CSV-/Excel-Import, nahtlos auf
+                  PC und Smartphone.
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -260,12 +263,12 @@ export const LandingPage: React.FC = () => {
                     Serverstandort Deutschland &amp; AVV
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Smartphone className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
-                    Web-App (PWA) &amp; Windows-Client
+                    <Radar className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
+                    Prüfungs-Countdown &amp; Nachrücker-Radar
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
-                    Ergänzt bestehende Fahrschulverwaltung (kein Systemwechsel)
+                    Parallelbetrieb &amp; CSV-/Excel-Import
                   </span>
                 </div>
               </div>
@@ -302,11 +305,11 @@ export const LandingPage: React.FC = () => {
                   Entwickelt für den Fahrschul-Alltag
                 </span>
                 <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E3A5F] sm:text-3xl dark:text-white">
-                  Fünf Stärken, die täglich Zeit und Kilometer sparen
+                  Sechs Stärken, die täglich Zeit, Nerven und Kilometer sparen
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
-                  Von der automatischen Tageskette über Sonderfahrten-Logik bis hin zum geteilten
-                  Fuhrpark und dem Fahrschüler-Portal.
+                  Von der Live-KI-Tageskette über Prüfungs-Countdown und Spontan-Nachrücker-Radar
+                  bis hin zum CSV-/Excel-Import, geteilten Fuhrpark und Fahrschüler-Portal.
                 </p>
               </div>
 
@@ -316,13 +319,13 @@ export const LandingPage: React.FC = () => {
                   <div className="flex items-center gap-3.5">
                     <BrandBenefitBadge variant="ki-planung" className="h-14 w-14 shrink-0" />
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Intelligente KI-Planung ohne Leerfahrten
+                      Live-KI-Planung ohne Leerfahrten
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Verknüpft Abhol- und Zielorte zwischen Fahrschülern und Filialen zu effizienten
-                    Tagesketten, dockt nahtlos an fixierte Termine an und plant auf Wunsch Einzel-
-                    oder Verbundblöcke (1, 2, 3 oder 4 Std.).
+                    Berechnet asynchron mit Live-Fortschritt optimierte Tagesketten, dockt nahtlos
+                    an fixierte Termine an (Blockgröße 1–4 Std.) und rettet konfliktfreie Fahrten
+                    automatisch bei vereinzelten Konflikten.
                   </p>
                 </article>
 
@@ -330,16 +333,16 @@ export const LandingPage: React.FC = () => {
                 <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#1E3A5F]/10 text-[#1E3A5F] dark:bg-[#40E0D0]/15 dark:text-[#40E0D0]">
-                      <Laptop className="h-7 w-7" />
+                      <Radar className="h-7 w-7" />
                     </div>
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Nahtlos auf Smartphone &amp; PC
+                      Prüfungs-Countdown &amp; Nachrücker-Radar
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Im Büro übersichtlich am großen Monitor oder als Windows-Desktop-App planen –
-                    unterwegs im Fahrschulwagen alle Termine, Abholorte, Fahrzeugwechsel und
-                    kurzfristigen Änderungen griffbereit auf dem Smartphone.
+                    Warnt per Wochen-Tempo vor engen Prüfungsterminen. Bei kurzfristigen Absagen
+                    rankt das Spontan-Nachrücker-Radar sofort nahe Ersatzkandidaten inklusive
+                    Einmal-Buchungslink und Messenger-Text.
                   </p>
                 </article>
 
@@ -350,13 +353,13 @@ export const LandingPage: React.FC = () => {
                       <GraduationCap className="h-7 w-7" />
                     </div>
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Ausbildungslogik integriert
+                      Ausbildungs- &amp; Verbundlogik integriert
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Berücksichtigt automatisch Führerscheinklassen (B, B197 mit Wechsel ab Termin 5,
-                    B78, BE, A), Getriebe und Fahrzeuge, Sonderfahrten (Überland, Autobahn,
-                    saisonale Dunkelheit bei Nachtfahrten) sowie Urlaube und Feiertage.
+                    Kennt B197-Wechsel ab Termin 5, Motorrad im Verbund mit flexiblem Begleit-PKW,
+                    BE mit flexiblem Zug-PKW &amp; 5 Pflicht-Sonderfahrten, saisonale Dunkelheit
+                    sowie sichtbare Themen getrennt von internen Notizen.
                   </p>
                 </article>
 
@@ -369,31 +372,45 @@ export const LandingPage: React.FC = () => {
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Mehrere Fahrlehrer, gemeinsamer Fahrzeugpool ohne Doppelbelegungen,
-                    Schüler-Favoriten für Urlaubsvertretungen sowie ein eigener Zuteiler-Zugang
-                    speziell für die Bürokraft.
+                    Mehrere Fahrlehrer, gemeinsamer Pool mit eigenen Fahrzeugtyp-Symbolen ohne
+                    Doppelbelegungen, Schüler-Favoriten für Urlaubsvertretungen sowie ein eigener
+                    Zuteiler-Zugang speziell für die Bürokraft.
                   </p>
                 </article>
 
                 {/* Card 5 */}
-                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md md:col-span-2 lg:col-span-2 dark:border-slate-800 dark:bg-[#0d1f36]">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-700 dark:bg-sky-400/15 dark:text-sky-300">
+                      <Upload className="h-7 w-7" />
+                    </div>
+                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
+                      CSV-/Excel-Import &amp; Parallelbetrieb
+                    </h3>
+                  </div>
+                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Bestehende Schülerlisten per CSV/XLSX mit anonymisiertem KI-Spaltenmapping,
+                    Vorlagen und Rollback in Minuten übernehmen – dazu offene .ics-, CSV- &amp;
+                    JSON-Exporte sowie Windows-Client &amp; PWA.
+                  </p>
+                </article>
+
+                {/* Card 6 */}
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                  <div className="flex items-center gap-3.5">
                     <BrandBenefitBadge
                       variant="fahrlehrer-entlastung"
-                      className="h-16 w-16 shrink-0"
+                      className="h-14 w-14 shrink-0"
                     />
-                    <div>
-                      <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                        Fahrschüler-Portal inklusive: weniger Rückfragen im Alltag
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                        Fahrschüler aktivieren ihren persönlichen Einladungslink, tragen ihre freien
-                        Zeitfenster sowie abweichende Abholorte selbstständig am Handy ein, behalten
-                        ihre Sonderfahrten-Zähler im Blick und erhalten automatische
-                        Terminerinnerungen per E-Mail inklusive Kalenderdatei (<code>.ics</code>).
-                      </p>
-                    </div>
+                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
+                      Fahrschüler-Portal &amp; „Nur Planung“
+                    </h3>
                   </div>
+                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Schüler pflegen Zeitfenster, sehen Ausbildungsthemen, bestätigen spontane
+                    Nachrücker-Termine per Link und erhalten Erinnerungsmails inklusive{' '}
+                    <code>.ics</code>-Anhang – oder starten ohne E-Mail im Modus „Nur Planung“.
+                  </p>
                 </article>
               </div>
             </div>
@@ -753,8 +770,9 @@ export const LandingPage: React.FC = () => {
                     Datensparsame KI (Pseudonymisierung)
                   </h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    Alle Schüler- und Adressdaten werden vor der KI-Routenplanung in anonyme IDs (
-                    <code>S#</code>, <code>V#</code>, <code>F#</code>, <code>H1</code>) umgewandelt.
+                    Schüler-, Adress- und Spaltendaten werden bei KI-Planung, CSV-Import und
+                    Diagnoseberichten vorab durch anonyme Codes (<code>S#</code>, <code>V#</code>,{' '}
+                    <code>F#</code>, <code>H1</code>) ersetzt.
                   </p>
                 </div>
 

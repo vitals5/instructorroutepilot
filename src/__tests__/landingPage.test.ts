@@ -104,6 +104,8 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     expect(PARALLEL_COMPARISON.routepilot.points.length).toBeGreaterThanOrEqual(4);
     expect(PARALLEL_ARGUMENTS).toHaveLength(5);
     expect(FAQ_ITEMS.some((item) => item.id === 'faq-existing-system')).toBe(true);
+    expect(FAQ_ITEMS.some((item) => item.id === 'faq-import')).toBe(true);
+    expect(FAQ_ITEMS.some((item) => item.id === 'faq-cancellations-exams')).toBe(true);
 
     const landingText = [
       readFileSync(resolve(process.cwd(), 'src/landing/landingData.ts'), 'utf8'),
@@ -113,5 +115,7 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
 
     expect(landingText).toContain('Parallelbetrieb');
     expect(landingText).toContain('Verwaltungs-');
+    expect(landingText).toContain('Prüfungs-Countdown');
+    expect(landingText).toContain('Spontan-Nachrücker-Radar');
   });
 });
