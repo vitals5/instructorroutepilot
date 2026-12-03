@@ -2253,6 +2253,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           loadInstructorWorkRules(offer.instructorId, client),
         ]);
 
+        const allowedCategory = ['regular', 'overland', 'highway', 'night', 'special_class'].includes(
+          offer.category,
+        )
+          ? (offer.category as 'regular' | 'overland' | 'highway' | 'night' | 'special_class')
+          : 'regular';
+
         const resolvedVeh = resolveRequiredVehicle({
           student: {
             licenseClass: stu.license_class,
@@ -2268,6 +2274,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           targetInstructorId: offer.instructorId,
           lessonOverrideVehicleId: offer.vehicleId,
           lessonOverrideSecondaryVehicleId: offer.secondaryVehicleId,
+          category: allowedCategory,
         });
 
         await checkRideConflictsTx(client, {
@@ -2299,11 +2306,6 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
             : undefined) ??
           branches.find((b) => b.isDefaultStart && b.isActive) ??
           null;
-        const allowedCategory = ['regular', 'overland', 'highway', 'night', 'special_class'].includes(
-          offer.category,
-        )
-          ? (offer.category as 'regular' | 'overland' | 'highway' | 'night' | 'special_class')
-          : 'regular';
         const effectiveTopic =
           offer.lessonTopic?.trim() ||
           getDefaultLessonTopicForCategory(allowedCategory, stu.license_class);

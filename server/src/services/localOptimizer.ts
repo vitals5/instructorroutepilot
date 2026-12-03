@@ -51,7 +51,14 @@ import {
   isStudentAvailableForWindow,
   validateSchedulePlan,
 } from './validator.js';
-import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+import {
+  getRideUnitsCount,
+  isBeTrailerMandatoryCategory,
+  isEscortPkwVehicleType,
+  isMotorcycleLicenseClass,
+  isPkwVehicleType,
+  resolveRequiredVehicle,
+} from './vehicles.js';
 
 export interface LocalPlannerInput {
   instructorId: string;
@@ -584,18 +591,55 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               }
             }
 
+            let preferredEscortVehicleId: string | null = null;
+            if (isMotorcycleLicenseClass(s.licenseClass)) {
+              const adjRide = [...dayLessons]
+                .filter((l) => isRideActiveStatus(l.status))
+                .sort(
+                  (a, b) =>
+                    Math.abs(timeToMinutes(a.endTime) - startMin) -
+                    Math.abs(timeToMinutes(b.endTime) - startMin),
+                )[0];
+              if (adjRide) {
+                const candidateEscort = [adjRide.vehicleId, adjRide.secondaryVehicleId]
+                  .filter((id): id is string => Boolean(id))
+                  .map((id) => input.vehicles.find((v) => v.id === id))
+                  .find((v) => v && v.isActive && isPkwVehicleType(v.vehicleType) && !busyVehIdsForWindow.has(v.id));
+                if (candidateEscort) {
+                  preferredEscortVehicleId = candidateEscort.id;
+                }
+              }
+            }
+
             const reqVehicle = resolveRequiredVehicle({
               student: s,
               lessonNumber: lessonNum,
               vehicles: input.vehicles,
               rules: input.workRules,
+              category: chosenCategory,
               targetInstructorId: targetInstrId,
               busyVehicleIds: busyVehIdsForWindow,
+              preferredEscortVehicleId,
             });
             if (
               (reqVehicle.vehicleId && busyVehIdsForWindow.has(reqVehicle.vehicleId)) ||
               (reqVehicle.secondaryVehicleId &&
                 busyVehIdsForWindow.has(reqVehicle.secondaryVehicleId))
+            ) {
+              continue;
+            }
+            if (
+              isMotorcycleLicenseClass(s.licenseClass) &&
+              input.vehicles.some((v) => v.isActive && isEscortPkwVehicleType(v.vehicleType)) &&
+              !reqVehicle.secondaryVehicleId
+            ) {
+              continue;
+            }
+            if (
+              s.licenseClass === 'BE' &&
+              isBeTrailerMandatoryCategory(chosenCategory) &&
+              input.vehicles.some((v) => v.isActive && v.vehicleType === 'trailer') &&
+              !reqVehicle.secondaryVehicleId
             ) {
               continue;
             }
@@ -607,8 +651,10 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                   lessonNumber: lessonNum + k,
                   vehicles: input.vehicles,
                   rules: input.workRules,
+                  category: chosenCategory,
                   targetInstructorId: targetInstrId,
                   busyVehicleIds: busyVehIdsForWindow,
+                  preferredEscortVehicleId,
                 });
                 if (
                   nthVeh.transmission !== reqVehicle.transmission ||
@@ -753,8 +799,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               transmission: reqVehicle.transmission,
               vehicleCode: reqVehicle.vehicleCode,
               vehicleLabel: reqVehicle.vehicleLabel,
+              vehicleType: reqVehicle.vehicleType ?? primaryVehObj?.vehicleType ?? null,
               secondaryVehicleCode: reqVehicle.secondaryVehicleCode ?? null,
               secondaryVehicleLabel: reqVehicle.secondaryVehicleLabel ?? null,
+              secondaryVehicleType:
+                reqVehicle.secondaryVehicleType ?? secondaryVehObj?.vehicleType ?? null,
               category: chosenCategory,
               lessonTopic: getDefaultLessonTopicForCategory(chosenCategory, s.licenseClass),
               date,

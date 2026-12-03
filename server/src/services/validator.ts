@@ -33,7 +33,14 @@ import {
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
-import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+import {
+  getRideUnitsCount,
+  isBeTrailerMandatoryCategory,
+  isEscortPkwVehicleType,
+  isMotorcycleLicenseClass,
+  isPkwVehicleType,
+  resolveRequiredVehicle,
+} from './vehicles.js';
 
 function formatTransmissionLabel(tx: RideTransmissionType): string {
   if (tx === 'automatic') return 'Automatik';
@@ -420,6 +427,7 @@ export function validateLessonAgainstRules(
           lessonNumber: n,
           vehicles: context.vehicles,
           rules: context.workRules,
+          category,
         }),
       );
     }
@@ -427,6 +435,29 @@ export function validateLessonAgainstRules(
     const hasSplitTransmission = expectedPerUnit.some(
       (item) => item.transmission !== expectedFirst!.transmission,
     );
+
+    const assignedPrimaryVeh = lesson.vehicleId
+      ? context.vehicles.find((v) => v.id === lesson.vehicleId)
+      : undefined;
+    const assignedSecondaryVeh = lesson.secondaryVehicleId
+      ? context.vehicles.find((v) => v.id === lesson.secondaryVehicleId)
+      : undefined;
+
+    const isFlexibleBePkw =
+      student.licenseClass === 'BE' &&
+      !student.transmissionOverride &&
+      !student.vehicleOverrideId &&
+      (!assignedPrimaryVeh || isPkwVehicleType(assignedPrimaryVeh.vehicleType)) &&
+      (lesson.transmission === 'manual' ||
+        lesson.transmission === 'automatic' ||
+        lesson.transmission === 'mixed');
+
+    const isFlexibleMotorcycleCombo =
+      isMotorcycleLicenseClass(student.licenseClass) &&
+      !student.transmissionOverride &&
+      !student.vehicleOverrideId &&
+      (!assignedPrimaryVeh || assignedPrimaryVeh.vehicleType === 'motorcycle') &&
+      (!assignedSecondaryVeh || isEscortPkwVehicleType(assignedSecondaryVeh.vehicleType));
 
     if (category !== 'practical_exam') {
       if (hasSplitTransmission) {
@@ -438,11 +469,13 @@ export function validateLessonAgainstRules(
             .join(' / ')}) und darf nicht als Verbundblock auf einem Fahrzeug gebündelt werden.`,
         );
       } else if (
-        lesson.transmission !== expectedFirst.transmission ||
-        (expectedFirst.source === 'student_override' &&
-          expectedFirst.vehicleId &&
-          lesson.vehicleId &&
-          lesson.vehicleId !== expectedFirst.vehicleId)
+        !isFlexibleBePkw &&
+        !isFlexibleMotorcycleCombo &&
+        (lesson.transmission !== expectedFirst.transmission ||
+          (expectedFirst.source === 'student_override' &&
+            expectedFirst.vehicleId &&
+            lesson.vehicleId &&
+            lesson.vehicleId !== expectedFirst.vehicleId))
       ) {
         pushIssue(
           lesson.source === 'ai' ? 'error' : 'warning',
@@ -456,17 +489,54 @@ export function validateLessonAgainstRules(
       }
     }
 
-    if (
-      student.licenseClass === 'BE' &&
-      !lesson.secondaryVehicleId &&
-      lesson.source === 'ai' &&
-      context.vehicles.some((v) => v.isActive && v.vehicleType === 'trailer')
-    ) {
-      pushIssue(
-        'error',
-        'MISSING_SECONDARY_VEHICLE',
-        `Für Klasse BE (${student.fullName}) muss ein Anhänger als Zweitfahrzeug zugewiesen werden.`,
+    if (isMotorcycleLicenseClass(student.licenseClass)) {
+      const hasEscortPkwInPool = context.vehicles.some(
+        (v) => v.isActive && isEscortPkwVehicleType(v.vehicleType),
       );
+      if (hasEscortPkwInPool && !lesson.secondaryVehicleId) {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'MISSING_SECONDARY_VEHICLE',
+          `Für Motorrad-Fahrstunden der Klasse ${student.licenseClass} (${student.fullName}) muss ein Begleit-PKW (Schalter oder Automatik flexibel) im Verbund als Zweitfahrzeug eingeplant werden.`,
+        );
+      } else if (lesson.secondaryVehicleId) {
+        const secVeh = context.vehicles.find((v) => v.id === lesson.secondaryVehicleId);
+        if (
+          secVeh &&
+          (!isEscortPkwVehicleType(secVeh.vehicleType) || secVeh.id === lesson.vehicleId)
+        ) {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'INVALID_SECONDARY_VEHICLE',
+            `Zweitfahrzeug ${secVeh.code} ist kein gültiger Begleit-PKW für Motorrad-Fahrstunden.`,
+          );
+        }
+      }
+    } else if (student.licenseClass === 'BE') {
+      const hasTrailerInPool = context.vehicles.some(
+        (v) => v.isActive && v.vehicleType === 'trailer',
+      );
+      if (
+        isBeTrailerMandatoryCategory(category) &&
+        hasTrailerInPool &&
+        !lesson.secondaryVehicleId &&
+        category !== 'practical_exam'
+      ) {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'MISSING_SECONDARY_VEHICLE',
+          `Für Klasse-BE-Sonderfahrten (${RIDE_CATEGORY_LABELS[category]}, 5 Pflichtstunden insgesamt: 3 Überland, 1 Autobahn, 1 Nacht) muss ein Anhänger als Zweitfahrzeug zugewiesen werden.`,
+        );
+      } else if (lesson.secondaryVehicleId) {
+        const secVeh = context.vehicles.find((v) => v.id === lesson.secondaryVehicleId);
+        if (secVeh && secVeh.vehicleType !== 'trailer') {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'INVALID_SECONDARY_VEHICLE',
+            `Zweitfahrzeug ${secVeh.code} ist kein Anhänger für Klasse BE.`,
+          );
+        }
+      }
     }
   }
 
@@ -492,11 +562,24 @@ export function validateLessonAgainstRules(
       expectedFirst?.source !== 'student_override' &&
       expectedFirst?.source !== 'lesson_override'
     ) {
-      pushIssue(
-        lesson.source === 'ai' ? 'error' : 'warning',
-        'VEHICLE_CLASS_MISMATCH',
-        `Fahrzeug ${vehicle.code} ist nicht für Führerscheinklasse ${student.licenseClass} freigegeben.`,
-      );
+      if (student.licenseClass === 'BE' && isPkwVehicleType(vehicle.vehicleType)) {
+        const hasAnyTaggedBePkw = context.vehicles.some(
+          (v) => v.isActive && isPkwVehicleType(v.vehicleType) && v.compatibleClasses.includes('BE'),
+        );
+        if (hasAnyTaggedBePkw) {
+          pushIssue(
+            'warning',
+            'VEHICLE_CLASS_MISMATCH',
+            `PKW ${vehicle.code} ist nicht explizit für BE markiert, als Zug-PKW aber flexibel nutzbar.`,
+          );
+        }
+      } else {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'VEHICLE_CLASS_MISMATCH',
+          `Fahrzeug ${vehicle.code} ist nicht für Führerscheinklasse ${student.licenseClass} freigegeben.`,
+        );
+      }
     }
   }
 

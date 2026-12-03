@@ -851,7 +851,9 @@ export const AiPlannerView: React.FC = () => {
                     )}
                     <VehicleBadge
                       code={s.nextLessonVehicle.vehicleCode}
+                      vehicleType={s.nextLessonVehicle.vehicleType}
                       secondaryCode={s.nextLessonVehicle.secondaryVehicleCode}
+                      secondaryVehicleType={s.nextLessonVehicle.secondaryVehicleType}
                       transmission={s.nextLessonVehicle.transmission}
                       compact
                     />
@@ -1334,7 +1336,9 @@ export const AiPlannerView: React.FC = () => {
                       <CategoryBadge category={l.category ?? 'regular'} />
                       <VehicleBadge
                         code={l.vehicleCode}
+                        vehicleType={l.vehicleType}
                         secondaryCode={l.secondaryVehicleCode}
+                        secondaryVehicleType={l.secondaryVehicleType}
                         transmission={l.transmission}
                       />
                       {isCombined && (

@@ -1053,13 +1053,13 @@ describe('Gap-Filler & Short-Notice Radar (v2.0.13)', () => {
     expect(rejectedAuto.compatible).toBe(false);
     expect(rejectedAuto.reason).toContain('Schaltgetriebe');
 
-    // BE student requires trailer as secondary vehicle
+    // BE student may take regular lessons without trailer, while BE special rides require trailer
     const beStudent = makeStudent({
       id: 'stu-be',
       fullName: 'Klara Wolf',
       licenseClass: 'BE',
     });
-    const rejectedBeNoTrailer = checkStudentVehicleCompatibility({
+    const allowedBeRegularNoTrailer = checkStudentVehicleCompatibility({
       student: beStudent,
       vehicles: VEHICLES,
       workRules: WORK_RULES,
@@ -1068,9 +1068,73 @@ describe('Gap-Filler & Short-Notice Radar (v2.0.13)', () => {
       slotSecondaryVehicle: null,
       busyVehicleIds: new Set(),
       allowVehicleSwitch: false,
+      category: 'regular',
     });
-    expect(rejectedBeNoTrailer.compatible).toBe(false);
-    expect(rejectedBeNoTrailer.reason).toContain('Anhänger');
+    expect(allowedBeRegularNoTrailer.compatible).toBe(true);
+    expect(allowedBeRegularNoTrailer.secondaryVehicleId).toBeNull();
+    expect(allowedBeRegularNoTrailer.vehicleType).toBe('car_manual');
+
+    const rejectedBeSpecialNoTrailer = checkStudentVehicleCompatibility({
+      student: beStudent,
+      vehicles: VEHICLES,
+      workRules: WORK_RULES,
+      instructorId: INSTRUCTOR_ID,
+      slotVehicle: manualSlotVeh,
+      slotSecondaryVehicle: null,
+      busyVehicleIds: new Set(),
+      allowVehicleSwitch: false,
+      category: 'overland',
+    });
+    expect(rejectedBeSpecialNoTrailer.compatible).toBe(false);
+    expect(rejectedBeSpecialNoTrailer.reason).toContain('Anhänger');
+
+    // Motorcycle student requires escort PKW when PKWs are in fleet
+    const motoVeh: VehicleDto = {
+      id: 'veh-moto',
+      instructorId: INSTRUCTOR_ID,
+      code: 'FS-KRAD',
+      label: 'Schulungs-Motorrad A',
+      vehicleType: 'motorcycle',
+      transmission: 'manual',
+      compatibleClasses: ['A', 'A2', 'A1', 'AM'],
+      homeLocation: '',
+      homeBranchId: null,
+      usedPrivately: false,
+      isDefaultForTransmission: false,
+      isActive: true,
+      color: '#d97706',
+    };
+    const motoStudent = makeStudent({
+      id: 'stu-a',
+      fullName: 'Max Biker',
+      licenseClass: 'A',
+    });
+    const rejectedMotoNoEscort = checkStudentVehicleCompatibility({
+      student: motoStudent,
+      vehicles: [...VEHICLES, motoVeh],
+      workRules: WORK_RULES,
+      instructorId: INSTRUCTOR_ID,
+      slotVehicle: motoVeh,
+      slotSecondaryVehicle: null,
+      busyVehicleIds: new Set(),
+      allowVehicleSwitch: false,
+    });
+    expect(rejectedMotoNoEscort.compatible).toBe(false);
+    expect(rejectedMotoNoEscort.reason).toContain('Begleitfahrzeug');
+
+    const allowedMotoWithAutoEscort = checkStudentVehicleCompatibility({
+      student: motoStudent,
+      vehicles: [...VEHICLES, motoVeh],
+      workRules: WORK_RULES,
+      instructorId: INSTRUCTOR_ID,
+      slotVehicle: motoVeh,
+      slotSecondaryVehicle: VEHICLES.find((v) => v.vehicleType === 'car_automatic')!,
+      busyVehicleIds: new Set(),
+      allowVehicleSwitch: false,
+    });
+    expect(allowedMotoWithAutoEscort.compatible).toBe(true);
+    expect(allowedMotoWithAutoEscort.vehicleType).toBe('motorcycle');
+    expect(allowedMotoWithAutoEscort.secondaryVehicleType).toBe('car_automatic');
   });
 
   it('AC1/AC2/AC3: ranks exam bottlenecks & closer candidates higher, respects darkness bonus, and filters hard exclusions/busy colleagues/opt-outs', () => {

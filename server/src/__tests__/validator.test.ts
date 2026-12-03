@@ -635,4 +635,172 @@ describe('validator with transmission, vehicle switch buffer & blocked periods',
       true,
     );
   });
+
+  it('enforces motorcycle + escort PKW pairing and flexible BE towing PKW / 5 trailer special rides', () => {
+    const motoVehicle: VehicleDto = {
+      id: 'veh-moto',
+      instructorId: 'inst-1',
+      code: 'KRAD 1',
+      label: 'Schulungs-Motorrad A',
+      vehicleType: 'motorcycle',
+      transmission: 'manual',
+      compatibleClasses: ['A', 'A2', 'A1', 'AM'],
+      homeLocation: '',
+      homeBranchId: 'br-1',
+      usedPrivately: false,
+      isDefaultForTransmission: false,
+      isActive: true,
+      color: '#d97706',
+    };
+    const autoWithBe: VehicleDto = {
+      ...VEHICLES[1],
+      compatibleClasses: ['B78', 'B197', 'BE'],
+    };
+    const fleet: VehicleDto[] = [VEHICLES[0], autoWithBe, VEHICLES[2], motoVehicle];
+
+    const motoStudent: StudentDto = {
+      ...STUDENTS[0],
+      id: 'stu-moto',
+      fullName: 'Tim Motorrad',
+      shortCode: 'TM',
+      licenseClass: 'A',
+    };
+    const beStudent: StudentDto = {
+      ...STUDENTS[0],
+      id: 'stu-be',
+      fullName: 'Clara Anhänger',
+      shortCode: 'CA',
+      licenseClass: 'BE',
+    };
+    const allStudents = [...STUDENTS, motoStudent, beStudent];
+
+    // 1) Motorcycle AI ride without secondary escort PKW -> error
+    const motoMissingEscort = makeRide({
+      id: 'moto-no-escort',
+      studentId: 'stu-moto',
+      vehicleId: 'veh-moto',
+      secondaryVehicleId: null,
+      transmission: 'manual',
+      vehicleCode: 'KRAD 1',
+      secondaryVehicleCode: null,
+    });
+    const issuesMissingEscort = validateSchedulePlan([motoMissingEscort], [], {
+      branches: BRANCHES,
+      vehicles: fleet,
+      students: allStudents,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+    });
+    expect(
+      issuesMissingEscort.some(
+        (i) => i.code === 'MISSING_SECONDARY_VEHICLE' && i.severity === 'error',
+      ),
+    ).toBe(true);
+
+    // 2) Motorcycle AI ride with a trailer as secondary vehicle -> INVALID_SECONDARY_VEHICLE error
+    const motoWrongSec = makeRide({
+      id: 'moto-trailer-sec',
+      studentId: 'stu-moto',
+      vehicleId: 'veh-moto',
+      secondaryVehicleId: 'veh-trailer',
+      transmission: 'manual',
+      vehicleCode: 'KRAD 1',
+      secondaryVehicleCode: 'ANH 99',
+    });
+    const issuesWrongSec = validateSchedulePlan([motoWrongSec], [], {
+      branches: BRANCHES,
+      vehicles: fleet,
+      students: allStudents,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+    });
+    expect(
+      issuesWrongSec.some(
+        (i) => i.code === 'INVALID_SECONDARY_VEHICLE' && i.severity === 'error',
+      ),
+    ).toBe(true);
+
+    // 3) Motorcycle AI ride paired with automatic PKW (flexible escort transmission) -> 0 errors
+    const motoWithAutoEscort = makeRide({
+      id: 'moto-auto-escort',
+      studentId: 'stu-moto',
+      vehicleId: 'veh-moto',
+      secondaryVehicleId: 'veh-auto',
+      transmission: 'mixed',
+      vehicleCode: 'KRAD 1',
+      secondaryVehicleCode: 'RMB 833',
+    });
+    const issuesMotoAuto = validateSchedulePlan([motoWithAutoEscort], [], {
+      branches: BRANCHES,
+      vehicles: fleet,
+      students: allStudents,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+    });
+    expect(issuesMotoAuto.filter((i) => i.severity === 'error')).toEqual([]);
+
+    // 4) BE mandatory special ride (overland) without trailer -> MISSING_SECONDARY_VEHICLE error
+    const beSpecialNoTrailer = makeRide({
+      id: 'be-overland-no-trailer',
+      studentId: 'stu-be',
+      vehicleId: 'veh-manual',
+      secondaryVehicleId: null,
+      transmission: 'manual',
+      vehicleCode: 'RMB 828',
+      secondaryVehicleCode: null,
+      category: 'overland',
+    });
+    const issuesBeSpecial = validateSchedulePlan([beSpecialNoTrailer], [], {
+      branches: BRANCHES,
+      vehicles: fleet,
+      students: allStudents,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+    });
+    expect(
+      issuesBeSpecial.some(
+        (i) => i.code === 'MISSING_SECONDARY_VEHICLE' && i.severity === 'error',
+      ),
+    ).toBe(true);
+
+    // 5) BE regular practice ride without trailer -> 0 errors
+    const beRegularNoTrailer = makeRide({
+      id: 'be-regular-no-trailer',
+      studentId: 'stu-be',
+      vehicleId: 'veh-auto',
+      secondaryVehicleId: null,
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      secondaryVehicleCode: null,
+      category: 'regular',
+    });
+    const issuesBeRegular = validateSchedulePlan([beRegularNoTrailer], [], {
+      branches: BRANCHES,
+      vehicles: fleet,
+      students: allStudents,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+    });
+    expect(issuesBeRegular.filter((i) => i.severity === 'error')).toEqual([]);
+
+    // 6) BE overland special ride with automatic PKW + trailer -> 0 errors
+    const beSpecialAutoTrailer = makeRide({
+      id: 'be-overland-auto-trailer',
+      studentId: 'stu-be',
+      vehicleId: 'veh-auto',
+      secondaryVehicleId: 'veh-trailer',
+      transmission: 'automatic',
+      vehicleCode: 'RMB 833',
+      secondaryVehicleCode: 'ANH 99',
+      category: 'overland',
+    });
+    const issuesBeSpecialAuto = validateSchedulePlan([beSpecialAutoTrailer], [], {
+      branches: BRANCHES,
+      vehicles: fleet,
+      students: allStudents,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+    });
+    expect(issuesBeSpecialAuto.filter((i) => i.severity === 'error')).toEqual([]);
+  });
 });

@@ -384,7 +384,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                   <ContextHelpLink category="student-portal" />
                   <VehicleBadge
                     code={profile.nextLessonVehicle.vehicleCode}
+                    vehicleType={profile.nextLessonVehicle.vehicleType}
                     secondaryCode={profile.nextLessonVehicle.secondaryVehicleCode}
+                    secondaryVehicleType={profile.nextLessonVehicle.secondaryVehicleType}
                     transmission={profile.nextLessonVehicle.transmission}
                   />
                 </div>
@@ -612,7 +614,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
+                            vehicleType={lesson.vehicleType}
                             secondaryCode={lesson.secondaryVehicleCode}
+                            secondaryVehicleType={lesson.secondaryVehicleType}
                             transmission={lesson.transmission}
                           />
                         </div>
@@ -726,7 +730,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
+                            vehicleType={lesson.vehicleType}
                             secondaryCode={lesson.secondaryVehicleCode}
+                            secondaryVehicleType={lesson.secondaryVehicleType}
                             transmission={lesson.transmission}
                             compact
                           />
@@ -768,7 +774,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                       </div>
                       <VehicleBadge
                         code={l.vehicleCode}
+                        vehicleType={l.vehicleType}
                         secondaryCode={l.secondaryVehicleCode}
+                        secondaryVehicleType={l.secondaryVehicleType}
                         transmission={l.transmission}
                         compact
                       />

@@ -10,6 +10,7 @@ import {
   ALL_CALENDAR_RIDE_CATEGORIES,
   isRideActiveStatus,
   RIDE_CATEGORY_LABELS,
+  VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
@@ -100,7 +101,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setStudentId(firstStu?.id ?? '');
       setBranchId(firstStu?.defaultBranchId ?? workspace.branches[0]?.id ?? '');
       setVehicleOverrideId('');
-      setSecondaryVehicleId(firstStu?.nextLessonVehicle.secondaryVehicleId ?? '');
+      setSecondaryVehicleId(
+        firstStu?.licenseClass === 'BE'
+          ? firstStu.secondaryVehicleOverrideId ?? ''
+          : firstStu?.nextLessonVehicle.secondaryVehicleId ?? '',
+      );
       setCategory('regular');
       setDate(prefillDate ?? new Date().toISOString().slice(0, 10));
       setStartTime(start);
@@ -140,10 +145,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
     const effVehId =
       vehicleOverrideId || selectedStudent?.nextLessonVehicle.vehicleId || null;
-    const effSecId =
-      secondaryVehicleId ||
-      (vehicleOverrideId ? null : selectedStudent?.nextLessonVehicle.secondaryVehicleId) ||
-      null;
+    const effSecId = secondaryVehicleId || null;
     const activePool = workspace.schoolLessons ?? workspace.lessons;
     const msgs: string[] = [];
 
@@ -207,7 +209,22 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     const stu = workspace.students.find((s) => s.id === nextId);
     if (stu && !initialLesson) {
       setBranchId(stu.defaultBranchId ?? workspace.branches[0]?.id ?? '');
-      setSecondaryVehicleId(stu.nextLessonVehicle.secondaryVehicleId ?? '');
+      const needsBeTrailerForCat =
+        stu.licenseClass === 'BE' &&
+        (category === 'overland' ||
+          category === 'highway' ||
+          category === 'night' ||
+          category === 'special_class');
+      const fallbackTrailerId = needsBeTrailerForCat
+        ? stu.secondaryVehicleOverrideId ??
+          workspace.vehicles.find((v) => v.isActive && v.vehicleType === 'trailer')?.id ??
+          ''
+        : stu.secondaryVehicleOverrideId ?? '';
+      setSecondaryVehicleId(
+        stu.licenseClass === 'BE'
+          ? fallbackTrailerId
+          : stu.nextLessonVehicle.secondaryVehicleId ?? '',
+      );
       setEndTime(minutesToTime(timeToMinutes(startTime) + stu.lessonDurationMin));
       if (category !== 'regular') {
         const prevDef = getDefaultLessonTopicForCategory(
@@ -239,6 +256,22 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         setEndTime(minutesToTime(timeToMinutes(startTime) + 90));
       } else if (category === 'practical_exam' && selectedStudent) {
         setEndTime(minutesToTime(timeToMinutes(startTime) + selectedStudent.lessonDurationMin));
+      }
+      if (selectedStudent?.licenseClass === 'BE') {
+        const isBeSpecial =
+          nextCat === 'overland' ||
+          nextCat === 'highway' ||
+          nextCat === 'night' ||
+          nextCat === 'special_class';
+        if (isBeSpecial && !secondaryVehicleId) {
+          const trailerId =
+            selectedStudent.secondaryVehicleOverrideId ??
+            workspace.vehicles.find((v) => v.isActive && v.vehicleType === 'trailer')?.id ??
+            '';
+          if (trailerId) setSecondaryVehicleId(trailerId);
+        } else if (nextCat === 'regular' && !selectedStudent.secondaryVehicleOverrideId) {
+          setSecondaryVehicleId('');
+        }
       }
     }
     setCategory(nextCat);
@@ -370,12 +403,24 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       ? selectedVehicle.code
                       : selectedStudent.nextLessonVehicle.vehicleCode
                   }
+                  vehicleType={
+                    selectedVehicle
+                      ? selectedVehicle.vehicleType
+                      : selectedStudent.nextLessonVehicle.vehicleType
+                  }
                   secondaryCode={
                     selectedSecondary
                       ? selectedSecondary.code
-                      : secondaryVehicleId === '' && initialLesson && !initialLesson.secondaryVehicleCode
+                      : secondaryVehicleId === ''
                         ? null
                         : selectedStudent.nextLessonVehicle.secondaryVehicleCode
+                  }
+                  secondaryVehicleType={
+                    selectedSecondary
+                      ? selectedSecondary.vehicleType
+                      : secondaryVehicleId === ''
+                        ? null
+                        : selectedStudent.nextLessonVehicle.secondaryVehicleType
                   }
                   transmission={previewTx}
                 />
@@ -430,13 +475,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               </option>
               {workspace.vehicles.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.code} (
-                  {v.transmission === 'manual'
-                    ? 'Schalter'
-                    : v.transmission === 'automatic'
-                      ? 'Automatik'
-                      : 'Ohne Getriebe'}
-                  )
+                  {v.code} · {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
                 </option>
               ))}
             </select>
@@ -451,13 +490,42 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               onChange={(e) => setSecondaryVehicleId(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="">Keines</option>
+              <option value="">
+                {selectedStudent?.licenseClass === 'BE'
+                  ? 'Keines (Übungsstunde ohne Anhänger)'
+                  : 'Keines'}
+              </option>
               {workspace.vehicles.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.code} · {v.label}
+                  {v.code} · {v.label} ({VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']})
                 </option>
               ))}
             </select>
+            {selectedStudent &&
+              ['A', 'A2', 'A1', 'AM'].includes(selectedStudent.licenseClass) &&
+              !secondaryVehicleId && (
+                <p className="mt-1 text-[11px] font-medium text-amber-700">
+                  Hinweis: Motorrad-Schulung ({selectedStudent.licenseClass}) benötigt ein
+                  Begleitfahrzeug (PKW, Schalter oder Automatik).
+                </p>
+              )}
+            {selectedStudent?.licenseClass === 'BE' &&
+              (category === 'overland' ||
+                category === 'highway' ||
+                category === 'night' ||
+                category === 'special_class') &&
+              !secondaryVehicleId && (
+                <p className="mt-1 text-[11px] font-medium text-amber-700">
+                  Pflichthinweis BE: Für die 5 vorgeschriebenen Sonderfahrten (3× Überland, 1×
+                  Autobahn, 1× Nacht) ist ein Anhänger erforderlich.
+                </p>
+              )}
+            {selectedStudent?.licenseClass === 'BE' && category === 'regular' && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Klasse BE: Bei Übungsstunden ist der Anhänger optional und das Zugfahrzeug
+                (Schalter/Automatik) flexibel. Pflicht mit Anhänger sind die 5 Sonderfahrten.
+              </p>
+            )}
           </div>
 
           <div>

@@ -13,6 +13,7 @@ import type {
   StudentDto,
   TransmissionType,
   VehicleDto,
+  VehicleType,
   WorkRulesDto,
 } from '../types.js';
 import { calculateDarknessWindow } from './darkness.js';
@@ -33,7 +34,14 @@ import {
 } from './distance.js';
 import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
 import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
-import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+import {
+  getRideUnitsCount,
+  isBeTrailerMandatoryCategory,
+  isEscortPkwVehicleType,
+  isMotorcycleLicenseClass,
+  isPkwVehicleType,
+  resolveRequiredVehicle,
+} from './vehicles.js';
 
 export function normalizeWhatsappPhone(phone: string | null | undefined): string | null {
   const raw = (phone ?? '').trim();
@@ -95,7 +103,9 @@ export interface StudentVehicleMatchResult {
   secondaryVehicleId: string | null;
   vehicleCode: string;
   vehicleLabel: string;
+  vehicleType: VehicleType | null;
   secondaryVehicleCode: string | null;
+  secondaryVehicleType: VehicleType | null;
   transmission: RideTransmissionType;
   reason: string;
 }
@@ -107,7 +117,7 @@ function expectedTransmissionForStudent(
   if (student.transmissionOverride) {
     return student.transmissionOverride;
   }
-  if (student.licenseClass === 'B' || ['A', 'A2', 'A1', 'AM'].includes(student.licenseClass)) {
+  if (student.licenseClass === 'B' || isMotorcycleLicenseClass(student.licenseClass)) {
     return 'manual';
   }
   if (student.licenseClass === 'B78') {
@@ -131,12 +141,15 @@ function expectedTransmissionForStudent(
 
 function vehicleMatchesStudentHardRules(params: {
   student: StudentDto;
+  vehicles: VehicleDto[];
   primaryVehicle: VehicleDto;
   secondaryVehicle: VehicleDto | null;
   rules: WorkRulesDto;
   busyVehicleIds: Set<string>;
+  category?: RideCategory;
 }): { ok: true; reason: string; transmission: RideTransmissionType } | { ok: false; reason: string } {
-  const { student, primaryVehicle, secondaryVehicle, rules, busyVehicleIds } = params;
+  const { student, vehicles, primaryVehicle, secondaryVehicle, rules, busyVehicleIds, category } =
+    params;
 
   if (!primaryVehicle.isActive) {
     return { ok: false, reason: 'Fahrzeug ist deaktiviert.' };
@@ -158,7 +171,7 @@ function vehicleMatchesStudentHardRules(params: {
     return { ok: false, reason: 'Schüler hat fest zugewiesenes Zweitfahrzeug.' };
   }
 
-  if (['A', 'A2', 'A1', 'AM'].includes(student.licenseClass)) {
+  if (isMotorcycleLicenseClass(student.licenseClass)) {
     if (primaryVehicle.vehicleType !== 'motorcycle') {
       return { ok: false, reason: `Klasse ${student.licenseClass} erfordert Motorrad/Zweirad.` };
     }
@@ -168,24 +181,48 @@ function vehicleMatchesStudentHardRules(params: {
         reason: `Fahrzeug ${primaryVehicle.code} ist nicht für Klasse ${student.licenseClass} freigegeben.`,
       };
     }
-  } else if (student.licenseClass === 'BE') {
+    const hasEscortPkwInFleet = vehicles.some(
+      (v) => v.isActive && isEscortPkwVehicleType(v.vehicleType),
+    );
     if (
-      primaryVehicle.vehicleType !== 'car_manual' &&
-      primaryVehicle.vehicleType !== 'car_automatic'
+      hasEscortPkwInFleet &&
+      (!secondaryVehicle || !isEscortPkwVehicleType(secondaryVehicle.vehicleType))
     ) {
+      return {
+        ok: false,
+        reason:
+          'Motorrad-Schulung erfordert ein freies Begleitfahrzeug (PKW, Schalter oder Automatik).',
+      };
+    }
+  } else if (student.licenseClass === 'BE') {
+    if (!isPkwVehicleType(primaryVehicle.vehicleType)) {
       return { ok: false, reason: 'Klasse BE erfordert einen PKW als Zugfahrzeug.' };
     }
-    if (!primaryVehicle.compatibleClasses.includes('BE')) {
-      return { ok: false, reason: `Zugfahrzeug ${primaryVehicle.code} ist nicht für BE freigegeben.` };
+    const hasBeTaggedPkw = vehicles.some(
+      (v) => v.isActive && isPkwVehicleType(v.vehicleType) && v.compatibleClasses.includes('BE'),
+    );
+    if (hasBeTaggedPkw && !primaryVehicle.compatibleClasses.includes('BE')) {
+      return {
+        ok: false,
+        reason: `Zugfahrzeug ${primaryVehicle.code} ist nicht für BE freigegeben.`,
+      };
     }
-    if (!secondaryVehicle || secondaryVehicle.vehicleType !== 'trailer') {
-      return { ok: false, reason: 'Klasse BE erfordert einen verfügbaren Anhänger.' };
+    if (student.transmissionOverride && primaryVehicle.transmission !== student.transmissionOverride) {
+      return {
+        ok: false,
+        reason: `Schüler benötigt vorgegebenes Getriebe (${
+          student.transmissionOverride === 'automatic' ? 'Automatik' : 'Schalter'
+        }).`,
+      };
+    }
+    if (secondaryVehicle && secondaryVehicle.vehicleType !== 'trailer') {
+      return { ok: false, reason: 'Zweitfahrzeug bei BE muss ein Anhänger sein.' };
+    }
+    if (category && isBeTrailerMandatoryCategory(category) && !secondaryVehicle) {
+      return { ok: false, reason: 'BE-Sonderfahrt erfordert einen verfügbaren Anhänger.' };
     }
   } else {
-    if (
-      primaryVehicle.vehicleType !== 'car_manual' &&
-      primaryVehicle.vehicleType !== 'car_automatic'
-    ) {
+    if (!isPkwVehicleType(primaryVehicle.vehicleType)) {
       return { ok: false, reason: `Klasse ${student.licenseClass} erfordert einen PKW.` };
     }
     if (!primaryVehicle.compatibleClasses.includes(student.licenseClass)) {
@@ -232,7 +269,9 @@ function vehicleMatchesStudentHardRules(params: {
       ? `B197 passend (${primaryVehicle.code}, ${
           primaryVehicle.transmission === 'automatic' ? 'Automatik' : 'Schalter'
         })`
-      : `${primaryVehicle.code}${secondaryVehicle ? ` + ${secondaryVehicle.code}` : ''}`;
+      : student.licenseClass === 'BE' && !secondaryVehicle
+        ? `${primaryVehicle.code} (Übungsstunde ohne Anhänger)`
+        : `${primaryVehicle.code}${secondaryVehicle ? ` + ${secondaryVehicle.code}` : ''}`;
 
   return { ok: true, reason: reasonLabel, transmission: combinedTx };
 }
@@ -246,6 +285,7 @@ export function checkStudentVehicleCompatibility(params: {
   slotSecondaryVehicle: VehicleDto | null;
   busyVehicleIds: Set<string>;
   allowVehicleSwitch: boolean;
+  category?: RideCategory;
 }): StudentVehicleMatchResult {
   const {
     student,
@@ -256,15 +296,18 @@ export function checkStudentVehicleCompatibility(params: {
     slotSecondaryVehicle,
     busyVehicleIds,
     allowVehicleSwitch,
+    category,
   } = params;
 
   if (slotVehicle) {
     const direct = vehicleMatchesStudentHardRules({
       student,
+      vehicles,
       primaryVehicle: slotVehicle,
       secondaryVehicle: slotSecondaryVehicle,
       rules: workRules,
       busyVehicleIds,
+      category,
     });
     if (direct.ok) {
       return {
@@ -274,7 +317,9 @@ export function checkStudentVehicleCompatibility(params: {
         secondaryVehicleId: slotSecondaryVehicle?.id ?? null,
         vehicleCode: slotVehicle.code,
         vehicleLabel: slotVehicle.label,
+        vehicleType: slotVehicle.vehicleType ?? null,
         secondaryVehicleCode: slotSecondaryVehicle?.code ?? null,
+        secondaryVehicleType: slotSecondaryVehicle?.vehicleType ?? null,
         transmission: direct.transmission,
         reason: direct.reason,
       };
@@ -288,12 +333,22 @@ export function checkStudentVehicleCompatibility(params: {
         secondaryVehicleId: null,
         vehicleCode: slotVehicle.code,
         vehicleLabel: slotVehicle.label,
+        vehicleType: slotVehicle.vehicleType ?? null,
         secondaryVehicleCode: null,
+        secondaryVehicleType: null,
         transmission: 'none',
         reason: direct.reason,
       };
     }
   }
+
+  const preferredEscortVehicleId =
+    isMotorcycleLicenseClass(student.licenseClass) &&
+    slotVehicle &&
+    isEscortPkwVehicleType(slotVehicle.vehicleType) &&
+    !busyVehicleIds.has(slotVehicle.id)
+      ? slotVehicle.id
+      : null;
 
   const resolved: ResolvedVehicleInfo = resolveRequiredVehicle({
     student: {
@@ -309,6 +364,8 @@ export function checkStudentVehicleCompatibility(params: {
     rules: workRules,
     targetInstructorId: instructorId,
     busyVehicleIds,
+    category: category ?? (student.licenseClass === 'BE' ? 'regular' : undefined),
+    preferredEscortVehicleId,
   });
 
   const poolPrimary = resolved.vehicleId
@@ -326,7 +383,9 @@ export function checkStudentVehicleCompatibility(params: {
       secondaryVehicleId: null,
       vehicleCode: '',
       vehicleLabel: '',
+      vehicleType: null,
       secondaryVehicleCode: null,
+      secondaryVehicleType: null,
       transmission: 'none',
       reason: 'Kein passendes freies Fahrzeug im Fuhrpark verfügbar.',
     };
@@ -334,10 +393,12 @@ export function checkStudentVehicleCompatibility(params: {
 
   const poolMatch = vehicleMatchesStudentHardRules({
     student,
+    vehicles,
     primaryVehicle: poolPrimary,
     secondaryVehicle: poolSecondary,
     rules: workRules,
     busyVehicleIds,
+    category,
   });
 
   if (!poolMatch.ok) {
@@ -348,7 +409,9 @@ export function checkStudentVehicleCompatibility(params: {
       secondaryVehicleId: null,
       vehicleCode: poolPrimary.code,
       vehicleLabel: poolPrimary.label,
+      vehicleType: poolPrimary.vehicleType ?? null,
       secondaryVehicleCode: null,
+      secondaryVehicleType: null,
       transmission: 'none',
       reason: poolMatch.reason,
     };
@@ -367,7 +430,9 @@ export function checkStudentVehicleCompatibility(params: {
     secondaryVehicleId: poolSecondary?.id ?? null,
     vehicleCode: poolPrimary.code,
     vehicleLabel: poolPrimary.label,
+    vehicleType: poolPrimary.vehicleType ?? null,
     secondaryVehicleCode: poolSecondary?.code ?? null,
+    secondaryVehicleType: poolSecondary?.vehicleType ?? null,
     transmission: poolMatch.transmission,
     reason: switched
       ? `Fahrzeugwechsel möglich: ${poolMatch.reason}`
@@ -705,6 +770,9 @@ export function computeGapFillerCandidates(
       continue;
     }
 
+    const suggestedCategory: RideCategory =
+      isDarknessSlot && openNight > 0 ? 'night' : 'regular';
+
     const vehMatch = checkStudentVehicleCompatibility({
       student: stu,
       vehicles,
@@ -714,6 +782,7 @@ export function computeGapFillerCandidates(
       slotSecondaryVehicle,
       busyVehicleIds,
       allowVehicleSwitch,
+      category: suggestedCategory,
     });
     if (!vehMatch.compatible) {
       excludedCountByReason.vehicleOrB197Incompatible += 1;
@@ -816,12 +885,6 @@ export function computeGapFillerCandidates(
       nightDarknessBoost -
       penalties;
 
-    const suggestedCategory: RideCategory =
-      isDarknessSlot && openNight > 0
-        ? 'night'
-        : stu.licenseClass === 'BE' || ['A', 'A2', 'A1', 'AM'].includes(stu.licenseClass)
-          ? 'regular'
-          : 'regular';
     const suggestedTopic = getDefaultLessonTopicForCategory(suggestedCategory, stu.licenseClass);
 
     const detourSummaryLabel = prevRide
@@ -880,7 +943,9 @@ export function computeGapFillerCandidates(
         secondaryVehicleId: vehMatch.secondaryVehicleId,
         vehicleCode: vehMatch.vehicleCode,
         vehicleLabel: vehMatch.vehicleLabel,
+        vehicleType: vehMatch.vehicleType,
         secondaryVehicleCode: vehMatch.secondaryVehicleCode,
+        secondaryVehicleType: vehMatch.secondaryVehicleType,
         transmission: vehMatch.transmission,
         requiresVehicleSwitch: vehMatch.requiresVehicleSwitch,
         reason: vehMatch.reason,

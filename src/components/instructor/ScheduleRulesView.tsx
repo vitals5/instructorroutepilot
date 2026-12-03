@@ -56,16 +56,16 @@ import type {
 import { BrandBenefitBadge } from '../common/BrandLogo';
 import { Modal } from '../common/Modal';
 import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
-import { VehicleBadge } from '../common/VehicleBadge';
+import { VehicleBadge, VehicleTypeIcon } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 
 type RulesTabId = 'fleet' | 'hours_b197' | 'blocked' | 'topics';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
-  if (vt === 'car_automatic') return ['B78', 'B197'];
+  if (vt === 'car_automatic') return ['B78', 'B197', 'BE'];
   if (vt === 'trailer') return ['BE'];
   if (vt === 'motorcycle' || vt === 'support_vehicle') return ['A', 'A2', 'A1', 'AM'];
-  return ['B', 'B197'];
+  return ['B', 'B197', 'BE'];
 }
 
 const VEHICLE_COLOR_PRESETS = [
@@ -288,6 +288,7 @@ export const ScheduleRulesView: React.FC = () => {
     if (nextType === 'car_automatic') setVehTransmission('automatic');
     else if (nextType === 'trailer') setVehTransmission('none');
     else if (nextType === 'car_manual') setVehTransmission('manual');
+    else if (nextType === 'support_vehicle' && vehTransmission === 'none') setVehTransmission('manual');
     if (!editingVeh) {
       setVehCompatibleClasses(defaultClassesForType(nextType));
     }
@@ -631,6 +632,23 @@ export const ScheduleRulesView: React.FC = () => {
                 </span>
               </div>
             )}
+            <div className="mb-3 flex items-start gap-2 rounded-xl border border-teal-200/80 bg-teal-50/70 px-3 py-2 text-xs text-teal-900">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
+              <div className="space-y-0.5 leading-relaxed">
+                <div>
+                  <strong>Verbund- &amp; Fahrzeugregeln:</strong> Jede{' '}
+                  <strong>Motorrad-Fahrstunde</strong> (A/A2/A1/AM) wird automatisch mit einem
+                  freien Begleit-PKW (Begleitfahrzeug oder freier Schalter-/Automatik-PKW) im
+                  Verbund geplant.
+                </div>
+                <div>
+                  <strong>Anhänger (BE):</strong> Das Zugfahrzeug (Schalter oder Automatik) bleibt
+                  flexibel. Übungsstunden dürfen ohne Anhänger stattfinden; die{' '}
+                  <strong>5 Pflicht-Sonderfahrten</strong> (3× Überland, 1× Autobahn, 1× Nacht)
+                  werden fest mit Anhänger geplant.
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {workspace.vehicles.map((v) => {
                 const depotBranch = v.homeBranchId
@@ -660,7 +678,11 @@ export const ScheduleRulesView: React.FC = () => {
                           style={{ backgroundColor: v.color || '#0f766e' }}
                           title="Kartenfarbe"
                         />
-                        <VehicleBadge code={v.code} transmission={v.transmission} />
+                        <VehicleBadge
+                          code={v.code}
+                          transmission={v.transmission}
+                          vehicleType={v.vehicleType}
+                        />
                       </div>
                       <div className="mt-1.5 text-xs font-medium text-slate-800">{v.label}</div>
                       <div className="text-[11px] text-slate-500">
@@ -1408,22 +1430,43 @@ export const ScheduleRulesView: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Fahrzeugtyp / Kategorie *
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Fahrzeugtyp / Kategorie (mit Symbol) *
               </label>
-              <select
-                value={vehType}
-                onChange={(e) => handleVehTypeChange(e.target.value as VehicleType)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                {ALL_VEHICLE_TYPES.map((vt) => (
-                  <option key={vt} value={vt}>
-                    {VEHICLE_TYPE_LABELS[vt]}
-                  </option>
-                ))}
-              </select>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {ALL_VEHICLE_TYPES.map((vt) => {
+                  const selected = vehType === vt;
+                  return (
+                    <button
+                      key={vt}
+                      type="button"
+                      onClick={() => handleVehTypeChange(vt)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                        selected
+                          ? 'border-teal-600 bg-teal-50 text-teal-900 ring-1 ring-teal-600/20'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <VehicleTypeIcon vehicleType={vt} className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{VEHICLE_TYPE_LABELS[vt]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {vehType === 'motorcycle' && (
+                <p className="mt-1.5 text-[11px] text-amber-800">
+                  Hinweis: Motorrad-Termine belegen im Kalender und in der KI-Planung automatisch
+                  ein freies Begleitfahrzeug (PKW, Schalter oder Automatik).
+                </p>
+              )}
+              {vehType === 'trailer' && (
+                <p className="mt-1.5 text-[11px] text-slate-600">
+                  Hinweis: Erforderlich für die 5 BE-Sonderfahrten (3× Überland, 1× Autobahn, 1×
+                  Nacht). Das Zugfahrzeug bleibt je nach Verfügbarkeit flexibel.
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">

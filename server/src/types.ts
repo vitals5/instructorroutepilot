@@ -260,9 +260,11 @@ export interface ResolvedVehicleInfo {
   vehicleId: string | null;
   vehicleCode: string;
   vehicleLabel: string;
+  vehicleType?: VehicleType | null;
   secondaryVehicleId?: string | null;
   secondaryVehicleCode?: string | null;
   secondaryVehicleLabel?: string | null;
+  secondaryVehicleType?: VehicleType | null;
   reason: string;
   source: 'lesson_override' | 'student_override' | 'class_rule';
 }
@@ -391,8 +393,10 @@ export interface PlannedRideDto {
   transmission: RideTransmissionType;
   vehicleCode: string;
   vehicleLabel: string;
+  vehicleType?: VehicleType | null;
   secondaryVehicleCode: string | null;
   secondaryVehicleLabel: string | null;
+  secondaryVehicleType?: VehicleType | null;
   category: RideCategory;
   lessonTopic?: string | null;
   internalNotes?: string | null;
@@ -1039,7 +1043,9 @@ export interface GapFillerCandidateDto {
     secondaryVehicleId: string | null;
     vehicleCode: string;
     vehicleLabel: string;
+    vehicleType?: VehicleType | null;
     secondaryVehicleCode: string | null;
+    secondaryVehicleType?: VehicleType | null;
     transmission: RideTransmissionType;
     requiresVehicleSwitch: boolean;
     reason: string;

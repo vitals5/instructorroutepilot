@@ -367,7 +367,9 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             </span>
             <VehicleBadge
               code={c.vehicleMatch.vehicleCode}
+              vehicleType={c.vehicleMatch.vehicleType}
               secondaryCode={c.vehicleMatch.secondaryVehicleCode}
+              secondaryVehicleType={c.vehicleMatch.secondaryVehicleType}
               transmission={c.vehicleMatch.transmission}
               compact
             />

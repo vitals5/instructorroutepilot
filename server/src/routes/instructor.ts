@@ -1316,6 +1316,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       },
       vehicles,
       rules: workRules,
+      category: 'practical_exam',
       targetInstructorId: params.instructorId,
     });
 
@@ -2404,6 +2405,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       student,
       vehicles,
       rules: workRules,
+      category: d.category,
       targetInstructorId: instructorId,
       busyVehicleIds,
       lessonOverrideVehicleId: d.vehicleId ?? null,

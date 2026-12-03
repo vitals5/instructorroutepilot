@@ -44,6 +44,7 @@ import type {
   RideCategory,
   RideTransmissionType,
   TransmissionType,
+  VehicleType,
 } from '../types.js';
 
 const studentAvailabilityUpdateSchema = z.object({
@@ -327,7 +328,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       transmission: RideTransmissionType;
       vehicle_code: string | null;
       vehicle_label: string | null;
+      vehicle_type: VehicleType | null;
       secondary_vehicle_code: string | null;
+      secondary_vehicle_type: VehicleType | null;
       branch_name: string | null;
       instructor_id: string | null;
       instructor_name: string | null;
@@ -342,8 +345,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       `SELECT
          pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
          pr.category, pr.lesson_topic, pr.transmission,
-         v.code AS vehicle_code, v.label AS vehicle_label,
-         sv.code AS secondary_vehicle_code,
+         v.code AS vehicle_code, v.label AS vehicle_label, v.vehicle_type AS vehicle_type,
+         sv.code AS secondary_vehicle_code, sv.vehicle_type AS secondary_vehicle_type,
          b.name AS branch_name,
          pr.instructor_id,
          inst.full_name AS instructor_name,
@@ -380,7 +383,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         transmission: r.transmission,
         vehicleCode: r.vehicle_code ?? fallbackLabel,
         vehicleLabel: r.vehicle_label ?? fallbackLabel,
+        vehicleType: r.vehicle_type ?? null,
         secondaryVehicleCode: r.secondary_vehicle_code ?? null,
+        secondaryVehicleType: r.secondary_vehicle_type ?? null,
         branchName: r.branch_name,
         instructorId: r.instructor_id ?? null,
         instructorName: r.instructor_name ?? null,

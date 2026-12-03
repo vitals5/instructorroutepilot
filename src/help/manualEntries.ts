@@ -597,11 +597,11 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Statt fest einprogrammierter Kennzeichen (wie z. B. RMB 828 oder RMB 833 als Beispiele) pflegen Sie Ihren gesamten Fuhrpark flexibel selbst.',
     steps: [
       'Öffnen Sie „Fahrzeuge & Regeln“ und klicken Sie im Bereich „Fahrzeugpool“ auf „Fahrzeug hinzufügen“.',
-      'Vergeben Sie Bezeichnung/Kennzeichen, Fahrzeugtyp (PKW Schalter, PKW Automatik, Motorrad/Zweirad, Anhänger oder Begleit-/Transportfahrzeug) und Getriebeart.',
+      'Wählen Sie Bezeichnung/Kennzeichen, den Fahrzeugtyp mit eigenem Symbol (Schalt-PKW, Automatik-PKW, Motorrad/Zweirad, Anhänger oder Begleitfahrzeug) und die Getriebeart.',
       'Markieren Sie alle geeigneten Führerscheinklassen (B, B197, B78, BE, A, A2, A1, AM) und wählen Sie optional das Depot/die Heimatfiliale.',
       'Legen Sie bei Bedarf eine Wunschfarbe für die Kartendarstellung sowie die Option „Auch privat genutzt“ fest.',
     ],
-    tip: 'Legen Sie jedes Ausbildungsfahrzeug inklusive Zweirädern, Anhängern und Begleitfahrzeug einzeln an – sowohl der manuelle Kalender als auch die KI nutzen diesen Pool direkt.',
+    tip: 'Jeder Fahrzeugtyp besitzt im Kalender, in der Schülerliste und im Portal ein eigenes Symbol; Verbundfahrten zeigen beide Fahrzeug-Symbole nebeneinander.',
     deepLink: {
       role: 'instructor',
       tab: 'rules',
@@ -610,7 +610,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'vehicle-combinations-be-a',
-    title: 'Gespanne (BE) und Zweirad-Kombinationen (Klasse A) planen',
+    title: 'Gespanne (BE) und Motorrad-Verbundfahrten (Klasse A) planen',
     roles: ['instructor'],
     category: 'vehicles-classes',
     keywords: [
@@ -618,6 +618,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Anhänger',
       'BE',
       'Zugfahrzeug',
+      'Sonderfahrten',
       'Motorrad',
       'Zweirad',
       'Begleitfahrzeug',
@@ -628,14 +629,14 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Depot',
     ],
     summary:
-      'Für Anhängerfahrten (BE) oder Zweiradausbildung (A/A2/A1/AM) lassen sich zwei Fahrzeuge gleichzeitig als Kombination einer Fahrt zuordnen.',
+      'Für Motorrad-Schulungen (A/A2/A1/AM) ist immer ein freies Begleitfahrzeug (PKW) im Verbund erforderlich; bei BE bleibt der Zug-PKW flexibel und der Anhänger ist bei den 5 Pflicht-Sonderfahrten zwingend.',
     steps: [
-      'Legen Sie im Fahrzeugpool sowohl das Zugfahrzeug/Ausbildungs-Zweirad als auch den Anhänger bzw. das Begleitfahrzeug separat an.',
-      'Hinterlegen Sie beim Anhänger oder Spezialfahrzeug das passende Depot (Standortfiliale).',
-      'Wählen Sie beim Anlegen einer Fahrt das Hauptfahrzeug (z. B. Zugfahrzeug oder Motorrad) und optional das zweite Fahrzeug (Anhänger oder Begleitfahrzeug) aus.',
-      'In der Tageskette und im Kalender wird die Kombination kompakt zusammen angezeigt (z. B. „Zugfahrzeug + Anhänger“) und beide Fahrzeuge sind in dieser Zeit belegt.',
+      'Legen Sie im Fahrzeugpool sowohl Zugfahrzeug/Motorrad als auch Anhänger bzw. Begleitfahrzeug separat mit passendem Fahrzeugtyp-Symbol und Depot an.',
+      'Motorrad-Klassen (A, A2, A1, AM): Fahrschüler fährt das Motorrad (Hauptfahrzeug), der Fahrlehrer folgt im freien Begleit-PKW (Begleitfahrzeug oder freier Schalter-/Automatik-PKW flexibel als Zweitfahrzeug).',
+      'Klasse BE: Als Zugfahrzeug kann flexibel ein freier Schalt- oder Automatik-PKW genutzt werden. Normale Übungsstunden dürfen ohne Anhänger stattfinden.',
+      'Pflicht-Sonderfahrten BE: Die 5 gesetzlich vorgeschriebenen Sonderfahrten (3× Überland, 1× Autobahn, 1× Nacht) werden immer mit Anhänger geplant und zeigen beide Symbole im Termin.',
     ],
-    tip: 'Auch im KI-Planer berücksichtigt das System Gespann- und Zweirad-Kombinationen automatisch inklusive möglicher Depotwege.',
+    tip: 'Auch im KI-Planer und im Spontan-Nachrücker-Radar prüft das System automatisch freien Begleit-PKW bei Motorradfahrten sowie flexible Zugfahrzeuge und Anhängerpflicht bei BE-Sonderfahrten.',
     deepLink: {
       role: 'instructor',
       tab: 'rules',

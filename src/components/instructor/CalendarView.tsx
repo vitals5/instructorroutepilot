@@ -647,7 +647,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
                         <VehicleBadge
                           code={lesson.vehicleCode}
+                          vehicleType={lesson.vehicleType}
                           secondaryCode={lesson.secondaryVehicleCode}
+                          secondaryVehicleType={lesson.secondaryVehicleType}
                           transmission={lesson.transmission}
                         />
                       </div>
@@ -1132,7 +1134,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <VehicleBadge
                             code={l.vehicleCode}
+                            vehicleType={l.vehicleType}
                             secondaryCode={l.secondaryVehicleCode}
+                            secondaryVehicleType={l.secondaryVehicleType}
                             transmission={l.transmission}
                             compact
                           />

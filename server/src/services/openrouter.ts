@@ -667,12 +667,14 @@ function hydrateAiLessons(params: {
       ? resolveVehicleFromCodeOrAnon(raw.secondaryVehicleCodeOrAnon, session, vehicles)
       : undefined;
 
+    const effectiveCategory = raw.category ?? 'regular';
     const expectedVeh = student
       ? resolveRequiredVehicle({
           student,
           lessonNumber: meta.from,
           vehicles,
           rules: workRules,
+          category: effectiveCategory,
           lessonOverrideVehicleId: matchedVeh?.id ?? null,
           lessonOverrideSecondaryVehicleId:
             raw.secondaryVehicleCodeOrAnon === null ? null : matchedSecVeh?.id ?? undefined,
@@ -683,9 +685,11 @@ function hydrateAiLessons(params: {
           vehicleId: matchedVeh?.id ?? null,
           vehicleCode: matchedVeh?.code ?? 'Fahrzeug',
           vehicleLabel: matchedVeh?.label ?? 'Ausbildungsfahrzeug',
+          vehicleType: matchedVeh?.vehicleType ?? null,
           secondaryVehicleId: matchedSecVeh?.id ?? null,
           secondaryVehicleCode: matchedSecVeh?.code ?? null,
           secondaryVehicleLabel: matchedSecVeh?.label ?? null,
+          secondaryVehicleType: matchedSecVeh?.vehicleType ?? null,
         };
 
     const startMin = timeToMinutes(raw.startTime);
@@ -878,7 +882,6 @@ function hydrateAiLessons(params: {
     const decodedNote = raw.routeChainReason?.trim()
       ? deanonymizeText(raw.routeChainReason.trim(), session).slice(0, 1000)
       : null;
-    const effectiveCategory = raw.category ?? 'regular';
     const rawTopic = raw.lessonTopic?.trim();
     const resolvedTopic = rawTopic
       ? deanonymizeText(rawTopic, session).slice(0, 250)
@@ -894,8 +897,11 @@ function hydrateAiLessons(params: {
       transmission: expectedVeh.transmission,
       vehicleCode: expectedVeh.vehicleCode,
       vehicleLabel: expectedVeh.vehicleLabel,
+      vehicleType: expectedVeh.vehicleType ?? primaryVehicleObj?.vehicleType ?? null,
       secondaryVehicleCode: expectedVeh.secondaryVehicleCode ?? null,
       secondaryVehicleLabel: expectedVeh.secondaryVehicleLabel ?? null,
+      secondaryVehicleType:
+        expectedVeh.secondaryVehicleType ?? secondaryVehicleObj?.vehicleType ?? null,
       category: effectiveCategory,
       lessonTopic: resolvedTopic,
       date: raw.date,

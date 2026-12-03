@@ -54,6 +54,7 @@ import {
   getRequiredSpecialUnits,
   isRideActiveStatus,
   LICENSE_CLASS_LABELS,
+  VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
 import {
   apiCreateStudentInvite,
@@ -1075,7 +1076,9 @@ export const StudentsView: React.FC = () => {
                     </div>
                     <VehicleBadge
                       code={stu.nextLessonVehicle.vehicleCode}
+                      vehicleType={stu.nextLessonVehicle.vehicleType}
                       secondaryCode={stu.nextLessonVehicle.secondaryVehicleCode}
+                      secondaryVehicleType={stu.nextLessonVehicle.secondaryVehicleType}
                       transmission={stu.nextLessonVehicle.transmission}
                     />
                   </div>
@@ -1584,13 +1587,7 @@ export const StudentsView: React.FC = () => {
                         <option value="">Automatisch nach Klassenregel</option>
                         {workspace.vehicles.map((v) => (
                           <option key={v.id} value={v.id}>
-                            {v.code} (
-                            {v.transmission === 'manual'
-                              ? 'Schalter'
-                              : v.transmission === 'automatic'
-                                ? 'Automatik'
-                                : 'Ohne Getriebe'}
-                            )
+                            {v.code} · {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
                           </option>
                         ))}
                       </select>
@@ -1608,7 +1605,7 @@ export const StudentsView: React.FC = () => {
                         <option value="">Automatisch / keins</option>
                         {workspace.vehicles.map((v) => (
                           <option key={v.id} value={v.id}>
-                            {v.code} · {v.label}
+                            {v.code} · {v.label} ({VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']})
                           </option>
                         ))}
                       </select>
@@ -1631,6 +1628,23 @@ export const StudentsView: React.FC = () => {
                       </div>
                     )}
                   </div>
+
+                  {licenseClass === 'BE' && (
+                    <div className="rounded-xl bg-teal-50/80 px-3 py-2 text-xs text-teal-900">
+                      <strong>Regel Klasse BE:</strong> Zugfahrzeug (Schalter/Automatik) flexibel
+                      und Übungsstunden optional auch ohne Anhänger möglich. Die{' '}
+                      <strong>5 Pflicht-Sonderfahrten</strong> (3× Überland, 1× Autobahn, 1× Nacht)
+                      werden immer mit Anhänger geplant.
+                    </div>
+                  )}
+
+                  {['A', 'A2', 'A1', 'AM'].includes(licenseClass) && (
+                    <div className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      <strong>Verbundregel Motorrad ({licenseClass}):</strong> Das Motorrad wird
+                      automatisch zusammen mit einem freien Begleitfahrzeug (PKW, Schalter oder
+                      Automatik) geplant.
+                    </div>
+                  )}
 
                   <div>
                     <div className="mb-1.5 text-xs font-semibold text-slate-700">

@@ -172,9 +172,73 @@ describe('Variable vehicle pool, B197 thresholds, and combinations (BE / Zweirad
       rules: { b197ManualFromLesson: 5, b197ManualLessonCount: 10 },
     });
     expect(aRes.vehicleCode).toBe('FS-KRAFTRAD');
+    expect(aRes.vehicleType).toBe('motorcycle');
     expect(aRes.secondaryVehicleId).toBe('veh-support');
     expect(aRes.secondaryVehicleCode).toBe('FS-BEGLEIT');
+    expect(aRes.secondaryVehicleType).toBe('support_vehicle');
     expect(aRes.transmission).toBe('mixed');
+  });
+
+  it('pairs motorcycle with flexible free PKW (manual or automatic) when support vehicle is busy or absent', () => {
+    const busySupport = resolveRequiredVehicle({
+      student: { licenseClass: 'A', completedLessonsCount: 1 },
+      vehicles: VEHICLES,
+      rules: { b197ManualFromLesson: 5, b197ManualLessonCount: 10 },
+      busyVehicleIds: new Set(['veh-support']),
+    });
+    expect(busySupport.vehicleCode).toBe('FS-KRAFTRAD');
+    expect(busySupport.vehicleType).toBe('motorcycle');
+    expect(busySupport.secondaryVehicleId).toBe('veh-auto');
+    expect(busySupport.secondaryVehicleCode).toBe('FS-A1');
+    expect(busySupport.secondaryVehicleType).toBe('car_automatic');
+
+    const busySupportAndAuto = resolveRequiredVehicle({
+      student: { licenseClass: 'A', completedLessonsCount: 1 },
+      vehicles: VEHICLES,
+      rules: { b197ManualFromLesson: 5, b197ManualLessonCount: 10 },
+      busyVehicleIds: new Set(['veh-support', 'veh-auto']),
+    });
+    expect(busySupportAndAuto.vehicleCode).toBe('FS-KRAFTRAD');
+    expect(busySupportAndAuto.secondaryVehicleId).toBe('veh-manual');
+    expect(busySupportAndAuto.secondaryVehicleCode).toBe('FS-M1');
+    expect(busySupportAndAuto.secondaryVehicleType).toBe('car_manual');
+
+    const withPreferredAutoEscort = resolveRequiredVehicle({
+      student: { licenseClass: 'A', completedLessonsCount: 1 },
+      vehicles: VEHICLES.filter((v) => v.id !== 'veh-support'),
+      rules: { b197ManualFromLesson: 5, b197ManualLessonCount: 10 },
+      preferredEscortVehicleId: 'veh-auto',
+    });
+    expect(withPreferredAutoEscort.vehicleCode).toBe('FS-KRAFTRAD');
+    expect(withPreferredAutoEscort.secondaryVehicleId).toBe('veh-auto');
+    expect(withPreferredAutoEscort.secondaryVehicleType).toBe('car_automatic');
+    expect(withPreferredAutoEscort.transmission).toBe('mixed');
+  });
+
+  it('allows BE regular lessons without trailer and supports flexible manual/automatic towing PKW', () => {
+    const beRegular = resolveRequiredVehicle({
+      student: { licenseClass: 'BE', completedLessonsCount: 1 },
+      vehicles: VEHICLES,
+      rules: { b197ManualFromLesson: 5, b197ManualLessonCount: 10 },
+      category: 'regular',
+    });
+    expect(beRegular.vehicleCode).toBe('FS-M1');
+    expect(beRegular.vehicleType).toBe('car_manual');
+    expect(beRegular.secondaryVehicleId).toBeNull();
+    expect(beRegular.secondaryVehicleCode).toBeNull();
+
+    // When manual PKW is busy, BE special ride flexibly uses free automatic PKW + trailer
+    const beOverlandAuto = resolveRequiredVehicle({
+      student: { licenseClass: 'BE', completedLessonsCount: 1 },
+      vehicles: VEHICLES,
+      rules: { b197ManualFromLesson: 5, b197ManualLessonCount: 10 },
+      category: 'overland',
+      busyVehicleIds: new Set(['veh-manual']),
+    });
+    expect(beOverlandAuto.vehicleCode).toBe('FS-A1');
+    expect(beOverlandAuto.vehicleType).toBe('car_automatic');
+    expect(beOverlandAuto.secondaryVehicleId).toBe('veh-trailer');
+    expect(beOverlandAuto.secondaryVehicleType).toBe('trailer');
   });
 
   it('prioritizes student override and explicit lesson override over automatic rules', () => {
