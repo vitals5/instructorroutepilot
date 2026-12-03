@@ -8,10 +8,12 @@ import {
   CheckCircle2,
   Clock3,
   Download,
+  GraduationCap,
   HelpCircle,
   Loader2,
   LogOut,
   MapPin,
+  Moon,
   Plus,
   RefreshCw,
   Save,
@@ -29,6 +31,7 @@ import {
   formatWeekdayShortDe,
   todayIso,
 } from '../../domain/dateUtils';
+import { formatExamCountdownLabel } from '../../domain/examCountdown';
 import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
@@ -395,6 +398,92 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
             </div>
           </div>
         )}
+
+        {profile &&
+          tab !== 'help' &&
+          profile.examCountdown &&
+          profile.practicalExamStatus &&
+          profile.practicalExamStatus !== 'none' && (() => {
+            const cd = profile.examCountdown;
+            const isFailed = cd.examStatus === 'failed';
+            const isPassed = cd.examStatus === 'passed';
+            const isRed = cd.readinessStatus === 'critical_bottleneck';
+            const isYellow = cd.readinessStatus === 'tight';
+            const boxStyle = isPassed
+              ? 'border-emerald-200 bg-emerald-50/60'
+              : isRed || isFailed
+                ? 'border-rose-200 bg-rose-50/45'
+                : isYellow
+                  ? 'border-amber-200 bg-amber-50/50'
+                  : 'border-indigo-200 bg-indigo-50/45';
+
+            return (
+              <div className={`no-print rounded-2xl border p-4 shadow-xs ${boxStyle}`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <GraduationCap className="h-4.5 w-4.5 text-teal-800" />
+                      <span className="text-sm font-bold text-slate-900">
+                        {isPassed
+                          ? 'Praktische Prüfung bestanden – Herzlichen Glückwunsch!'
+                          : isFailed
+                            ? 'Praktische Prüfung nicht bestanden – Wiederholungsplanung'
+                            : 'Dein Prüfungs-Countdown'}
+                      </span>
+                      {cd.examDateIso && !isPassed && !isFailed && (
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-indigo-800 ring-1 ring-indigo-200">
+                          {formatExamCountdownLabel(cd.daysUntilExam)} ({formatDateDe(cd.examDateIso)}
+                          {cd.examTime ? ` · ${cd.examTime} Uhr` : ''})
+                        </span>
+                      )}
+                    </div>
+
+                    {isFailed && cd.failedRetakeEarliestDateIso ? (
+                      <p className="text-xs text-rose-900">
+                        Hinweis zur gesetzlichen Sperrfrist: Die Wiederholungsprüfung ist
+                        frühestens ab{' '}
+                        <strong>{formatDateDe(cd.failedRetakeEarliestDateIso)}</strong> möglich
+                        {cd.failedRetakeRemainingDays !== null && cd.failedRetakeRemainingDays > 0
+                          ? ` (noch ${cd.failedRetakeRemainingDays} Tage)`
+                          : ''}
+                        .
+                      </p>
+                    ) : !isPassed ? (
+                      <div className="space-y-1 text-xs text-slate-700">
+                        <p>
+                          Empfohlenes Pensum bis zur Prüfung:{' '}
+                          <strong className="font-mono text-slate-900">
+                            {cd.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Woche
+                          </strong>{' '}
+                          ({cd.totalRemainingUnits} noch einzuplanende{' '}
+                          {cd.totalRemainingUnits === 1 ? 'Einheit' : 'Einheiten'}).
+                          {(isRed || isYellow) &&
+                            ' Bitte trage möglichst viele freie Zeitfenster ein, damit alle Pflicht- und Übungsfahrten rechtzeitig stattfinden können.'}
+                        </p>
+                        {cd.nightDriveWarning && (
+                          <p className="inline-flex items-center gap-1.5 rounded-lg bg-white/85 px-2.5 py-1 text-[11px] font-medium text-indigo-900 ring-1 ring-indigo-200">
+                            <Moon className="h-3.5 w-3.5 shrink-0" />
+                            <span>{cd.nightDriveWarning}</span>
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {!isPassed && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('availability')}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+                    >
+                      <Clock3 className="h-3.5 w-3.5" />
+                      <span>Zeitfenster jetzt ergänzen</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         <SegmentedTabs
           value={tab}

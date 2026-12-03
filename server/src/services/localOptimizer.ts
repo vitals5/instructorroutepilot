@@ -286,12 +286,20 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
   const weekBuckets = new Set(plannableDates.map((d) => getIsoWeekNumber(d)));
   const remainingByStudentWeek = new Map<string, number>();
+  const effectiveTargetByStudent = new Map<string, number>();
 
   for (const s of eligibleStudents) {
+    const effectiveTarget =
+      s.examAutoAdjustWeeklyTarget && s.examCountdown
+        ? Math.max(s.desiredLessonsPerWeek, s.examCountdown.recommendedWeeklyTarget)
+        : s.desiredLessonsPerWeek;
+    effectiveTargetByStudent.set(s.id, effectiveTarget);
+
     for (const wk of weekBuckets) {
       const lockedInWeek = input.lockedLessons.filter(
         (l) =>
           l.studentId === s.id &&
+          l.category !== 'practical_exam' &&
           isRideActiveStatus(l.status) &&
           getIsoWeekNumber(l.date) === wk,
       );
@@ -306,10 +314,12 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       }
       remainingByStudentWeek.set(
         `${s.id}_${wk}`,
-        Math.max(0, s.desiredLessonsPerWeek - anchoredUnits),
+        Math.max(0, effectiveTarget - anchoredUnits),
       );
     }
   }
+
+  const proposedCountByStudent = new Map<string, number>();
 
   const defaultBranch =
     input.branches.find((b) => b.isDefaultStart && b.isActive) ??
@@ -715,6 +725,19 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             if (dockedAnchor) score -= 40;
             if (units > 1) score -= Math.min(60, 18 + (units - 1) * 12);
             if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) score -= 18;
+            if ((proposedCountByStudent.get(s.id) ?? 0) === 0) score -= 24;
+            if (s.practicalExamStatus === 'scheduled' && s.examCountdown) {
+              const urgency = s.examCountdown.readinessStatus;
+              if (urgency === 'critical_bottleneck') {
+                score -= 35;
+                if (chosenCategory !== 'regular') score -= 22;
+              } else if (urgency === 'tight') {
+                score -= 20;
+                if (chosenCategory !== 'regular') score -= 12;
+              } else if ((s.examCountdown.daysUntilExam ?? 999) <= 21) {
+                score -= 8;
+              }
+            }
 
             const isCombinedBlock = units > 1 || duration >= 90;
             const vehComboLabel = reqVehicle.secondaryVehicleCode
@@ -778,6 +801,10 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
       proposed.push(bestCandidate.ride);
       dayLessons.push(bestCandidate.ride);
+      proposedCountByStudent.set(
+        bestCandidate.student.id,
+        (proposedCountByStudent.get(bestCandidate.student.id) ?? 0) + 1,
+      );
       const curRem = remainingByStudentWeek.get(`${bestCandidate.student.id}_${wk}`) ?? 0;
       remainingByStudentWeek.set(
         `${bestCandidate.student.id}_${wk}`,
@@ -790,12 +817,13 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
   const unscheduled: AiUnscheduledItem[] = [];
   for (const s of eligibleStudents) {
+    const stuTarget = effectiveTargetByStudent.get(s.id) ?? s.desiredLessonsPerWeek;
     let stillMissing = 0;
     let totalRequested = 0;
     for (const wk of weekBuckets) {
       const rem = remainingByStudentWeek.get(`${s.id}_${wk}`) ?? 0;
       stillMissing += rem;
-      totalRequested += s.desiredLessonsPerWeek;
+      totalRequested += stuTarget;
     }
     if (stillMissing > 0) {
       const scheduled = Math.max(0, totalRequested - stillMissing);

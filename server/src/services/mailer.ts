@@ -17,7 +17,8 @@ export type OutgoingEmailKind =
   | 'ride_reminder'
   | 'ride_created_notice'
   | 'student_cancellation_alert'
-  | 'admin_ai_diagnostic';
+  | 'admin_ai_diagnostic'
+  | 'student_availability_request';
 
 export interface OutgoingEmailAttachment {
   filename: string;
@@ -984,6 +985,111 @@ export async function sendAdminAiDiagnosticEmail(params: {
       text,
       html,
       kind: 'admin_ai_diagnostic',
+    },
+    cfg,
+  );
+}
+
+export async function sendStudentAvailabilityRequestEmail(params: {
+  to: string;
+  studentId: string;
+  studentName: string;
+  instructorName: string;
+  schoolName?: string | null;
+  examDateDe?: string | null;
+  daysUntilExam?: number | null;
+  requiredUnitsPerWeek?: number | null;
+  totalRemainingUnits?: number | null;
+  openOverland?: number;
+  openHighway?: number;
+  openNight?: number;
+  customMessage?: string | null;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const portalUrl = getFrontendOrigin();
+  const schoolLabel = params.schoolName?.trim() || params.instructorName;
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+
+  const countdownPart =
+    params.examDateDe && params.daysUntilExam !== null && params.daysUntilExam !== undefined
+      ? params.daysUntilExam >= 0
+        ? `deine praktische Prüfung am ${params.examDateDe} ist in ${params.daysUntilExam} Tagen`
+        : `für deine praktische Prüfung (${params.examDateDe})`
+      : 'für deine weitere Fahrstundenplanung';
+
+  const specialParts: string[] = [];
+  if ((params.openOverland ?? 0) > 0) specialParts.push(`${params.openOverland}× Überland`);
+  if ((params.openHighway ?? 0) > 0) specialParts.push(`${params.openHighway}× Autobahn`);
+  if ((params.openNight ?? 0) > 0) specialParts.push(`${params.openNight}× Nachtfahrt`);
+
+  const paceLine =
+    typeof params.requiredUnitsPerWeek === 'number' && params.requiredUnitsPerWeek > 0
+      ? `Empfohlenes Pensum bis zur Prüfung: ca. ${params.requiredUnitsPerWeek
+          .toFixed(1)
+          .replace('.', ',')} Fahrstunden/Woche (${params.totalRemainingUnits ?? '?'} offene Einheiten${
+          specialParts.length > 0 ? `, davon ${specialParts.join(', ')}` : ''
+        }).`
+      : '';
+
+  const subject = `Bitte weitere Zeitfenster eintragen${
+    params.examDateDe ? ` (Prüfung ${params.examDateDe})` : ''
+  } · ${schoolLabel}`;
+
+  const text = [
+    `Hallo ${firstName},`,
+    '',
+    `${countdownPart} — bitte trage im Schüler-Portal von Fahrschulen RoutePilot zusätzliche freie Zeitfenster ein, damit ${params.instructorName} (${schoolLabel}) deine noch offenen Stunden rechtzeitig einplanen kann.`,
+    ...(paceLine ? ['', paceLine] : []),
+    ...(params.customMessage?.trim() ? ['', `Hinweis deiner Fahrschule:`, params.customMessage.trim()] : []),
+    '',
+    `Zeitfenster jetzt im Portal eintragen:`,
+    portalUrl,
+    '',
+    `Viele Grüße`,
+    `${params.instructorName} (${schoolLabel})`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Bitte zusätzliche Zeitfenster eintragen</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        ${escapeHtml(countdownPart)} — bitte ergänze im Schüler-Portal weitere freie Zeitfenster, damit
+        <strong>${escapeHtml(params.instructorName)}</strong> (${escapeHtml(schoolLabel)}) deine ausstehenden Stunden rechtzeitig einplanen kann.
+      </p>
+      ${
+        paceLine
+          ? `<div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px; color: #115e59;">
+               ${escapeHtml(paceLine)}
+             </div>`
+          : ''
+      }
+      ${
+        params.customMessage?.trim()
+          ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px;">
+               <div style="font-weight: 700; margin-bottom: 4px;">Nachricht deiner Fahrschule:</div>
+               <div style="white-space: pre-wrap;">${escapeHtml(params.customMessage.trim())}</div>
+             </div>`
+          : ''
+      }
+      <p style="margin: 22px 0;">
+        <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 11px 18px; border-radius: 10px;">
+          Zeitfenster im Portal ergänzen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #475569;">${escapeHtml(portalUrl)}</p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'student_availability_request',
+      meta: { studentId: params.studentId },
     },
     cfg,
   );

@@ -14,7 +14,15 @@ export type VehicleType =
   | 'motorcycle'
   | 'trailer'
   | 'support_vehicle';
-export type RideCategory = 'regular' | 'overland' | 'highway' | 'night' | 'special_class';
+export type PlannableRideCategory =
+  | 'regular'
+  | 'overland'
+  | 'highway'
+  | 'night'
+  | 'special_class';
+export type RideCategory = PlannableRideCategory | 'practical_exam';
+export type PracticalExamStatus = 'none' | 'scheduled' | 'passed' | 'failed';
+export type ExamReadinessStatus = 'on_track' | 'tight' | 'critical_bottleneck';
 export type StudentStatus = 'active' | 'paused' | 'completed';
 export type AccountStatus = 'pending_activation' | 'active' | 'disabled';
 export type InviteDeliveryStatus = 'not_sent' | 'sent' | 'failed';
@@ -259,6 +267,43 @@ export interface ResolvedVehicleInfo {
   source: 'lesson_override' | 'student_override' | 'class_rule';
 }
 
+export interface ExamCountdownSummaryDto {
+  examDateIso: string | null;
+  examTime: string | null;
+  examStatus: PracticalExamStatus;
+  daysUntilExam: number | null;
+  bufferDays: number;
+  effectiveCutoffDateIso: string | null;
+  effectiveTrainingDays: number;
+  remainingWeeks: number;
+  openSpecialUnits: {
+    overland: number;
+    highway: number;
+    night: number;
+    specialClass: number;
+    total: number;
+  };
+  estimatedRemainingRegularUnits: number;
+  futurePlannedUnits: number;
+  totalRemainingUnits: number;
+  requiredUnitsPerWeek: number;
+  desiredLessonsPerWeek: number;
+  effectiveWeeklyTarget: number;
+  recommendedWeeklyTarget: number;
+  paceExceedsDesired: boolean;
+  hasAvailabilitySlots: boolean;
+  availableCapacityUnitsUntilExam: number | null;
+  availabilityCoverageRatio: number | null;
+  openNightUnits: number;
+  possibleNightEveningsUntilExam: number | null;
+  nightDriveWarning: string | null;
+  readinessStatus: ExamReadinessStatus;
+  reasons: string[];
+  failedRetakeEarliestDateIso: string | null;
+  failedRetakeRemainingDays: number | null;
+  examCalendarRideId: string | null;
+}
+
 export type StudentGeocodingStatus = 'pending' | 'resolved' | 'failed' | 'skipped';
 
 export interface StudentDto {
@@ -309,6 +354,17 @@ export interface StudentDto {
   availabilities: AvailabilitySlotDto[];
   nextLessonVehicle: ResolvedVehicleInfo;
   requiredSpecialUnits: SpecialRideTargets;
+  practicalExamDate?: string | null;
+  practicalExamTime?: string | null;
+  practicalExamHasTime?: boolean;
+  practicalExamDurationMin?: number;
+  practicalExamStatus?: PracticalExamStatus;
+  practicalExamVisibleToStudent?: boolean;
+  estimatedRemainingRegularUnits?: number;
+  examCountdownBufferDays?: number;
+  examAutoAdjustWeeklyTarget?: boolean;
+  practicalExamFailedAt?: string | null;
+  examCountdown?: ExamCountdownSummaryDto | null;
 }
 
 export interface LessonTopicTemplateDto {

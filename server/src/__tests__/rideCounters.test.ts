@@ -38,9 +38,24 @@ describe('Ride completion counter deltas (regular & special categories)', () => 
     expect(recategorize.nextCountedCategory).toBe('highway');
   });
 
-  it('normalizes unknown category values safely to regular', () => {
+  it('normalizes unknown category values safely to regular and skips practical_exam counters', () => {
     expect(normalizeRideCategory('night')).toBe('night');
+    expect(normalizeRideCategory('practical_exam')).toBe('practical_exam');
     expect(normalizeRideCategory(undefined)).toBe('regular');
     expect(normalizeRideCategory('invalid')).toBe('regular');
+
+    const examDelta = computeCounterDelta(
+      { countedUnits: 0, countedCategory: null },
+      { status: 'completed', category: 'practical_exam', units: 2 },
+    );
+    expect(examDelta.nextCountedUnits).toBe(0);
+    expect(examDelta.nextCountedCategory).toBeNull();
+    expect(examDelta.deltasByCategory).toEqual({
+      regular: 0,
+      overland: 0,
+      highway: 0,
+      night: 0,
+      special_class: 0,
+    });
   });
 });

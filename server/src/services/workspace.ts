@@ -17,6 +17,7 @@ import type {
   LessonTopicTemplateDto,
   LicenseClass,
   PlannedRideDto,
+  PracticalExamStatus,
   RideCategory,
   RideTransmissionType,
   RoutingSettings,
@@ -37,6 +38,10 @@ import {
 } from './anonymizer.js';
 import { decryptSecret } from './crypto.js';
 import { addDays, normalizePgTime } from './dateUtils.js';
+import {
+  computeStudentExamCountdown,
+  extractBerlinDateAndTime,
+} from './examCountdown.js';
 import { getBerlinTodayIso } from './lessonStatus.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
@@ -443,6 +448,15 @@ export async function loadInstructorStudents(
     geocoding_status?: 'pending' | 'resolved' | 'failed' | 'skipped';
     import_batch_id?: string | null;
     max_block_units?: number | null;
+    practical_exam_date?: Date | string | null;
+    practical_exam_status?: PracticalExamStatus;
+    practical_exam_visible_to_student?: boolean | null;
+    estimated_remaining_regular_units?: number | null;
+    exam_countdown_buffer_days?: number | null;
+    practical_exam_has_time?: boolean | null;
+    practical_exam_duration_min?: number | null;
+    exam_auto_adjust_weekly_target?: boolean | null;
+    practical_exam_failed_at?: Date | string | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -544,6 +558,14 @@ export async function loadInstructorStudents(
       targetInstructorId,
     });
 
+    const { examDateIso, examTime } = extractBerlinDateAndTime(
+      r.practical_exam_date ?? null,
+      r.practical_exam_has_time ?? false,
+    );
+    const failedAtIso = r.practical_exam_failed_at
+      ? extractBerlinDateAndTime(r.practical_exam_failed_at, false).examDateIso
+      : null;
+
     return {
       id: r.id,
       ...(r.school_id ? { schoolId: r.school_id } : {}),
@@ -601,8 +623,39 @@ export async function loadInstructorStudents(
       availabilities: availByStudent.get(r.id) ?? [],
       nextLessonVehicle,
       requiredSpecialUnits: getRequiredSpecialUnits(r.license_class),
+      practicalExamDate: examDateIso,
+      practicalExamTime: examTime,
+      practicalExamHasTime: Boolean(r.practical_exam_has_time),
+      practicalExamDurationMin: r.practical_exam_duration_min ?? 90,
+      practicalExamStatus: r.practical_exam_status ?? 'none',
+      practicalExamVisibleToStudent: r.practical_exam_visible_to_student ?? true,
+      estimatedRemainingRegularUnits: Number(r.estimated_remaining_regular_units ?? 0),
+      examCountdownBufferDays: Number(r.exam_countdown_buffer_days ?? 2),
+      examAutoAdjustWeeklyTarget: Boolean(r.exam_auto_adjust_weekly_target),
+      practicalExamFailedAt: failedAtIso,
     };
   });
+}
+
+export function attachExamCountdownsToStudents(
+  students: StudentDto[],
+  schoolLessons: PlannedRideDto[],
+  workRules: WorkRulesDto,
+  blockedPeriods: BlockedPeriodDto[],
+  branches: BranchDto[],
+  todayIso?: string,
+): StudentDto[] {
+  return students.map((student) => ({
+    ...student,
+    examCountdown: computeStudentExamCountdown({
+      student,
+      schoolLessons,
+      workRules,
+      blockedPeriods,
+      branches,
+      todayIso,
+    }),
+  }));
 }
 
 function genericVehicleLabel(tx: RideTransmissionType): string {
@@ -656,6 +709,7 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
     const veh = r.vehicle_id ? vMap.get(r.vehicle_id) : undefined;
     const secVeh = r.secondary_vehicle_id ? vMap.get(r.secondary_vehicle_id) : undefined;
     const fallbackLabel = genericVehicleLabel(r.transmission);
+
     return {
       id: r.id,
       ...(r.school_id ? { schoolId: r.school_id } : {}),
@@ -1081,6 +1135,14 @@ export async function loadInstructorWorkspace(
     }).catch(() => undefined),
   ]);
 
+  const studentsWithCountdown = attachExamCountdownsToStudents(
+    students,
+    schoolLessons,
+    workRules,
+    blockedPeriods,
+    branches,
+  );
+
   return {
     school,
     currentUserRole: opts.currentUserRole ?? instructorProfile.role ?? 'instructor',
@@ -1092,7 +1154,7 @@ export async function loadInstructorWorkspace(
     vehicles,
     workRules,
     blockedPeriods,
-    students,
+    students: studentsWithCountdown,
     lessons,
     schoolLessons,
     topicTemplates,

@@ -45,7 +45,7 @@ import { isRideActiveStatus } from '../../domain/trainingRules';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { LessonStatus, PlannedRideDto } from '../../types/api';
+import type { LessonStatus, PlannedRideDto, StudentDto } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
@@ -53,6 +53,7 @@ import { SummaryStrip } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
+import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { LessonTopicPicker } from './LessonTopicPicker';
 
 interface CalendarViewProps {
@@ -74,8 +75,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     updateLessonStatus,
     deleteLesson,
     createTopicTemplate,
+    requestStudentAvailability,
   } = useInstructor();
   const { pushToast } = useToast();
+  const [requestingAvailId, setRequestingAvailId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'map'>('day');
   const [calendarScope, setCalendarScope] = useState<'instructor' | 'school'>('instructor');
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
@@ -121,6 +124,44 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   };
 
   if (!workspace) return null;
+
+  const handleRequestAvailability = async (stu: StudentDto) => {
+    if (!stu.email?.trim()) {
+      const cd = stu.examCountdown;
+      const shareText = `Hallo ${stu.fullName.split(/\s+/)[0] || stu.fullName}, ${
+        cd?.examDateIso
+          ? `deine praktische Prüfung am ${formatDateDe(cd.examDateIso)} ist in ${cd.daysUntilExam} Tagen`
+          : 'für deine weitere Fahrstundenplanung'
+      }. Bitte teile mir noch weitere freie Zeitfenster mit${
+        cd && cd.requiredUnitsPerWeek > 0
+          ? ` (empfohlen ca. ${cd.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Woche)`
+          : ''
+      }, damit wir alle benötigten Stunden rechtzeitig einplanen können.`;
+      try {
+        await navigator.clipboard?.writeText(shareText);
+        pushToast(
+          'info',
+          `${stu.fullName} hat keine E-Mail-Adresse hinterlegt — Erinnerungstext wurde in die Zwischenablage kopiert.`,
+        );
+      } catch {
+        pushToast('warning', `${stu.fullName} hat keine E-Mail-Adresse hinterlegt.`);
+      }
+      return;
+    }
+
+    setRequestingAvailId(stu.id);
+    try {
+      const res = await requestStudentAvailability(stu.id);
+      pushToast('success', `Zeitfenster-Bitte per E-Mail an ${res.sentTo} gesendet.`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'E-Mail-Anfrage konnte nicht gesendet werden.',
+      );
+    } finally {
+      setRequestingAvailId((cur) => (cur === stu.id ? null : cur));
+    }
+  };
 
   const hasTeamPool =
     (workspace.schoolInstructors?.length ?? 0) > 1 || canSwitchInstructor;
@@ -293,6 +334,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
         </div>
       )}
 
+      <ExamCountdownWidget
+        compact
+        students={workspace.students}
+        onJumpToDate={(iso) => {
+          setSelectedDate(iso);
+          setViewMode('day');
+        }}
+        onRequestAvailability={handleRequestAvailability}
+        requestingStudentId={requestingAvailId}
+      />
+
       {viewMode === 'day' && (
         <div className="space-y-3">
           {(dayLessons.length > 0 || cancelledDayLessons.length > 0) && (() => {
@@ -437,11 +489,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         }
                       }}
                       className={`cursor-pointer rounded-2xl border border-slate-200 border-l-4 p-4 shadow-xs transition-all hover:shadow-sm ${
-                        isOwnTargetLesson
-                          ? 'bg-white hover:border-teal-300'
-                          : 'bg-slate-50/70 hover:border-indigo-300'
+                        lesson.category === 'practical_exam'
+                          ? 'border-rose-200 bg-rose-50/45 hover:border-rose-300'
+                          : isOwnTargetLesson
+                            ? 'bg-white hover:border-teal-300'
+                            : 'bg-slate-50/70 hover:border-indigo-300'
                       }`}
-                      style={{ borderLeftColor: lessonVeh?.color || '#0f766e' }}
+                      style={{
+                        borderLeftColor:
+                          lesson.category === 'practical_exam'
+                            ? '#e11d48'
+                            : lessonVeh?.color || '#0f766e',
+                      }}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">

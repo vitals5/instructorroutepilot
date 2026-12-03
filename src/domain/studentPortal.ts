@@ -66,6 +66,7 @@ const SHARE_CATEGORY_LABELS: Record<RideCategory, string> = {
   highway: 'Autobahnfahrt',
   night: 'Nachtfahrt',
   special_class: 'Sonderfahrt',
+  practical_exam: 'Praktische Prüfung',
 };
 
 export interface LessonShareTextInput {

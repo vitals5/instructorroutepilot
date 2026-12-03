@@ -1,17 +1,19 @@
 import type pg from 'pg';
-import type { LessonStatus, RideCategory } from '../types.js';
+import type { LessonStatus, PlannableRideCategory, RideCategory } from '../types.js';
+
+export type CountableRideCategory = PlannableRideCategory;
 
 export interface CounterDeltaResult {
   nextCountedUnits: number;
-  nextCountedCategory: RideCategory | null;
-  rollbackCategory: RideCategory | null;
+  nextCountedCategory: CountableRideCategory | null;
+  rollbackCategory: CountableRideCategory | null;
   rollbackUnits: number;
-  applyCategory: RideCategory | null;
+  applyCategory: CountableRideCategory | null;
   applyUnits: number;
-  deltasByCategory: Record<RideCategory, number>;
+  deltasByCategory: Record<CountableRideCategory, number>;
 }
 
-const CATEGORY_TO_COLUMN: Record<RideCategory, string> = {
+const CATEGORY_TO_COLUMN: Record<CountableRideCategory, string> = {
   regular: 'completed_regular_units',
   overland: 'completed_overland_units',
   highway: 'completed_highway_units',
@@ -25,7 +27,8 @@ export function normalizeRideCategory(raw: string | null | undefined): RideCateg
     raw === 'overland' ||
     raw === 'highway' ||
     raw === 'night' ||
-    raw === 'special_class'
+    raw === 'special_class' ||
+    raw === 'practical_exam'
   ) {
     return raw;
   }
@@ -37,13 +40,20 @@ export function computeCounterDelta(
   next: { status: LessonStatus; category: RideCategory; units: number },
 ): CounterDeltaResult {
   const rollbackUnits = Math.max(0, Math.round(prev.countedUnits || 0));
-  const rollbackCategory = rollbackUnits > 0 && prev.countedCategory ? prev.countedCategory : null;
+  const rollbackCategory: CountableRideCategory | null =
+    rollbackUnits > 0 && prev.countedCategory && prev.countedCategory !== 'practical_exam'
+      ? prev.countedCategory
+      : null;
 
+  const isNonCountableExam = next.category === 'practical_exam';
   const nextCountedUnits =
-    next.status === 'completed' ? Math.max(1, Math.round(next.units || 1)) : 0;
-  const nextCountedCategory = nextCountedUnits > 0 ? next.category : null;
+    next.status === 'completed' && !isNonCountableExam
+      ? Math.max(1, Math.round(next.units || 1))
+      : 0;
+  const nextCountedCategory: CountableRideCategory | null =
+    nextCountedUnits > 0 && next.category !== 'practical_exam' ? next.category : null;
 
-  const deltasByCategory: Record<RideCategory, number> = {
+  const deltasByCategory: Record<CountableRideCategory, number> = {
     regular: 0,
     overland: 0,
     highway: 0,
@@ -71,20 +81,32 @@ export function computeCounterDelta(
 async function adjustUserCounterColumn(
   client: pg.PoolClient,
   studentId: string,
-  category: RideCategory,
+  category: CountableRideCategory,
   delta: number,
 ): Promise<void> {
   if (delta === 0) return;
   const col = CATEGORY_TO_COLUMN[category];
   if (category === 'regular') {
-    await client.query(
-      `UPDATE users
-       SET completed_regular_units = GREATEST(0, completed_regular_units + $1),
-           completed_lessons_count = GREATEST(0, completed_regular_units + $1),
-           updated_at = NOW()
-       WHERE id = $2 AND role = 'student'`,
-      [delta, studentId],
-    );
+    if (delta > 0) {
+      await client.query(
+        `UPDATE users
+         SET completed_regular_units = GREATEST(0, completed_regular_units + $1),
+             completed_lessons_count = GREATEST(0, completed_regular_units + $1),
+             estimated_remaining_regular_units = GREATEST(0, estimated_remaining_regular_units - $1),
+             updated_at = NOW()
+         WHERE id = $2 AND role = 'student'`,
+        [delta, studentId],
+      );
+    } else {
+      await client.query(
+        `UPDATE users
+         SET completed_regular_units = GREATEST(0, completed_regular_units + $1),
+             completed_lessons_count = GREATEST(0, completed_regular_units + $1),
+             updated_at = NOW()
+         WHERE id = $2 AND role = 'student'`,
+        [delta, studentId],
+      );
+    }
   } else {
     await client.query(
       `UPDATE users
@@ -132,7 +154,7 @@ export async function syncRideCompletionCounters(
     params.nextStudentId &&
     params.prevStudentId === params.nextStudentId
   ) {
-    for (const cat of Object.keys(delta.deltasByCategory) as RideCategory[]) {
+    for (const cat of Object.keys(delta.deltasByCategory) as CountableRideCategory[]) {
       const d = delta.deltasByCategory[cat];
       if (d !== 0) {
         await adjustUserCounterColumn(client, params.nextStudentId, cat, d);

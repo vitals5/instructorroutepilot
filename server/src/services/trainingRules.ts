@@ -2,6 +2,7 @@ import type {
   AiPlanningOptions,
   LessonStatus,
   LicenseClass,
+  PlannableRideCategory,
   RideCategory,
   SpecialRideTargets,
   VehicleType,
@@ -26,12 +27,17 @@ export const ALL_VEHICLE_TYPES: readonly VehicleType[] = [
   'support_vehicle',
 ] as const;
 
-export const ALL_RIDE_CATEGORIES: readonly RideCategory[] = [
+export const ALL_RIDE_CATEGORIES: readonly PlannableRideCategory[] = [
   'regular',
   'overland',
   'highway',
   'night',
   'special_class',
+] as const;
+
+export const ALL_CALENDAR_RIDE_CATEGORIES: readonly RideCategory[] = [
+  ...ALL_RIDE_CATEGORIES,
+  'practical_exam',
 ] as const;
 
 export const RIDE_CATEGORY_LABELS: Record<RideCategory, string> = {
@@ -40,6 +46,7 @@ export const RIDE_CATEGORY_LABELS: Record<RideCategory, string> = {
   highway: 'Autobahnfahrt',
   night: 'Nacht-/Dunkelheitsfahrt',
   special_class: 'Klassen-Sonderfahrt (BE/Zweirad)',
+  practical_exam: 'Praktische Prüfung',
 };
 
 export const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {

@@ -69,6 +69,7 @@ export const CategoryBadge: React.FC<CategoryBadgeProps> = ({
     highway: 'border-sky-200 bg-sky-50 text-sky-800',
     night: 'border-indigo-300 bg-indigo-950 text-indigo-100',
     special_class: 'border-purple-200 bg-purple-50 text-purple-800',
+    practical_exam: 'border-rose-300 bg-rose-600 text-white',
   };
 
   return (

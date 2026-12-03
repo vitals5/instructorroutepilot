@@ -1118,6 +1118,16 @@ export interface UpsertStudentPayload {
   reminderEmailsEnabled?: boolean;
   sendInviteEmail?: boolean;
   availabilities?: AvailabilitySlotDto[];
+  practicalExamDate?: string | null;
+  practicalExamTime?: string | null;
+  practicalExamDurationMin?: number;
+  practicalExamStatus?: StudentDto['practicalExamStatus'];
+  practicalExamVisibleToStudent?: boolean;
+  estimatedRemainingRegularUnits?: number;
+  examCountdownBufferDays?: number;
+  examAutoAdjustWeeklyTarget?: boolean;
+  syncExamCalendarBlock?: boolean;
+  removeExamCalendarBlock?: boolean;
 }
 
 export interface StudentInviteIssueResult {
@@ -1131,6 +1141,8 @@ export interface StudentInviteIssueResult {
 export const apiCreateStudent = (payload: UpsertStudentPayload) =>
   apiRequest<{
     students: StudentDto[];
+    lessons?: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
     favoriteStudentIds?: string[];
     schoolInstructors?: SchoolInstructorSummaryDto[];
     inviteResult?: StudentInviteIssueResult | null;
@@ -1149,6 +1161,18 @@ export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
     method: 'PUT',
     body: payload,
   });
+
+export const apiRequestStudentAvailability = (
+  studentId: string,
+  payload?: { customMessage?: string },
+) =>
+  apiRequest<{ ok: boolean; sentTo: string; sentAt: string }>(
+    `/api/instructor/students/${studentId}/request-availability`,
+    {
+      method: 'POST',
+      body: payload ?? {},
+    },
+  );
 
 export interface UpsertInstructorProfilePayload {
   homeAddress?: string;

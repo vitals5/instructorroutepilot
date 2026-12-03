@@ -6,6 +6,10 @@ import { sanitizeLegacyCustomLabel } from '../services/anonymizer.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import { verifyPassword } from '../services/crypto.js';
 import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
+import {
+  computeStudentExamCountdown,
+  extractBerlinDateAndTime,
+} from '../services/examCountdown.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import {
   cancelPendingRemindersForStudent,
@@ -26,13 +30,17 @@ import { resolveAvailabilityOverrideCoords } from '../services/routing.js';
 import { getRequiredSpecialUnits } from '../services/trainingRules.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
+  loadInstructorBlockedPeriods,
+  loadInstructorBranches,
   loadInstructorVehicles,
   loadInstructorWorkRules,
+  loadSchoolLessons,
 } from '../services/workspace.js';
 import type {
   AvailabilitySlotDto,
   LessonStatus,
   LicenseClass,
+  PracticalExamStatus,
   RideCategory,
   RideTransmissionType,
   TransmissionType,
@@ -95,6 +103,14 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       reminder_emails_enabled?: boolean;
       instructor_reminders_enabled?: boolean;
       min_cancel_notice_hours?: number;
+      practical_exam_date?: Date | string | null;
+      practical_exam_status?: PracticalExamStatus;
+      practical_exam_visible_to_student?: boolean | null;
+      estimated_remaining_regular_units?: number | null;
+      exam_countdown_buffer_days?: number | null;
+      practical_exam_has_time?: boolean | null;
+      exam_auto_adjust_weekly_target?: boolean | null;
+      practical_exam_failed_at?: Date | string | null;
     }>(
       `SELECT
          u.id, u.email, u.full_name, u.phone, u.school_id,
@@ -112,7 +128,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.b197_switch_at_lesson,
          u.vehicle_override_id, u.secondary_vehicle_override_id, u.transmission_override,
          u.desired_lessons_per_week, u.lesson_duration_min, u.student_status,
-         u.account_status, u.reminder_emails_enabled
+         u.account_status, u.reminder_emails_enabled,
+         u.practical_exam_date, u.practical_exam_status, u.practical_exam_visible_to_student,
+         u.estimated_remaining_regular_units, u.exam_countdown_buffer_days,
+         u.practical_exam_has_time, u.exam_auto_adjust_weekly_target,
+         u.practical_exam_failed_at
        FROM users u
        LEFT JOIN driving_schools ds ON ds.id = u.school_id
        LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -153,6 +173,94 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
 
     const effectiveSwitchAt =
       row.b197_switch_at_lesson ?? rules.b197ManualFromLesson ?? 5;
+
+    const rawExamStatus: PracticalExamStatus = row.practical_exam_status ?? 'none';
+    const visibleToStudent = row.practical_exam_visible_to_student !== false;
+    let studentExamCountdown = null;
+
+    if (visibleToStudent && rawExamStatus !== 'none') {
+      const [avRes, schoolLessons, blockedPeriods, branches] = await Promise.all([
+        getPool()
+          .query<{
+            id: string;
+            student_id: string;
+            day_of_week: number | null;
+            specific_date: string | null;
+            start_time: string;
+            end_time: string;
+            pickup_override_address: string | null;
+            is_exclusion: boolean;
+            note: string | null;
+          }>('SELECT * FROM student_availabilities WHERE student_id = $1', [studentId])
+          .catch(() => ({
+            rows: [] as Array<{
+              id: string;
+              student_id: string;
+              day_of_week: number | null;
+              specific_date: string | null;
+              start_time: string;
+              end_time: string;
+              pickup_override_address: string | null;
+              is_exclusion: boolean;
+              note: string | null;
+            }>,
+          })),
+        loadSchoolLessons(vehicleScopeId, vehicles).catch(() => []),
+        (effectiveInstructorId
+          ? loadInstructorBlockedPeriods(effectiveInstructorId)
+          : Promise.resolve([])
+        ).catch(() => []),
+        loadInstructorBranches(vehicleScopeId).catch(() => []),
+      ]);
+
+      const availabilities: AvailabilitySlotDto[] = avRes.rows.map((a) => ({
+        id: a.id,
+        studentId: a.student_id,
+        dayOfWeek: a.day_of_week,
+        specificDate: a.specific_date ? String(a.specific_date).slice(0, 10) : null,
+        startTime: normalizePgTime(String(a.start_time)),
+        endTime: normalizePgTime(String(a.end_time)),
+        pickupOverrideAddress: a.pickup_override_address,
+        isExclusion: a.is_exclusion,
+        note: a.note,
+      }));
+
+      const { examDateIso, examTime } = extractBerlinDateAndTime(
+        row.practical_exam_date ?? null,
+        row.practical_exam_has_time ?? false,
+      );
+      const failedAtIso = row.practical_exam_failed_at
+        ? extractBerlinDateAndTime(row.practical_exam_failed_at, false).examDateIso
+        : null;
+
+      studentExamCountdown = computeStudentExamCountdown({
+        student: {
+          id: row.id,
+          licenseClass: row.license_class,
+          completedOverlandUnits: row.completed_overland_units ?? 0,
+          completedHighwayUnits: row.completed_highway_units ?? 0,
+          completedNightUnits: row.completed_night_units ?? 0,
+          completedSpecialUnits: row.completed_special_units ?? 0,
+          desiredLessonsPerWeek: row.desired_lessons_per_week,
+          lessonDurationMin: row.lesson_duration_min,
+          availabilities,
+          practicalExamDate: examDateIso,
+          practicalExamTime: examTime,
+          practicalExamHasTime: Boolean(row.practical_exam_has_time),
+          practicalExamStatus: rawExamStatus,
+          estimatedRemainingRegularUnits: Number(
+            row.estimated_remaining_regular_units ?? 0,
+          ),
+          examCountdownBufferDays: Number(row.exam_countdown_buffer_days ?? 2),
+          examAutoAdjustWeeklyTarget: Boolean(row.exam_auto_adjust_weekly_target),
+          practicalExamFailedAt: failedAtIso,
+        },
+        schoolLessons,
+        workRules: rules,
+        blockedPeriods,
+        branches,
+      });
+    }
 
     return {
       profile: {
@@ -199,6 +307,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
           manualFromLesson: effectiveSwitchAt,
           manualLessonCount: rules.b197ManualLessonCount,
         },
+        practicalExamStatus: visibleToStudent ? rawExamStatus : 'none',
+        examCountdown: studentExamCountdown,
       },
     };
   });

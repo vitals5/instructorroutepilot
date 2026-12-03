@@ -13,14 +13,18 @@ import {
   verifyPassword,
 } from '../services/crypto.js';
 import {
+  formatDateDe,
+  minutesToTime,
   normalizePgTime,
   rangesOverlap,
   timeToMinutes,
   todayBerlinIso,
 } from '../services/dateUtils.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
+import { parseBerlinExamDateTime } from '../services/examCountdown.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import { INSTRUCTOR_LESSON_STATUSES } from '../services/lessonStatus.js';
+import { sendStudentAvailabilityRequestEmail } from '../services/mailer.js';
 import {
   cancelPendingCreatedNoticeJobs,
   cancelPendingRemindersForStudent,
@@ -54,6 +58,7 @@ import {
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
 import { issueAndMaybeSendStudentInvite } from '../services/studentInvites.js';
 import {
+  ALL_CALENDAR_RIDE_CATEGORIES,
   ALL_LICENSE_CLASSES,
   ALL_RIDE_CATEGORIES,
   ALL_VEHICLE_TYPES,
@@ -61,6 +66,7 @@ import {
 } from '../services/trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
 import {
+  attachExamCountdownsToStudents,
   loadExternalBusySlots,
   loadInstructorBlockedPeriods,
   loadInstructorBranches,
@@ -75,7 +81,14 @@ import {
   loadSchoolInstructors,
   loadSchoolLessons,
 } from '../services/workspace.js';
-import type { AiPlanningOptions, LicenseClass, RideCategory, VehicleType } from '../types.js';
+import type {
+  AiPlanningOptions,
+  LicenseClass,
+  PlannedRideDto,
+  PracticalExamStatus,
+  RideCategory,
+  VehicleType,
+} from '../types.js';
 import { validateAiPlanRequestLimits } from '../services/aiUsage.js';
 import { aiPlanRequestSchema } from './aiPlanning.js';
 
@@ -264,6 +277,18 @@ const studentSchema = z.object({
   reminderEmailsEnabled: z.boolean().optional(),
   sendInviteEmail: z.boolean().optional(),
   availabilities: z.array(availabilitySlotSchema).optional(),
+  practicalExamDate: z.string().max(40).nullable().optional(),
+  practicalExamTime: z
+    .union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), z.literal(''), z.null()])
+    .optional(),
+  practicalExamDurationMin: z.number().int().min(30).max(240).optional(),
+  practicalExamStatus: z.enum(['none', 'scheduled', 'passed', 'failed']).optional(),
+  practicalExamVisibleToStudent: z.boolean().optional(),
+  estimatedRemainingRegularUnits: z.number().int().min(0).max(500).optional(),
+  examCountdownBufferDays: z.number().int().min(0).max(30).optional(),
+  examAutoAdjustWeeklyTarget: z.boolean().optional(),
+  syncExamCalendarBlock: z.boolean().optional(),
+  removeExamCalendarBlock: z.boolean().optional(),
 });
 
 const lessonSchema = z.object({
@@ -272,7 +297,9 @@ const lessonSchema = z.object({
   vehicleId: z.string().uuid().nullable().optional(),
   secondaryVehicleId: z.string().uuid().nullable().optional(),
   transmission: z.enum(['manual', 'automatic', 'mixed', 'none']).optional(),
-  category: z.enum(ALL_RIDE_CATEGORIES as ['regular', ...('overland' | 'highway' | 'night' | 'special_class')[]]).default('regular'),
+  category: z
+    .enum(ALL_CALENDAR_RIDE_CATEGORIES as ['regular', ...RideCategory[]])
+    .default('regular'),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -1169,6 +1196,241 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
   // --- Shared Student Pool (School-wide; primary_instructor_id optional) ---
 
+  const sendConflictIfAny = (err: unknown, reply: import('fastify').FastifyReply): boolean => {
+    if (err instanceof ScheduleConflictError) {
+      void reply.code(409).send({ error: err.message, code: err.code });
+      return true;
+    }
+    const mapped = mapPgConflictError(err);
+    if (mapped) {
+      void reply.code(409).send({ error: mapped.message, code: mapped.code });
+      return true;
+    }
+    return false;
+  };
+
+  const loadHydratedStudents = async (
+    schoolId: string,
+    instructorId: string,
+    preloadedSchoolLessons?: PlannedRideDto[],
+  ) => {
+    const [branches, vehicles, workRules, blockedPeriods, schoolLessons] = await Promise.all([
+      loadInstructorBranches(schoolId),
+      loadInstructorVehicles(schoolId),
+      loadInstructorWorkRules(instructorId),
+      loadInstructorBlockedPeriods(instructorId),
+      preloadedSchoolLessons ? Promise.resolve(preloadedSchoolLessons) : loadSchoolLessons(schoolId),
+    ]);
+    const rawStudents = await loadInstructorStudents(schoolId, vehicles, workRules, undefined, {
+      targetInstructorId: instructorId,
+    });
+    return {
+      branches,
+      vehicles,
+      workRules,
+      blockedPeriods,
+      schoolLessons,
+      students: attachExamCountdownsToStudents(
+        rawStudents,
+        schoolLessons,
+        workRules,
+        blockedPeriods,
+        branches,
+      ),
+    };
+  };
+
+  const syncExamCalendarBlockTx = async (
+    client: import('pg').PoolClient,
+    params: {
+      mode: 'upsert' | 'remove';
+      schoolId: string;
+      instructorId: string;
+      createdByUserId: string;
+      studentId: string;
+      studentName: string;
+      licenseClass: LicenseClass;
+      defaultBranchId: string | null;
+      completedRegularUnits: number;
+      b197SwitchAtLesson: number | null;
+      vehicleOverrideId: string | null;
+      secondaryVehicleOverrideId: string | null;
+      transmissionOverride: import('../types.js').TransmissionType | null;
+      homeAddress: string;
+      homeLat: number | null;
+      homeLng: number | null;
+      examDateIso?: string | null;
+      examTime?: string | null;
+      durationMin?: number;
+    },
+  ): Promise<void> => {
+    const today = todayBerlinIso();
+    const existingRes = await client.query<{ id: string }>(
+      `SELECT id
+         FROM planned_rides
+        WHERE student_id = $1
+          AND (school_id = $2 OR instructor_id = $2)
+          AND category = 'practical_exam'
+          AND lesson_date >= $3::date
+          AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')
+        ORDER BY lesson_date ASC`,
+      [params.studentId, params.schoolId, today],
+    );
+    const existingIds = existingRes.rows.map((r) => r.id);
+
+    if (params.mode === 'remove' || !params.examDateIso || !params.examTime) {
+      if (existingIds.length > 0) {
+        await client.query(
+          'DELETE FROM planned_rides WHERE id = ANY($1::uuid[]) AND (school_id = $2 OR instructor_id = $2)',
+          [existingIds, params.schoolId],
+        );
+      }
+      return;
+    }
+
+    const durationMin = Math.max(30, Math.min(240, params.durationMin ?? 90));
+    const startMin = timeToMinutes(params.examTime);
+    const endTime = minutesToTime(Math.min(23 * 60 + 55, startMin + durationMin));
+    const [vehicles, branches, workRules] = await Promise.all([
+      loadInstructorVehicles(params.schoolId, client),
+      loadInstructorBranches(params.schoolId, client),
+      loadInstructorWorkRules(params.instructorId, client),
+    ]);
+
+    const resolvedVeh = resolveRequiredVehicle({
+      student: {
+        licenseClass: params.licenseClass,
+        completedLessonsCount: params.completedRegularUnits,
+        completedRegularUnits: params.completedRegularUnits,
+        b197SwitchAtLesson: params.b197SwitchAtLesson,
+        vehicleOverrideId: params.vehicleOverrideId,
+        secondaryVehicleOverrideId: params.secondaryVehicleOverrideId,
+        transmissionOverride: params.transmissionOverride,
+      },
+      vehicles,
+      rules: workRules,
+      targetInstructorId: params.instructorId,
+    });
+
+    const branch =
+      (params.defaultBranchId
+        ? branches.find((b) => b.id === params.defaultBranchId && b.isActive)
+        : undefined) ??
+      branches.find((b) => b.isDefaultStart && b.isActive) ??
+      branches.find((b) => b.isActive);
+
+    const existingId = existingIds[0] ?? null;
+    if (existingIds.length > 1) {
+      await client.query(
+        'DELETE FROM planned_rides WHERE id = ANY($1::uuid[])',
+        [existingIds.slice(1)],
+      );
+    }
+
+    await checkRideConflictsTx(client, {
+      schoolId: params.schoolId,
+      candidates: [
+        {
+          id: existingId ?? undefined,
+          instructorId: params.instructorId,
+          studentId: params.studentId,
+          vehicleId: resolvedVeh.vehicleId,
+          secondaryVehicleId: resolvedVeh.secondaryVehicleId ?? null,
+          date: params.examDateIso,
+          startTime: params.examTime,
+          endTime,
+          status: 'locked',
+        },
+      ],
+      excludeLessonId: existingId ?? undefined,
+    });
+
+    const pickupLabel = branch ? branch.name : `Wohnort ${params.studentName}`;
+    const pickupAddr = branch
+      ? formatAddress({
+          street: branch.street,
+          postalCode: branch.postalCode,
+          city: branch.city,
+        })
+      : params.homeAddress;
+    const pickupType = branch ? 'branch' : 'home';
+    const pickupLat = branch ? branch.lat : params.homeLat;
+    const pickupLng = branch ? branch.lng : params.homeLng;
+
+    if (existingId) {
+      await client.query(
+        `UPDATE planned_rides SET
+           instructor_id = $1,
+           branch_id = $2,
+           vehicle_id = $3,
+           secondary_vehicle_id = $4,
+           transmission = $5,
+           lesson_date = $6::date,
+           start_time = $7::time,
+           end_time = $8::time,
+           duration_min = $9,
+           status = 'locked',
+           lesson_topic = $10,
+           updated_at = NOW()
+         WHERE id = $11`,
+        [
+          params.instructorId,
+          branch?.id ?? null,
+          resolvedVeh.vehicleId,
+          resolvedVeh.secondaryVehicleId ?? null,
+          resolvedVeh.transmission,
+          params.examDateIso,
+          params.examTime,
+          endTime,
+          durationMin,
+          'Praktische Prüfung (TÜV/DEKRA)',
+          existingId,
+        ],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO planned_rides (
+           school_id, instructor_id, created_by_user_id, student_id, branch_id,
+           vehicle_id, secondary_vehicle_id, transmission, category,
+           lesson_date, start_time, end_time, duration_min,
+           pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
+           dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
+           estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
+           lesson_topic, internal_notes
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,'practical_exam',$9,$10,$11,$12,
+           $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,0,0,'locked',$23,'manual',$24,NULL
+         )`,
+        [
+          params.schoolId,
+          params.instructorId,
+          params.createdByUserId,
+          params.studentId,
+          branch?.id ?? null,
+          resolvedVeh.vehicleId,
+          resolvedVeh.secondaryVehicleId ?? null,
+          resolvedVeh.transmission,
+          params.examDateIso,
+          params.examTime,
+          endTime,
+          durationMin,
+          pickupType,
+          pickupLabel,
+          pickupAddr,
+          pickupLat,
+          pickupLng,
+          pickupType,
+          pickupLabel,
+          pickupAddr,
+          pickupLat,
+          pickupLng,
+          'Automatisch reservierter Prüfungsblock (TÜV/DEKRA)',
+          'Praktische Prüfung (TÜV/DEKRA)',
+        ],
+      );
+    }
+  };
+
   app.post('/api/instructor/students', { preHandler: staffGuard }, async (request, reply) => {
     const ctx = await resolveSchoolActionContext(request, reply);
     if (!ctx) return;
@@ -1251,102 +1513,160 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const regularUnits = d.completedRegularUnits ?? d.completedLessonsCount ?? 0;
 
-    const createdStudentId = await withTransaction(async (client) => {
-      const ins = await client.query<{ id: string }>(
-        `INSERT INTO users (
-           email, password_hash, password_updated_at, role, full_name, short_code, phone,
-           school_id, instructor_id, primary_instructor_id,
-           home_street, home_postal_code, home_city, home_lat, home_lng,
-           default_branch_id, license_class, completed_lessons_count,
-           completed_regular_units, completed_overland_units, completed_highway_units,
-           completed_night_units, completed_special_units, b197_switch_at_lesson,
-           vehicle_override_id, secondary_vehicle_override_id, transmission_override,
-           desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active,
-           email_verified, email_verified_at, admin_approved,
-           account_status, activated_at, invite_delivery_status, reminder_emails_enabled
-         ) VALUES (
-           $1,$2,$3,'student',$4,$5,$6,$7,$8,$9,
-           $10,$11,$12,$13,$14,
-           $15,$16,$17,
-           $18,$19,$20,
-           $21,$22,$23,
-           $24,$25,$26,
-           $27,$28,$29,$30,$31,
-           TRUE,NOW(),TRUE,
-           $32,$33,$34,$35
-         ) RETURNING id`,
-        [
-          cleanEmail,
-          passwordHash,
-          passwordHash ? new Date() : null,
-          d.fullName.trim(),
-          d.shortCode?.trim() || null,
-          d.phone?.trim() || null,
-          ctx.schoolId,
-          instructorId,
-          primaryInstructorId ?? null,
-          normAddr.street,
-          normAddr.postalCode,
-          normAddr.city,
-          resolved.lat,
-          resolved.lng,
-          d.defaultBranchId ?? null,
-          d.licenseClass,
-          regularUnits,
-          regularUnits,
-          d.completedOverlandUnits,
-          d.completedHighwayUnits,
-          d.completedNightUnits,
-          d.completedSpecialUnits,
-          d.b197SwitchAtLesson ?? null,
-          d.vehicleOverrideId ?? null,
-          d.secondaryVehicleOverrideId ?? null,
-          d.transmissionOverride ?? null,
-          d.desiredLessonsPerWeek,
-          d.lessonDurationMin,
-          d.studentStatus,
-          d.notes?.trim() || null,
-          d.isActive,
-          initialAccountStatus,
-          passwordHash ? new Date() : null,
-          passwordHash || !cleanEmail ? null : 'not_sent',
-          initialReminderEmailsEnabled,
-        ],
-      );
-      const studentId = ins.rows[0].id;
-      if (d.addToFavorites !== false) {
-        const favOwner = primaryInstructorId ?? instructorId;
-        await client.query(
-          `INSERT INTO instructor_student_favorites (instructor_id, student_id)
-           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-          [favOwner, studentId],
+    const examParsed = parseBerlinExamDateTime(d.practicalExamDate, d.practicalExamTime);
+    const examStatus: PracticalExamStatus =
+      d.practicalExamStatus ?? (examParsed.dateIso ? 'scheduled' : 'none');
+    const examDurationMin = d.practicalExamDurationMin ?? 90;
+    const examVisibleToStudent = d.practicalExamVisibleToStudent ?? true;
+    const estRemainingRegular = d.estimatedRemainingRegularUnits ?? 0;
+    const examBufferDays = d.examCountdownBufferDays ?? 2;
+    const examAutoAdjustWeeklyTarget = d.examAutoAdjustWeeklyTarget ?? false;
+    const examFailedAt = examStatus === 'failed' ? todayBerlinIso() : null;
+
+    let createdStudentId: string;
+    try {
+      createdStudentId = await withTransaction(async (client) => {
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO users (
+             email, password_hash, password_updated_at, role, full_name, short_code, phone,
+             school_id, instructor_id, primary_instructor_id,
+             home_street, home_postal_code, home_city, home_lat, home_lng,
+             default_branch_id, license_class, completed_lessons_count,
+             completed_regular_units, completed_overland_units, completed_highway_units,
+             completed_night_units, completed_special_units, b197_switch_at_lesson,
+             vehicle_override_id, secondary_vehicle_override_id, transmission_override,
+             desired_lessons_per_week, lesson_duration_min, student_status, notes, is_active,
+             email_verified, email_verified_at, admin_approved,
+             account_status, activated_at, invite_delivery_status, reminder_emails_enabled,
+             practical_exam_date, practical_exam_status, practical_exam_visible_to_student,
+             estimated_remaining_regular_units, exam_countdown_buffer_days,
+             practical_exam_has_time, practical_exam_duration_min,
+             exam_auto_adjust_weekly_target, practical_exam_failed_at
+           ) VALUES (
+             $1,$2,$3,'student',$4,$5,$6,$7,$8,$9,
+             $10,$11,$12,$13,$14,
+             $15,$16,$17,
+             $18,$19,$20,
+             $21,$22,$23,
+             $24,$25,$26,
+             $27,$28,$29,$30,$31,
+             TRUE,NOW(),TRUE,
+             $32,$33,$34,$35,
+             $36,$37,$38,$39,$40,$41,$42,$43,$44
+           ) RETURNING id`,
+          [
+            cleanEmail,
+            passwordHash,
+            passwordHash ? new Date() : null,
+            d.fullName.trim(),
+            d.shortCode?.trim() || null,
+            d.phone?.trim() || null,
+            ctx.schoolId,
+            instructorId,
+            primaryInstructorId ?? null,
+            normAddr.street,
+            normAddr.postalCode,
+            normAddr.city,
+            resolved.lat,
+            resolved.lng,
+            d.defaultBranchId ?? null,
+            d.licenseClass,
+            regularUnits,
+            regularUnits,
+            d.completedOverlandUnits,
+            d.completedHighwayUnits,
+            d.completedNightUnits,
+            d.completedSpecialUnits,
+            d.b197SwitchAtLesson ?? null,
+            d.vehicleOverrideId ?? null,
+            d.secondaryVehicleOverrideId ?? null,
+            d.transmissionOverride ?? null,
+            d.desiredLessonsPerWeek,
+            d.lessonDurationMin,
+            d.studentStatus,
+            d.notes?.trim() || null,
+            d.isActive,
+            initialAccountStatus,
+            passwordHash ? new Date() : null,
+            passwordHash || !cleanEmail ? null : 'not_sent',
+            initialReminderEmailsEnabled,
+            examStatus === 'none' ? null : examParsed.timestamp,
+            examStatus,
+            examVisibleToStudent,
+            estRemainingRegular,
+            examBufferDays,
+            examStatus === 'none' ? false : examParsed.hasTime,
+            examDurationMin,
+            examAutoAdjustWeeklyTarget,
+            examFailedAt,
+          ],
         );
-      }
-      if (d.availabilities && d.availabilities.length > 0) {
-        for (const [idx, av] of d.availabilities.entries()) {
+        const studentId = ins.rows[0].id;
+        if (d.addToFavorites !== false) {
+          const favOwner = primaryInstructorId ?? instructorId;
           await client.query(
-            `INSERT INTO student_availabilities (
-               student_id, day_of_week, specific_date, start_time, end_time,
-               pickup_override_address, is_exclusion, note,
-               pickup_override_lat, pickup_override_lng
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-            [
-              studentId,
-              av.specificDate ? null : av.dayOfWeek ?? null,
-              av.specificDate ?? null,
-              av.startTime,
-              av.endTime,
-              av.pickupOverrideAddress?.trim() || null,
-              av.isExclusion,
-              av.note?.trim() || null,
-              createOverrideCoords[idx]?.lat ?? null,
-              createOverrideCoords[idx]?.lng ?? null,
-            ],
+            `INSERT INTO instructor_student_favorites (instructor_id, student_id)
+             VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+            [favOwner, studentId],
           );
         }
-      }
-      return studentId;
-    });
+        if (d.availabilities && d.availabilities.length > 0) {
+          for (const [idx, av] of d.availabilities.entries()) {
+            await client.query(
+              `INSERT INTO student_availabilities (
+                 student_id, day_of_week, specific_date, start_time, end_time,
+                 pickup_override_address, is_exclusion, note,
+                 pickup_override_lat, pickup_override_lng
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [
+                studentId,
+                av.specificDate ? null : av.dayOfWeek ?? null,
+                av.specificDate ?? null,
+                av.startTime,
+                av.endTime,
+                av.pickupOverrideAddress?.trim() || null,
+                av.isExclusion,
+                av.note?.trim() || null,
+                createOverrideCoords[idx]?.lat ?? null,
+                createOverrideCoords[idx]?.lng ?? null,
+              ],
+            );
+          }
+        }
+        if (
+          d.syncExamCalendarBlock &&
+          examStatus === 'scheduled' &&
+          examParsed.dateIso &&
+          examParsed.timeStr
+        ) {
+          await syncExamCalendarBlockTx(client, {
+            mode: 'upsert',
+            schoolId: ctx.schoolId,
+            instructorId: primaryInstructorId ?? instructorId,
+            createdByUserId: ctx.authUser.id,
+            studentId,
+            studentName: d.fullName.trim(),
+            licenseClass: d.licenseClass,
+            defaultBranchId: d.defaultBranchId ?? null,
+            completedRegularUnits: regularUnits,
+            b197SwitchAtLesson: d.b197SwitchAtLesson ?? null,
+            vehicleOverrideId: d.vehicleOverrideId ?? null,
+            secondaryVehicleOverrideId: d.secondaryVehicleOverrideId ?? null,
+            transmissionOverride: d.transmissionOverride ?? null,
+            homeAddress: formatAddress(normAddr),
+            homeLat: resolved.lat,
+            homeLng: resolved.lng,
+            examDateIso: examParsed.dateIso,
+            examTime: examParsed.timeStr,
+            durationMin: examDurationMin,
+          });
+        }
+        return studentId;
+      });
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
 
     let inviteResult: Awaited<ReturnType<typeof issueAndMaybeSendStudentInvite>> | null = null;
     if (!passwordHash && d.isActive && Boolean(cleanEmail)) {
@@ -1361,15 +1681,16 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       });
     }
 
-    const [students, favoriteStudentIds, schoolInstructors] = await Promise.all([
-      loadInstructorStudents(ctx.schoolId, undefined, createRules, undefined, {
-        targetInstructorId: instructorId,
-      }),
+    const [hydrated, lessons, favoriteStudentIds, schoolInstructors] = await Promise.all([
+      loadHydratedStudents(ctx.schoolId, instructorId),
+      loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
       loadInstructorFavoriteIds(instructorId),
       loadSchoolInstructors(ctx.schoolId),
     ]);
     return reply.code(201).send({
-      students,
+      students: hydrated.students,
+      lessons,
+      schoolLessons: hydrated.schoolLessons,
       favoriteStudentIds,
       schoolInstructors,
       inviteResult,
@@ -1411,10 +1732,23 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       home_lat: number | null;
       home_lng: number | null;
       reminder_emails_enabled: boolean | null;
+      practical_exam_date?: Date | string | null;
+      practical_exam_status?: PracticalExamStatus;
+      practical_exam_has_time?: boolean | null;
+      practical_exam_duration_min?: number | null;
+      practical_exam_visible_to_student?: boolean | null;
+      estimated_remaining_regular_units?: number | null;
+      exam_countdown_buffer_days?: number | null;
+      exam_auto_adjust_weekly_target?: boolean | null;
+      practical_exam_failed_at?: Date | string | null;
     }>(
       `SELECT id, email, password_hash, primary_instructor_id,
               home_street, home_postal_code, home_city, home_lat, home_lng,
-              reminder_emails_enabled
+              reminder_emails_enabled,
+              practical_exam_date, practical_exam_status, practical_exam_has_time,
+              practical_exam_duration_min, practical_exam_visible_to_student,
+              estimated_remaining_regular_units, exam_countdown_buffer_days,
+              exam_auto_adjust_weekly_target, practical_exam_failed_at
        FROM users
        WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'`,
       [id, ctx.schoolId],
@@ -1509,139 +1843,256 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const regularUnits = d.completedRegularUnits ?? d.completedLessonsCount ?? 0;
 
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE users SET
-           email = $1,
-           password_hash = $2,
-           password_updated_at = CASE WHEN $30::boolean THEN NOW() ELSE password_updated_at END,
-           full_name = $3,
-           short_code = $4,
-           phone = $5,
-           primary_instructor_id = $33,
-           home_street = $6,
-           home_postal_code = $7,
-           home_city = $8,
-           home_lat = $9,
-           home_lng = $10,
-           default_branch_id = $11,
-           license_class = $12,
-           completed_lessons_count = $13,
-           completed_regular_units = $14,
-           completed_overland_units = $15,
-           completed_highway_units = $16,
-           completed_night_units = $17,
-           completed_special_units = $18,
-           b197_switch_at_lesson = $19,
-           vehicle_override_id = $20,
-           secondary_vehicle_override_id = $21,
-           transmission_override = $22,
-           desired_lessons_per_week = $23,
-           lesson_duration_min = $24,
-           student_status = $25,
-           notes = $26,
-           is_active = $27,
-           account_status = $31,
-           activated_at = CASE WHEN $31 = 'active' THEN COALESCE(activated_at, NOW()) ELSE activated_at END,
-           invite_delivery_status = CASE WHEN $1::text IS NULL AND $34::boolean THEN NULL ELSE invite_delivery_status END,
-           invite_delivery_error = CASE WHEN $1::text IS NULL AND $34::boolean THEN NULL ELSE invite_delivery_error END,
-           reminder_emails_enabled = $32,
-           updated_at = NOW()
-         WHERE id = $28 AND (school_id = $29 OR instructor_id = $29)`,
-        [
-          cleanEmail,
-          nextPasswordHash,
-          d.fullName.trim(),
-          d.shortCode?.trim() || null,
-          d.phone?.trim() || null,
-          normAddr.street,
-          normAddr.postalCode,
-          normAddr.city,
-          resolved.lat,
-          resolved.lng,
-          d.defaultBranchId ?? null,
-          d.licenseClass,
-          regularUnits,
-          regularUnits,
-          d.completedOverlandUnits,
-          d.completedHighwayUnits,
-          d.completedNightUnits,
-          d.completedSpecialUnits,
-          d.b197SwitchAtLesson ?? null,
-          d.vehicleOverrideId ?? null,
-          d.secondaryVehicleOverrideId ?? null,
-          d.transmissionOverride ?? null,
-          d.desiredLessonsPerWeek,
-          d.lessonDurationMin,
-          d.studentStatus,
-          d.notes?.trim() || null,
-          d.isActive,
-          id,
-          ctx.schoolId,
-          Boolean(d.password),
-          nextAccountStatus,
-          nextReminderEnabled,
-          nextPrimaryInstructorId,
-          emailWasRemoved,
-        ],
-      );
+    const curExamParsed = parseBerlinExamDateTime(
+      cur.practical_exam_date ? String(cur.practical_exam_date) : null,
+      undefined,
+    );
+    const nextExamDateInput =
+      d.practicalExamDate !== undefined
+        ? d.practicalExamDate
+        : cur.practical_exam_date
+          ? String(cur.practical_exam_date)
+          : null;
+    const nextExamTimeInput =
+      d.practicalExamTime !== undefined
+        ? d.practicalExamTime
+        : cur.practical_exam_has_time
+          ? curExamParsed.timeStr
+          : null;
+    const nextExamParsed = parseBerlinExamDateTime(nextExamDateInput, nextExamTimeInput);
+    const prevExamStatus: PracticalExamStatus = cur.practical_exam_status ?? 'none';
+    const nextExamStatus: PracticalExamStatus =
+      d.practicalExamStatus ??
+      (nextExamParsed.dateIso
+        ? prevExamStatus === 'none'
+          ? 'scheduled'
+          : prevExamStatus
+        : 'none');
+    const nextExamDurationMin =
+      d.practicalExamDurationMin ?? cur.practical_exam_duration_min ?? 90;
+    const nextExamVisibleToStudent =
+      d.practicalExamVisibleToStudent ?? cur.practical_exam_visible_to_student ?? true;
+    const nextEstRemainingRegular =
+      d.estimatedRemainingRegularUnits ?? cur.estimated_remaining_regular_units ?? 0;
+    const nextExamBufferDays =
+      d.examCountdownBufferDays ?? cur.exam_countdown_buffer_days ?? 2;
+    const nextExamAutoAdjustWeeklyTarget =
+      d.examAutoAdjustWeeklyTarget ?? cur.exam_auto_adjust_weekly_target ?? false;
+    const nextExamFailedAt =
+      nextExamStatus === 'failed'
+        ? prevExamStatus === 'failed' && cur.practical_exam_failed_at
+          ? String(cur.practical_exam_failed_at).slice(0, 10)
+          : todayBerlinIso()
+        : nextExamStatus === 'scheduled' || nextExamStatus === 'none'
+          ? null
+          : cur.practical_exam_failed_at
+            ? String(cur.practical_exam_failed_at).slice(0, 10)
+            : null;
 
-      if (revokeStudentSessions) {
+    try {
+      await withTransaction(async (client) => {
         await client.query(
-          `UPDATE refresh_tokens
-           SET revoked_at = COALESCE(revoked_at, NOW())
-           WHERE user_id = $1`,
-          [id],
+          `UPDATE users SET
+             email = $1,
+             password_hash = $2,
+             password_updated_at = CASE WHEN $30::boolean THEN NOW() ELSE password_updated_at END,
+             full_name = $3,
+             short_code = $4,
+             phone = $5,
+             primary_instructor_id = $33,
+             home_street = $6,
+             home_postal_code = $7,
+             home_city = $8,
+             home_lat = $9,
+             home_lng = $10,
+             default_branch_id = $11,
+             license_class = $12,
+             completed_lessons_count = $13,
+             completed_regular_units = $14,
+             completed_overland_units = $15,
+             completed_highway_units = $16,
+             completed_night_units = $17,
+             completed_special_units = $18,
+             b197_switch_at_lesson = $19,
+             vehicle_override_id = $20,
+             secondary_vehicle_override_id = $21,
+             transmission_override = $22,
+             desired_lessons_per_week = $23,
+             lesson_duration_min = $24,
+             student_status = $25,
+             notes = $26,
+             is_active = $27,
+             account_status = $31,
+             activated_at = CASE WHEN $31 = 'active' THEN COALESCE(activated_at, NOW()) ELSE activated_at END,
+             invite_delivery_status = CASE WHEN $1::text IS NULL AND $34::boolean THEN NULL ELSE invite_delivery_status END,
+             invite_delivery_error = CASE WHEN $1::text IS NULL AND $34::boolean THEN NULL ELSE invite_delivery_error END,
+             reminder_emails_enabled = $32,
+             practical_exam_date = $35,
+             practical_exam_status = $36,
+             practical_exam_visible_to_student = $37,
+             estimated_remaining_regular_units = $38,
+             exam_countdown_buffer_days = $39,
+             practical_exam_has_time = $40,
+             practical_exam_duration_min = $41,
+             exam_auto_adjust_weekly_target = $42,
+             practical_exam_failed_at = $43,
+             updated_at = NOW()
+           WHERE id = $28 AND (school_id = $29 OR instructor_id = $29)`,
+          [
+            cleanEmail,
+            nextPasswordHash,
+            d.fullName.trim(),
+            d.shortCode?.trim() || null,
+            d.phone?.trim() || null,
+            normAddr.street,
+            normAddr.postalCode,
+            normAddr.city,
+            resolved.lat,
+            resolved.lng,
+            d.defaultBranchId ?? null,
+            d.licenseClass,
+            regularUnits,
+            regularUnits,
+            d.completedOverlandUnits,
+            d.completedHighwayUnits,
+            d.completedNightUnits,
+            d.completedSpecialUnits,
+            d.b197SwitchAtLesson ?? null,
+            d.vehicleOverrideId ?? null,
+            d.secondaryVehicleOverrideId ?? null,
+            d.transmissionOverride ?? null,
+            d.desiredLessonsPerWeek,
+            d.lessonDurationMin,
+            d.studentStatus,
+            d.notes?.trim() || null,
+            d.isActive,
+            id,
+            ctx.schoolId,
+            Boolean(d.password),
+            nextAccountStatus,
+            nextReminderEnabled,
+            nextPrimaryInstructorId,
+            emailWasRemoved,
+            nextExamStatus === 'none' ? null : nextExamParsed.timestamp,
+            nextExamStatus,
+            nextExamVisibleToStudent,
+            nextEstRemainingRegular,
+            nextExamBufferDays,
+            nextExamStatus === 'none' ? false : nextExamParsed.hasTime,
+            nextExamDurationMin,
+            nextExamAutoAdjustWeeklyTarget,
+            nextExamFailedAt,
+          ],
         );
-      }
 
-      if (emailWasRemoved || !d.isActive || Boolean(d.password)) {
-        await client.query(
-          'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
-          [id],
-        );
-      }
-
-      if (resolved.lat !== null && resolved.lng !== null) {
-        await client.query(
-          `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
-           WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND pickup_type = 'home'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
-          [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
-        );
-        await client.query(
-          `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
-           WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND dropoff_type = 'home'
-             AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
-          [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
-        );
-      }
-
-      if (d.availabilities) {
-        await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
-        for (const [idx, av] of d.availabilities.entries()) {
+        if (revokeStudentSessions) {
           await client.query(
-            `INSERT INTO student_availabilities (
-               student_id, day_of_week, specific_date, start_time, end_time,
-               pickup_override_address, is_exclusion, note,
-               pickup_override_lat, pickup_override_lng
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-            [
-              id,
-              av.specificDate ? null : av.dayOfWeek ?? null,
-              av.specificDate ?? null,
-              av.startTime,
-              av.endTime,
-              av.pickupOverrideAddress?.trim() || null,
-              av.isExclusion,
-              av.note?.trim() || null,
-              updateOverrideCoords[idx]?.lat ?? null,
-              updateOverrideCoords[idx]?.lng ?? null,
-            ],
+            `UPDATE refresh_tokens
+             SET revoked_at = COALESCE(revoked_at, NOW())
+             WHERE user_id = $1`,
+            [id],
           );
         }
-      }
-    });
+
+        if (emailWasRemoved || !d.isActive || Boolean(d.password)) {
+          await client.query(
+            'DELETE FROM student_invites WHERE student_id = $1 AND used_at IS NULL',
+            [id],
+          );
+        }
+
+        if (resolved.lat !== null && resolved.lng !== null) {
+          await client.query(
+            `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
+             WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND pickup_type = 'home'
+               AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
+            [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
+          );
+          await client.query(
+            `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
+             WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND dropoff_type = 'home'
+               AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'no_show')))`,
+            [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
+          );
+        }
+
+        if (d.availabilities) {
+          await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
+          for (const [idx, av] of d.availabilities.entries()) {
+            await client.query(
+              `INSERT INTO student_availabilities (
+                 student_id, day_of_week, specific_date, start_time, end_time,
+                 pickup_override_address, is_exclusion, note,
+                 pickup_override_lat, pickup_override_lng
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [
+                id,
+                av.specificDate ? null : av.dayOfWeek ?? null,
+                av.specificDate ?? null,
+                av.startTime,
+                av.endTime,
+                av.pickupOverrideAddress?.trim() || null,
+                av.isExclusion,
+                av.note?.trim() || null,
+                updateOverrideCoords[idx]?.lat ?? null,
+                updateOverrideCoords[idx]?.lng ?? null,
+              ],
+            );
+          }
+        }
+
+        if (d.removeExamCalendarBlock || nextExamStatus === 'none' || nextExamStatus === 'failed') {
+          await syncExamCalendarBlockTx(client, {
+            mode: 'remove',
+            schoolId: ctx.schoolId,
+            instructorId: nextPrimaryInstructorId ?? instructorId,
+            createdByUserId: ctx.authUser.id,
+            studentId: id,
+            studentName: d.fullName.trim(),
+            licenseClass: d.licenseClass,
+            defaultBranchId: d.defaultBranchId ?? null,
+            completedRegularUnits: regularUnits,
+            b197SwitchAtLesson: d.b197SwitchAtLesson ?? null,
+            vehicleOverrideId: d.vehicleOverrideId ?? null,
+            secondaryVehicleOverrideId: d.secondaryVehicleOverrideId ?? null,
+            transmissionOverride: d.transmissionOverride ?? null,
+            homeAddress: formatAddress(normAddr),
+            homeLat: resolved.lat,
+            homeLng: resolved.lng,
+          });
+        } else if (
+          d.syncExamCalendarBlock &&
+          nextExamStatus === 'scheduled' &&
+          nextExamParsed.dateIso &&
+          nextExamParsed.timeStr
+        ) {
+          await syncExamCalendarBlockTx(client, {
+            mode: 'upsert',
+            schoolId: ctx.schoolId,
+            instructorId: nextPrimaryInstructorId ?? instructorId,
+            createdByUserId: ctx.authUser.id,
+            studentId: id,
+            studentName: d.fullName.trim(),
+            licenseClass: d.licenseClass,
+            defaultBranchId: d.defaultBranchId ?? null,
+            completedRegularUnits: regularUnits,
+            b197SwitchAtLesson: d.b197SwitchAtLesson ?? null,
+            vehicleOverrideId: d.vehicleOverrideId ?? null,
+            secondaryVehicleOverrideId: d.secondaryVehicleOverrideId ?? null,
+            transmissionOverride: d.transmissionOverride ?? null,
+            homeAddress: formatAddress(normAddr),
+            homeLat: resolved.lat,
+            homeLng: resolved.lng,
+            examDateIso: nextExamParsed.dateIso,
+            examTime: nextExamParsed.timeStr,
+            durationMin: nextExamDurationMin,
+          });
+        }
+      });
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
 
     if (nextReminderEnabled && d.isActive && cleanEmail) {
       await resyncUpcomingRemindersForStudent(id).catch(() => {});
@@ -1679,15 +2130,86 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       });
     }
 
-    const [students, lessons, schoolLessons] = await Promise.all([
-      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
-        targetInstructorId: instructorId,
-      }),
+    const [hydrated, lessons] = await Promise.all([
+      loadHydratedStudents(ctx.schoolId, instructorId),
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
-      loadSchoolLessons(ctx.schoolId),
     ]);
-    return reply.send({ students, lessons, schoolLessons, inviteResult });
+    return reply.send({
+      students: hydrated.students,
+      lessons,
+      schoolLessons: hydrated.schoolLessons,
+      inviteResult,
+    });
   });
+
+  app.post(
+    '/api/instructor/students/:id/request-availability',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const { id } = request.params as { id: string };
+      const bodySchema = z.object({
+        customMessage: z.string().trim().max(500).optional(),
+      });
+      const parsedBody = bodySchema.safeParse(request.body ?? {});
+      if (!z.string().uuid().safeParse(id).success || !parsedBody.success) {
+        return reply.code(400).send({ error: 'Ungültige Anfrageparameter.' });
+      }
+
+      const instructorId = ctx.targetInstructorId!;
+      const [hydrated, profile] = await Promise.all([
+        loadHydratedStudents(ctx.schoolId, instructorId),
+        loadInstructorProfile(instructorId),
+      ]);
+      const student = hydrated.students.find((s) => s.id === id);
+      if (!student) {
+        return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+      }
+      const cleanEmail = student.email?.trim() || '';
+      if (!cleanEmail) {
+        return reply.code(400).send({
+          error:
+            'Für diesen Fahrschüler ist keine E-Mail-Adresse hinterlegt. Bitte den Hinweis direkt per Telefon/Messenger senden.',
+        });
+      }
+
+      const countdown = student.examCountdown;
+      await sendStudentAvailabilityRequestEmail({
+        to: cleanEmail,
+        studentId: student.id,
+        studentName: student.fullName,
+        instructorName: profile.fullName || 'Deine Fahrschule',
+        schoolName: ctx.schoolId ? undefined : null,
+        examDateDe: countdown?.examDateIso ? formatDateDe(countdown.examDateIso) : null,
+        daysUntilExam: countdown?.daysUntilExam ?? null,
+        requiredUnitsPerWeek: countdown?.requiredUnitsPerWeek ?? null,
+        totalRemainingUnits: countdown?.totalRemainingUnits ?? null,
+        openOverland: countdown?.openSpecialUnits.overland ?? 0,
+        openHighway: countdown?.openSpecialUnits.highway ?? 0,
+        openNight: countdown?.openSpecialUnits.night ?? 0,
+        customMessage: parsedBody.data.customMessage,
+      });
+
+      await recordSecurityAuditEvent({
+        eventType: 'STUDENT_AVAILABILITY_REQUESTED',
+        userId: student.id,
+        email: cleanEmail,
+        ip: extractClientIp(request),
+        details: {
+          schoolId: ctx.schoolId,
+          requestedByUserId: ctx.authUser.id,
+          daysUntilExam: countdown?.daysUntilExam ?? null,
+        },
+      });
+
+      return reply.send({
+        ok: true,
+        sentTo: cleanEmail,
+        sentAt: new Date().toISOString(),
+      });
+    },
+  );
 
   app.post(
     '/api/instructor/students/:id/invite',
@@ -2080,18 +2602,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     return lessonId;
   };
 
-  const sendConflictIfAny = (err: unknown, reply: import('fastify').FastifyReply): boolean => {
-    if (err instanceof ScheduleConflictError) {
-      void reply.code(409).send({ error: err.message, code: err.code });
-      return true;
-    }
-    const mapped = mapPgConflictError(err);
-    if (mapped) {
-      void reply.code(409).send({ error: mapped.message, code: mapped.code });
-      return true;
-    }
-    return false;
-  };
+  // sendConflictIfAny defined above for reuse across student & lesson handlers
 
   app.post('/api/instructor/lessons', { preHandler: staffGuard }, async (request, reply) => {
     const ctx = await resolveSchoolActionContext(request, reply);
@@ -2154,17 +2665,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       triggerNotificationWorkerSoon();
     }
 
-    const [lessons, schoolLessons, students] = await Promise.all([
+    const [lessons, stuSnapshot] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
-      loadSchoolLessons(ctx.schoolId),
-      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
-        targetInstructorId: instructorId,
-      }),
+      loadHydratedStudents(ctx.schoolId, instructorId),
     ]);
     return reply.code(201).send({
       lessons,
-      schoolLessons,
-      students,
+      schoolLessons: stuSnapshot.schoolLessons,
+      students: stuSnapshot.students,
       notificationsQueued: createdNotice.queued ? 1 : 0,
     });
   });
@@ -2247,14 +2755,16 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       triggerNotificationWorkerSoon();
     }
 
-    const [lessons, schoolLessons, students] = await Promise.all([
+    const [lessons, hydrated] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
-      loadSchoolLessons(ctx.schoolId),
-      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
-        targetInstructorId: instructorId,
-      }),
+      loadHydratedStudents(ctx.schoolId, instructorId),
     ]);
-    return reply.code(201).send({ lessons, schoolLessons, students, notificationsQueued });
+    return reply.code(201).send({
+      lessons,
+      schoolLessons: hydrated.schoolLessons,
+      students: hydrated.students,
+      notificationsQueued,
+    });
   });
 
   app.put('/api/instructor/lessons/:id', { preHandler: staffGuard }, async (request, reply) => {
@@ -2379,14 +2889,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (d.status !== 'confirmed' && d.status !== 'locked') {
       await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${d.status}`).catch(() => {});
     }
-    const [lessons, schoolLessons, students] = await Promise.all([
+    const [lessons, hydrated] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
-      loadSchoolLessons(ctx.schoolId),
-      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
-        targetInstructorId: instructorId,
-      }),
+      loadHydratedStudents(ctx.schoolId, instructorId),
     ]);
-    return reply.send({ lessons, schoolLessons, students });
+    return reply.send({ lessons, schoolLessons: hydrated.schoolLessons, students: hydrated.students });
   });
 
   const handlePatchRideDetails = async (
@@ -2710,14 +3217,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (parsed.data.status !== 'confirmed' && parsed.data.status !== 'locked') {
       await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${parsed.data.status}`).catch(() => {});
     }
-    const [lessons, schoolLessons, students] = await Promise.all([
+    const [lessons, hydrated] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
-      loadSchoolLessons(ctx.schoolId),
-      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
-        targetInstructorId: instructorId,
-      }),
+      loadHydratedStudents(ctx.schoolId, instructorId),
     ]);
-    return reply.send({ lessons, schoolLessons, students });
+    return reply.send({ lessons, schoolLessons: hydrated.schoolLessons, students: hydrated.students });
   });
 
   app.delete('/api/instructor/lessons/:id', { preHandler: staffGuard }, async (request, reply) => {
@@ -2763,14 +3267,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return true;
     });
     if (!deleted) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
-    const [lessons, schoolLessons, students] = await Promise.all([
+    const [lessons, hydrated] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
-      loadSchoolLessons(ctx.schoolId),
-      loadInstructorStudents(ctx.schoolId, undefined, undefined, undefined, {
-        targetInstructorId: instructorId,
-      }),
+      loadHydratedStudents(ctx.schoolId, instructorId),
     ]);
-    return reply.send({ lessons, schoolLessons, students });
+    return reply.send({ lessons, schoolLessons: hydrated.schoolLessons, students: hydrated.students });
   });
 
   // --- Batch Geocoding for Missing Coordinates ---

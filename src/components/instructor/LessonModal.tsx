@@ -6,7 +6,11 @@ import {
   GDPR_ART9_NOTE_HINT,
   getDefaultLessonTopicForCategory,
 } from '../../domain/lessonTopics';
-import { ALL_RIDE_CATEGORIES, isRideActiveStatus, RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
+import {
+  ALL_CALENDAR_RIDE_CATEGORIES,
+  isRideActiveStatus,
+  RIDE_CATEGORY_LABELS,
+} from '../../domain/trainingRules';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -230,6 +234,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           getDefaultLessonTopicForCategory(nextCat, selectedStudent?.licenseClass) ?? '',
         );
       }
+      if (nextCat === 'practical_exam') {
+        setStatus('locked');
+        setEndTime(minutesToTime(timeToMinutes(startTime) + 90));
+      } else if (category === 'practical_exam' && selectedStudent) {
+        setEndTime(minutesToTime(timeToMinutes(startTime) + selectedStudent.lessonDurationMin));
+      }
     }
     setCategory(nextCat);
   };
@@ -382,7 +392,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               onChange={(e) => handleCategoryChange(e.target.value as RideCategory)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              {ALL_RIDE_CATEGORIES.map((cat) => (
+              {ALL_CALENDAR_RIDE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
                   {RIDE_CATEGORY_LABELS[cat]}
                 </option>

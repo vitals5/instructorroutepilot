@@ -29,6 +29,7 @@ import {
   apiPatchRideDetails,
   apiPollAiPlanJob,
   apiReorderTopicTemplates,
+  apiRequestStudentAvailability,
   apiSetStudentFavorite,
   apiStartAiPlanJob,
   apiUpdateBranch,
@@ -140,6 +141,10 @@ interface InstructorContextValue {
     id: string,
     payload: UpsertStudentPayload,
   ) => Promise<StudentInviteIssueResult | null>;
+  requestStudentAvailability: (
+    studentId: string,
+    customMessage?: string,
+  ) => Promise<{ ok: boolean; sentTo: string; sentAt: string }>;
   anonymizeStudent: (id: string) => Promise<void>;
   deleteStudent: (id: string) => Promise<void>;
   geocodeMissingCoordinates: () => Promise<{
@@ -475,6 +480,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         ? {
             ...prev,
             students: res.students,
+            lessons: res.lessons ?? prev.lessons,
+            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
             favoriteStudentIds: res.favoriteStudentIds ?? prev.favoriteStudentIds,
             schoolInstructors: res.schoolInstructors ?? prev.schoolInstructors,
           }
@@ -501,6 +508,13 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
     return res.inviteResult ?? null;
   }, []);
+
+  const requestStudentAvailability = useCallback(
+    async (studentId: string, customMessage?: string) => {
+      return apiRequestStudentAvailability(studentId, customMessage ? { customMessage } : undefined);
+    },
+    [],
+  );
 
   const updateInstructorProfile = useCallback(
     async (payload: UpsertInstructorProfilePayload) => {
@@ -1020,6 +1034,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         applyHandoff,
         createStudent,
         updateStudent,
+        requestStudentAvailability,
         anonymizeStudent,
         deleteStudent,
         geocodeMissingCoordinates,

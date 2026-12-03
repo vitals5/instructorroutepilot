@@ -390,7 +390,7 @@ export function validateLessonAgainstRules(
 
   if (student) {
     const availCheck = isStudentAvailableForWindow(student, lesson.date, startMin, endMin);
-    if (!availCheck.available && availCheck.reason) {
+    if (!availCheck.available && availCheck.reason && category !== 'practical_exam') {
       pushIssue(
         'error',
         availCheck.reason.includes('Ausschlusszeit')
@@ -428,30 +428,32 @@ export function validateLessonAgainstRules(
       (item) => item.transmission !== expectedFirst!.transmission,
     );
 
-    if (hasSplitTransmission) {
-      pushIssue(
-        lesson.source === 'ai' ? 'error' : 'warning',
-        'TRANSMISSION_MISMATCH',
-        `Fahrt für ${student.fullName} (Termin #${fromNum}–#${toNum}) überschreitet die B197-Getriebeschwelle (${expectedPerUnit
-          .map((e) => e.vehicleCode)
-          .join(' / ')}) und darf nicht als Verbundblock auf einem Fahrzeug gebündelt werden.`,
-      );
-    } else if (
-      lesson.transmission !== expectedFirst.transmission ||
-      (expectedFirst.source === 'student_override' &&
-        expectedFirst.vehicleId &&
-        lesson.vehicleId &&
-        lesson.vehicleId !== expectedFirst.vehicleId)
-    ) {
-      pushIssue(
-        lesson.source === 'ai' ? 'error' : 'warning',
-        'TRANSMISSION_MISMATCH',
-        `Fahrt für ${student.fullName} nutzt ${lesson.vehicleCode || formatTransmissionLabel(lesson.transmission)} (${formatTransmissionLabel(
-          lesson.transmission,
-        )}), erwartet wird aber ${expectedFirst.vehicleCode} (${formatTransmissionLabel(
-          expectedFirst.transmission,
-        )} – ${expectedFirst.reason}).`,
-      );
+    if (category !== 'practical_exam') {
+      if (hasSplitTransmission) {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'TRANSMISSION_MISMATCH',
+          `Fahrt für ${student.fullName} (Termin #${fromNum}–#${toNum}) überschreitet die B197-Getriebeschwelle (${expectedPerUnit
+            .map((e) => e.vehicleCode)
+            .join(' / ')}) und darf nicht als Verbundblock auf einem Fahrzeug gebündelt werden.`,
+        );
+      } else if (
+        lesson.transmission !== expectedFirst.transmission ||
+        (expectedFirst.source === 'student_override' &&
+          expectedFirst.vehicleId &&
+          lesson.vehicleId &&
+          lesson.vehicleId !== expectedFirst.vehicleId)
+      ) {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'TRANSMISSION_MISMATCH',
+          `Fahrt für ${student.fullName} nutzt ${lesson.vehicleCode || formatTransmissionLabel(lesson.transmission)} (${formatTransmissionLabel(
+            lesson.transmission,
+          )}), erwartet wird aber ${expectedFirst.vehicleCode} (${formatTransmissionLabel(
+            expectedFirst.transmission,
+          )} – ${expectedFirst.reason}).`,
+        );
+      }
     }
 
     if (
@@ -762,6 +764,7 @@ export function validateSchedulePlan(
     for (const r of combined) {
       if (
         r.studentId === studentId &&
+        r.category !== 'practical_exam' &&
         isRideActiveStatus(r.status) &&
         isValidIsoDate(r.date) &&
         getIsoWeekNumber(r.date) === wk

@@ -835,6 +835,20 @@ export const AiPlannerView: React.FC = () => {
                     <span>
                       {s.fullName} ({s.licenseClass})
                     </span>
+                    {s.practicalExamStatus === 'scheduled' && s.examCountdown && (
+                      <span
+                        title={`Praktische Prüfung am ${s.examCountdown.examDateIso ?? ''} · Soll: ${s.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Wo.`}
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ring-1 ${
+                          s.examCountdown.readinessStatus === 'critical_bottleneck'
+                            ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                            : s.examCountdown.readinessStatus === 'tight'
+                              ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                              : 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                        }`}
+                      >
+                        Prüf. {s.examCountdown.daysUntilExam ?? '?'}T
+                      </span>
+                    )}
                     <VehicleBadge
                       code={s.nextLessonVehicle.vehicleCode}
                       secondaryCode={s.nextLessonVehicle.secondaryVehicleCode}

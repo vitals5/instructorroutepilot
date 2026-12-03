@@ -484,6 +484,7 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
 
   if (
     sql.startsWith('SELECT * FROM work_rules WHERE instructor_id = $1') ||
+    sql.startsWith('SELECT * FROM blocked_periods') ||
     sql.startsWith('SELECT * FROM branches') ||
     sql.startsWith('SELECT * FROM student_availabilities WHERE student_id = ANY(') ||
     sql.startsWith('SELECT student_id FROM instructor_student_favorites') ||
@@ -625,6 +626,14 @@ function runMockQuery(sqlRaw: string, params: unknown[] = []): {
       .filter((r) => r.student_id === String(params[0]) && r.lesson_date >= String(params[1]))
       .map((r) => ({ id: r.id }));
     return { rows, rowCount: rows.length };
+  }
+
+  if (
+    sql.includes('FROM planned_rides') &&
+    sql.includes("category = 'practical_exam'") &&
+    sql.startsWith('SELECT id')
+  ) {
+    return { rows: [], rowCount: 0 };
   }
 
   if (sql.startsWith('SELECT r.status AS lesson_status,')) {

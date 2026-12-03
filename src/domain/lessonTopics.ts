@@ -27,6 +27,10 @@ export const BUILT_IN_LESSON_TOPICS: Record<RideCategory, readonly string[]> = {
     'BE – Ankuppeln & Rückwärtsfahren um die Ecke',
     'Klasse A – Grundfahraufgaben, Ausweichen & Bremsen',
   ],
+  practical_exam: [
+    'Praktische Prüfung (TÜV/DEKRA)',
+    'Prüfungsfahrt inkl. An- & Abfahrt',
+  ],
 };
 
 export const GDPR_ART9_NOTE_HINT =
@@ -49,6 +53,8 @@ export function getDefaultLessonTopicForCategory(
         return 'Zweirad-Sonderfahrt';
       }
       return 'Klassen-Sonderfahrt';
+    case 'practical_exam':
+      return 'Praktische Prüfung (TÜV/DEKRA)';
     default:
       return null;
   }

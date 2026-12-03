@@ -107,6 +107,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 2. **Räumliche Kettenbildung & Treffpunkte:** Folgefahrten nahe beim vorherigen Zielort („Wohnort“, „Filiale F#“, „Sonderort X#“ oder \`meeting_point\`) ansetzen, Zickzackfahrten vermeiden.
 3. **Filial-, Wohnort- & Depot-Anbindung:** Filialen (\`branches\`), den Fahrlehrer-Wohnort (\`H1\` bei Privatfahrzeugen) sowie Fahrzeug-/Anhänger-Standorte (\`home_location\`, \`day_start_location\`, \`day_end_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
 4. **Fahrzeug-Kontinuität:** Fahrzeug- und Anhängerwechsel innerhalb eines Tages auf das Minimum reduzieren.
+5. **Prüfungs-Priorisierung ohne Verdrängung:** Die Grundregel „Breite Abdeckung aller ausgewählten Schüler vor maximalen Blöcken“ bleibt erhalten. Bei der Reihenfolge der Einplanung und beim Auffüllen freier Restkapazitäten sind Schüler mit nahendem praktischen Prüfungstermin (\`exam_readiness_status: "critical_bottleneck"\` oder \`"tight"\`, absteigende Dringlichkeit bzw. kleineres \`days_until_exam\`) vorrangig zu bedienen — insbesondere für noch offene Pflicht-Sonderfahrten (\`overland\`, \`highway\`, \`night\`).
 
 ### 4. AUSGABEFORMAT (STRIKTES JSON)
 Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke (\`\`\`json) und ohne Text außerhalb des JSON:
@@ -524,6 +525,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       const lockedInWeek = input.lockedLessons.filter(
         (l) =>
           l.studentId === s.id &&
+          l.category !== 'practical_exam' &&
           isRideActiveStatus(l.status) &&
           getIsoWeekNumber(l.date) === wk,
       );
@@ -537,7 +539,11 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         anchoredUnits += ex.unitsCount;
       }
     }
-    const remainingTarget = Math.max(0, s.desiredLessonsPerWeek - anchoredUnits);
+    const effectiveWeeklyTarget =
+      s.examAutoAdjustWeeklyTarget && s.examCountdown
+        ? Math.max(s.desiredLessonsPerWeek, s.examCountdown.recommendedWeeklyTarget)
+        : s.desiredLessonsPerWeek;
+    const remainingTarget = Math.max(0, effectiveWeeklyTarget - anchoredUnits);
 
     const regularCompleted = s.completedRegularUnits ?? s.completedLessonsCount;
     const switchAt = Math.max(1, s.b197SwitchAtLesson ?? manualFromDefault);
@@ -624,9 +630,18 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       nearest_branch_cluster: clusterAnonId,
       home_location: `Wohnort ${anonId}`,
       desired_lessons_per_week: s.desiredLessonsPerWeek,
+      effective_weekly_target: effectiveWeeklyTarget,
       already_locked_units_this_week: anchoredUnits,
       remaining_units_target: remainingTarget,
       lesson_duration_min: s.lessonDurationMin,
+      ...(s.practicalExamStatus === 'scheduled' && s.examCountdown
+        ? {
+            days_until_exam: s.examCountdown.daysUntilExam,
+            required_units_per_week: s.examCountdown.requiredUnitsPerWeek,
+            total_remaining_units: s.examCountdown.totalRemainingUnits,
+            exam_readiness_status: s.examCountdown.readinessStatus,
+          }
+        : {}),
       availabilities,
       exclusions,
     };
@@ -658,6 +673,7 @@ Beachte insbesondere:
 - Prüfe für Nachtfahrten (\`night\`) strikt die täglichen \`darkness_windows[date].night_windows\`.
 - Nutze nur passende Fahrzeuge/Gespanne (\`vehicle_id\` + ggf. \`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`completed_counts\` vs. \`required_special_units\` sowie pro B197-Schüler \`b197_switch_at_lesson\`.
 - Beachte pro Fahrzeug \`day_start_location\` und \`day_end_location\` (Privatfahrzeuge ab \`H1\`, Filialfahrzeuge ab zugeordneter Filiale; nicht-private Anhänger/Zweiräder am Depot).
+- Prüfe pro Schüler \`exam_readiness_status\`, \`days_until_exam\`, \`required_units_per_week\` und \`total_remaining_units\`: Priorisiere Prüfungskandidaten (\`critical_bottleneck\` und \`tight\`) bei Sonderfahrten und Restkapazitäten unter Wahrung einer fairen Grundabdeckung aller ausgewählten Schüler.
 ${
   maxBlockUnits === 1
     ? '- Plane strikt Einzelfahrstunden von maximal 1 Std. (45 Min.) pro Block ohne nahtloses Aneinanderhängen desselben Schülers (auch nicht direkt an `existing_locked_rides`).'

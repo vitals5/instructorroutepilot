@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   BellOff,
   BookOpen,
+  CalendarClock,
+  CheckCircle2,
   Clock,
   Copy,
+  GraduationCap,
   History,
   KeyRound,
   Link2,
@@ -13,6 +16,7 @@ import {
   Mail,
   MailCheck,
   MapPin,
+  Moon,
   Navigation,
   Pencil,
   Plus,
@@ -32,7 +36,11 @@ import {
   formatSingleLineAddress,
   parseSingleLineAddress,
 } from '../../domain/address';
-import { formatDateDe, timeToMinutes, todayIso } from '../../domain/dateUtils';
+import { formatDateDe, addDays, timeToMinutes, todayIso } from '../../domain/dateUtils';
+import {
+  computeStudentExamCountdownPreview,
+  formatExamCountdownLabel,
+} from '../../domain/examCountdown';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import {
   findDuplicateStudentNameMatches,
@@ -61,6 +69,7 @@ import type {
   AvailabilitySlotDto,
   LicenseClass,
   PlannedRideDto,
+  PracticalExamStatus,
   StudentDto,
   StudentStatus,
   TransmissionType,
@@ -76,6 +85,7 @@ import {
 } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { LessonTopicPicker } from './LessonTopicPicker';
 import { StudentImportModal } from './StudentImportModal';
 
@@ -109,6 +119,7 @@ export const StudentsView: React.FC = () => {
     geocodeMissingCoordinates,
     patchLessonDetails,
     createTopicTemplate,
+    requestStudentAvailability,
   } = useInstructor();
   const { pushToast } = useToast();
   const canSaveAsTemplate =
@@ -127,6 +138,8 @@ export const StudentsView: React.FC = () => {
     'all' | Exclude<StudentPortalState, 'disabled'>
   >('all');
   const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'colleagues'>('all');
+  const [examFilter, setExamFilter] = useState<'all' | 'upcoming_exams' | 'bottlenecks'>('all');
+  const [requestingAvailId, setRequestingAvailId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [studentModalTab, setStudentModalTab] = useState<StudentModalTabId>('basic');
   const [editing, setEditing] = useState<StudentDto | null>(null);
@@ -180,6 +193,15 @@ export const StudentsView: React.FC = () => {
   const [studentStatus, setStudentStatus] = useState<StudentStatus>('active');
   const [notes, setNotes] = useState('');
   const [availabilities, setAvailabilities] = useState<AvailabilitySlotDto[]>([]);
+  const [practicalExamStatus, setPracticalExamStatus] = useState<PracticalExamStatus>('none');
+  const [practicalExamDate, setPracticalExamDate] = useState('');
+  const [practicalExamTime, setPracticalExamTime] = useState('');
+  const [practicalExamDurationMin, setPracticalExamDurationMin] = useState(90);
+  const [practicalExamVisibleToStudent, setPracticalExamVisibleToStudent] = useState(true);
+  const [estimatedRemainingRegularUnits, setEstimatedRemainingRegularUnits] = useState(0);
+  const [examCountdownBufferDays, setExamCountdownBufferDays] = useState(2);
+  const [examAutoAdjustWeeklyTarget, setExamAutoAdjustWeeklyTarget] = useState(false);
+  const [syncExamCalendarBlock, setSyncExamCalendarBlock] = useState(false);
 
   const filtered = useMemo(() => {
     if (!workspace) return [];
@@ -190,6 +212,20 @@ export const StudentsView: React.FC = () => {
         if (favoriteFilter === 'colleagues' && s.isFavorite) return false;
         if (classFilter !== 'all' && s.licenseClass !== classFilter) return false;
         if (portalFilter !== 'all' && getStudentPortalState(s) !== portalFilter) return false;
+        if (examFilter === 'upcoming_exams') {
+          const cd = s.examCountdown;
+          const isUpcoming =
+            cd &&
+            ((cd.examStatus === 'scheduled' && (cd.daysUntilExam ?? 999) <= 42) ||
+              cd.examStatus === 'failed');
+          if (!isUpcoming) return false;
+        }
+        if (examFilter === 'bottlenecks') {
+          const st = s.examCountdown?.readinessStatus;
+          if (!s.examCountdown || (st !== 'critical_bottleneck' && st !== 'tight')) {
+            return false;
+          }
+        }
         if (!q) return true;
         return (
           s.fullName.toLowerCase().includes(q) ||
@@ -201,7 +237,7 @@ export const StudentsView: React.FC = () => {
         );
       })
       .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
-  }, [workspace, search, classFilter, portalFilter, favoriteFilter]);
+  }, [workspace, search, classFilter, portalFilter, favoriteFilter, examFilter]);
 
   const duplicateNameMatches = useMemo(() => {
     if (!workspace || !modalOpen) return [];
@@ -280,6 +316,15 @@ export const StudentsView: React.FC = () => {
     setLessonDurationMin(45);
     setStudentStatus('active');
     setNotes('');
+    setPracticalExamStatus('none');
+    setPracticalExamDate('');
+    setPracticalExamTime('');
+    setPracticalExamDurationMin(90);
+    setPracticalExamVisibleToStudent(true);
+    setEstimatedRemainingRegularUnits(0);
+    setExamCountdownBufferDays(2);
+    setExamAutoAdjustWeeklyTarget(false);
+    setSyncExamCalendarBlock(false);
     setAvailabilities([
       {
         dayOfWeek: 1,
@@ -336,6 +381,15 @@ export const StudentsView: React.FC = () => {
     setLessonDurationMin(s.lessonDurationMin);
     setStudentStatus(s.studentStatus);
     setNotes(s.notes ?? '');
+    setPracticalExamStatus(s.practicalExamStatus ?? 'none');
+    setPracticalExamDate(s.practicalExamDate ?? '');
+    setPracticalExamTime(s.practicalExamTime ?? '');
+    setPracticalExamDurationMin(s.practicalExamDurationMin ?? 90);
+    setPracticalExamVisibleToStudent(s.practicalExamVisibleToStudent ?? true);
+    setEstimatedRemainingRegularUnits(s.estimatedRemainingRegularUnits ?? 0);
+    setExamCountdownBufferDays(s.examCountdownBufferDays ?? 2);
+    setExamAutoAdjustWeeklyTarget(Boolean(s.examAutoAdjustWeeklyTarget));
+    setSyncExamCalendarBlock(Boolean(s.examCountdown?.examCalendarRideId));
     setAvailabilities(s.availabilities);
     setModalOpen(true);
   };
@@ -580,6 +634,21 @@ export const StudentsView: React.FC = () => {
         reminderEmailsEnabled,
         sendInviteEmail: cleanEmailValue ? sendInviteEmailOnSave : false,
         availabilities,
+        practicalExamStatus,
+        practicalExamDate: practicalExamDate.trim() || null,
+        practicalExamTime: practicalExamTime.trim() || null,
+        practicalExamDurationMin: Math.min(240, Math.max(30, Number(practicalExamDurationMin) || 90)),
+        practicalExamVisibleToStudent,
+        estimatedRemainingRegularUnits: Math.max(0, Number(estimatedRemainingRegularUnits) || 0),
+        examCountdownBufferDays: Math.max(0, Number(examCountdownBufferDays) || 0),
+        examAutoAdjustWeeklyTarget,
+        syncExamCalendarBlock:
+          syncExamCalendarBlock &&
+          practicalExamStatus === 'scheduled' &&
+          Boolean(practicalExamDate.trim()) &&
+          Boolean(practicalExamTime.trim()),
+        removeExamCalendarBlock:
+          !syncExamCalendarBlock && Boolean(editing?.examCountdown?.examCalendarRideId),
       };
       if (editing) {
         const inviteRes = await updateStudent(editing.id, payload);
@@ -659,6 +728,44 @@ export const StudentsView: React.FC = () => {
     }
   };
 
+  const handleRequestAvailability = async (stu: StudentDto) => {
+    if (!stu.email?.trim()) {
+      const cd = stu.examCountdown;
+      const shareText = `Hallo ${stu.fullName.split(/\s+/)[0] || stu.fullName}, ${
+        cd?.examDateIso
+          ? `deine praktische Prüfung am ${formatDateDe(cd.examDateIso)} ist in ${cd.daysUntilExam} Tagen`
+          : 'für deine weitere Fahrstundenplanung'
+      }. Bitte teile mir noch weitere freie Zeitfenster mit${
+        cd && cd.requiredUnitsPerWeek > 0
+          ? ` (empfohlen ca. ${cd.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Woche)`
+          : ''
+      }, damit wir alle benötigten Stunden rechtzeitig einplanen können.`;
+      try {
+        await navigator.clipboard?.writeText(shareText);
+        pushToast(
+          'info',
+          `${stu.fullName} hat keine E-Mail-Adresse hinterlegt — Erinnerungstext wurde in die Zwischenablage kopiert.`,
+        );
+      } catch {
+        pushToast('warning', `${stu.fullName} hat keine E-Mail-Adresse hinterlegt.`);
+      }
+      return;
+    }
+
+    setRequestingAvailId(stu.id);
+    try {
+      const res = await requestStudentAvailability(stu.id);
+      pushToast('success', `Zeitfenster-Bitte per E-Mail an ${res.sentTo} gesendet.`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'E-Mail-Anfrage konnte nicht gesendet werden.',
+      );
+    } finally {
+      setRequestingAvailId((cur) => (cur === stu.id ? null : cur));
+    }
+  };
+
   return (
     <div className="space-y-5">
       <SummaryStrip
@@ -699,6 +806,16 @@ export const StudentsView: React.FC = () => {
         ]}
       />
 
+      <ExamCountdownWidget
+        students={workspace.students}
+        onEditStudent={(stu) => {
+          openEdit(stu);
+          setStudentModalTab('training');
+        }}
+        onRequestAvailability={handleRequestAvailability}
+        requestingStudentId={requestingAvailId}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/90 p-3.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-[220px]">
@@ -734,6 +851,17 @@ export const StudentsView: React.FC = () => {
             <option value="active">Portal aktiv ({portalActiveCount})</option>
             <option value="invited">Eingeladen ({invitedCount})</option>
             <option value="no_portal">Nur Planung ohne Portal ({noPortalCount})</option>
+          </select>
+          <select
+            value={examFilter}
+            onChange={(e) =>
+              setExamFilter(e.target.value as 'all' | 'upcoming_exams' | 'bottlenecks')
+            }
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="all">Alle Prüfungs-Stati</option>
+            <option value="upcoming_exams">Mit Prüfungstermin</option>
+            <option value="bottlenecks">Nur Engpässe / erhöhter Takt</option>
           </select>
           {schoolInstructors.length > 1 && (
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
@@ -951,6 +1079,59 @@ export const StudentsView: React.FC = () => {
                     </div>
                   )}
 
+                  {stu.examCountdown && stu.practicalExamStatus !== 'none' && (
+                    <div
+                      className={`mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                        stu.examCountdown.examStatus === 'passed'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : stu.examCountdown.examStatus === 'failed' ||
+                              stu.examCountdown.readinessStatus === 'critical_bottleneck'
+                            ? 'border-rose-200 bg-rose-50 text-rose-800'
+                            : stu.examCountdown.readinessStatus === 'tight'
+                              ? 'border-amber-200 bg-amber-50 text-amber-900'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          stu.examCountdown.examStatus === 'passed'
+                            ? 'bg-emerald-500'
+                            : stu.examCountdown.examStatus === 'failed' ||
+                                stu.examCountdown.readinessStatus === 'critical_bottleneck'
+                              ? 'bg-rose-600'
+                              : stu.examCountdown.readinessStatus === 'tight'
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                        }`}
+                      />
+                      <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                      {stu.examCountdown.examStatus === 'passed' ? (
+                        <span>
+                          Prüfung bestanden
+                          {stu.examCountdown.examDateIso
+                            ? ` (${formatDateDe(stu.examCountdown.examDateIso)})`
+                            : ''}
+                        </span>
+                      ) : stu.examCountdown.examStatus === 'failed' ? (
+                        <span>Nicht bestanden (14 T. Sperrfrist)</span>
+                      ) : (
+                        <span>
+                          Prüfung {formatExamCountdownLabel(stu.examCountdown.daysUntilExam)}
+                          {stu.examCountdown.examDateIso
+                            ? ` (${formatDateDe(stu.examCountdown.examDateIso)}${
+                                stu.examCountdown.examTime
+                                  ? ` · ${stu.examCountdown.examTime}`
+                                  : ''
+                              })`
+                            : ''}{' '}
+                          · Soll:{' '}
+                          {stu.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')}{' '}
+                          Std./Wo.
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {(reqSpecial.overland > 0 ||
                     reqSpecial.highway > 0 ||
                     reqSpecial.night > 0 ||
@@ -1135,7 +1316,7 @@ export const StudentsView: React.FC = () => {
               },
               {
                 id: 'training',
-                label: 'Ausbildung & Fahrzeug',
+                label: 'Ausbildung, Fahrzeug & Prüfung',
                 icon: <Users className="h-3.5 w-3.5" />,
                 tone: 'teal',
               },
@@ -1513,6 +1694,367 @@ export const StudentsView: React.FC = () => {
                       </div>
                     </div>
                   </div>
+
+                  {/* Praktische Prüfung: Countdown, Soll-Takt & Engpass-Warnung */}
+                  {(() => {
+                    const livePreviewCountdown = computeStudentExamCountdownPreview({
+                      student: {
+                        id: editing?.id ?? 'preview',
+                        licenseClass,
+                        completedOverlandUnits: Number(completedOverlandUnits) || 0,
+                        completedHighwayUnits: Number(completedHighwayUnits) || 0,
+                        completedNightUnits: Number(completedNightUnits) || 0,
+                        completedSpecialUnits: Number(completedSpecialUnits) || 0,
+                        desiredLessonsPerWeek: Number(desiredLessonsPerWeek) || 0,
+                        lessonDurationMin,
+                        availabilities,
+                        practicalExamDate: practicalExamDate.trim() || null,
+                        practicalExamTime: practicalExamTime.trim() || null,
+                        practicalExamStatus,
+                        estimatedRemainingRegularUnits: Math.max(
+                          0,
+                          Number(estimatedRemainingRegularUnits) || 0,
+                        ),
+                        examCountdownBufferDays: Math.max(
+                          0,
+                          Number(examCountdownBufferDays) || 0,
+                        ),
+                        examAutoAdjustWeeklyTarget,
+                        practicalExamFailedAt: editing?.practicalExamFailedAt ?? null,
+                      },
+                      schoolLessons: workspace.schoolLessons ?? workspace.lessons,
+                      workRules: workspace.workRules,
+                      blockedPeriods: workspace.blockedPeriods,
+                      branches: workspace.branches,
+                    });
+                    const canSyncExamBlock =
+                      practicalExamStatus === 'scheduled' &&
+                      Boolean(practicalExamDate.trim()) &&
+                      Boolean(practicalExamTime.trim());
+
+                    return (
+                      <div className="space-y-3 rounded-xl border border-indigo-200/80 bg-indigo-50/30 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                            <GraduationCap className="h-4 w-4 text-indigo-700" />
+                            <span>Prüfungs-Countdown &amp; Soll-Takt</span>
+                          </div>
+                          {livePreviewCountdown && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                                livePreviewCountdown.examStatus === 'passed'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : livePreviewCountdown.examStatus === 'failed' ||
+                                      livePreviewCountdown.readinessStatus === 'critical_bottleneck'
+                                    ? 'border-rose-300 bg-rose-50 text-rose-900'
+                                    : livePreviewCountdown.readinessStatus === 'tight'
+                                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              }`}
+                            >
+                              {livePreviewCountdown.examStatus === 'passed'
+                                ? 'Bestanden'
+                                : livePreviewCountdown.examStatus === 'failed'
+                                  ? 'Nicht bestanden (14 T. Sperrfrist)'
+                                  : livePreviewCountdown.readinessStatus === 'critical_bottleneck'
+                                    ? 'Kritischer Engpass'
+                                    : livePreviewCountdown.readinessStatus === 'tight'
+                                      ? 'Erhöhter Takt'
+                                      : 'Im Plan'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Prüfungs-Status
+                            </label>
+                            <select
+                              value={practicalExamStatus}
+                              onChange={(e) =>
+                                setPracticalExamStatus(e.target.value as PracticalExamStatus)
+                              }
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                            >
+                              <option value="none">Kein Termin</option>
+                              <option value="scheduled">Angesetzt</option>
+                              <option value="passed">Bestanden</option>
+                              <option value="failed">Nicht bestanden (Sperrfrist)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Prüfungstermin (Datum)
+                            </label>
+                            <input
+                              type="date"
+                              value={practicalExamDate}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPracticalExamDate(val);
+                                if (val.trim() && practicalExamStatus === 'none') {
+                                  setPracticalExamStatus('scheduled');
+                                }
+                              }}
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Prüfungsuhrzeit (optional)
+                            </label>
+                            <input
+                              type="time"
+                              value={practicalExamTime}
+                              onChange={(e) => setPracticalExamTime(e.target.value)}
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                              Prüfungsdauer (Min.)
+                            </label>
+                            <input
+                              type="number"
+                              min={30}
+                              max={240}
+                              step={15}
+                              value={practicalExamDurationMin}
+                              onChange={(e) => setPracticalExamDurationMin(Number(e.target.value))}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                              Geschätzte Rest-Übungsstunden (à {lessonDurationMin}m)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={200}
+                              value={estimatedRemainingRegularUnits}
+                              onChange={(e) =>
+                                setEstimatedRemainingRegularUnits(Number(e.target.value))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                              Puffer-Tage vor Prüfung
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={30}
+                              value={examCountdownBufferDays}
+                              onChange={(e) => setExamCountdownBufferDays(Number(e.target.value))}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 rounded-lg border border-indigo-200/70 bg-white/80 p-2.5 text-xs">
+                          <label className="flex items-center gap-2 text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={practicalExamVisibleToStudent}
+                              onChange={(e) => setPracticalExamVisibleToStudent(e.target.checked)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>Prüfungs-Countdown im Schüler-Portal anzeigen</span>
+                          </label>
+                          <label className="flex items-center gap-2 text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={examAutoAdjustWeeklyTarget}
+                              onChange={(e) => setExamAutoAdjustWeeklyTarget(e.target.checked)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>
+                              Wochenziel in der KI-Planung automatisch auf Soll-Takt anheben
+                            </span>
+                          </label>
+                          <label
+                            className={`flex items-center gap-2 ${
+                              canSyncExamBlock ? 'text-slate-700' : 'text-slate-400'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!canSyncExamBlock}
+                              checked={canSyncExamBlock && syncExamCalendarBlock}
+                              onChange={(e) => setSyncExamCalendarBlock(e.target.checked)}
+                              className="rounded border-slate-300 text-rose-600 focus:ring-rose-500 disabled:opacity-50"
+                            />
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                            <span>
+                              Prüfungs-Block im Kalender reservieren (gesperrt, blockiert Fahrlehrer
+                              &amp; Fahrzeug)
+                            </span>
+                          </label>
+                          {!canSyncExamBlock && (
+                            <p className="pl-6 text-[11px] text-slate-500">
+                              Hinweis: Für die automatische Kalender-Reservierung Status „Angesetzt“,
+                              Datum und Prüfungsuhrzeit eintragen.
+                            </p>
+                          )}
+                        </div>
+
+                        {livePreviewCountdown && (
+                          <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                            {livePreviewCountdown.examStatus === 'failed' ? (
+                              <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-900">
+                                <p className="font-semibold">
+                                  Gesetzliche Sperrfrist (14 Tage nach nicht bestandener Prüfung)
+                                </p>
+                                <p className="text-[11px]">
+                                  Frühester Wiederholungstermin:{' '}
+                                  <strong>
+                                    {livePreviewCountdown.failedRetakeEarliestDateIso
+                                      ? formatDateDe(
+                                          livePreviewCountdown.failedRetakeEarliestDateIso,
+                                        )
+                                      : '–'}
+                                  </strong>
+                                  {livePreviewCountdown.failedRetakeRemainingDays !== null &&
+                                  livePreviewCountdown.failedRetakeRemainingDays > 0
+                                    ? ` (noch ${livePreviewCountdown.failedRetakeRemainingDays} Tage)`
+                                    : ' (Sperrfrist abgelaufen – neuer Termin möglich)'}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPracticalExamStatus('scheduled');
+                                    setPracticalExamDate(
+                                      livePreviewCountdown.failedRetakeEarliestDateIso ||
+                                        addDays(todayIso(), 14),
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-800"
+                                >
+                                  <CalendarClock className="h-3.5 w-3.5" />
+                                  <span>Neuen Wiederholungstermin setzen</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                  <div className="rounded-lg bg-slate-50 p-2">
+                                    <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                                      Countdown &amp; Stichtag
+                                    </div>
+                                    <div className="mt-0.5 font-bold text-slate-900">
+                                      {formatExamCountdownLabel(livePreviewCountdown.daysUntilExam)}
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">
+                                      Trainings-Stichtag:{' '}
+                                      {livePreviewCountdown.effectiveCutoffDateIso
+                                        ? formatDateDe(livePreviewCountdown.effectiveCutoffDateIso)
+                                        : '–'}{' '}
+                                      ({livePreviewCountdown.effectiveTrainingDays} Tage /{' '}
+                                      {livePreviewCountdown.remainingWeeks
+                                        .toFixed(1)
+                                        .replace('.', ',')}{' '}
+                                      Wo.)
+                                    </div>
+                                  </div>
+                                  <div className="rounded-lg bg-slate-50 p-2">
+                                    <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                                      Offener Bedarf
+                                    </div>
+                                    <div className="mt-0.5 font-bold text-slate-900">
+                                      {livePreviewCountdown.totalRemainingUnits} Std. noch offen
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">
+                                      SF: {livePreviewCountdown.openSpecialUnits.total} (ÜL{' '}
+                                      {livePreviewCountdown.openSpecialUnits.overland}, AB{' '}
+                                      {livePreviewCountdown.openSpecialUnits.highway}, N{' '}
+                                      {livePreviewCountdown.openSpecialUnits.night}) · Übung:{' '}
+                                      {livePreviewCountdown.estimatedRemainingRegularUnits} ·
+                                      geplant: −{livePreviewCountdown.futurePlannedUnits}
+                                    </div>
+                                  </div>
+                                  <div className="rounded-lg bg-slate-50 p-2">
+                                    <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                                      Soll-Takt vs. Wunsch
+                                    </div>
+                                    <div className="mt-0.5 font-mono font-bold text-slate-900">
+                                      {livePreviewCountdown.requiredUnitsPerWeek
+                                        .toFixed(1)
+                                        .replace('.', ',')}{' '}
+                                      Std./Wo.
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">
+                                      Wunsch: {livePreviewCountdown.desiredLessonsPerWeek} Std./Wo.
+                                      {livePreviewCountdown.hasAvailabilitySlots &&
+                                      livePreviewCountdown.availableCapacityUnitsUntilExam !== null
+                                        ? ` · Kapazität: ${livePreviewCountdown.availableCapacityUnitsUntilExam} Std.`
+                                        : ''}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {livePreviewCountdown.nightDriveWarning && (
+                                  <div className="flex items-start gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-[11px] text-indigo-900">
+                                    <Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                    <span>{livePreviewCountdown.nightDriveWarning}</span>
+                                  </div>
+                                )}
+
+                                {livePreviewCountdown.reasons.length > 0 && (
+                                  <ul className="space-y-1 text-[11px] text-slate-700">
+                                    {livePreviewCountdown.reasons.map((r, idx) => (
+                                      <li key={idx} className="flex items-start gap-1.5">
+                                        {livePreviewCountdown.readinessStatus === 'on_track' ? (
+                                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                        ) : (
+                                          <AlertTriangle
+                                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                                              livePreviewCountdown.readinessStatus ===
+                                              'critical_bottleneck'
+                                                ? 'text-rose-600'
+                                                : 'text-amber-600'
+                                            }`}
+                                          />
+                                        )}
+                                        <span>{r}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+
+                                {livePreviewCountdown.paceExceedsDesired &&
+                                  livePreviewCountdown.recommendedWeeklyTarget >
+                                    desiredLessonsPerWeek && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDesiredLessonsPerWeek(
+                                          livePreviewCountdown.recommendedWeeklyTarget,
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                                    >
+                                      <Clock className="h-3.5 w-3.5" />
+                                      <span>
+                                        Wunsch-Kontingent auf{' '}
+                                        {livePreviewCountdown.recommendedWeeklyTarget} Std./Wo.
+                                        anheben
+                                      </span>
+                                    </button>
+                                  )}
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })()}
