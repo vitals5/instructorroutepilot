@@ -64,7 +64,7 @@ import {
   saveLastPlanningSnapshot,
 } from './settings.js';
 import { DEFAULT_AI_PLANNING_OPTIONS, isRideActiveStatus } from './trainingRules.js';
-import { validateSchedulePlan } from './validator.js';
+import { validateSchedulePlan, type ValidationContext } from './validator.js';
 import {
   findVehicleForTransmission,
   getRideUnitsCount,
@@ -1228,6 +1228,268 @@ export function parseAndHydrateAiResponse(params: {
   };
 }
 
+export function getRepairReasoningEffort(
+  base: OpenRouterReasoningEffort,
+): OpenRouterReasoningEffort {
+  if (base === 'medium' || base === 'high' || base === 'xhigh') {
+    return 'low';
+  }
+  return base;
+}
+
+export function getRepairTimeoutMs(remainingMs: number, totalTimeoutMs: number): number {
+  const cappedBudget = Math.max(60_000, Math.min(180_000, Math.round(totalTimeoutMs * 0.45)));
+  return Math.max(45_000, Math.min(remainingMs, cappedBudget));
+}
+
+function recomputeProposedLessonNumbers(params: {
+  proposedLessons: PlannedRideDto[];
+  lockedLessons: PlannedRideDto[];
+  rangeStart: string;
+  rangeEnd: string;
+  students: StudentDto[];
+  workRules: WorkRulesDto;
+}): void {
+  const lockedInRange = params.lockedLessons.filter(
+    (l) =>
+      isRideActiveStatus(l.status) &&
+      l.date >= params.rangeStart &&
+      l.date <= params.rangeEnd,
+  );
+  const timeline = [
+    ...lockedInRange.map((ride) => ({ ride, isProposed: false })),
+    ...params.proposedLessons.map((ride) => ({ ride, isProposed: true })),
+  ].sort((a, b) => {
+    const cmp = `${a.ride.date}_${a.ride.startTime}`.localeCompare(
+      `${b.ride.date}_${b.ride.startTime}`,
+    );
+    if (cmp !== 0) return cmp;
+    return Number(a.isProposed) - Number(b.isProposed);
+  });
+
+  const runningRegularByStudent = new Map<string, number>();
+  for (const entry of timeline) {
+    const { ride, isProposed } = entry;
+    if (!isRideActiveStatus(ride.status)) continue;
+    const stu = params.students.find((s) => s.id === ride.studentId);
+    const base =
+      runningRegularByStudent.get(ride.studentId) ??
+      (stu?.completedRegularUnits ?? stu?.completedLessonsCount ?? 0);
+    const isRegular = (ride.category ?? 'regular') === 'regular';
+    const units = getRideUnitsCount(ride, stu, params.workRules.defaultLessonDurationMin);
+    const from = base + 1;
+    const to = isRegular ? base + units : from;
+    if (isRegular) {
+      runningRegularByStudent.set(ride.studentId, to);
+    }
+    if (isProposed) {
+      ride.lessonNumberFrom = from;
+      ride.lessonNumberTo = to;
+    }
+  }
+}
+
+export interface SalvageAiScheduleParams {
+  lessons: PlannedRideDto[];
+  unscheduled: AiUnscheduledItem[];
+  summary: string;
+  summaryDetails?: AiPlanProposal['summaryDetails'];
+  lockedLessons: PlannedRideDto[];
+  validationContext: ValidationContext;
+  rangeStart: string;
+  rangeEnd: string;
+  students: StudentDto[];
+  workRules: WorkRulesDto;
+  maxPrunedFraction?: number;
+}
+
+export interface SalvageAiScheduleResult {
+  summary: string;
+  summaryDetails?: AiPlanProposal['summaryDetails'];
+  lessons: PlannedRideDto[];
+  unscheduled: AiUnscheduledItem[];
+  validationIssues: ValidationIssue[];
+  prunedCount: number;
+}
+
+export function salvageConflictFreeAiSchedule(
+  params: SalvageAiScheduleParams,
+): SalvageAiScheduleResult | null {
+  if (params.lessons.length === 0) return null;
+
+  const workingLessons = params.lessons.map((l) => ({ ...l }));
+  const maxPruned = Math.max(
+    1,
+    Math.floor(params.lessons.length * (params.maxPrunedFraction ?? 0.4)),
+  );
+  const prunedRides: Array<{ ride: PlannedRideDto; reason: string }> = [];
+
+  while (workingLessons.length > 0 && prunedRides.length <= maxPruned) {
+    const issues = validateSchedulePlan(
+      workingLessons,
+      params.lockedLessons,
+      params.validationContext,
+    );
+    const blockingErrors = issues.filter((i) => i.severity === 'error');
+    if (blockingErrors.length === 0) {
+      break;
+    }
+    if (prunedRides.length >= maxPruned) {
+      return null;
+    }
+
+    const workingIds = new Set(workingLessons.map((r) => r.id));
+    const errorsByLessonId = new Map<string, ValidationIssue[]>();
+    for (const err of blockingErrors) {
+      if (!err.lessonId || !workingIds.has(err.lessonId)) {
+        return null;
+      }
+      const arr = errorsByLessonId.get(err.lessonId) ?? [];
+      arr.push(err);
+      errorsByLessonId.set(err.lessonId, arr);
+    }
+
+    let victimIndex = -1;
+    let victimScore = -1;
+    let victimSortKey = '';
+    for (let i = 0; i < workingLessons.length; i += 1) {
+      const candidate = workingLessons[i];
+      const errList = errorsByLessonId.get(candidate.id);
+      if (!errList || errList.length === 0) continue;
+      const sortKey = `${candidate.date}_${candidate.startTime}_${candidate.id}`;
+      if (
+        errList.length > victimScore ||
+        (errList.length === victimScore && sortKey > victimSortKey)
+      ) {
+        victimScore = errList.length;
+        victimSortKey = sortKey;
+        victimIndex = i;
+      }
+    }
+
+    if (victimIndex < 0) {
+      return null;
+    }
+
+    const [removed] = workingLessons.splice(victimIndex, 1);
+    const removedErrs = errorsByLessonId.get(removed.id) ?? [];
+    prunedRides.push({
+      ride: removed,
+      reason: removedErrs[0]?.message ?? 'Regelkonflikt in KI-Vorschlag',
+    });
+  }
+
+  if (workingLessons.length === 0) {
+    return null;
+  }
+
+  recomputeProposedLessonNumbers({
+    proposedLessons: workingLessons,
+    lockedLessons: params.lockedLessons,
+    rangeStart: params.rangeStart,
+    rangeEnd: params.rangeEnd,
+    students: params.students,
+    workRules: params.workRules,
+  });
+
+  const finalIssues = validateSchedulePlan(
+    workingLessons,
+    params.lockedLessons,
+    params.validationContext,
+  );
+  if (finalIssues.some((i) => i.severity === 'error')) {
+    return null;
+  }
+
+  const lockedInRange = params.lockedLessons.filter(
+    (l) =>
+      isRideActiveStatus(l.status) &&
+      l.date >= params.rangeStart &&
+      l.date <= params.rangeEnd,
+  );
+  const countScheduledForStudent = (studentId: string): number => {
+    const stu = params.students.find((s) => s.id === studentId);
+    let total = 0;
+    for (const r of lockedInRange) {
+      if (r.studentId === studentId) {
+        total += getRideUnitsCount(r, stu, params.workRules.defaultLessonDurationMin);
+      }
+    }
+    for (const r of workingLessons) {
+      if (r.studentId === studentId) {
+        total += getRideUnitsCount(r, stu, params.workRules.defaultLessonDurationMin);
+      }
+    }
+    return total;
+  };
+
+  const nextUnscheduled = params.unscheduled.map((u) => ({
+    ...u,
+    scheduledLessons: countScheduledForStudent(u.studentId),
+  }));
+
+  const pruneWarnings: ValidationIssue[] = [];
+  for (const { ride, reason } of prunedRides) {
+    const stu = params.students.find((s) => s.id === ride.studentId);
+    const stuName = stu?.fullName ?? ride.studentId;
+    const timeRange = `${ride.date} ${ride.startTime}–${ride.endTime}`;
+    const noteText = `Automatisch aus KI-Entwurf entfernt (${timeRange}): ${reason}`;
+
+    pruneWarnings.push({
+      id: `AI_CONFLICT_RIDE_PRUNED_${ride.id}`,
+      severity: 'warning',
+      code: 'AI_CONFLICT_RIDE_PRUNED',
+      lessonId: ride.id,
+      date: ride.date,
+      message: `${stuName} (${timeRange}) wurde automatisch entfernt: ${reason}`,
+    });
+
+    const existingIdx = nextUnscheduled.findIndex(
+      (u) => u.studentId === ride.studentId && u.category === ride.category,
+    );
+    const prunedUnits = getRideUnitsCount(ride, stu, params.workRules.defaultLessonDurationMin);
+    if (existingIdx >= 0) {
+      const prev = nextUnscheduled[existingIdx];
+      nextUnscheduled[existingIdx] = {
+        ...prev,
+        requestedLessons: Math.max(prev.requestedLessons, prev.scheduledLessons + prunedUnits),
+        reason: prev.reason ? `${prev.reason} | ${noteText}` : noteText,
+      };
+    } else {
+      const scheduledNow = countScheduledForStudent(ride.studentId);
+      nextUnscheduled.push({
+        studentId: ride.studentId,
+        studentName: stuName,
+        category: ride.category,
+        requestedLessons: Math.max(stu?.desiredLessonsPerWeek ?? 0, scheduledNow + prunedUnits),
+        scheduledLessons: scheduledNow,
+        reason: noteText,
+      });
+    }
+  }
+
+  const summaryNote =
+    prunedRides.length > 0
+      ? ` (Hinweis: ${prunedRides.length} konflikthafte Einzel-Fahrt(en) automatisch bereinigt.)`
+      : '';
+  const nextSummary = `${params.summary}${summaryNote}`.trim();
+  const nextSummaryDetails = params.summaryDetails
+    ? {
+        ...params.summaryDetails,
+        totalRidesPlanned: workingLessons.length,
+      }
+    : undefined;
+
+  return {
+    summary: nextSummary,
+    summaryDetails: nextSummaryDetails,
+    lessons: workingLessons,
+    unscheduled: nextUnscheduled,
+    validationIssues: [...finalIssues, ...pruneWarnings],
+    prunedCount: prunedRides.length,
+  };
+}
+
 function formatDebugRawResponse(rawText: string): string {
   const trimmed = rawText.trim();
   if (!trimmed) return '';
@@ -2107,6 +2369,101 @@ export async function generateAiSchedulePlan(params: {
     }
 
     let rawContent = first.content;
+    const validationContext: ValidationContext = {
+      branches: params.branches,
+      vehicles: params.vehicles,
+      students: params.students,
+      workRules: params.workRules,
+      blockedPeriods: params.blockedPeriods,
+      rangeStart: params.rangeStart,
+      rangeEnd: params.rangeEnd,
+      planningOptions,
+      darknessWindowsByDate,
+      targetInstructorId: params.instructorId,
+      externalVehicleBusySlots: params.externalVehicleBusySlots,
+      externalStudentBusySlots: params.externalStudentBusySlots,
+      roadMatrix: routingResult.matrix,
+    };
+
+    const buildSuccessProposal = async (proposalInput: {
+      summary: string;
+      summaryDetails?: AiPlanProposal['summaryDetails'];
+      lessons: PlannedRideDto[];
+      unscheduled: AiUnscheduledItem[];
+      validationIssues: ValidationIssue[];
+      usedRepairPass: boolean;
+    }): Promise<AiPlanProposal> => {
+      await fillMissingLessonCoordinates(
+        proposalInput.lessons,
+        params.workRules.routingSettings.geocodingMode,
+      );
+      const durationMs = Date.now() - startedAt;
+      phaseTimings.totalMs = durationMs;
+      const resolvedCostUsd = hasExplicitCostUsd
+        ? totalCostUsd
+        : estimateModelCostUsd(usedModel, totalPromptTokens, totalCompletionTokens);
+      const costEstimatedFlag = !hasExplicitCostUsd && resolvedCostUsd !== null;
+
+      const result: AiPlanProposal = {
+        summary: proposalInput.summary,
+        summaryDetails: proposalInput.summaryDetails,
+        lessons: proposalInput.lessons,
+        unscheduled: proposalInput.unscheduled,
+        validationIssues: proposalInput.validationIssues,
+        usedModel,
+        usedFallback: false,
+        anonymizedPreview,
+        debugInfo: {
+          rawResponse: formatDebugRawResponse(rawContent),
+          repairedFromRawResponse:
+            proposalInput.usedRepairPass && firstRawResponse
+              ? formatDebugRawResponse(firstRawResponse)
+              : undefined,
+          reasoningText: capturedReasoning || undefined,
+          reasoningChars: totalReasoningChars || undefined,
+          promptTokens: totalPromptTokens || undefined,
+          completionTokens: totalCompletionTokens || undefined,
+          reasoningTokens: hasReasoningTokenBreakdown ? totalReasoningTokens : undefined,
+          costUsd: resolvedCostUsd ?? undefined,
+          costIsEstimated: costEstimatedFlag || undefined,
+          durationMs,
+          attempts: attemptsDone,
+          finishReason: latestFinishReason,
+          phaseTimings,
+          timeoutMs,
+        },
+        darknessWindows,
+        planningOptions,
+        routingSource: routingResult.source,
+        routingWarning: routingResult.warning,
+      };
+
+      await recordAiUsageLog({
+        schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
+        instructorId: params.instructorId,
+        triggeredByUserId: params.triggeredByUserId ?? null,
+        feature: 'schedule_plan',
+        model: usedModel,
+        periodStart: params.rangeStart,
+        periodEnd: params.rangeEnd,
+        studentCount: session.students.length,
+        lessonsProposed: proposalInput.lessons.length,
+        attempts: attemptsDone,
+        promptTokens: totalPromptTokens || undefined,
+        completionTokens: totalCompletionTokens || undefined,
+        reasoningTokens: hasReasoningTokenBreakdown ? totalReasoningTokens : undefined,
+        isEstimated: false,
+        costUsd: resolvedCostUsd,
+        costIsEstimated: costEstimatedFlag,
+        durationMs,
+        status: 'success',
+      });
+      return result;
+    };
+
+    type ParsedOutcome = ReturnType<typeof parseAndHydrateAiResponse>;
+    let lastValidParsedOutcome: ParsedOutcome | null = null;
+    let repairFailureErr: unknown = null;
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       throwIfCancelled();
@@ -2137,79 +2494,19 @@ export async function generateAiSchedulePlan(params: {
       if (outcome.parseError && outcome.parseError.length > 0) {
         parseIssues = outcome.parseError;
       } else {
+        if (outcome.lessons.length > 0) {
+          lastValidParsedOutcome = outcome;
+        }
         const errors = outcome.validationIssues.filter((i) => i.severity === 'error');
         if (errors.length === 0) {
-          await fillMissingLessonCoordinates(
-            outcome.lessons,
-            params.workRules.routingSettings.geocodingMode,
-          );
-          const durationMs = Date.now() - startedAt;
-          phaseTimings.totalMs = durationMs;
-          const resolvedCostUsd = hasExplicitCostUsd
-            ? totalCostUsd
-            : estimateModelCostUsd(usedModel, totalPromptTokens, totalCompletionTokens);
-          const costEstimatedFlag =
-            !hasExplicitCostUsd && resolvedCostUsd !== null;
-
-          const result: AiPlanProposal = {
+          return await buildSuccessProposal({
             summary: outcome.summary,
             summaryDetails: outcome.summaryDetails,
             lessons: outcome.lessons,
             unscheduled: outcome.unscheduled,
             validationIssues: outcome.validationIssues,
-            usedModel,
-            usedFallback: false,
-            anonymizedPreview,
-            debugInfo: {
-              rawResponse: formatDebugRawResponse(rawContent),
-              repairedFromRawResponse:
-                attempt > 0 && firstRawResponse
-                  ? formatDebugRawResponse(firstRawResponse)
-                  : undefined,
-              reasoningText: capturedReasoning || undefined,
-              reasoningChars: totalReasoningChars || undefined,
-              promptTokens: totalPromptTokens || undefined,
-              completionTokens: totalCompletionTokens || undefined,
-              reasoningTokens: hasReasoningTokenBreakdown
-                ? totalReasoningTokens
-                : undefined,
-              costUsd: resolvedCostUsd ?? undefined,
-              costIsEstimated: costEstimatedFlag || undefined,
-              durationMs,
-              attempts: attemptsDone,
-              finishReason: latestFinishReason,
-              phaseTimings,
-              timeoutMs,
-            },
-            darknessWindows,
-            planningOptions,
-            routingSource: routingResult.source,
-            routingWarning: routingResult.warning,
-          };
-
-          await recordAiUsageLog({
-            schoolId: params.schoolId ?? params.instructorProfile?.schoolId ?? null,
-            instructorId: params.instructorId,
-            triggeredByUserId: params.triggeredByUserId ?? null,
-            feature: 'schedule_plan',
-            model: usedModel,
-            periodStart: params.rangeStart,
-            periodEnd: params.rangeEnd,
-            studentCount: session.students.length,
-            lessonsProposed: outcome.lessons.length,
-            attempts: attemptsDone,
-            promptTokens: totalPromptTokens || undefined,
-            completionTokens: totalCompletionTokens || undefined,
-            reasoningTokens: hasReasoningTokenBreakdown
-              ? totalReasoningTokens
-              : undefined,
-            isEstimated: false,
-            costUsd: resolvedCostUsd,
-            costIsEstimated: costEstimatedFlag,
-            durationMs,
-            status: 'success',
+            usedRepairPass: attempt > 0,
           });
-          return result;
         }
         parseIssues = errors;
       }
@@ -2217,14 +2514,17 @@ export async function generateAiSchedulePlan(params: {
       if (attempt === 0) {
         throwIfCancelled();
         const remainingMs = timeoutMs - (Date.now() - startedAt);
-        if (!runtime.allowAutoRepair) {
-          throw new OpenRouterError(
-            `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e); automatischer Korrekturlauf ist im Admin-Bereich deaktiviert.`,
-            422,
-            'VALIDATION_FAILED',
-          );
-        }
-        if (remainingMs < 45_000) {
+        if (!runtime.allowAutoRepair || remainingMs < 45_000) {
+          if (lastValidParsedOutcome) {
+            break;
+          }
+          if (!runtime.allowAutoRepair) {
+            throw new OpenRouterError(
+              `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e); automatischer Korrekturlauf ist im Admin-Bereich deaktiviert.`,
+              422,
+              'VALIDATION_FAILED',
+            );
+          }
           throw new OpenRouterError(
             `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e), aber die verbleibende Restlaufzeit (${Math.max(0, Math.round(remainingMs / 1000))} s) reicht nicht für einen Korrekturlauf.`,
             504,
@@ -2248,43 +2548,87 @@ export async function generateAiSchedulePlan(params: {
           params.vehicles,
           params.instructorProfile,
         );
-        const repaired = await callOpenRouterJson(
-          runtime.apiKey,
-          usedModel,
-          [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-            { role: 'assistant', content: rawContent },
-            { role: 'user', content: repairPrompt },
-          ],
-          {
-            temperature: runtime.temperature,
-            reasoningEffort: runtime.reasoningEffort,
-            timeoutMs: Math.max(45_000, remainingMs),
-            stallTimeoutMs: OPENROUTER_STALL_TIMEOUT_MS,
-            abortSignal: params.abortSignal,
-            onReasoningDelta: (delta) => appendCapturedReasoning(delta),
-            onContentDelta: (_delta, detectedCount) => {
-              if (detectedCount > 0) params.onContentProgress?.(detectedCount);
+        try {
+          const repaired = await callOpenRouterJson(
+            runtime.apiKey,
+            usedModel,
+            [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+              { role: 'assistant', content: rawContent },
+              { role: 'user', content: repairPrompt },
+            ],
+            {
+              temperature: runtime.temperature,
+              reasoningEffort: getRepairReasoningEffort(runtime.reasoningEffort),
+              timeoutMs: getRepairTimeoutMs(remainingMs, timeoutMs),
+              stallTimeoutMs: OPENROUTER_STALL_TIMEOUT_MS,
+              abortSignal: params.abortSignal,
+              onReasoningDelta: (delta) => appendCapturedReasoning(delta),
+              onContentDelta: (_delta, detectedCount) => {
+                if (detectedCount > 0) params.onContentProgress?.(detectedCount);
+              },
             },
-          },
-        );
-        phaseTimings.repairMs = Date.now() - repairStart;
-        attemptsDone = 2;
-        totalPromptTokens += repaired.promptTokens ?? 0;
-        totalCompletionTokens += repaired.completionTokens ?? 0;
-        if (typeof repaired.reasoningTokens === 'number') {
-          totalReasoningTokens += repaired.reasoningTokens;
-          hasReasoningTokenBreakdown = true;
+          );
+          phaseTimings.repairMs = Date.now() - repairStart;
+          attemptsDone = 2;
+          totalPromptTokens += repaired.promptTokens ?? 0;
+          totalCompletionTokens += repaired.completionTokens ?? 0;
+          if (typeof repaired.reasoningTokens === 'number') {
+            totalReasoningTokens += repaired.reasoningTokens;
+            hasReasoningTokenBreakdown = true;
+          }
+          if (typeof repaired.costUsd === 'number') {
+            totalCostUsd += repaired.costUsd;
+            hasExplicitCostUsd = true;
+          }
+          rawContent = repaired.content;
+          latestRawResponse = repaired.content;
+          latestFinishReason = repaired.finishReason ?? latestFinishReason;
+        } catch (repairErr) {
+          phaseTimings.repairMs = Date.now() - repairStart;
+          if (
+            params.abortSignal?.aborted ||
+            (repairErr instanceof OpenRouterError && repairErr.errorCode === 'CANCELLED')
+          ) {
+            throw repairErr;
+          }
+          if (lastValidParsedOutcome) {
+            repairFailureErr = repairErr;
+            break;
+          }
+          throw repairErr;
         }
-        if (typeof repaired.costUsd === 'number') {
-          totalCostUsd += repaired.costUsd;
-          hasExplicitCostUsd = true;
-        }
-        rawContent = repaired.content;
-        latestRawResponse = repaired.content;
-        latestFinishReason = repaired.finishReason ?? latestFinishReason;
       }
+    }
+
+    if (lastValidParsedOutcome) {
+      const salvaged = salvageConflictFreeAiSchedule({
+        lessons: lastValidParsedOutcome.lessons,
+        unscheduled: lastValidParsedOutcome.unscheduled,
+        summary: lastValidParsedOutcome.summary,
+        summaryDetails: lastValidParsedOutcome.summaryDetails,
+        lockedLessons,
+        validationContext,
+        rangeStart: params.rangeStart,
+        rangeEnd: params.rangeEnd,
+        students: params.students,
+        workRules: params.workRules,
+      });
+      if (salvaged) {
+        return await buildSuccessProposal({
+          summary: salvaged.summary,
+          summaryDetails: salvaged.summaryDetails,
+          lessons: salvaged.lessons,
+          unscheduled: salvaged.unscheduled,
+          validationIssues: salvaged.validationIssues,
+          usedRepairPass: attemptsDone > 1,
+        });
+      }
+    }
+
+    if (repairFailureErr) {
+      throw repairFailureErr;
     }
 
     throw new OpenRouterError(

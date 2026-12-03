@@ -65,8 +65,14 @@ export function scrubDiagnosticText(
     '[EMAIL]',
   );
   text = text.replace(
-    /(?:\+49|0049|0)[1-9][0-9\s/().-]{5,18}[0-9]/g,
-    '[TELEFON]',
+    /(?<![A-Za-z0-9./:-])(?:\+49(?:[\s/-]*\(0\))?[\s/-]*|0049(?:[\s/-]*\(0\))?[\s/-]*|0)[1-9](?:[\s/)-]*[0-9]){5,15}(?![A-Za-z0-9./:-])/g,
+    (match) => {
+      const trimmed = match.trim();
+      if (/^\d{2}[./-]\d{2}[./-]\d{2,4}$/.test(trimmed)) {
+        return match;
+      }
+      return '[TELEFON]';
+    },
   );
 
   if (text.length > maxLen) {

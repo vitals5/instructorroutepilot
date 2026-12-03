@@ -5,7 +5,12 @@ import {
   instructorHomeToLocation,
   studentHomeToLocation,
 } from '../services/distance.js';
-import { parseAndHydrateAiResponse } from '../services/openrouter.js';
+import {
+  getRepairReasoningEffort,
+  getRepairTimeoutMs,
+  parseAndHydrateAiResponse,
+  salvageConflictFreeAiSchedule,
+} from '../services/openrouter.js';
 import type {
   BranchDto,
   InstructorProfileDto,
@@ -575,5 +580,213 @@ describe('openrouter new JSON schema parser and hydration', () => {
       session: sessionPriv,
     });
     expect(branchRes.lessons[0]?.estimatedDeadheadKm).toBeLessThan(5);
+  });
+
+  it('salvages conflict-free rides when only isolated rides violate rules and caps repair effort/timeout', () => {
+    // 1) Repair effort & timeout caps prevent 8-minute runaway repair loops
+    expect(getRepairReasoningEffort('xhigh')).toBe('low');
+    expect(getRepairReasoningEffort('high')).toBe('low');
+    expect(getRepairReasoningEffort('medium')).toBe('low');
+    expect(getRepairReasoningEffort('low')).toBe('low');
+    expect(getRepairReasoningEffort('none')).toBe('none');
+    expect(getRepairTimeoutMs(800_000, 900_000)).toBe(180_000);
+    expect(getRepairTimeoutMs(70_000, 900_000)).toBe(70_000);
+
+    // 2) Scenario analogous to AI-20261203-5FE7: 3 valid rides + 1 ride exceeding student window
+    const s11Student: StudentDto = {
+      ...STUDENTS[0],
+      id: 'stu-s11',
+      fullName: 'S11 Prüfling',
+      shortCode: 'S11',
+      completedLessonsCount: 0,
+      completedRegularUnits: 0,
+      desiredLessonsPerWeek: 2,
+      availabilities: [
+        {
+          id: 'av-s11-wed',
+          studentId: 'stu-s11',
+          dayOfWeek: 3, // Wednesday 2026-12-09
+          specificDate: null,
+          startTime: '15:00',
+          endTime: '19:00',
+          pickupOverrideAddress: null,
+          isExclusion: false,
+          note: null,
+        },
+      ],
+    };
+    const flexStudent: StudentDto = {
+      ...STUDENTS[0],
+      id: 'stu-flex',
+      fullName: 'S9 Flex',
+      shortCode: 'S9',
+      completedLessonsCount: 0,
+      completedRegularUnits: 0,
+      desiredLessonsPerWeek: 3,
+      availabilities: [],
+    };
+    const studentsPool = [flexStudent, s11Student];
+    const session = createAnonymizationSession({
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: studentsPool,
+      lockedLessons: [],
+      workRules: WORK_RULES,
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-12',
+    });
+    const s9Anon = session.students.find((s) => s.realId === 'stu-flex')!.anonId;
+    const s11Anon = session.students.find((s) => s.realId === 'stu-s11')!.anonId;
+    const vAutoAnon = session.vehicles.find((v) => v.realId === 'veh-auto')!.anonId;
+
+    const rawAiJson = JSON.stringify({
+      planned_rides: [
+        {
+          student_id: s9Anon,
+          branch_id: 'F1',
+          date: '2026-12-09',
+          start_time: '15:00',
+          end_time: '16:30',
+          duration_min: 90,
+          units_count: 2,
+          category: 'regular',
+          lesson_number_from: 1,
+          lesson_number_to: 2,
+          transmission: 'automatic',
+          vehicle_id: vAutoAnon,
+          pickup_type: 'home',
+          pickup_location: `Wohnort ${s9Anon}`,
+          dropoff_type: 'home',
+          dropoff_location: `Wohnort ${s9Anon}`,
+        },
+        {
+          student_id: s9Anon,
+          branch_id: 'F1',
+          date: '2026-12-09',
+          start_time: '16:40',
+          end_time: '17:25',
+          duration_min: 45,
+          units_count: 1,
+          category: 'regular',
+          lesson_number_from: 3,
+          lesson_number_to: 3,
+          transmission: 'automatic',
+          vehicle_id: vAutoAnon,
+          pickup_type: 'home',
+          pickup_location: `Wohnort ${s9Anon}`,
+          dropoff_type: 'home',
+          dropoff_location: `Wohnort ${s9Anon}`,
+        },
+        {
+          student_id: s11Anon,
+          branch_id: 'F1',
+          date: '2026-12-09',
+          start_time: '17:35',
+          end_time: '18:20',
+          duration_min: 45,
+          units_count: 1,
+          category: 'regular',
+          lesson_number_from: 1,
+          lesson_number_to: 1,
+          transmission: 'automatic',
+          vehicle_id: vAutoAnon,
+          pickup_type: 'home',
+          pickup_location: `Wohnort ${s11Anon}`,
+          dropoff_type: 'home',
+          dropoff_location: `Wohnort ${s11Anon}`,
+        },
+        {
+          // Overflows 19:00 window by 22 min -> STUDENT_UNAVAILABLE error
+          student_id: s11Anon,
+          branch_id: 'F1',
+          date: '2026-12-09',
+          start_time: '18:37',
+          end_time: '19:22',
+          duration_min: 45,
+          units_count: 1,
+          category: 'regular',
+          lesson_number_from: 2,
+          lesson_number_to: 2,
+          transmission: 'automatic',
+          vehicle_id: vAutoAnon,
+          pickup_type: 'home',
+          pickup_location: `Wohnort ${s11Anon}`,
+          dropoff_type: 'home',
+          dropoff_location: `Wohnort ${s11Anon}`,
+        },
+      ],
+      unscheduled_students: [],
+      summary: { total_rides_planned: 4, notes: 'Plan erstellt.' },
+    });
+
+    const parsed = parseAndHydrateAiResponse({
+      rawContent: rawAiJson,
+      instructorId: 'inst-1',
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-12',
+      branches: BRANCHES,
+      vehicles: VEHICLES,
+      students: studentsPool,
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [],
+      session,
+    });
+    expect(parsed.validationIssues.some((i) => i.severity === 'error' && i.code === 'STUDENT_UNAVAILABLE')).toBe(
+      true,
+    );
+
+    const salvaged = salvageConflictFreeAiSchedule({
+      lessons: parsed.lessons,
+      unscheduled: parsed.unscheduled,
+      summary: parsed.summary,
+      summaryDetails: parsed.summaryDetails,
+      lockedLessons: [],
+      validationContext: {
+        branches: BRANCHES,
+        vehicles: VEHICLES,
+        students: studentsPool,
+        workRules: WORK_RULES,
+        blockedPeriods: [],
+        rangeStart: '2026-12-07',
+        rangeEnd: '2026-12-12',
+      },
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-12',
+      students: studentsPool,
+      workRules: WORK_RULES,
+    });
+
+    expect(salvaged).not.toBeNull();
+    expect(salvaged!.prunedCount).toBe(1);
+    expect(salvaged!.lessons).toHaveLength(3);
+    expect(salvaged!.lessons.every((l) => l.endTime !== '19:22')).toBe(true);
+    expect(salvaged!.validationIssues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(salvaged!.validationIssues.some((i) => i.code === 'AI_CONFLICT_RIDE_PRUNED')).toBe(true);
+    expect(salvaged!.unscheduled.some((u) => u.studentId === 'stu-s11' && u.scheduledLessons === 1)).toBe(
+      true,
+    );
+
+    // 3) Refuses to salvage when >40% of rides are invalid (e.g. only 1 ride and it fails)
+    const refused = salvageConflictFreeAiSchedule({
+      lessons: [parsed.lessons[3]],
+      unscheduled: [],
+      summary: '1 Fahrt',
+      lockedLessons: [],
+      validationContext: {
+        branches: BRANCHES,
+        vehicles: VEHICLES,
+        students: studentsPool,
+        workRules: WORK_RULES,
+        blockedPeriods: [],
+        rangeStart: '2026-12-07',
+        rangeEnd: '2026-12-12',
+      },
+      rangeStart: '2026-12-07',
+      rangeEnd: '2026-12-12',
+      students: studentsPool,
+      workRules: WORK_RULES,
+    });
+    expect(refused).toBeNull();
   });
 });

@@ -140,9 +140,9 @@ export function getCurrentAppVersion(): string {
   try {
     const pkgPath = resolve(getCurrentServerDir(), '../../package.json');
     const parsed = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };
-    return parsed.version?.trim() || '2.1.2';
+    return parsed.version?.trim() || '2.1.3';
   } catch {
-    return '2.1.2';
+    return '2.1.3';
   }
 }
 

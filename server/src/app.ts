@@ -14,7 +14,7 @@ import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.1.2';
+export const APP_VERSION = '2.1.3';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [

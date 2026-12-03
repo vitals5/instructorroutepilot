@@ -1007,7 +1007,7 @@ describe('AI Plan Async Jobs, Streaming Reasoning & Admin Diagnostics', () => {
     expect(diagId).toBeTruthy();
     expect(diagCode).toMatch(/^AI-\d{8}-[0-9A-F]{4}$/);
 
-    // Verify PII scrubbing helper directly
+    // Verify PII scrubbing helper directly (preserves ISO/German dates while scrubbing phones/emails)
     expect(
       sanitizeUserDiagnosticText(
         'Lukas Beispielschueler Theresienplatz 10 test@foo.de 0171 5556677',
@@ -1018,6 +1018,14 @@ describe('AI Plan Async Jobs, Streaming Reasoning & Admin Diagnostics', () => {
         },
       ),
     ).toBe('[SCHUELER] [ADRESSE] [EMAIL] [TELEFON]');
+    expect(
+      sanitizeUserDiagnosticText(
+        'Plan 2026-12-07 bis 2026-12-12 vom 03.12.2026 (2026-12-09T19:33:08.763Z) Rückruf +49 89 1234567 oder 0049-171-9876543',
+        {},
+      ),
+    ).toBe(
+      'Plan 2026-12-07 bis 2026-12-12 vom 03.12.2026 (2026-12-09T19:33:08.763Z) Rückruf [TELEFON] oder [TELEFON]',
+    );
 
     // User reports the fallback with PII in note
     const reportRes = await app.inject({

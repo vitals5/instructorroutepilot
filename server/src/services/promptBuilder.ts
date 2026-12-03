@@ -811,7 +811,8 @@ export function buildRepairPrompt(
 
 ${issueLines}
 
-Behebe alle genannten Probleme:
+Behebe alle genannten Probleme mit **minimalen, gezielten Änderungen**:
+- Ändere nach Möglichkeit NUR die beanstandeten Einzeltermine (oder verschiebe einen nicht lösbaren Einzeltermin in \`unscheduled_students\`) und übernimm alle bereits konfliktfreien Fahrten aus deiner vorherigen Antwort unverändert – plane die Woche nicht unnötig komplett neu.
 - Plane ausschließlich Kategorien (\`category\`), die in \`planning_options.enabled_categories\` aktiviert sind.
 - Halte die maximale Blockgröße (\`planning_options.max_block_units\` / \`max_block_minutes\`) pro Einzel- oder Verbundtermin ein.
 - Plane Fahrten mit \`category: "night"\` ausschließlich innerhalb der \`darkness_windows[date].nightWindows\`.
