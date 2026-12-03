@@ -148,7 +148,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
     >
       <div className={`h-[3px] w-full ${palette.topBar} opacity-85`} />
       <div
-        className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 ${palette.headerBg}`}
+        className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4 ${palette.headerBg}`}
       >
         <div className="flex min-w-0 items-center gap-3">
           {leadingVisual
@@ -172,7 +172,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
           </div>
         )}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="min-w-0 p-3.5 sm:p-5">{children}</div>
     </section>
   );
 };

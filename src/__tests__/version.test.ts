@@ -3,18 +3,18 @@ import { APP_VERSION_INFO, buildVersionInfo } from '../domain/version';
 
 describe('Fahrschulen RoutePilot version metadata', () => {
   it('exposes the current package version and build metadata', () => {
-    expect(APP_VERSION_INFO.version).toBe('2.1.1');
+    expect(APP_VERSION_INFO.version).toBe('2.1.2');
     expect(APP_VERSION_INFO.commit.length).toBeGreaterThan(0);
     expect(APP_VERSION_INFO.buildTime.length).toBeGreaterThan(0);
     expect(APP_VERSION_INFO.label).toBe(
-      `v2.1.1 · ${APP_VERSION_INFO.commit}`,
+      `v2.1.2 · ${APP_VERSION_INFO.commit}`,
     );
-    expect(APP_VERSION_INFO.tooltip).toContain('Fahrschulen RoutePilot v2.1.1');
+    expect(APP_VERSION_INFO.tooltip).toContain('Fahrschulen RoutePilot v2.1.2');
   });
 
   it('formats cleanly when commit is empty', () => {
-    const info = buildVersionInfo('2.1.1', '', '30.11.2026, 11:00 Uhr');
-    expect(info.label).toBe('v2.1.1');
-    expect(info.tooltip).toBe('Fahrschulen RoutePilot v2.1.1 · Stand: 30.11.2026, 11:00 Uhr');
+    const info = buildVersionInfo('2.1.2', '', '30.11.2026, 11:00 Uhr');
+    expect(info.label).toBe('v2.1.2');
+    expect(info.tooltip).toBe('Fahrschulen RoutePilot v2.1.2 · Stand: 30.11.2026, 11:00 Uhr');
   });
 });

@@ -560,7 +560,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Während die KI rechnet, zeigt der Planer live die aktuelle Phase (GPS, OSRM-Routen, DSGVO-Pseudonymisierung, KI-Analyse, Fahrplan-Erzeugung, Validierung), die bisher entworfenen Fahrstunden sowie den Live-Timer bis zum konfigurierten Timeout (Standard 300 s).',
       'Der KI-Gedankengang (Reasoning) ist standardmäßig eingeklappt und lässt sich bei Bedarf über „KI-Gedankengang (Reasoning) anzeigen“ live öffnen – alle Inhalte verwenden ausschließlich Pseudonyme (`S#`, `F#`, `V#`).',
       'Bei unerwarteten Fehlern, Timeouts oder einem Fallback erscheint der Button „Diagnose an Admin senden“ (optional mit kurzem Hinweis, ohne Schüler-Klarnamen).',
-      'System-Administratoren sehen offene Meldungen und automatische Server-Diagnosen (inkl. Phasen-Timings, Reasoning-Auszug und optionaler E-Mail-Benachrichtigung) im Admin-Portal unter „KI-Diagnose“.',
+      'System-Administratoren sehen offene Meldungen und automatische Server-Diagnosen (inkl. Phasen-Timings, Reasoning-Auszug und optionaler E-Mail-Benachrichtigung) im Admin-Portal unter „KI-Diagnose“ und können Berichte als Markdown (`.md`) oder `.json` herunterladen bzw. für einen KI-Chat kopieren.',
     ],
     tip: 'Wenn ein Lauf zu lange dauert oder hängt, können Sie ihn jederzeit über „Abbrechen“ stoppen. Im Admin-Portal unter „OpenRouter API & Modell“ lässt sich das Gesamt-Timeout flexibel zwischen 60 und 900 Sekunden einstellen; zudem begrenzen dort konfigurierbare Planungs-Limits (Standard: max. 24 Schüler und max. 7 Tage je KI-Planungslauf) die Laufzeit – der gesamte Schülerbestand Ihrer Fahrschule bleibt unbegrenzt.',
     deepLink: {

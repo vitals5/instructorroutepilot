@@ -1,10 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Bug,
   CheckCircle2,
   Clock,
   Copy,
+  Download,
+  FileJson,
   Loader2,
   Mail,
   RefreshCw,
@@ -12,11 +15,17 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  buildDiagnosticExportFilename,
+  formatAiDiagnosticJson,
+  formatAiDiagnosticMarkdown,
+} from '../../domain/aiDiagnosticExport';
+import {
   apiDeleteAdminAiDiagnostic,
   apiGetAdminAiDiagnosticDetail,
   apiGetAdminAiDiagnostics,
   apiPatchAdminAiDiagnostic,
 } from '../../services/apiClient';
+import { exportTextToFile } from '../../services/routing';
 import { useToast } from '../../store/ToastContext';
 import type {
   AdminAiDiagnosticDetailDto,
@@ -126,6 +135,7 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<AdminAiDiagnosticSummaryDto | null>(
     null,
   );
+  const detailRef = useRef<HTMLDivElement | null>(null);
 
   const loadList = useCallback(
     async (activeFilter: DiagFilter) => {
@@ -158,6 +168,11 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
   const handleSelectReport = async (id: string) => {
     setSelectedId(id);
     setDetailLoading(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      requestAnimationFrame(() => {
+        detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
     try {
       const d = await apiGetAdminAiDiagnosticDetail(id);
       setDetail(d);
@@ -221,6 +236,53 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
         'error',
         err instanceof Error ? err.message : 'Löschen fehlgeschlagen.',
       );
+    }
+  };
+
+  const handleBackToList = () => {
+    setSelectedId(null);
+    setDetail(null);
+  };
+
+  const handleDownloadMarkdown = async () => {
+    if (!detail) return;
+    try {
+      const ok = await exportTextToFile(
+        buildDiagnosticExportFilename(detail, 'md'),
+        formatAiDiagnosticMarkdown(detail),
+        'text/markdown;charset=utf-8',
+      );
+      if (ok) {
+        pushToast('success', 'Fehlerbericht (.md) heruntergeladen.');
+      }
+    } catch {
+      pushToast('error', 'Download des Fehlerberichts fehlgeschlagen.');
+    }
+  };
+
+  const handleDownloadJson = async () => {
+    if (!detail) return;
+    try {
+      const ok = await exportTextToFile(
+        buildDiagnosticExportFilename(detail, 'json'),
+        formatAiDiagnosticJson(detail),
+        'application/json;charset=utf-8',
+      );
+      if (ok) {
+        pushToast('success', 'Fehlerbericht (.json) heruntergeladen.');
+      }
+    } catch {
+      pushToast('error', 'Download der JSON-Datei fehlgeschlagen.');
+    }
+  };
+
+  const handleCopyFullReport = async () => {
+    if (!detail) return;
+    try {
+      await navigator.clipboard?.writeText(formatAiDiagnosticMarkdown(detail));
+      pushToast('success', 'Vollständiger Fehlerbericht für KI-Chat kopiert.');
+    } catch {
+      pushToast('warning', 'Kopieren in die Zwischenablage nicht möglich.');
     }
   };
 
@@ -299,8 +361,12 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
           </span>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-12">
-          <div className="space-y-2 lg:col-span-5">
+        <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+          <div
+            className={`min-w-0 space-y-2 lg:col-span-5 ${
+              selectedId ? 'hidden lg:block' : 'block'
+            }`}
+          >
             {loadingList && reports.length === 0 ? (
               <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-8 text-xs text-slate-500">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -311,7 +377,7 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                 Keine Diagnoseberichte für diesen Filter vorhanden.
               </div>
             ) : (
-              <div className="max-h-[680px] space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-[70vh] space-y-2 overflow-y-auto pr-1 lg:max-h-[680px]">
                 {reports.map((r) => {
                   const outcomeCfg = OUTCOME_BADGES[r.outcome] ?? OUTCOME_BADGES.error;
                   const statusCfg = STATUS_BADGES[r.status] ?? STATUS_BADGES.open;
@@ -321,14 +387,14 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                       key={r.id}
                       type="button"
                       onClick={() => void handleSelectReport(r.id)}
-                      className={`w-full rounded-xl border p-3 text-left transition-all ${
+                      className={`w-full min-w-0 overflow-hidden rounded-xl border p-3 text-left transition-all ${
                         active
                           ? 'border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-500/20'
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="font-mono text-xs font-bold text-slate-900">
+                        <span className="break-all font-mono text-xs font-bold text-slate-900">
                           {r.reportCode}
                         </span>
                         <div className="flex flex-wrap items-center gap-1">
@@ -365,14 +431,14 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-slate-500">
-                        <span>{r.model || '–'}</span>
+                        <span className="break-all">{r.model || '–'}</span>
                         <span>· {r.studentCount} Schüler</span>
                         <span>· {formatSec(r.durationMs)}</span>
                         {r.failedPhase && <span>· Phase: {r.failedPhase}</span>}
                       </div>
 
                       {r.errorMessage && (
-                        <p className="mt-1 line-clamp-2 text-[11px] text-rose-700">
+                        <p className="mt-1 line-clamp-2 break-words [overflow-wrap:anywhere] text-[11px] text-rose-700">
                           {r.errorMessage}
                         </p>
                       )}
@@ -387,7 +453,27 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
             )}
           </div>
 
-          <div className="lg:col-span-7">
+          <div
+            ref={detailRef}
+            className={`min-w-0 lg:col-span-7 ${selectedId ? 'block' : 'hidden lg:block'}`}
+          >
+            {selectedId && (
+              <div className="mb-3 flex items-center justify-between gap-2 lg:hidden">
+                <button
+                  type="button"
+                  onClick={handleBackToList}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Alle Berichte</span>
+                </button>
+                {detail && (
+                  <span className="truncate font-mono text-[11px] font-semibold text-slate-500">
+                    {detail.reportCode}
+                  </span>
+                )}
+              </div>
+            )}
             {detailLoading ? (
               <div className="flex h-64 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -398,11 +484,11 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                 Wählen Sie links einen Diagnosebericht aus, um Phasen-Timings, Fehlermeldung, pseudonymisiertes Reasoning und Prompts einzusehen.
               </div>
             ) : (
-              <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
+              <div className="min-w-0 max-w-full space-y-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
+                <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-mono text-sm font-bold text-slate-900">
+                      <h3 className="break-all font-mono text-sm font-bold text-slate-900">
                         {detail.reportCode}
                       </h3>
                       <span
@@ -420,7 +506,7 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                         {(STATUS_BADGES[detail.status] ?? STATUS_BADGES.open).label}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600">
+                    <p className="mt-1 break-words text-xs text-slate-600">
                       {detail.schoolName || 'Ohne Fahrschule'} · Erstellt:{' '}
                       {formatDateTimeDe(detail.createdAt)}
                       {detail.userReportedAt
@@ -428,50 +514,79 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                         : ''}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(detail)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Löschen</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyFullReport()}
+                      title="Vollständigen pseudonymisierten Diagnosebericht als Markdown für einen KI-Chat kopieren"
+                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Für KI-Chat kopieren</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadMarkdown()}
+                      title="Vollständigen Diagnosebericht als Markdown-Datei (.md) herunterladen"
+                      className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download (.md)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadJson()}
+                      title="Rohdaten des Diagnoseberichts als JSON herunterladen"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <FileJson className="h-3.5 w-3.5" />
+                      <span>JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(detail)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Löschen</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
-                  <div className="rounded-xl bg-slate-50 p-2.5">
+                  <div className="min-w-0 rounded-xl bg-slate-50 p-2.5">
                     <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
                       Modell &amp; Config
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-800">
+                    <div className="mt-0.5 break-all font-mono text-[11px] text-slate-800">
                       {detail.model || '–'}
                     </div>
-                    <div className="text-[11px] text-slate-600">
+                    <div className="break-words text-[11px] text-slate-600">
                       Reasoning: {detail.reasoningEffort || 'default'} · Temp:{' '}
                       {detail.temperature ?? '–'} · Timeout:{' '}
                       {detail.timeoutMs ? `${Math.round(detail.timeoutMs / 1000)} s` : '–'}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-2.5">
+                  <div className="min-w-0 rounded-xl bg-slate-50 p-2.5">
                     <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
                       Umfang &amp; Laufzeit
                     </div>
                     <div className="mt-0.5 font-semibold text-slate-800">
                       {detail.studentCount} Schüler · {detail.lessonsProposed} Std.
                     </div>
-                    <div className="text-[11px] text-slate-600">
+                    <div className="break-words text-[11px] text-slate-600">
                       Zeitraum: {detail.periodStart || '–'} .. {detail.periodEnd || '–'} · Dauer:{' '}
                       {formatSec(detail.durationMs)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-2.5">
+                  <div className="min-w-0 rounded-xl bg-slate-50 p-2.5">
                     <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
                       Tokens &amp; Stream
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-800">
+                    <div className="mt-0.5 break-words font-mono text-[11px] text-slate-800">
                       {detail.promptTokens ?? '–'} In / {detail.completionTokens ?? '–'} Out
                     </div>
-                    <div className="text-[11px] text-slate-600">
+                    <div className="break-words text-[11px] text-slate-600">
                       Reasoning: {detail.reasoningChars.toLocaleString('de-DE')} Z. · Versuche:{' '}
                       {detail.attempts} · {detail.finishReason || '–'}
                     </div>
@@ -479,16 +594,16 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                 </div>
 
                 {(detail.errorMessage || detail.errorCode || detail.failedPhase) && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <AlertTriangle className="h-4 w-4 text-rose-600" />
+                  <div className="min-w-0 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                    <div className="flex flex-wrap items-center gap-1.5 font-bold break-words [overflow-wrap:anywhere]">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
                       <span>
                         Fehlerbild {detail.failedPhase ? `(Phase: ${detail.failedPhase})` : ''}
                         {detail.errorCode ? ` · ${detail.errorCode}` : ''}
                       </span>
                     </div>
                     {detail.errorMessage && (
-                      <p className="mt-1 whitespace-pre-wrap text-rose-800">
+                      <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-rose-800">
                         {detail.errorMessage}
                       </p>
                     )}
@@ -496,16 +611,18 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                 )}
 
                 {detail.userNote && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                  <div className="min-w-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
                     <div className="font-bold">
                       Hinweis des Melders ({detail.reportedByRole || 'Nutzer'}):
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap">{detail.userNote}</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      {detail.userNote}
+                    </p>
                   </div>
                 )}
 
                 {Object.keys(detail.phaseTimings).length > 0 && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
                       <Clock className="h-3.5 w-3.5 text-indigo-600" />
                       <span>Phasen-Timings</span>
@@ -514,7 +631,7 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                       {Object.entries(detail.phaseTimings).map(([k, v]) => (
                         <span
                           key={k}
-                          className="rounded-md bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200"
+                          className="max-w-full break-all rounded-md bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200"
                         >
                           {k}: {formatSec(typeof v === 'number' ? v : null)}
                         </span>
@@ -524,11 +641,11 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                 )}
 
                 {detail.validationErrors.length > 0 && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                  <div className="min-w-0 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
                     <div className="font-bold">
                       Validierungsfehler ({detail.validationErrors.length})
                     </div>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] break-words [overflow-wrap:anywhere]">
                       {detail.validationErrors.map((errLine, idx) => (
                         <li key={idx}>{errLine}</li>
                       ))}
@@ -537,17 +654,17 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                 )}
 
                 {Object.keys(detail.clientContext).length > 0 && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
-                    <span className="font-bold text-slate-700">Client-Kontext: </span>
-                    <span className="font-mono">
-                      {JSON.stringify(detail.clientContext)}
-                    </span>
+                  <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
+                    <div className="font-bold text-slate-700">Client-Kontext</div>
+                    <pre className="mt-1.5 max-h-40 w-full max-w-full overflow-auto rounded-lg bg-white p-2 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 ring-1 ring-slate-200">
+                      {JSON.stringify(detail.clientContext, null, 2)}
+                    </pre>
                   </div>
                 )}
 
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200">
+                    <div className="inline-flex flex-wrap gap-1 rounded-lg bg-white p-0.5 ring-1 ring-slate-200">
                       {(
                         [
                           { id: 'reasoning', label: 'Reasoning' },
@@ -587,14 +704,14 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                       <span>Kopieren</span>
                     </button>
                   </div>
-                  <pre className="max-h-72 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap text-slate-100">
+                  <pre className="max-h-72 w-full max-w-full overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-slate-100">
                     {activeViewerText}
                   </pre>
                 </div>
 
                 <form
                   onSubmit={(e) => void handleSaveDetail(e)}
-                  className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                  className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
                 >
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div>
@@ -627,7 +744,7 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500">
+                    <span className="break-words text-[11px] text-slate-500">
                       {detail.adminEmailError
                         ? `E-Mail-Hinweis: ${detail.adminEmailError}`
                         : detail.adminEmailSent
@@ -637,7 +754,7 @@ export const AdminAiDiagnosticsTab: React.FC<AdminAiDiagnosticsTabProps> = ({
                     <button
                       type="submit"
                       disabled={savingDetail}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50 sm:w-auto"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>
