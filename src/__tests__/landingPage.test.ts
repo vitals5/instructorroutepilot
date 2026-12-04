@@ -22,18 +22,82 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     const html = readFileSync(htmlPath, 'utf8');
     expect(html).toContain('<title>Fahrschulen RoutePilot');
     expect(html).toContain('name="description"');
-    expect(html).toContain('rel="canonical" href="https://fahrschulen-routepilot.vs-net.uk"');
+    expect(html).toContain(
+      '<meta name="google-site-verification" content="7bgMAYrYwgulIiAGJxW05F6QnE191X5HbfjDtxeF7io" />',
+    );
+    expect(html).toContain('<meta name="robots" content="index, follow" />');
+    expect(html).toContain(
+      'rel="canonical" href="https://instructorroutepilot.vs-net.uk/landing.html"',
+    );
     expect(html).toContain('property="og:title"');
     expect(html).toContain('property="og:description"');
     expect(html).toContain('property="og:image"');
     expect(html).toContain('landing-banner.png');
-    expect(html).toContain('property="og:url" content="https://fahrschulen-routepilot.vs-net.uk"');
+    expect(html).toContain(
+      'property="og:url" content="https://instructorroutepilot.vs-net.uk/landing.html"',
+    );
     expect(html).toContain('/src/landing-main.tsx');
+
+    const jsonLdMatch = html.match(
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
+    );
+    expect(jsonLdMatch).not.toBeNull();
+    const jsonLd = JSON.parse(jsonLdMatch![1]) as {
+      '@type'?: string;
+      name?: string;
+      url?: string;
+      applicationCategory?: string;
+      offers?: { price?: string; priceCurrency?: string };
+    };
+    expect(jsonLd['@type']).toBe('SoftwareApplication');
+    expect(jsonLd.name).toBe('Fahrschulen RoutePilot');
+    expect(jsonLd.url).toBe('https://instructorroutepilot.vs-net.uk/landing.html');
+    expect(jsonLd.applicationCategory).toBe('BusinessApplication');
+    expect(jsonLd.offers?.price).toBe('0');
+    expect(jsonLd.offers?.priceCurrency).toBe('EUR');
 
     // No external tracking/analytics or third-party font scripts
     expect(html.toLowerCase()).not.toContain('googletagmanager');
     expect(html.toLowerCase()).not.toContain('google-analytics');
     expect(html.toLowerCase()).not.toContain('fonts.googleapis');
+  });
+
+  it('ships Google Search Console verification, index.html SEO metadata, robots.txt, sitemap.xml & SW bypass', () => {
+    const appHtmlPath = resolve(process.cwd(), 'index.html');
+    expect(existsSync(appHtmlPath)).toBe(true);
+    const appHtml = readFileSync(appHtmlPath, 'utf8');
+    expect(appHtml).toContain(
+      '<meta name="google-site-verification" content="7bgMAYrYwgulIiAGJxW05F6QnE191X5HbfjDtxeF7io" />',
+    );
+    expect(appHtml).toContain('<meta name="robots" content="index, follow" />');
+    expect(appHtml).toContain('rel="canonical" href="https://instructorroutepilot.vs-net.uk/"');
+    expect(appHtml).toContain(
+      'property="og:url" content="https://instructorroutepilot.vs-net.uk/"',
+    );
+    expect(appHtml.toLowerCase()).not.toContain('googletagmanager');
+    expect(appHtml.toLowerCase()).not.toContain('google-analytics');
+    expect(appHtml.toLowerCase()).not.toContain('fonts.googleapis');
+
+    const verificationFile = resolve(process.cwd(), 'public', 'google003bac8681b47037.html');
+    expect(existsSync(verificationFile)).toBe(true);
+    expect(readFileSync(verificationFile, 'utf8').trim()).toBe(
+      'google-site-verification: google003bac8681b47037.html',
+    );
+
+    const robotsPath = resolve(process.cwd(), 'public', 'robots.txt');
+    expect(existsSync(robotsPath)).toBe(true);
+    const robotsTxt = readFileSync(robotsPath, 'utf8');
+    expect(robotsTxt).toContain('Allow: /');
+    expect(robotsTxt).toContain('Sitemap: https://instructorroutepilot.vs-net.uk/sitemap.xml');
+
+    const sitemapPath = resolve(process.cwd(), 'public', 'sitemap.xml');
+    expect(existsSync(sitemapPath)).toBe(true);
+    const sitemapXml = readFileSync(sitemapPath, 'utf8');
+    expect(sitemapXml).toContain('<loc>https://instructorroutepilot.vs-net.uk/landing.html</loc>');
+    expect(sitemapXml).toContain('<loc>https://instructorroutepilot.vs-net.uk/</loc>');
+
+    const viteConfig = readFileSync(resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+    expect(viteConfig).toContain('robots\\\\.txt|sitemap\\\\.xml|google[a-z0-9]+\\\\.html');
   });
 
   it('ships optimized WebP and PNG screenshots for all desktop and mobile showcase views', () => {

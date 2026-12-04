@@ -173,6 +173,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (/(^|\\/)(robots\\.txt|sitemap\\.xml|google[a-z0-9]+\\.html)$/i.test(url.pathname)) {
+    return;
+  }
+
   if (request.mode === 'navigate') {
     const navFallback = url.pathname.endsWith('/landing.html') ? './landing.html' : './index.html';
     event.respondWith(networkFirst(request, navFallback));

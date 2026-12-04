@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://instructorroutepilot.vs-net.uk/sitemap.xml
