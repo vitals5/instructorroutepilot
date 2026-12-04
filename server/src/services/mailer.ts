@@ -619,6 +619,15 @@ async function sendStudentLessonNoticeEmail(
       ? 'Im Anhang findest du die passende Kalenderdatei (.ics), mit der du den Termin direkt in deinen Kalender (Apple, Google, Outlook) übernehmen kannst.'
       : null;
 
+  const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || 'Abholort';
+  const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || 'Zielort';
+  const pickupAddrClean = params.pickupAddress.trim();
+  const dropoffAddrClean = params.dropoffAddress.trim();
+  const isOneWay =
+    (pickupAddrClean && dropoffAddrClean
+      ? pickupAddrClean.toLowerCase() !== dropoffAddrClean.toLowerCase()
+      : false) || pickupShort.toLowerCase() !== dropoffShort.toLowerCase();
+
   const text = [
     `Hallo ${params.studentName},`,
     '',
@@ -629,6 +638,7 @@ async function sendStudentLessonNoticeEmail(
     `- Ausbildungsart: ${params.categoryLabel}`,
     ...(cleanTopic ? [`- Thema: ${cleanTopic}`] : []),
     `- Fahrzeug: ${params.vehicleLabel}`,
+    ...(isOneWay ? [`- Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
     `- Treffpunkt / Abholort: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
     `- Ziel / Absetzort: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
     ...(icsHintText ? ['', icsHintText] : []),
@@ -645,6 +655,8 @@ async function sendStudentLessonNoticeEmail(
   const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(effectiveEndTime)} Uhr (${durationMin} Min.)`;
   const safeCategory = escapeHtml(params.categoryLabel);
   const safeVehicle = escapeHtml(params.vehicleLabel);
+  const safePickupShort = escapeHtml(pickupShort);
+  const safeDropoffShort = escapeHtml(dropoffShort);
   const safePickup = escapeHtml(
     params.pickupAddress ? `${params.pickupLabel} (${params.pickupAddress})` : params.pickupLabel,
   );
@@ -665,6 +677,7 @@ async function sendStudentLessonNoticeEmail(
         <div><strong>Art:</strong> ${safeCategory}</div>
         ${cleanTopic ? `<div><strong>Thema:</strong> ${escapeHtml(cleanTopic)}</div>` : ''}
         <div><strong>Fahrzeug:</strong> ${safeVehicle}</div>
+        ${isOneWay ? `<div style="margin: 6px 0; padding: 6px 10px; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 6px; color: #155e75;"><strong>Einwegfahrt:</strong> Abholung: ${safePickupShort} | Ende: ${safeDropoffShort}</div>` : ''}
         <div><strong>Abholort:</strong> ${safePickup}</div>
         <div><strong>Absetzort:</strong> ${safeDropoff}</div>
       </div>

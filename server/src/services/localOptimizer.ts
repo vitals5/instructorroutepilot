@@ -12,6 +12,7 @@ import type {
   PlannedRideDto,
   RideCategory,
   RideTransmissionType,
+  SpecialLocationDto,
   StudentDto,
   VehicleDto,
   WorkRulesDto,
@@ -32,7 +33,6 @@ import {
 import {
   branchToLocation,
   estimateLocationTravel,
-  formatAddress,
   type LocationDescriptor,
   resolveVehicleDayAnchorLocation,
   type RoadMatrix,
@@ -45,6 +45,11 @@ import {
   getEffectiveEvMaxDriveMinutes,
   resolveEvChargingLocation,
 } from './evCharging.js';
+import {
+  endpointToLocationDescriptor,
+  findMatchingAvailabilitySlotForRide,
+  resolveAvailabilityLocationEndpoints,
+} from './studentLocations.js';
 import {
   DEFAULT_AI_PLANNING_OPTIONS,
   getRequiredSpecialUnits,
@@ -73,6 +78,7 @@ export interface LocalPlannerInput {
   rangeStart: string;
   rangeEnd: string;
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
   selectedStudentIds?: string[];
@@ -429,16 +435,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         const branch =
           input.branches.find((b) => b.id === s.defaultBranchId && b.isActive) ??
           defaultBranch;
-        const pickupOverride = getStudentPickupOverride(s, date);
         const homeLoc = studentHomeToLocation(s);
-        const pickupLoc = pickupOverride ?? homeLoc;
-        const pickupType = pickupOverride ? 'custom' : 'home';
-
-        const dropoffAddr = formatAddress({
-          street: s.homeStreet,
-          postalCode: s.homePostalCode,
-          city: s.homeCity,
-        });
 
         for (const units of unitOptions) {
           const duration = units * effectiveUnitDuration;
@@ -478,6 +475,101 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
             const avail = isStudentAvailableForWindow(s, date, startMin, endMin);
             if (!avail.available) continue;
+
+            const matchingAvail = findMatchingAvailabilitySlotForRide(s, date, startMin, endMin);
+            const slotEndpoints = matchingAvail
+              ? resolveAvailabilityLocationEndpoints({
+                  slot: matchingAvail,
+                  student: s,
+                  branches: input.branches,
+                  specialLocations: input.specialLocations,
+                })
+              : null;
+
+            const pickupType: PlannedRideDto['pickupType'] = slotEndpoints
+              ? slotEndpoints.pickup.lessonLocationType
+              : getStudentPickupOverride(s, date)
+                ? 'custom'
+                : 'home';
+            const pickupLoc: LocationDescriptor = slotEndpoints
+              ? endpointToLocationDescriptor(slotEndpoints.pickup)
+              : getStudentPickupOverride(s, date) ?? homeLoc;
+
+            const prevRide = [...dayLessons]
+              .filter((l) => timeToMinutes(l.endTime) <= startMin)
+              .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
+            const nextRide = [...dayLessons]
+              .filter((l) => timeToMinutes(l.startTime) >= endMin)
+              .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))[0];
+
+            let dropoffType: PlannedRideDto['dropoffType'] = 'home';
+            let dropoffLoc: LocationDescriptor = homeLoc;
+            let flexibleChoiceNote = '';
+
+            if (slotEndpoints) {
+              if (slotEndpoints.dropoff.isFlexible) {
+                const candidateDropoffs: Array<{
+                  type: PlannedRideDto['dropoffType'];
+                  loc: LocationDescriptor;
+                  label: string;
+                }> = [{ type: 'home', loc: homeLoc, label: `Wohnort ${s.fullName}` }];
+                if (branch) {
+                  candidateDropoffs.push({
+                    type: 'branch',
+                    loc: branchToLocation(branch),
+                    label: branch.name,
+                  });
+                }
+                if (nextRide) {
+                  candidateDropoffs.push({
+                    type: nextRide.pickupType,
+                    loc: {
+                      label: nextRide.pickupLabel,
+                      addressText: nextRide.pickupAddress,
+                      lat: nextRide.pickupLat,
+                      lng: nextRide.pickupLng,
+                    },
+                    label: nextRide.pickupLabel || 'nächster Schüler',
+                  });
+                }
+                let bestFlex = candidateDropoffs[0];
+                let bestFlexCost = Number.POSITIVE_INFINITY;
+                for (const opt of candidateDropoffs) {
+                  const afterCost = nextRide
+                    ? estimateLocationTravel(
+                        opt.loc,
+                        {
+                          label: nextRide.pickupLabel,
+                          addressText: nextRide.pickupAddress,
+                          lat: nextRide.pickupLat,
+                          lng: nextRide.pickupLng,
+                        },
+                        input.roadMatrix,
+                      ).minutes
+                    : branch
+                      ? estimateLocationTravel(opt.loc, branchToLocation(branch), input.roadMatrix).minutes
+                      : 0;
+                  if (afterCost < bestFlexCost) {
+                    bestFlexCost = afterCost;
+                    bestFlex = opt;
+                  }
+                }
+                dropoffType = bestFlex.type;
+                dropoffLoc = bestFlex.loc;
+                flexibleChoiceNote = ` · Flexibler Zielort optimiert: ${bestFlex.label}`;
+              } else {
+                dropoffType = slotEndpoints.dropoff.lessonLocationType;
+                dropoffLoc = endpointToLocationDescriptor(slotEndpoints.dropoff);
+              }
+            } else {
+              dropoffType = 'home';
+              dropoffLoc = homeLoc;
+            }
+
+            const tripMin =
+              pickupLoc.label === dropoffLoc.label && pickupLoc.addressText === dropoffLoc.addressText
+                ? 0
+                : estimateLocationTravel(pickupLoc, dropoffLoc, input.roadMatrix).minutes;
 
             const studentExternallyBusy = (input.externalStudentBusySlots ?? []).some(
               (ex) =>
@@ -566,16 +658,16 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               const mockCandidateRide = {
                 studentId: s.id,
                 branchId: branch?.id ?? null,
-                pickupType: pickupType as PlannedRideDto['pickupType'],
+                pickupType,
                 pickupLabel: pickupLoc.label,
                 pickupAddress: pickupLoc.addressText,
                 pickupLat: pickupLoc.lat ?? null,
                 pickupLng: pickupLoc.lng ?? null,
-                dropoffType: 'home' as const,
-                dropoffLabel: homeLoc.label,
-                dropoffAddress: dropoffAddr,
-                dropoffLat: homeLoc.lat ?? null,
-                dropoffLng: homeLoc.lng ?? null,
+                dropoffType,
+                dropoffLabel: dropoffLoc.label,
+                dropoffAddress: dropoffLoc.addressText,
+                dropoffLat: dropoffLoc.lat ?? null,
+                dropoffLng: dropoffLoc.lng ?? null,
               };
               if (exEnd <= startMin) {
                 const need = estimateHandoverTravelMinutes({
@@ -694,8 +786,8 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                   transmission: reqVehicle.transmission,
                   pickupType,
                   pickupLabel: pickupLoc.label,
-                  dropoffType: 'home',
-                  dropoffLabel: homeLoc.label,
+                  dropoffType,
+                  dropoffLabel: dropoffLoc.label,
                 },
                 startMin,
                 endMin,
@@ -706,13 +798,6 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             ) {
               continue;
             }
-
-            const prevRide = [...dayLessons]
-              .filter((l) => timeToMinutes(l.endTime) <= startMin)
-              .sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
-            const nextRide = [...dayLessons]
-              .filter((l) => timeToMinutes(l.startTime) >= endMin)
-              .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))[0];
 
             const primaryVehObj = reqVehicle.vehicleId
               ? input.vehicles.find((v) => v.id === reqVehicle.vehicleId) ?? null
@@ -851,11 +936,48 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 role: 'end',
               });
               const returnEst = estimateLocationTravel(
-                homeLoc,
+                dropoffLoc,
                 dayEndAnchor.location,
                 input.roadMatrix,
               );
               score += Math.round(returnEst.minutes * 1.5 + returnEst.km * 0.4);
+            }
+            // Active lookahead chain-matching: reward dropping off close to another waiting student's pickup
+            let bestChainPeerMin: number | null = null;
+            for (const other of eligibleStudents) {
+              if (other.id === s.id) continue;
+              const oRem = remainingByStudentWeek.get(`${other.id}_${wk}`) ?? 0;
+              if (oRem <= 0) continue;
+              const oStart = endMin + input.workRules.bufferMinutes;
+              const oDur = other.lessonDurationMin || 45;
+              if (oStart + oDur > dayEnd) continue;
+              if (!isStudentAvailableForWindow(other, date, oStart, oStart + oDur).available) {
+                continue;
+              }
+              const oSlot = findMatchingAvailabilitySlotForRide(other, date, oStart, oStart + oDur);
+              const oPickupLoc = oSlot
+                ? endpointToLocationDescriptor(
+                    resolveAvailabilityLocationEndpoints({
+                      slot: oSlot,
+                      student: other,
+                      branches: input.branches,
+                      specialLocations: input.specialLocations,
+                    }).pickup,
+                  )
+                : studentHomeToLocation(other);
+              const chainMin = estimateLocationTravel(dropoffLoc, oPickupLoc, input.roadMatrix).minutes;
+              if (bestChainPeerMin === null || chainMin < bestChainPeerMin) {
+                bestChainPeerMin = chainMin;
+              }
+            }
+            if (bestChainPeerMin !== null) {
+              if (bestChainPeerMin <= 5) score -= 18;
+              else if (bestChainPeerMin <= 10) score -= 8;
+            }
+            // Prefer 90-min double lessons when one-way trip distance >= 20 min
+            if (tripMin >= 20) {
+              if (units >= 2 || duration >= 90) score -= 24;
+              else if (maxPossibleUnits >= 2) score += 26;
             }
             if (isSwitchPrev) score += 28;
             if (prevRide && gapAfterPrev <= input.workRules.bufferMinutes + 10) score -= 6;
@@ -907,11 +1029,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               pickupAddress: pickupLoc.addressText,
               pickupLat: pickupLoc.lat ?? null,
               pickupLng: pickupLoc.lng ?? null,
-              dropoffType: 'home',
-              dropoffLabel: homeLoc.label,
-              dropoffAddress: dropoffAddr,
-              dropoffLat: homeLoc.lat ?? null,
-              dropoffLng: homeLoc.lng ?? null,
+              dropoffType,
+              dropoffLabel: dropoffLoc.label,
+              dropoffAddress: dropoffLoc.addressText,
+              dropoffLat: dropoffLoc.lat ?? null,
+              dropoffLng: dropoffLoc.lng ?? null,
               estimatedDeadheadMin: deadheadEst.minutes,
               estimatedDeadheadKm: deadheadEst.km,
               unitsCount: consumedQuotaUnits,
@@ -925,7 +1047,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 chosenCategory !== 'regular' ? ` · ${RIDE_CATEGORY_LABELS[chosenCategory]}` : ''
               }${isCombinedBlock ? ` · Verbundblock (${units}×)` : ''}${
                 dockedAnchor ? ' · nahtlos angedockt' : ''
-              } · Anfahrt ca. ${deadheadEst.minutes} Min.${
+              }${
+                pickupLoc.label !== dropoffLoc.label
+                  ? ` · Route: ${pickupLoc.label} → ${dropoffLoc.label}`
+                  : ''
+              }${flexibleChoiceNote} · Anfahrt ca. ${deadheadEst.minutes} Min.${
                 isSwitchPrev ? ' · inkl. Fahrzeugwechsel' : ''
               }${
                 evBreakInsertedFor

@@ -120,6 +120,11 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
     params.pickupAddress.trim() || params.pickupLabel.trim() || 'Treffpunkt laut Fahrschule';
   const pickupDisplay = formatLocationDisplay(params.pickupLabel, params.pickupAddress);
   const dropoffDisplay = formatLocationDisplay(params.dropoffLabel, params.dropoffAddress);
+  const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || 'Abholort';
+  const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || 'Zielort';
+  const isOneWay =
+    pickupDisplay.toLowerCase() !== dropoffDisplay.toLowerCase() ||
+    pickupShort.toLowerCase() !== dropoffShort.toLowerCase();
 
   const descriptionLines = [
     `Schüler: ${params.studentName}`,
@@ -128,6 +133,7 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
     ...(cleanTopic ? [`Thema: ${cleanTopic}`] : []),
     `Fahrzeug: ${params.vehicleLabel}`,
     `Dauer: ${durationMin} Min.`,
+    ...(isOneWay ? [`Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
     `Abholort: ${pickupDisplay}`,
     `Absetzort: ${dropoffDisplay}`,
   ];

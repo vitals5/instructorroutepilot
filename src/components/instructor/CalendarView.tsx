@@ -21,6 +21,7 @@ import {
   Plus,
   Radar,
   RotateCcw,
+  Route,
   ShieldAlert,
   Trash2,
   UserCheck,
@@ -44,6 +45,7 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { isDateBlocked } from '../../domain/holidays';
+import { isOneWayRide } from '../../domain/locationHelpers';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import { formatLessonShareText } from '../../domain/studentPortal';
 import { isRideActiveStatus } from '../../domain/trainingRules';
@@ -782,9 +784,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-1">
+                        <span
+                          className="inline-flex items-center gap-1"
+                          title={
+                            isOneWayRide(lesson)
+                              ? `Abholung: ${lesson.pickupAddress || lesson.pickupLabel} → Ziel: ${lesson.dropoffAddress || lesson.dropoffLabel}`
+                              : lesson.pickupAddress || lesson.pickupLabel
+                          }
+                        >
                           <MapPin className="h-3.5 w-3.5 text-teal-700" />
-                          {lesson.pickupLabel} → {lesson.dropoffLabel}
+                          <span>
+                            {lesson.pickupLabel} → {lesson.dropoffLabel}
+                          </span>
+                          {isOneWayRide(lesson) && (
+                            <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-cyan-50 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
+                              <Route className="h-2.5 w-2.5" />
+                              <span>Einweg</span>
+                            </span>
+                          )}
                         </span>
                         {lesson.lessonTopic?.trim() ? (
                           <span className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50/70 px-2 py-0.5 font-medium text-teal-900">

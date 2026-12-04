@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Loader2,
+  Route,
   Send,
   ShieldCheck,
   Sparkles,
@@ -25,6 +26,7 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { formatLessonShareText } from '../../domain/studentPortal';
+import { isOneWayRide } from '../../domain/locationHelpers';
 import {
   ALL_RIDE_CATEGORIES,
   DEFAULT_AI_PLANNING_OPTIONS,
@@ -1366,9 +1368,17 @@ export const AiPlannerView: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 text-slate-600">
-                      {l.pickupLabel} → {l.dropoffLabel} · Anfahrt ~{l.estimatedDeadheadMin} Min.
-                      {l.aiNote ? ` · ${l.aiNote}` : ''}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-slate-600">
+                      <span>
+                        {l.pickupLabel} → {l.dropoffLabel} · Anfahrt ~{l.estimatedDeadheadMin} Min.
+                        {l.aiNote ? ` · ${l.aiNote}` : ''}
+                      </span>
+                      {isOneWayRide(l) && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-cyan-50 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
+                          <Route className="h-2.5 w-2.5" />
+                          <span>Einweg</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button

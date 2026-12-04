@@ -10,13 +10,14 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerBillingSyncRoutes } from './routes/billingSync.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerLegalRoutes } from './routes/legal.js';
+import { registerLocationRoutes } from './routes/locations.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.3.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -180,6 +181,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAdminBackupRoutes(app);
   await registerAdminSystemPromptRoutes(app);
   await registerInstructorRoutes(app);
+  await registerLocationRoutes(app);
   await registerSchoolRoutes(app);
   await registerStudentRoutes(app);
   await registerStudentImportRoutes(app);

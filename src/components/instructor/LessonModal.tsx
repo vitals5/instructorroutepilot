@@ -1,8 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Lock, ShieldAlert, Trash2 } from 'lucide-react';
-import { SINGLE_LINE_ADDRESS_PLACEHOLDER } from '../../domain/address';
+import { AlertTriangle, Lock, Navigation, Route, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  formatSingleLineAddress,
+  SINGLE_LINE_ADDRESS_PLACEHOLDER,
+} from '../../domain/address';
 import { BILLING_SYNC_STATUS_LABELS } from '../../domain/billingSyncExport';
 import { minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import {
+  estimateHaversineMinutes,
+  formatSavedLocationAddress,
+  isOneWayRide,
+  resolveSlotLocationsForDisplay,
+} from '../../domain/locationHelpers';
 import {
   VEHICLE_BLOCK_TYPE_LABELS,
   berlinDateTimeToIso,
@@ -63,9 +72,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('09:45');
   const [pickupType, setPickupType] = useState<LessonLocationType>('home');
+  const [pickupLabel, setPickupLabel] = useState('');
   const [pickupAddress, setPickupAddress] = useState('');
+  const [pickupLat, setPickupLat] = useState<number | null>(null);
+  const [pickupLng, setPickupLng] = useState<number | null>(null);
+  const [pickupPreset, setPickupPreset] = useState('home');
   const [dropoffType, setDropoffType] = useState<LessonLocationType>('home');
+  const [dropoffLabel, setDropoffLabel] = useState('');
   const [dropoffAddress, setDropoffAddress] = useState('');
+  const [dropoffLat, setDropoffLat] = useState<number | null>(null);
+  const [dropoffLng, setDropoffLng] = useState<number | null>(null);
+  const [dropoffPreset, setDropoffPreset] = useState('same_as_pickup');
   const [status, setStatus] = useState<LessonStatus>('confirmed');
   const [lessonTopic, setLessonTopic] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
@@ -89,9 +106,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setStartTime(initialLesson.startTime);
       setEndTime(initialLesson.endTime);
       setPickupType(initialLesson.pickupType);
+      setPickupLabel(initialLesson.pickupLabel);
       setPickupAddress(initialLesson.pickupAddress);
+      setPickupLat(initialLesson.pickupLat ?? null);
+      setPickupLng(initialLesson.pickupLng ?? null);
+      setPickupPreset('manual');
       setDropoffType(initialLesson.dropoffType);
+      setDropoffLabel(initialLesson.dropoffLabel);
       setDropoffAddress(initialLesson.dropoffAddress);
+      setDropoffLat(initialLesson.dropoffLat ?? null);
+      setDropoffLng(initialLesson.dropoffLng ?? null);
+      setDropoffPreset('manual');
       setStatus(initialLesson.status);
       setLessonTopic(initialLesson.lessonTopic ?? '');
       setInternalNotes(initialLesson.internalNotes ?? '');
@@ -117,9 +142,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setStartTime(start);
       setEndTime(minutesToTime(timeToMinutes(start) + dur));
       setPickupType('home');
+      setPickupLabel('');
       setPickupAddress('');
+      setPickupLat(firstStu?.homeLat ?? null);
+      setPickupLng(firstStu?.homeLng ?? null);
+      setPickupPreset('home');
       setDropoffType('home');
+      setDropoffLabel('');
       setDropoffAddress('');
+      setDropoffLat(firstStu?.homeLat ?? null);
+      setDropoffLng(firstStu?.homeLng ?? null);
+      setDropoffPreset('same_as_pickup');
       setStatus('confirmed');
       setLessonTopic('');
       setInternalNotes('');
@@ -257,6 +290,18 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           : stu.nextLessonVehicle.secondaryVehicleId ?? '',
       );
       setEndTime(minutesToTime(timeToMinutes(startTime) + stu.lessonDurationMin));
+      setPickupPreset('home');
+      setPickupType('home');
+      setPickupLabel('');
+      setPickupAddress('');
+      setPickupLat(stu.homeLat ?? null);
+      setPickupLng(stu.homeLng ?? null);
+      setDropoffPreset('same_as_pickup');
+      setDropoffType('home');
+      setDropoffLabel('');
+      setDropoffAddress('');
+      setDropoffLat(stu.homeLat ?? null);
+      setDropoffLng(stu.homeLng ?? null);
       if (category !== 'regular') {
         const prevDef = getDefaultLessonTopicForCategory(
           category,
@@ -339,17 +384,25 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         startTime,
         endTime,
         pickupType,
-        pickupLabel: isPickupFree
-          ? pickupAddress.trim() ||
-            (pickupType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Abholort')
-          : '',
-        pickupAddress: isPickupFree ? pickupAddress : '',
+        pickupLabel:
+          pickupLabel.trim() ||
+          (isPickupFree
+            ? pickupAddress.trim() ||
+              (pickupType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Abholort')
+            : ''),
+        pickupAddress: pickupAddress.trim(),
+        pickupLat,
+        pickupLng,
         dropoffType,
-        dropoffLabel: isDropoffFree
-          ? dropoffAddress.trim() ||
-            (dropoffType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Zielort')
-          : '',
-        dropoffAddress: isDropoffFree ? dropoffAddress : '',
+        dropoffLabel:
+          dropoffLabel.trim() ||
+          (isDropoffFree
+            ? dropoffAddress.trim() ||
+              (dropoffType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Zielort')
+            : ''),
+        dropoffAddress: dropoffAddress.trim(),
+        dropoffLat,
+        dropoffLng,
         status,
         lessonTopic: lessonTopic.trim() || null,
         internalNotes: internalNotes.trim() || null,
@@ -593,51 +646,462 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Abholort</label>
-            <select
-              value={pickupType}
-              onChange={(e) => setPickupType(e.target.value as LessonLocationType)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="home">Wohnort Fahrschüler</option>
-              <option value="branch">Fahrschul-Filiale</option>
-              <option value="meeting_point">Treffpunkt (Anhänger / Zweirad)</option>
-              <option value="custom">Abweichende Adresse</option>
-            </select>
-            {(pickupType === 'custom' || pickupType === 'meeting_point') && (
-              <input
-                type="text"
-                placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
-                value={pickupAddress}
-                onChange={(e) => setPickupAddress(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-              />
-            )}
-          </div>
+          {(() => {
+            const stuHomeAddr = selectedStudent
+              ? formatSingleLineAddress({
+                  street: selectedStudent.homeStreet,
+                  postalCode: selectedStudent.homePostalCode,
+                  city: selectedStudent.homeCity,
+                })
+              : '';
+            const savedLocs = selectedStudent?.savedLocations ?? [];
+            const activeSpecials = (workspace?.specialLocations ?? []).filter(
+              (sl) => sl.isActive,
+            );
+            const targetWeekday = date
+              ? (() => {
+                  const d = new Date(`${date}T12:00:00Z`).getUTCDay();
+                  return d === 0 ? 7 : d;
+                })()
+              : null;
+            const startMin = timeToMinutes(startTime);
+            const matchingSlot = (selectedStudent?.availabilities ?? []).find((av) => {
+              if (av.isExclusion) return false;
+              const dayMatch = av.specificDate
+                ? av.specificDate === date
+                : targetWeekday !== null && av.dayOfWeek === targetWeekday;
+              if (!dayMatch) return false;
+              const avS = timeToMinutes(av.startTime);
+              const avE = timeToMinutes(av.endTime);
+              return startMin >= avS && startMin < avE;
+            });
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Zielort</label>
-            <select
-              value={dropoffType}
-              onChange={(e) => setDropoffType(e.target.value as LessonLocationType)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="home">Wohnort Fahrschüler</option>
-              <option value="branch">Fahrschul-Filiale</option>
-              <option value="meeting_point">Treffpunkt (Anhänger / Zweirad)</option>
-              <option value="custom">Abweichende Adresse</option>
-            </select>
-            {(dropoffType === 'custom' || dropoffType === 'meeting_point') && (
-              <input
-                type="text"
-                placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
-                value={dropoffAddress}
-                onChange={(e) => setDropoffAddress(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-              />
-            )}
-          </div>
+            const applyPickupPreset = (presetVal: string) => {
+              setPickupPreset(presetVal);
+              if (presetVal === 'home') {
+                setPickupType('home');
+                setPickupLabel(selectedStudent ? `Wohnort ${selectedStudent.fullName}` : 'Wohnort');
+                setPickupAddress(stuHomeAddr);
+                setPickupLat(selectedStudent?.homeLat ?? null);
+                setPickupLng(selectedStudent?.homeLng ?? null);
+                if (dropoffPreset === 'same_as_pickup') {
+                  setDropoffType('home');
+                  setDropoffLabel(selectedStudent ? `Wohnort ${selectedStudent.fullName}` : 'Wohnort');
+                  setDropoffAddress(stuHomeAddr);
+                  setDropoffLat(selectedStudent?.homeLat ?? null);
+                  setDropoffLng(selectedStudent?.homeLng ?? null);
+                }
+                return;
+              }
+              if (presetVal.startsWith('student_loc:')) {
+                const loc = savedLocs.find((l) => l.id === presetVal.slice('student_loc:'.length));
+                if (loc) {
+                  const addr = formatSavedLocationAddress(loc);
+                  setPickupType(loc.isDefaultHome ? 'home' : 'custom');
+                  setPickupLabel(loc.label);
+                  setPickupAddress(addr);
+                  setPickupLat(loc.latitude);
+                  setPickupLng(loc.longitude);
+                  if (dropoffPreset === 'same_as_pickup') {
+                    setDropoffType(loc.isDefaultHome ? 'home' : 'custom');
+                    setDropoffLabel(loc.label);
+                    setDropoffAddress(addr);
+                    setDropoffLat(loc.latitude);
+                    setDropoffLng(loc.longitude);
+                  }
+                }
+                return;
+              }
+              if (presetVal.startsWith('branch:')) {
+                const b = workspace?.branches.find((x) => x.id === presetVal.slice('branch:'.length));
+                if (b) {
+                  const addr = formatSavedLocationAddress(b);
+                  setPickupType('branch');
+                  setPickupLabel(b.name);
+                  setPickupAddress(addr);
+                  setPickupLat(b.lat);
+                  setPickupLng(b.lng);
+                  if (dropoffPreset === 'same_as_pickup') {
+                    setDropoffType('branch');
+                    setDropoffLabel(b.name);
+                    setDropoffAddress(addr);
+                    setDropoffLat(b.lat);
+                    setDropoffLng(b.lng);
+                  }
+                }
+                return;
+              }
+              if (presetVal.startsWith('special:')) {
+                const sl = activeSpecials.find((x) => x.id === presetVal.slice('special:'.length));
+                if (sl) {
+                  const addr = formatSavedLocationAddress(sl);
+                  setPickupType('meeting_point');
+                  setPickupLabel(sl.label);
+                  setPickupAddress(addr);
+                  setPickupLat(sl.latitude);
+                  setPickupLng(sl.longitude);
+                  if (dropoffPreset === 'same_as_pickup') {
+                    setDropoffType('meeting_point');
+                    setDropoffLabel(sl.label);
+                    setDropoffAddress(addr);
+                    setDropoffLat(sl.latitude);
+                    setDropoffLng(sl.longitude);
+                  }
+                }
+              }
+            };
+
+            const applyDropoffPreset = (presetVal: string) => {
+              setDropoffPreset(presetVal);
+              if (presetVal === 'same_as_pickup') {
+                setDropoffType(pickupType);
+                setDropoffLabel(pickupLabel);
+                setDropoffAddress(pickupAddress);
+                setDropoffLat(pickupLat);
+                setDropoffLng(pickupLng);
+                return;
+              }
+              if (presetVal === 'home') {
+                setDropoffType('home');
+                setDropoffLabel(selectedStudent ? `Wohnort ${selectedStudent.fullName}` : 'Wohnort');
+                setDropoffAddress(stuHomeAddr);
+                setDropoffLat(selectedStudent?.homeLat ?? null);
+                setDropoffLng(selectedStudent?.homeLng ?? null);
+                return;
+              }
+              if (presetVal.startsWith('student_loc:')) {
+                const loc = savedLocs.find((l) => l.id === presetVal.slice('student_loc:'.length));
+                if (loc) {
+                  setDropoffType(loc.isDefaultHome ? 'home' : 'custom');
+                  setDropoffLabel(loc.label);
+                  setDropoffAddress(formatSavedLocationAddress(loc));
+                  setDropoffLat(loc.latitude);
+                  setDropoffLng(loc.longitude);
+                }
+                return;
+              }
+              if (presetVal.startsWith('branch:')) {
+                const b = workspace?.branches.find((x) => x.id === presetVal.slice('branch:'.length));
+                if (b) {
+                  setDropoffType('branch');
+                  setDropoffLabel(b.name);
+                  setDropoffAddress(formatSavedLocationAddress(b));
+                  setDropoffLat(b.lat);
+                  setDropoffLng(b.lng);
+                }
+                return;
+              }
+              if (presetVal.startsWith('special:')) {
+                const sl = activeSpecials.find((x) => x.id === presetVal.slice('special:'.length));
+                if (sl) {
+                  setDropoffType('meeting_point');
+                  setDropoffLabel(sl.label);
+                  setDropoffAddress(formatSavedLocationAddress(sl));
+                  setDropoffLat(sl.latitude);
+                  setDropoffLng(sl.longitude);
+                }
+              }
+            };
+
+            const applyFromMatchingSlot = () => {
+              if (!matchingSlot || !selectedStudent || !workspace) return;
+              const resolved = resolveSlotLocationsForDisplay(matchingSlot, {
+                homeAddress: stuHomeAddr,
+                homeCoords:
+                  selectedStudent.homeLat != null && selectedStudent.homeLng != null
+                    ? { lat: selectedStudent.homeLat, lng: selectedStudent.homeLng }
+                    : null,
+                savedLocations: savedLocs,
+                branches: workspace.branches,
+                specialLocations: workspace.specialLocations ?? [],
+              });
+              const pType: LessonLocationType =
+                matchingSlot.pickupLocationType === 'branch'
+                  ? 'branch'
+                  : matchingSlot.pickupLocationType === 'special_location'
+                    ? 'meeting_point'
+                    : matchingSlot.pickupLocationType === 'custom_adhoc'
+                      ? 'custom'
+                      : 'home';
+              setPickupPreset('manual');
+              setPickupType(pType);
+              setPickupLabel(resolved.pickupLabel);
+              setPickupAddress(resolved.pickupAddress);
+              setPickupLat(resolved.pickupCoords?.lat ?? null);
+              setPickupLng(resolved.pickupCoords?.lng ?? null);
+
+              if (!resolved.isFlexibleDropoff) {
+                const dType: LessonLocationType =
+                  matchingSlot.dropoffLocationType === 'same_as_pickup' || !matchingSlot.dropoffLocationType
+                    ? pType
+                    : matchingSlot.dropoffLocationType === 'branch'
+                      ? 'branch'
+                      : matchingSlot.dropoffLocationType === 'special_location'
+                        ? 'meeting_point'
+                        : matchingSlot.dropoffLocationType === 'custom_adhoc'
+                          ? 'custom'
+                          : 'home';
+                setDropoffPreset('manual');
+                setDropoffType(dType);
+                setDropoffLabel(resolved.dropoffLabel);
+                setDropoffAddress(resolved.dropoffAddress);
+                setDropoffLat(resolved.dropoffCoords?.lat ?? null);
+                setDropoffLng(resolved.dropoffCoords?.lng ?? null);
+              }
+              pushToast('success', 'Abhol- und Zielort aus Zeitfenster übernommen.');
+            };
+
+            // Live neighbor transfer preview on selected date
+            const cStartMin = timeToMinutes(startTime);
+            const cEndMin = timeToMinutes(endTime);
+            const sameDayActive = (workspace?.lessons ?? [])
+              .filter(
+                (l) =>
+                  l.date === date &&
+                  isRideActiveStatus(l.status) &&
+                  (!initialLesson || l.id !== initialLesson.id),
+              )
+              .slice()
+              .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+            const prevRide = [...sameDayActive]
+              .reverse()
+              .find((l) => timeToMinutes(l.endTime) <= cStartMin);
+            const nextRide = sameDayActive.find((l) => timeToMinutes(l.startTime) >= cEndMin);
+            const prevTransferMin =
+              prevRide?.dropoffLat != null &&
+              prevRide?.dropoffLng != null &&
+              pickupLat != null &&
+              pickupLng != null
+                ? estimateHaversineMinutes(
+                    { lat: prevRide.dropoffLat, lng: prevRide.dropoffLng },
+                    { lat: pickupLat, lng: pickupLng },
+                  )
+                : null;
+            const nextTransferMin =
+              nextRide?.pickupLat != null &&
+              nextRide?.pickupLng != null &&
+              dropoffLat != null &&
+              dropoffLng != null
+                ? estimateHaversineMinutes(
+                    { lat: dropoffLat, lng: dropoffLng },
+                    { lat: nextRide.pickupLat, lng: nextRide.pickupLng },
+                  )
+                : null;
+            const prevGapMin = prevRide ? cStartMin - timeToMinutes(prevRide.endTime) : null;
+            const nextGapMin = nextRide ? timeToMinutes(nextRide.startTime) - cEndMin : null;
+
+            return (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <Route className="h-3.5 w-3.5 text-teal-700" />
+                    <span>Abhol- &amp; Zielort</span>
+                  </span>
+                  {matchingSlot && (
+                    <button
+                      type="button"
+                      onClick={applyFromMatchingSlot}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                    >
+                      <Navigation className="h-3 w-3" />
+                      <span>Aus passendem Zeitfenster übernehmen</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Abholort
+                    </label>
+                    <select
+                      value={pickupPreset}
+                      onChange={(e) => applyPickupPreset(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+                    >
+                      <option value="home">Wohnort Fahrschüler</option>
+                      {savedLocs.length > 0 && (
+                        <optgroup label="Gespeicherte Schüler-Orte">
+                          {savedLocs.map((loc) => (
+                            <option key={loc.id} value={`student_loc:${loc.id}`}>
+                              {loc.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {(workspace?.branches.length ?? 0) > 0 && (
+                        <optgroup label="Filialen">
+                          {workspace?.branches.map((b) => (
+                            <option key={b.id} value={`branch:${b.id}`}>
+                              Filiale: {b.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {activeSpecials.length > 0 && (
+                        <optgroup label="Sonder-Treffpunkte">
+                          {activeSpecials.map((sl) => (
+                            <option key={sl.id} value={`special:${sl.id}`}>
+                              Treffpunkt: {sl.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="manual">Manuell / Typ wählen…</option>
+                    </select>
+
+                    {pickupPreset === 'manual' && (
+                      <div className="mt-1.5 space-y-1.5">
+                        <select
+                          value={pickupType}
+                          onChange={(e) => {
+                            setPickupType(e.target.value as LessonLocationType);
+                            setPickupLat(null);
+                            setPickupLng(null);
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="home">Wohnort Fahrschüler</option>
+                          <option value="branch">Fahrschul-Filiale</option>
+                          <option value="meeting_point">Treffpunkt (Anhänger / Zweirad / Sonderort)</option>
+                          <option value="custom">Abweichende Adresse</option>
+                        </select>
+                        {(pickupType === 'custom' || pickupType === 'meeting_point') && (
+                          <input
+                            type="text"
+                            placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
+                            value={pickupAddress}
+                            onChange={(e) => {
+                              setPickupAddress(e.target.value);
+                              setPickupLat(null);
+                              setPickupLng(null);
+                            }}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        )}
+                      </div>
+                    )}
+                    {pickupAddress && pickupPreset !== 'manual' && (
+                      <p className="mt-1 truncate text-[11px] text-slate-500">{pickupAddress}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Zielort
+                    </label>
+                    <select
+                      value={dropoffPreset}
+                      onChange={(e) => applyDropoffPreset(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+                    >
+                      <option value="same_as_pickup">Wie Abholort</option>
+                      <option value="home">Wohnort Fahrschüler</option>
+                      {savedLocs.length > 0 && (
+                        <optgroup label="Gespeicherte Schüler-Orte">
+                          {savedLocs.map((loc) => (
+                            <option key={loc.id} value={`student_loc:${loc.id}`}>
+                              {loc.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {(workspace?.branches.length ?? 0) > 0 && (
+                        <optgroup label="Filialen">
+                          {workspace?.branches.map((b) => (
+                            <option key={b.id} value={`branch:${b.id}`}>
+                              Filiale: {b.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {activeSpecials.length > 0 && (
+                        <optgroup label="Sonder-Treffpunkte">
+                          {activeSpecials.map((sl) => (
+                            <option key={sl.id} value={`special:${sl.id}`}>
+                              Treffpunkt: {sl.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="manual">Manuell / Typ wählen…</option>
+                    </select>
+
+                    {dropoffPreset === 'manual' && (
+                      <div className="mt-1.5 space-y-1.5">
+                        <select
+                          value={dropoffType}
+                          onChange={(e) => {
+                            setDropoffType(e.target.value as LessonLocationType);
+                            setDropoffLat(null);
+                            setDropoffLng(null);
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="home">Wohnort Fahrschüler</option>
+                          <option value="branch">Fahrschul-Filiale</option>
+                          <option value="meeting_point">Treffpunkt (Anhänger / Zweirad / Sonderort)</option>
+                          <option value="custom">Abweichende Adresse</option>
+                        </select>
+                        {(dropoffType === 'custom' || dropoffType === 'meeting_point') && (
+                          <input
+                            type="text"
+                            placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
+                            value={dropoffAddress}
+                            onChange={(e) => {
+                              setDropoffAddress(e.target.value);
+                              setDropoffLat(null);
+                              setDropoffLng(null);
+                            }}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        )}
+                      </div>
+                    )}
+                    {dropoffAddress && dropoffPreset !== 'manual' && (
+                      <p className="mt-1 truncate text-[11px] text-slate-500">{dropoffAddress}</p>
+                    )}
+                  </div>
+                </div>
+
+                {(prevTransferMin !== null ||
+                  nextTransferMin !== null ||
+                  isOneWayRide({
+                    pickupLabel,
+                    pickupAddress,
+                    dropoffLabel,
+                    dropoffAddress,
+                  })) && (
+                  <div className="flex flex-wrap gap-2 text-[11px]">
+                    {prevTransferMin !== null && prevGapMin !== null && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-semibold ${
+                          prevTransferMin > prevGapMin
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-200/80 text-slate-700'
+                        }`}
+                      >
+                        Anfahrt von vorherigem Termin ({prevRide?.endTime}): ~{prevTransferMin}{' '}
+                        Min. (Lücke {prevGapMin} Min.)
+                      </span>
+                    )}
+                    {nextTransferMin !== null && nextGapMin !== null && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-semibold ${
+                          nextTransferMin > nextGapMin
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-200/80 text-slate-700'
+                        }`}
+                      >
+                        Weg zum nächsten Termin ({nextRide?.startTime}): ~{nextTransferMin}{' '}
+                        Min. (Lücke {nextGapMin} Min.)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>

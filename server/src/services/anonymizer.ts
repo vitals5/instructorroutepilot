@@ -4,7 +4,9 @@ import type {
   InstructorProfileDto,
   LicenseClass,
   PlannedRideDto,
+  SpecialLocationDto,
   StudentDto,
+  StudentLocationCategory,
   TransmissionType,
   VehicleDto,
   VehicleType,
@@ -13,12 +15,17 @@ import type {
 import {
   branchToLocation,
   estimateLocationTravel,
+  formatAddress,
   hasInstructorHomeAddress,
   instructorHomeToLocation,
   type LocationDescriptor,
   type RoadMatrix,
   studentHomeToLocation,
 } from './distance.js';
+import {
+  SPECIAL_LOCATION_CATEGORY_ANON_LABELS,
+  STUDENT_LOCATION_CATEGORY_ANON_LABELS,
+} from './studentLocations.js';
 import { isRideActiveStatus } from './trainingRules.js';
 import { matchVehicleByCode } from './vehicles.js';
 
@@ -57,6 +64,22 @@ export interface AnonymizedCustomLocation {
   postalCode?: string;
   lat?: number | null;
   lng?: number | null;
+  realSpecialLocationId?: string;
+  categoryLabelDe?: string;
+}
+
+export interface AnonymizedStudentLocationEntry {
+  anonId: string;
+  studentAnonId: string;
+  realStudentId: string;
+  realLocationId: string;
+  category: StudentLocationCategory;
+  categoryLabelDe: string;
+  realLabel: string;
+  realAddress: string;
+  postalCode?: string;
+  lat: number | null;
+  lng: number | null;
 }
 
 export interface AnonymizedLockedRideEntry {
@@ -74,6 +97,7 @@ export interface AnonymizationSession {
   branches: AnonymizedBranchEntry[];
   vehicles: AnonymizedVehicleEntry[];
   customLocations: AnonymizedCustomLocation[];
+  studentLocations: AnonymizedStudentLocationEntry[];
   lockedRides: AnonymizedLockedRideEntry[];
   studentByRealId: Record<string, AnonymizedStudentEntry>;
   studentByAnonId: Record<string, AnonymizedStudentEntry>;
@@ -83,6 +107,9 @@ export interface AnonymizationSession {
   vehicleByAnonId: Record<string, AnonymizedVehicleEntry>;
   customByKey: Record<string, AnonymizedCustomLocation>;
   customByAnonId: Record<string, AnonymizedCustomLocation>;
+  specialLocationByRealId: Record<string, AnonymizedCustomLocation>;
+  studentLocationByRealId: Record<string, AnonymizedStudentLocationEntry>;
+  studentLocationByAnonId: Record<string, AnonymizedStudentLocationEntry>;
   lockedRideByRealId: Record<string, AnonymizedLockedRideEntry>;
   lockedRideByAnonId: Record<string, AnonymizedLockedRideEntry>;
   startAnonLabel: string;
@@ -94,6 +121,7 @@ export interface AnonymizationSession {
 export interface CreateAnonymizationSessionInput {
   instructorProfile?: InstructorProfileDto | null;
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
   selectedStudentIds?: string[];
@@ -239,12 +267,17 @@ export function createAnonymizationSession(
   const customLocations: AnonymizedCustomLocation[] = [];
   const customByKey: Record<string, AnonymizedCustomLocation> = {};
   const customByAnonId: Record<string, AnonymizedCustomLocation> = {};
+  const specialLocationByRealId: Record<string, AnonymizedCustomLocation> = {};
+  const studentLocations: AnonymizedStudentLocationEntry[] = [];
+  const studentLocationByRealId: Record<string, AnonymizedStudentLocationEntry> = {};
+  const studentLocationByAnonId: Record<string, AnonymizedStudentLocationEntry> = {};
 
   const registerCustom = (
     label: string,
     address: string,
     lat?: number | null,
     lng?: number | null,
+    extra?: { realSpecialLocationId?: string; categoryLabelDe?: string },
   ) => {
     const key = makeCustomLocationKey(label, address);
     if (!key || key === '|') return;
@@ -256,6 +289,10 @@ export function createAnonymizationSession(
       ) {
         customByKey[key].lat = lat;
         customByKey[key].lng = lng;
+      }
+      if (extra?.realSpecialLocationId && !customByKey[key].realSpecialLocationId) {
+        customByKey[key].realSpecialLocationId = extra.realSpecialLocationId;
+        specialLocationByRealId[extra.realSpecialLocationId] = customByKey[key];
       }
       return;
     }
@@ -269,11 +306,37 @@ export function createAnonymizationSession(
       postalCode: postalMatch?.[1],
       lat: typeof lat === 'number' ? lat : null,
       lng: typeof lng === 'number' ? lng : null,
+      ...(extra?.realSpecialLocationId ? { realSpecialLocationId: extra.realSpecialLocationId } : {}),
+      ...(extra?.categoryLabelDe ? { categoryLabelDe: extra.categoryLabelDe } : {}),
     };
     customLocations.push(entry);
     customByKey[key] = entry;
     customByAnonId[anonId] = entry;
+    if (extra?.realSpecialLocationId) {
+      specialLocationByRealId[extra.realSpecialLocationId] = entry;
+    }
   };
+
+  // Register active or referenced school-wide special locations as X#
+  const referencedSpecialIds = new Set<string>();
+  for (const s of includedStudents) {
+    for (const av of s.availabilities) {
+      if (av.pickupLocationType === 'special_location' && av.pickupLocationId) {
+        referencedSpecialIds.add(av.pickupLocationId);
+      }
+      if (av.dropoffLocationType === 'special_location' && av.dropoffLocationId) {
+        referencedSpecialIds.add(av.dropoffLocationId);
+      }
+    }
+  }
+  for (const sp of input.specialLocations ?? []) {
+    if (!sp.isActive && !referencedSpecialIds.has(sp.id)) continue;
+    const addr = formatAddress({ street: sp.street, postalCode: sp.postalCode, city: sp.city });
+    registerCustom(sp.label, addr, sp.latitude, sp.longitude, {
+      realSpecialLocationId: sp.id,
+      categoryLabelDe: SPECIAL_LOCATION_CATEGORY_ANON_LABELS[sp.locationCategory] ?? 'Sonderort',
+    });
+  }
 
   for (const anchor of activeAnchors) {
     if (
@@ -298,14 +361,53 @@ export function createAnonymizationSession(
   }
 
   for (const s of includedStudents) {
+    const sAnonId = studentByRealId[s.id]?.anonId ?? 'S?';
+    let locIdx = 0;
+    for (const loc of s.savedLocations ?? []) {
+      if (loc.isDefaultHome) continue;
+      locIdx += 1;
+      const locAnonId = `${sAnonId}_LOC_${locIdx}`;
+      const addr = formatAddress({
+        street: loc.street,
+        postalCode: loc.postalCode,
+        city: loc.city,
+      });
+      const entry: AnonymizedStudentLocationEntry = {
+        anonId: locAnonId,
+        studentAnonId: sAnonId,
+        realStudentId: s.id,
+        realLocationId: loc.id,
+        category: loc.locationCategory,
+        categoryLabelDe: STUDENT_LOCATION_CATEGORY_ANON_LABELS[loc.locationCategory] ?? 'Sonderort',
+        realLabel: loc.label.trim() || STUDENT_LOCATION_CATEGORY_ANON_LABELS[loc.locationCategory],
+        realAddress: addr,
+        postalCode: loc.postalCode || undefined,
+        lat: loc.latitude ?? null,
+        lng: loc.longitude ?? null,
+      };
+      studentLocations.push(entry);
+      studentLocationByRealId[loc.id] = entry;
+      studentLocationByAnonId[locAnonId] = entry;
+    }
+
     for (const avail of s.availabilities) {
       const overrideAddr = avail.pickupOverrideAddress?.trim();
-      if (overrideAddr) {
+      const pickupAdhoc = avail.pickupAdhocAddress?.trim() || overrideAddr;
+      if (pickupAdhoc) {
         registerCustom(
-          overrideAddr,
-          overrideAddr,
-          avail.pickupOverrideLat ?? null,
-          avail.pickupOverrideLng ?? null,
+          pickupAdhoc,
+          pickupAdhoc,
+          avail.pickupAdhocLat ?? avail.pickupOverrideLat ?? null,
+          avail.pickupAdhocLng ?? avail.pickupOverrideLng ?? null,
+        );
+      }
+      const dropoffAdhoc = avail.dropoffAdhocAddress?.trim();
+      if (dropoffAdhoc) {
+        registerCustom(
+          dropoffAdhoc,
+          dropoffAdhoc,
+          avail.dropoffAdhocLat ?? null,
+          avail.dropoffAdhocLng ?? null,
         );
       }
     }
@@ -382,6 +484,7 @@ export function createAnonymizationSession(
     branches,
     vehicles,
     customLocations,
+    studentLocations,
     lockedRides,
     studentByRealId,
     studentByAnonId,
@@ -391,6 +494,9 @@ export function createAnonymizationSession(
     vehicleByAnonId,
     customByKey,
     customByAnonId,
+    specialLocationByRealId,
+    studentLocationByRealId,
+    studentLocationByAnonId,
     lockedRideByRealId,
     lockedRideByAnonId,
     startAnonLabel: startAnonBranch ? `Filiale ${startAnonBranch.anonId}` : 'START',
@@ -408,6 +514,118 @@ function customToLocation(custom: AnonymizedCustomLocation): LocationDescriptor 
     lat: custom.lat ?? null,
     lng: custom.lng ?? null,
   };
+}
+
+function studentLocationToDescriptor(loc: AnonymizedStudentLocationEntry): LocationDescriptor {
+  return {
+    label: loc.anonId,
+    addressText: loc.realAddress,
+    postalCode: loc.postalCode,
+    lat: loc.lat,
+    lng: loc.lng,
+  };
+}
+
+/**
+ * Computes an anonymized pairwise travel_time_matrix (in driving minutes) across
+ * H1, active branches F#, student homes S#_HOME, student saved locations S#_LOC_#,
+ * and special/adhoc locations X#. Contains zero plain addresses.
+ */
+export function buildAnonymizedTravelTimeMatrix(
+  session: AnonymizationSession,
+  branches: BranchDto[],
+  students: StudentDto[],
+  roadMatrix?: RoadMatrix,
+  instructorProfile?: InstructorProfileDto | null,
+): Record<string, Record<string, number>> {
+  const nodes: Array<{ id: string; loc: LocationDescriptor; isCoreAnchor: boolean; ownerStudent?: string }> = [];
+
+  if (session.hasInstructorHome && instructorProfile && hasInstructorHomeAddress(instructorProfile)) {
+    nodes.push({
+      id: session.instructorHomeAnonId ?? 'H1',
+      loc: instructorHomeToLocation(instructorProfile),
+      isCoreAnchor: true,
+    });
+  }
+
+  for (const bEntry of session.branches) {
+    const real = branches.find((b) => b.id === bEntry.realId);
+    if (real) {
+      nodes.push({
+        id: bEntry.anonId,
+        loc: branchToLocation(real),
+        isCoreAnchor: true,
+      });
+    }
+  }
+
+  for (const sEntry of session.students) {
+    const real = students.find((s) => s.id === sEntry.realId);
+    if (real) {
+      nodes.push({
+        id: `${sEntry.anonId}_HOME`,
+        loc: studentHomeToLocation(real),
+        isCoreAnchor: false,
+        ownerStudent: sEntry.anonId,
+      });
+    }
+  }
+
+  for (const sl of session.studentLocations) {
+    nodes.push({
+      id: sl.anonId,
+      loc: studentLocationToDescriptor(sl),
+      isCoreAnchor: false,
+      ownerStudent: sl.studentAnonId,
+    });
+  }
+
+  for (const custom of session.customLocations) {
+    nodes.push({
+      id: custom.anonId,
+      loc: customToLocation(custom),
+      isCoreAnchor: true,
+    });
+  }
+
+  const matrix: Record<string, Record<string, number>> = {};
+  const fullMode = nodes.length <= 20;
+
+  for (const from of nodes) {
+    const distList = nodes
+      .filter((to) => to.id !== from.id)
+      .map((to) => ({
+        to,
+        minutes: estimateLocationTravel(from.loc, to.loc, roadMatrix).minutes,
+      }));
+
+    if (fullMode) {
+      const row: Record<string, number> = { [from.id]: 0 };
+      for (const item of distList) {
+        row[item.to.id] = item.minutes;
+      }
+      matrix[from.id] = row;
+    } else {
+      const row: Record<string, number> = { [from.id]: 0 };
+      const sortedPeers = distList
+        .slice()
+        .sort((a, b) => a.minutes - b.minutes);
+      let extraCount = 0;
+      for (const item of sortedPeers) {
+        const sameOwner =
+          Boolean(from.ownerStudent) && item.to.ownerStudent === from.ownerStudent;
+        if (item.to.isCoreAnchor || sameOwner || item.minutes <= 12 || extraCount < 8) {
+          row[item.to.id] = item.minutes;
+          if (!item.to.isCoreAnchor && !sameOwner) {
+            extraCount += 1;
+          }
+        }
+      }
+      matrix[from.id] = row;
+    }
+  }
+
+  return matrix;
 }
 
 export function buildAnonymizedDistanceMatrix(
@@ -555,11 +773,45 @@ export function buildAnonymizedDistanceMatrix(
       .join(', ');
 
     lines.push(
-      `- Wohnort ${sEntry.anonId} (Cluster ${sEntry.clusterBranchAnonId}): Filialen [${
+      `- Wohnort ${sEntry.anonId} (${sEntry.anonId}_HOME, Cluster ${sEntry.clusterBranchAnonId}): Filialen [${
         branchDists || 'k.A.'
       }]; nächste Schüler [${peerDists || 'keine'}]${
         customDists ? `; Sonderorte [${customDists}]` : ''
       }`,
+    );
+  }
+
+  for (const sl of session.studentLocations) {
+    const slLoc = studentLocationToDescriptor(sl);
+    const branchDists = session.branches
+      .map((bEntry) => {
+        const bLoc = branchLocByAnon.get(bEntry.anonId);
+        if (!bLoc) return null;
+        const est = estimateLocationTravel(slLoc, bLoc, roadMatrix);
+        return `${bEntry.anonId}: ~${est.minutes}m/${est.km}km`;
+      })
+      .filter(Boolean)
+      .join(', ');
+    const peerDists = session.students
+      .map((other) => {
+        const oLoc = studentLocByAnon.get(other.anonId);
+        if (!oLoc) return null;
+        return {
+          anonId: `${other.anonId}_HOME`,
+          est: estimateLocationTravel(slLoc, oLoc, roadMatrix),
+        };
+      })
+      .filter((x): x is { anonId: string; est: ReturnType<typeof estimateLocationTravel> } =>
+        Boolean(x),
+      )
+      .sort((a, b) => a.est.minutes - b.est.minutes)
+      .slice(0, 4)
+      .map((item) => `${item.anonId}: ~${item.est.minutes}m/${item.est.km}km`)
+      .join(', ');
+    lines.push(
+      `- Schüler-Ort ${sl.anonId} (${sl.categoryLabelDe}): Filialen [${
+        branchDists || 'k.A.'
+      }]; nächste Wohnorte [${peerDists || 'keine'}]`,
     );
   }
 
@@ -615,6 +867,7 @@ export function sanitizeFreeTextForAi(
   branches: BranchDto[],
   vehicles: VehicleDto[] = [],
   instructorProfile?: InstructorProfileDto | null,
+  specialLocations: SpecialLocationDto[] = [],
 ): string {
   if (!text.trim()) return text;
 
@@ -695,6 +948,24 @@ export function sanitizeFreeTextForAi(
     if (s.email?.trim()) {
       replacements.push({ needle: s.email.trim(), replacement: '[E-Mail]', wordBound: false });
     }
+    for (const loc of s.savedLocations ?? []) {
+      const mappedLoc = session.studentLocationByRealId[loc.id];
+      const replacement = mappedLoc
+        ? `${mappedLoc.anonId} (${mappedLoc.categoryLabelDe})`
+        : mappedAnon;
+      if (loc.street.trim().length >= 3) {
+        replacements.push({ needle: loc.street.trim(), replacement, wordBound: false });
+      }
+      if (loc.postalCode.trim().length >= 4) {
+        replacements.push({ needle: loc.postalCode.trim(), replacement: '[PLZ]', wordBound: true });
+      }
+      if (loc.city.trim().length >= 3) {
+        replacements.push({ needle: loc.city.trim(), replacement: '[Ort]', wordBound: true });
+      }
+      if (loc.label.trim().length >= 4 && !loc.isDefaultHome) {
+        replacements.push({ needle: loc.label.trim(), replacement, wordBound: false });
+      }
+    }
     for (const avail of s.availabilities) {
       if (avail.pickupOverrideAddress?.trim() && avail.pickupOverrideAddress.trim().length >= 4) {
         replacements.push({
@@ -703,6 +974,37 @@ export function sanitizeFreeTextForAi(
           wordBound: false,
         });
       }
+      if (avail.pickupAdhocAddress?.trim() && avail.pickupAdhocAddress.trim().length >= 4) {
+        replacements.push({
+          needle: avail.pickupAdhocAddress.trim(),
+          replacement: '[Abholort]',
+          wordBound: false,
+        });
+      }
+      if (avail.dropoffAdhocAddress?.trim() && avail.dropoffAdhocAddress.trim().length >= 4) {
+        replacements.push({
+          needle: avail.dropoffAdhocAddress.trim(),
+          replacement: '[Zielort]',
+          wordBound: false,
+        });
+      }
+    }
+  }
+
+  for (const sp of specialLocations) {
+    const mapped = session.specialLocationByRealId[sp.id];
+    const replacement = mapped ? `Sonderort ${mapped.anonId}` : '[Sonderort]';
+    if (sp.label.trim().length >= 3) {
+      replacements.push({ needle: sp.label.trim(), replacement, wordBound: false });
+    }
+    if (sp.street.trim().length >= 3) {
+      replacements.push({ needle: sp.street.trim(), replacement, wordBound: false });
+    }
+    if (sp.postalCode.trim().length >= 4) {
+      replacements.push({ needle: sp.postalCode.trim(), replacement: '[PLZ]', wordBound: true });
+    }
+    if (sp.city.trim().length >= 3) {
+      replacements.push({ needle: sp.city.trim(), replacement: '[Ort]', wordBound: true });
     }
   }
 
@@ -874,10 +1176,23 @@ export function deanonymizeText(
   }
 
   for (const s of session.students) {
+    pairs.push({ token: `${s.anonId}_HOME (Wohnort)`, replacement: `Wohnort ${s.realName}` });
+    pairs.push({ token: `${s.anonId}_HOME`, replacement: `Wohnort ${s.realName}` });
     pairs.push({ token: `Wohnort ${s.anonId}`, replacement: `Wohnort ${s.realName}` });
     pairs.push({ token: `Schüler ${s.anonId}`, replacement: s.realName });
     pairs.push({ token: `Schueler ${s.anonId}`, replacement: s.realName });
     pairs.push({ token: s.anonId, replacement: s.realName });
+  }
+
+  for (const sl of session.studentLocations) {
+    pairs.push({
+      token: `${sl.anonId} (${sl.categoryLabelDe})`,
+      replacement: sl.realLabel,
+    });
+    pairs.push({
+      token: sl.anonId,
+      replacement: sl.realLabel,
+    });
   }
 
   for (const b of session.branches) {
@@ -954,6 +1269,7 @@ export function findLeakedStudentPii(
   branches: BranchDto[],
   _vehicles: VehicleDto[] = [],
   instructorProfile?: InstructorProfileDto | null,
+  specialLocations: SpecialLocationDto[] = [],
 ): string[] {
   const leaks: string[] = [];
   const lower = text.toLowerCase();
@@ -1015,6 +1331,25 @@ export function findLeakedStudentPii(
     if (s.notes?.trim() && s.notes.trim().length >= 5 && lower.includes(s.notes.trim().toLowerCase())) {
       leaks.push(`student.notes:${s.notes}`);
     }
+    for (const loc of s.savedLocations ?? []) {
+      if (loc.street.trim().length >= 4 && lower.includes(loc.street.trim().toLowerCase())) {
+        leaks.push(`student.savedLocationStreet:${loc.street}`);
+      }
+      if (loc.postalCode.trim()) {
+        const re = new RegExp(`\\b${escapeRegExp(loc.postalCode.trim())}\\b`);
+        if (re.test(text)) leaks.push(`student.savedLocationPostal:${loc.postalCode}`);
+      }
+      if (loc.city.trim().length >= 3) {
+        const re = new RegExp(
+          `(?<![A-Za-zÀ-ÿ0-9_])${escapeRegExp(loc.city.trim())}(?![A-Za-zÀ-ÿ0-9_])`,
+          'i',
+        );
+        if (re.test(text)) leaks.push(`student.savedLocationCity:${loc.city}`);
+      }
+      if (!loc.isDefaultHome && loc.label.trim().length >= 4 && lower.includes(loc.label.trim().toLowerCase())) {
+        leaks.push(`student.savedLocationLabel:${loc.label}`);
+      }
+    }
     for (const avail of s.availabilities) {
       if (
         avail.pickupOverrideAddress?.trim() &&
@@ -1024,12 +1359,35 @@ export function findLeakedStudentPii(
         leaks.push(`student.pickupOverride:${avail.pickupOverrideAddress}`);
       }
       if (
+        avail.pickupAdhocAddress?.trim() &&
+        avail.pickupAdhocAddress.trim().length >= 4 &&
+        lower.includes(avail.pickupAdhocAddress.trim().toLowerCase())
+      ) {
+        leaks.push(`student.pickupAdhoc:${avail.pickupAdhocAddress}`);
+      }
+      if (
+        avail.dropoffAdhocAddress?.trim() &&
+        avail.dropoffAdhocAddress.trim().length >= 4 &&
+        lower.includes(avail.dropoffAdhocAddress.trim().toLowerCase())
+      ) {
+        leaks.push(`student.dropoffAdhoc:${avail.dropoffAdhocAddress}`);
+      }
+      if (
         avail.note?.trim() &&
         avail.note.trim().length >= 4 &&
         lower.includes(avail.note.trim().toLowerCase())
       ) {
         leaks.push(`student.availNote:${avail.note}`);
       }
+    }
+  }
+
+  for (const sp of specialLocations) {
+    if (sp.label.trim().length >= 4 && lower.includes(sp.label.trim().toLowerCase())) {
+      leaks.push(`specialLocation.label:${sp.label}`);
+    }
+    if (sp.street.trim().length >= 4 && lower.includes(sp.street.trim().toLowerCase())) {
+      leaks.push(`specialLocation.street:${sp.street}`);
     }
   }
 

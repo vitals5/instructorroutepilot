@@ -2,6 +2,8 @@ import type pg from 'pg';
 import { getPool } from '../db.js';
 import type {
   AccountStatus,
+  AvailabilityDropoffLocationType,
+  AvailabilityPickupLocationType,
   AvailabilitySlotDto,
   BillingSyncStatus,
   BlockedPeriodDto,
@@ -24,7 +26,9 @@ import type {
   RideTransmissionType,
   RoutingSettings,
   SchoolInstructorSummaryDto,
+  SpecialLocationDto,
   StudentDto,
+  StudentSavedLocationDto,
   StudentStatus,
   TransmissionType,
   UserRole,
@@ -50,6 +54,10 @@ import {
   loadSchoolVehicleBlockedPeriods,
   vehicleBlockersToExternalBusySlots,
 } from './vehicleBlockers.js';
+import {
+  loadSchoolSpecialLocations,
+  loadStudentSavedLocationsByStudentIds,
+} from './studentLocations.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
@@ -501,10 +509,11 @@ export async function loadInstructorStudents(
 
   const studentIds = stuRes.rows.map((s) => s.id);
   const availByStudent = new Map<string, AvailabilitySlotDto[]>();
+  const savedLocsByStudent = new Map<string, StudentSavedLocationDto[]>();
   const activeInviteByStudent = new Map<string, { token: string; expiresAt: string }>();
 
   if (studentIds.length > 0) {
-    const [avRes, invRes] = await Promise.all([
+    const [avRes, invRes, loadedLocsMap] = await Promise.all([
       db.query<{
         id: string;
         student_id: string;
@@ -515,6 +524,16 @@ export async function loadInstructorStudents(
         pickup_override_address: string | null;
         pickup_override_lat: number | null;
         pickup_override_lng: number | null;
+        pickup_location_type?: AvailabilityPickupLocationType | null;
+        pickup_location_id?: string | null;
+        pickup_adhoc_address?: string | null;
+        pickup_adhoc_lat?: number | null;
+        pickup_adhoc_lng?: number | null;
+        dropoff_location_type?: AvailabilityDropoffLocationType | null;
+        dropoff_location_id?: string | null;
+        dropoff_adhoc_address?: string | null;
+        dropoff_adhoc_lat?: number | null;
+        dropoff_adhoc_lng?: number | null;
         is_exclusion: boolean;
         note: string | null;
       }>(
@@ -534,9 +553,23 @@ export async function loadInstructorStudents(
           ORDER BY student_id, created_at DESC`,
         [studentIds],
       ),
+      loadStudentSavedLocationsByStudentIds(studentIds, db).catch(
+        () => new Map<string, StudentSavedLocationDto[]>(),
+      ),
     ]);
 
+    for (const [sid, list] of loadedLocsMap.entries()) {
+      savedLocsByStudent.set(sid, list);
+    }
+
     for (const a of avRes.rows) {
+      const legacyOverride = a.pickup_override_address ?? null;
+      const pickupAdhoc = a.pickup_adhoc_address ?? legacyOverride ?? null;
+      const pickupType: AvailabilityPickupLocationType =
+        a.pickup_location_type ?? (pickupAdhoc ? 'custom_adhoc' : 'student_location');
+      const dropoffType: AvailabilityDropoffLocationType =
+        a.dropoff_location_type ?? 'same_as_pickup';
+
       const slot: AvailabilitySlotDto = {
         id: a.id,
         studentId: a.student_id,
@@ -544,9 +577,19 @@ export async function loadInstructorStudents(
         specificDate: a.specific_date ? String(a.specific_date).slice(0, 10) : null,
         startTime: normalizePgTime(String(a.start_time)),
         endTime: normalizePgTime(String(a.end_time)),
-        pickupOverrideAddress: a.pickup_override_address,
+        pickupOverrideAddress: legacyOverride,
         pickupOverrideLat: a.pickup_override_lat ?? null,
         pickupOverrideLng: a.pickup_override_lng ?? null,
+        pickupLocationType: pickupType,
+        pickupLocationId: a.pickup_location_id ?? null,
+        pickupAdhocAddress: pickupAdhoc,
+        pickupAdhocLat: a.pickup_adhoc_lat ?? a.pickup_override_lat ?? null,
+        pickupAdhocLng: a.pickup_adhoc_lng ?? a.pickup_override_lng ?? null,
+        dropoffLocationType: dropoffType,
+        dropoffLocationId: a.dropoff_location_id ?? null,
+        dropoffAdhocAddress: a.dropoff_adhoc_address ?? null,
+        dropoffAdhocLat: a.dropoff_adhoc_lat ?? null,
+        dropoffAdhocLng: a.dropoff_adhoc_lng ?? null,
         isExclusion: a.is_exclusion,
         note: a.note,
       };
@@ -652,6 +695,7 @@ export async function loadInstructorStudents(
       reminderEmailsEnabled: r.reminder_emails_enabled ?? true,
       notes: r.notes,
       isActive: r.is_active,
+      savedLocations: savedLocsByStudent.get(r.id) ?? [],
       availabilities: availByStudent.get(r.id) ?? [],
       nextLessonVehicle,
       requiredSpecialUnits: getRequiredSpecialUnits(r.license_class),
@@ -1181,43 +1225,51 @@ export async function loadInstructorWorkspace(
   ]);
 
   const effectiveRole = opts.currentUserRole ?? instructorProfile.role ?? 'instructor';
-  const [students, lessons, schoolLessons, vehicleBlockedPeriods, openBillingSyncCount, aiLimits] =
-    await Promise.all([
-      loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
-        targetInstructorId,
-        favoriteIds: favoriteStudentIds,
-      }),
-      loadInstructorLessons(targetInstructorId, vehicles, db, schoolOrLookupId),
-      loadSchoolLessons(schoolOrLookupId, vehicles, db),
-      opts.schoolId || instructorProfile.schoolId
-        ? loadSchoolVehicleBlockedPeriods(schoolOrLookupId, {
-            fromIso: addDays(getBerlinTodayIso(), -30),
-            db,
-          }).catch(() => [] as VehicleBlockedPeriodDto[])
-        : Promise.resolve([] as VehicleBlockedPeriodDto[]),
-      db
-        .query<{ cnt: string }>(
-          effectiveRole === 'instructor'
-            ? `SELECT COUNT(*)::text AS cnt
+  const [
+    students,
+    lessons,
+    schoolLessons,
+    specialLocations,
+    vehicleBlockedPeriods,
+    openBillingSyncCount,
+    aiLimits,
+  ] = await Promise.all([
+    loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
+      targetInstructorId,
+      favoriteIds: favoriteStudentIds,
+    }),
+    loadInstructorLessons(targetInstructorId, vehicles, db, schoolOrLookupId),
+    loadSchoolLessons(schoolOrLookupId, vehicles, db),
+    loadSchoolSpecialLocations(schoolOrLookupId, db).catch(() => [] as SpecialLocationDto[]),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadSchoolVehicleBlockedPeriods(schoolOrLookupId, {
+          fromIso: addDays(getBerlinTodayIso(), -30),
+          db,
+        }).catch(() => [] as VehicleBlockedPeriodDto[])
+      : Promise.resolve([] as VehicleBlockedPeriodDto[]),
+    db
+      .query<{ cnt: string }>(
+        effectiveRole === 'instructor'
+          ? `SELECT COUNT(*)::text AS cnt
                  FROM planned_rides
                 WHERE instructor_id = $1
                   AND status IN ('completed', 'cancelled_billable')
                   AND billing_sync_status IN ('pending', 'exported')`
-            : `SELECT COUNT(*)::text AS cnt
+          : `SELECT COUNT(*)::text AS cnt
                  FROM planned_rides
                 WHERE (school_id = $1 OR (school_id IS NULL AND instructor_id = $1))
                   AND status IN ('completed', 'cancelled_billable')
                   AND billing_sync_status IN ('pending', 'exported')`,
-          [effectiveRole === 'instructor' ? targetInstructorId : schoolOrLookupId],
-        )
-        .then((res) => Number(res.rows[0]?.cnt ?? 0))
-        .catch(() => 0),
-      getAiPlanningLimitsSnapshot({
-        instructorId: targetInstructorId,
-        schoolId: schoolOrLookupId,
-        db,
-      }).catch(() => undefined),
-    ]);
+        [effectiveRole === 'instructor' ? targetInstructorId : schoolOrLookupId],
+      )
+      .then((res) => Number(res.rows[0]?.cnt ?? 0))
+      .catch(() => 0),
+    getAiPlanningLimitsSnapshot({
+      instructorId: targetInstructorId,
+      schoolId: schoolOrLookupId,
+      db,
+    }).catch(() => undefined),
+  ]);
 
   const studentsWithCountdown = attachExamCountdownsToStudents(
     students,
@@ -1242,6 +1294,7 @@ export async function loadInstructorWorkspace(
     lessons,
     schoolLessons,
     topicTemplates,
+    specialLocations,
     vehicleBlockedPeriods,
     openBillingSyncCount,
     ...(aiLimits ? { aiLimits } : {}),

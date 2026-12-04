@@ -7,6 +7,7 @@ import type {
   ExternalVehicleBusySlot,
   InstructorProfileDto,
   PlannedRideDto,
+  SpecialLocationDto,
   StudentDto,
   ValidationIssue,
   VehicleDto,
@@ -15,6 +16,7 @@ import type {
 import {
   type AnonymizationSession,
   buildAnonymizedDistanceMatrix,
+  buildAnonymizedTravelTimeMatrix,
   createAnonymizationSession,
   makeCustomLocationKey,
   sanitizeFreeTextForAi,
@@ -29,7 +31,14 @@ import {
   NUM_TO_WEEKDAY,
   WEEKDAY_LABELS_LONG,
 } from './dateUtils.js';
-import type { RoadMatrix } from './distance.js';
+import {
+  estimateLocationTravel,
+  type RoadMatrix,
+} from './distance.js';
+import {
+  endpointToLocationDescriptor,
+  resolveAvailabilityLocationEndpoints,
+} from './studentLocations.js';
 import {
   getEffectiveEvChargeDurationMinutes,
   getEffectiveEvMaxDriveMinutes,
@@ -59,8 +68,8 @@ export const DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE = `Du bist die zentrale KI-Planun
 Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizienten, konfliktfreien Fahrstundenplan zu erstellen, der Leerfahrten zwischen Fahrschülern, Fahrschul-Filialen und Fahrzeug-/Anhänger-Standorten minimiert, zusammengehörige Fahrstunden sinnvoll bündelt sowie alle gesetzlichen, zeitlichen, fahrzeugtechnischen und saisonalen Regeln strikt einhält.
 
 ### 1. DATENSCHUTZ & IDENTIFIKATOREN
-- Du erhältst ausschließlich pseudonymisierte Schüler-IDs (z. B. "S1", "S2"), Fahrzeug-IDs ("V1", "V2", ...), Filial-IDs ("F1", "F2"), optional den pseudonymisierten Fahrlehrer-Wohnort ("H1"), Sonderorte/Treffpunkte ("X1", "X2"), Fixtermin-IDs ("LOCKED_1", ...) und abstrahierte Ortsangaben bzw. die vorberechnete Fahrzeit-/Distanzmatrix.
-- Verwende in deiner Ausgabe exakt diese IDs ("student_id", "vehicle_id", "secondary_vehicle_id", "branch_id"). Erfinde niemals eigene IDs oder Klarnamen.
+- Du erhältst ausschließlich pseudonymisierte Schüler-IDs (z. B. "S1", "S2"), Fahrzeug-IDs ("V1", "V2", ...), Filial-IDs ("F1", "F2"), optional den pseudonymisierten Fahrlehrer-Wohnort ("H1"), Ortsknoten ("S1_HOME", "S1_LOC_1 (Schule)", "FLEXIBLE"), Sonderorte/Treffpunkte ("X1", "X2"), Fixtermin-IDs ("LOCKED_1", ...) und die vorberechnete Fahrzeit-/Distanzmatrix (\`travel_time_matrix\`).
+- Verwende in deiner Ausgabe exakt diese IDs ("student_id", "vehicle_id", "secondary_vehicle_id", "branch_id", "pickup_node_id", "dropoff_node_id"). Erfinde niemals eigene IDs oder Klarnamen.
 
 ### 2. HARTE REGELN (DÜRFEN NIEMALS VERLETZT WERDEN)
 1. **Arbeitszeitkorridor & Sperrzeiten:**
@@ -111,8 +120,12 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 
 ### 3. OPTIMIERUNGSZIELE (VERBUNDFAHRTEN, FIXIERTE TERMINE & ANTI-LEERFAHRT-LOGIK)
 1. **Verbundstunden & Andocken an \`existing_locked_rides\` (höchste Priorität):** Mehrere Einheiten eines Schülers am selben Tag direkt als Block planen oder mit \`attached_to_locked_ride_id\` nahtlos an bestehende Termine mit selbem Fahrzeug/Gespann andocken.
-2. **Räumliche Kettenbildung & Treffpunkte:** Folgefahrten nahe beim vorherigen Zielort („Wohnort“, „Filiale F#“, „Sonderort X#“ oder \`meeting_point\`) ansetzen, Zickzackfahrten vermeiden.
-3. **Filial-, Wohnort- & Depot-Anbindung:** Filialen (\`branches\`), den Fahrlehrer-Wohnort (\`H1\` bei Privatfahrzeugen) sowie Fahrzeug-/Anhänger-Standorte (\`home_location\`, \`day_start_location\`, \`day_end_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
+2. **Zeitfenster-gebundene Einweg-Fahrten & aktive Kettenbildung (\`pickup_node_id\` → \`dropoff_node_id\`):**
+   - Prüfe pro Zeitfenster explizit \`pickup_node_id\` und \`dropoff_node_id\`. Startet ein Schüler an \`S1_LOC_1 (Schule)\` und endet an \`S1_HOME\`, berechne die Leerfahrt VOR dem Termin zur Position von \`pickup_node_id\` und die Leerfahrt NACH dem Termin ausgehend von \`dropoff_node_id\` (z. B. \`S1_HOME\`) in \`travel_time_matrix\`! Ein Termin darf nur in ein Zeitfenster gelegt werden, wenn Abholung am \`pickup_node_id\` und Absetzen am \`dropoff_node_id\` zeitlich vollständig in das Zeitfenster passen.
+   - Bevorzuge gezielt Anschlussketten, bei denen der \`dropoff_node_id\` von Schüler A räumlich nahe am \`pickup_node_id\` von Schüler B liegt (ideal ≤ 5 Fahrminuten laut \`travel_time_matrix\`).
+   - Ist \`dropoff_node_id: "FLEXIBLE"\` gesetzt, wähle aktiv einen für den nächsten Schüler oder die Filiale / \`H1\` optimalen Absetzort (z. B. \`Filiale F1\` oder \`S#_HOME\`) und begründe ihn in \`route_chain_reason\`.
+   - **Doppelstunden bei größerer Start-Ziel-Distanz:** Beträgt \`pickup_to_dropoff_min >= 20\` Min. (\`recommended_min_units: 2\`), plane in diesem Zeitfenster nach Möglichkeit eine Doppelstunde (90 Min.) statt einer 45-Minuten-Einzelfahrt, damit nicht die gesamte Fahrstunde nur für die Rückfahrt verbraucht wird.
+3. **Filial-, Wohnort- & Depot-Anbindung:** Filialen (\`branches\`), Sonder-Treffpunkte (\`special_locations\`), den Fahrlehrer-Wohnort (\`H1\` bei Privatfahrzeugen) sowie Fahrzeug-/Anhänger-Standorte (\`home_location\`, \`day_start_location\`, \`day_end_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
 4. **Fahrzeug-Kontinuität:** Fahrzeug- und Anhängerwechsel innerhalb eines Tages auf das Minimum reduzieren.
 5. **Prüfungs-Priorisierung ohne Verdrängung:** Die Grundregel „Breite Abdeckung aller ausgewählten Schüler vor maximalen Blöcken“ bleibt erhalten. Bei der Reihenfolge der Einplanung und beim Auffüllen freier Restkapazitäten sind Schüler mit nahendem praktischen Prüfungstermin (\`exam_readiness_status: "critical_bottleneck"\` oder \`"tight"\`, absteigende Dringlichkeit bzw. kleineres \`days_until_exam\`) vorrangig zu bedienen — insbesondere für noch offene Pflicht-Sonderfahrten (\`overland\`, \`highway\`, \`night\`).
 
@@ -139,8 +152,10 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke
       "vehicle_id": "{{first_vehicle_id}}",
       "secondary_vehicle_id": null,
       "pickup_type": "home",
+      "pickup_node_id": "S1_HOME",
       "pickup_location": "Wohnort S1",
       "dropoff_type": "home",
+      "dropoff_node_id": "S1_HOME",
       "dropoff_location": "Wohnort S1",
       "estimated_empty_drive_min": 5,
       "route_chain_reason": "Kurze Begründung zu Kategorie, Fahrzeug/Gespann, Verbundblock/Fixtermin und Route."
@@ -234,6 +249,7 @@ export interface PromptBuildInput {
   rangeEnd: string;
   instructorProfile?: InstructorProfileDto | null;
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
   selectedStudentIds?: string[];
@@ -294,6 +310,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     createAnonymizationSession({
       instructorProfile: input.instructorProfile,
       branches: input.branches,
+      specialLocations: input.specialLocations,
       vehicles: input.vehicles,
       students: input.students,
       selectedStudentIds: input.selectedStudentIds,
@@ -661,10 +678,72 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     const availabilities = s.availabilities
       .filter((a) => !a.isExclusion)
       .map((a) => {
+        const resolved = resolveAvailabilityLocationEndpoints({
+          slot: a,
+          student: s,
+          branches: input.branches,
+          specialLocations: input.specialLocations,
+        });
+
+        const mapEndpointToNode = (
+          ep: ReturnType<typeof resolveAvailabilityLocationEndpoints>['pickup'],
+        ): { nodeId: string; anonLabel: string } => {
+          if (ep.isFlexible) {
+            return { nodeId: 'FLEXIBLE', anonLabel: 'FLEXIBLE' };
+          }
+          if (ep.kind === 'home') {
+            return { nodeId: `${anonId}_HOME`, anonLabel: `${anonId}_HOME (Wohnort)` };
+          }
+          if (ep.kind === 'student_saved' && ep.locationId) {
+            const locEntry = session.studentLocationByRealId[ep.locationId];
+            if (locEntry) {
+              return {
+                nodeId: locEntry.anonId,
+                anonLabel: `${locEntry.anonId} (${locEntry.categoryLabelDe})`,
+              };
+            }
+          }
+          if (ep.kind === 'branch' && ep.locationId) {
+            const bEntry = session.branchByRealId[ep.locationId];
+            const bAnon = bEntry?.anonId ?? branchAnonId;
+            return { nodeId: bAnon, anonLabel: `Filiale ${bAnon}` };
+          }
+          if (ep.kind === 'special_location' && ep.locationId) {
+            const spEntry = session.specialLocationByRealId[ep.locationId];
+            if (spEntry) {
+              return { nodeId: spEntry.anonId, anonLabel: `Sonderort ${spEntry.anonId}` };
+            }
+          }
+          if (ep.kind === 'adhoc' && ep.realAddress) {
+            const cEntry = session.customByKey[makeCustomLocationKey(ep.realAddress, ep.realAddress)];
+            if (cEntry) {
+              return { nodeId: cEntry.anonId, anonLabel: `Sonderort ${cEntry.anonId}` };
+            }
+          }
+          return { nodeId: `${anonId}_HOME`, anonLabel: `${anonId}_HOME (Wohnort)` };
+        };
+
+        const pickupNode = mapEndpointToNode(resolved.pickup);
+        const dropoffNode = mapEndpointToNode(resolved.dropoff);
+        const pickupToDropoffMin = resolved.dropoff.isFlexible
+          ? null
+          : pickupNode.nodeId === dropoffNode.nodeId
+            ? 0
+            : estimateLocationTravel(
+                endpointToLocationDescriptor(resolved.pickup),
+                endpointToLocationDescriptor(resolved.dropoff),
+                input.roadMatrix,
+              ).minutes;
+        const recommendedMinUnits =
+          pickupToDropoffMin !== null && pickupToDropoffMin >= 20 && maxBlockUnits >= 2 ? 2 : 1;
+
         const overrideAddr = a.pickupOverrideAddress?.trim();
         const customAnon = overrideAddr
           ? session.customByKey[makeCustomLocationKey(overrideAddr, overrideAddr)]?.anonId
-          : undefined;
+          : pickupNode.nodeId.startsWith('X')
+            ? pickupNode.nodeId
+            : undefined;
+
         return {
           day_of_week: a.specificDate ? null : a.dayOfWeek,
           weekday: a.specificDate
@@ -675,7 +754,17 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
           specific_date: a.specificDate,
           start_time: a.startTime,
           end_time: a.endTime,
-          pickup_override_location: customAnon ? `Sonderort ${customAnon}` : null,
+          pickup_node_id: pickupNode.nodeId,
+          pickup_label: pickupNode.anonLabel,
+          dropoff_node_id: dropoffNode.nodeId,
+          dropoff_label: dropoffNode.anonLabel,
+          pickup_to_dropoff_min: pickupToDropoffMin,
+          recommended_min_units: recommendedMinUnits,
+          pickup_override_location: customAnon
+            ? `Sonderort ${customAnon}`
+            : pickupNode.nodeId !== `${anonId}_HOME`
+              ? pickupNode.anonLabel
+              : null,
         };
       });
 
@@ -741,6 +830,20 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     input.roadMatrix,
     input.instructorProfile,
   );
+  const travelTimeMatrix = buildAnonymizedTravelTimeMatrix(
+    session,
+    input.branches,
+    input.students,
+    input.roadMatrix,
+    input.instructorProfile,
+  );
+  const specialLocationsPayload = session.customLocations
+    .filter((c) => Boolean(c.realSpecialLocationId))
+    .map((c) => ({
+      location_id: c.anonId,
+      category: c.categoryLabelDe ?? 'Sonderort',
+      label: `Sonderort ${c.anonId}`,
+    }));
 
   const sanitizedNote = input.customInstruction?.trim()
     ? sanitizeFreeTextForAi(
@@ -750,6 +853,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         input.branches,
         input.vehicles,
         input.instructorProfile,
+        input.specialLocations,
       )
     : '';
 
@@ -766,7 +870,8 @@ ${
     ? '- Plane strikt Einzelfahrstunden von maximal 1 Std. (45 Min.) pro Block ohne nahtloses Aneinanderhängen desselben Schülers (auch nicht direkt an `existing_locked_rides`).'
     : `- Bündele zusammengehörige Einheiten eines Schülers als Verbundblock (bis max. ${maxBlockUnits} Std.) und docke nahtlos an \`existing_locked_rides\` an, solange die maximale Blockgröße nicht überschritten wird.`
 }
-- Minimiere Leerfahrten zwischen Schülern, Filialen, Wohnort Fahrlehrer (\`H1\`), Treffpunkten und Anhänger-Depots.${
+- Minimiere Leerfahrten zwischen Schülern, Filialen, Wohnort Fahrlehrer (\`H1\`), Treffpunkten und Anhänger-Depots.
+- **Zeitfenster-Start/Ziel & Einweg-Kettenlogik:** Nutze exakt \`pickup_node_id\` / \`dropoff_node_id\` je Zeitfenster (z. B. \`S1_LOC_1\` → \`S1_HOME\`). Plane Anschlussfahrten ausgehend vom tatsächlichen Zielknoten \`dropoff_node_id\` (ideal ≤ 5 Min. bis zum nächsten \`pickup_node_id\`). Bei \`dropoff_node_id: "FLEXIBLE"\` wähle einen anschlussgünstigen Zielort (\`F#\`, \`S#_HOME\`, \`H1\`) und begründe ihn. Bei \`pickup_to_dropoff_min >= 20\` (\`recommended_min_units: 2\`) möglichst eine Doppelstunde (90 Min.) statt einer 45-Minuten-Einzelfahrt planen.${
     vehiclesPayload.some((vp) => vp.is_electric && (vp.max_consecutive_drive_minutes ?? 0) > 0)
       ? `\n- **E-Auto-Ladefenster:** Für Elektrofahrzeuge mit \`is_electric: true\` und \`max_consecutive_drive_minutes > 0\` vor Erreichen dieser Fahrzeitgrenze (inkl. \`existing_locked_rides\` und \`vehicle_busy_slots\`) zwingend eine Ladepause von mind. \`required_charge_duration_minutes\` Min. am \`preferred_charging_location\` (möglichst während der Mittagspause) freihalten.`
       : ''
@@ -808,6 +913,9 @@ ${JSON.stringify(instructorHomePayload, null, 2)}
 ### FAHRSCHUL-FILIALEN (\`branches\`)
 ${JSON.stringify(branchesPayload, null, 2)}
 
+### SONDER-TREFFPUNKTE (\`special_locations\`)
+${JSON.stringify(specialLocationsPayload, null, 2)}
+
 ### VERFÜGBARER FAHRZEUGPOOL (\`vehicles\`)
 ${JSON.stringify(vehiclesPayload, null, 2)}
 
@@ -825,6 +933,9 @@ ${JSON.stringify(studentsPayload, null, 2)}
 
 ### FAHRZEIT- & DISTANZMATRIX (ANONYMISIERT)
 ${proximityText}
+
+### PAARWEISE FAHRZEIT-MATRIX IN MINUTEN (\`travel_time_matrix\`)
+${JSON.stringify(travelTimeMatrix, null, 2)}
 ${sanitizedNote ? `\n### ZUSATZHINWEIS (BEREINIGT)\n${sanitizedNote}\n` : ''}
 Antworte jetzt AUSSCHLIESSLICH mit dem geforderten JSON-Objekt (\`planned_rides\`, \`unscheduled_students\`, \`summary\`).`;
 

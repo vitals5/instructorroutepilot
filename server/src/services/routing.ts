@@ -4,6 +4,7 @@ import type {
   InstructorProfileDto,
   PlannedRideDto,
   RoutingSettings,
+  SpecialLocationDto,
   StudentDto,
 } from '../types.js';
 import {
@@ -282,6 +283,7 @@ export async function ensureMissingCoordinatesForInstructor(params: {
   schoolId?: string | null;
   branches: BranchDto[];
   students: StudentDto[];
+  specialLocations?: SpecialLocationDto[];
   instructorProfile?: InstructorProfileDto | null;
   geocodingMode: RoutingSettings['geocodingMode'];
   maxItems?: number;
@@ -326,22 +328,43 @@ export async function ensureMissingCoordinatesForInstructor(params: {
 
   let missingOverridesCount = 0;
   for (const student of params.students) {
-    for (const avail of student.availabilities) {
+    for (const loc of student.savedLocations ?? []) {
       if (
-        !avail.isExclusion &&
-        avail.pickupOverrideAddress?.trim() &&
-        (avail.pickupOverrideLat == null || avail.pickupOverrideLng == null)
+        (loc.latitude == null || loc.longitude == null) &&
+        Boolean(loc.street.trim() || loc.postalCode.trim() || loc.city.trim())
+      ) {
+        missingOverridesCount += 1;
+      }
+    }
+    for (const avail of student.availabilities) {
+      if (avail.isExclusion) continue;
+      const pickupAddr = avail.pickupAdhocAddress?.trim() || avail.pickupOverrideAddress?.trim();
+      const pickupLat = avail.pickupAdhocLat ?? avail.pickupOverrideLat;
+      const pickupLng = avail.pickupAdhocLng ?? avail.pickupOverrideLng;
+      if (pickupAddr && (pickupLat == null || pickupLng == null)) {
+        missingOverridesCount += 1;
+      }
+      if (
+        avail.dropoffAdhocAddress?.trim() &&
+        (avail.dropoffAdhocLat == null || avail.dropoffAdhocLng == null)
       ) {
         missingOverridesCount += 1;
       }
     }
   }
+  const missingSpecials = (params.specialLocations ?? []).filter(
+    (sp) =>
+      sp.isActive &&
+      (sp.latitude == null || sp.longitude == null) &&
+      Boolean(sp.street.trim() || sp.postalCode.trim() || sp.city.trim()),
+  );
 
   const totalWork = Math.min(
     limit,
     (needsInstructorHome ? 1 : 0) +
       missingBranches.length +
       missingStudents.length +
+      missingSpecials.length +
       missingOverridesCount,
   );
   let doneCount = 0;
@@ -442,32 +465,108 @@ export async function ensureMissingCoordinatesForInstructor(params: {
     updatedStudents += 1;
   }
 
+  for (const sp of missingSpecials) {
+    if (remaining <= 0 || params.abortSignal?.aborted) break;
+    remaining -= 1;
+    const coords = await geocodeAddressServer(
+      { street: sp.street, postalCode: sp.postalCode, city: sp.city },
+      params.geocodingMode,
+    );
+    doneCount += 1;
+    params.onProgress?.(doneCount, totalWork);
+    if (!coords) continue;
+    await pool
+      .query(
+        'UPDATE special_locations SET latitude = $1, longitude = $2, updated_at = NOW() WHERE id = $3 AND school_id = $4',
+        [coords.lat, coords.lng, sp.id, schoolScopeId],
+      )
+      .catch(() => {});
+    sp.latitude = coords.lat;
+    sp.longitude = coords.lng;
+  }
+
   for (const student of params.students) {
-    for (const avail of student.availabilities) {
+    for (const loc of student.savedLocations ?? []) {
       if (remaining <= 0 || params.abortSignal?.aborted) break;
       if (
-        avail.isExclusion ||
-        !avail.pickupOverrideAddress?.trim() ||
-        (avail.pickupOverrideLat != null && avail.pickupOverrideLng != null)
+        (loc.latitude != null && loc.longitude != null) ||
+        !(loc.street.trim() || loc.postalCode.trim() || loc.city.trim())
       ) {
         continue;
       }
       remaining -= 1;
-      const coords = await geocodeFreeformAddressServer(
-        avail.pickupOverrideAddress.trim(),
+      const coords = await geocodeAddressServer(
+        { street: loc.street, postalCode: loc.postalCode, city: loc.city },
         params.geocodingMode,
       );
       doneCount += 1;
       params.onProgress?.(doneCount, totalWork);
-      if (!coords || !avail.id) continue;
-      await pool.query(
-        `UPDATE student_availabilities
-         SET pickup_override_lat = $1, pickup_override_lng = $2
-         WHERE id = $3 AND student_id = $4`,
-        [coords.lat, coords.lng, avail.id, student.id],
-      );
-      avail.pickupOverrideLat = coords.lat;
-      avail.pickupOverrideLng = coords.lng;
+      if (!coords) continue;
+      await pool
+        .query(
+          'UPDATE student_saved_locations SET latitude = $1, longitude = $2, updated_at = NOW() WHERE id = $3 AND student_id = $4',
+          [coords.lat, coords.lng, loc.id, student.id],
+        )
+        .catch(() => {});
+      loc.latitude = coords.lat;
+      loc.longitude = coords.lng;
+    }
+
+    for (const avail of student.availabilities) {
+      if (remaining <= 0 || params.abortSignal?.aborted) break;
+      if (!avail.isExclusion) {
+        const pickupAddr = avail.pickupAdhocAddress?.trim() || avail.pickupOverrideAddress?.trim();
+        const pickupLat = avail.pickupAdhocLat ?? avail.pickupOverrideLat;
+        const pickupLng = avail.pickupAdhocLng ?? avail.pickupOverrideLng;
+        if (pickupAddr && (pickupLat == null || pickupLng == null)) {
+          remaining -= 1;
+          const coords = await geocodeFreeformAddressServer(pickupAddr, params.geocodingMode);
+          doneCount += 1;
+          params.onProgress?.(doneCount, totalWork);
+          if (coords && avail.id) {
+            await pool
+              .query(
+                `UPDATE student_availabilities
+                 SET pickup_override_lat = $1, pickup_override_lng = $2,
+                     pickup_adhoc_lat = $1, pickup_adhoc_lng = $2
+                 WHERE id = $3 AND student_id = $4`,
+                [coords.lat, coords.lng, avail.id, student.id],
+              )
+              .catch(() => {});
+            avail.pickupOverrideLat = coords.lat;
+            avail.pickupOverrideLng = coords.lng;
+            avail.pickupAdhocLat = coords.lat;
+            avail.pickupAdhocLng = coords.lng;
+          }
+        }
+
+        if (
+          remaining > 0 &&
+          !params.abortSignal?.aborted &&
+          avail.dropoffAdhocAddress?.trim() &&
+          (avail.dropoffAdhocLat == null || avail.dropoffAdhocLng == null)
+        ) {
+          remaining -= 1;
+          const coords = await geocodeFreeformAddressServer(
+            avail.dropoffAdhocAddress.trim(),
+            params.geocodingMode,
+          );
+          doneCount += 1;
+          params.onProgress?.(doneCount, totalWork);
+          if (coords && avail.id) {
+            await pool
+              .query(
+                `UPDATE student_availabilities
+                 SET dropoff_adhoc_lat = $1, dropoff_adhoc_lng = $2
+                 WHERE id = $3 AND student_id = $4`,
+                [coords.lat, coords.lng, avail.id, student.id],
+              )
+              .catch(() => {});
+            avail.dropoffAdhocLat = coords.lat;
+            avail.dropoffAdhocLng = coords.lng;
+          }
+        }
+      }
     }
   }
 
@@ -526,11 +625,13 @@ export function collectPlannableCoordinates(
   branches: BranchDto[],
   students: StudentDto[],
   instructorProfile?: InstructorProfileDto | null,
+  specialLocations?: SpecialLocationDto[],
+  lockedLessons?: PlannedRideDto[],
 ): LatLng[] {
   const seen = new Set<string>();
   const points: LatLng[] = [];
 
-  const pushPoint = (lat: number | null, lng: number | null) => {
+  const pushPoint = (lat: number | null | undefined, lng: number | null | undefined) => {
     if (typeof lat !== 'number' || typeof lng !== 'number') return;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     const pt = { lat, lng };
@@ -546,15 +647,33 @@ export function collectPlannableCoordinates(
   for (const b of branches) {
     if (b.isActive) pushPoint(b.lat, b.lng);
   }
+  for (const sp of specialLocations ?? []) {
+    if (sp.isActive) pushPoint(sp.latitude, sp.longitude);
+  }
   for (const s of students) {
     if (s.studentStatus === 'active' && s.isActive) {
       pushPoint(s.homeLat, s.homeLng);
+      for (const loc of s.savedLocations ?? []) {
+        pushPoint(loc.latitude, loc.longitude);
+      }
       for (const avail of s.availabilities) {
-        if (!avail.isExclusion && avail.pickupOverrideAddress?.trim()) {
-          pushPoint(avail.pickupOverrideLat ?? null, avail.pickupOverrideLng ?? null);
+        if (!avail.isExclusion) {
+          if (avail.pickupOverrideAddress?.trim()) {
+            pushPoint(avail.pickupOverrideLat ?? null, avail.pickupOverrideLng ?? null);
+          }
+          if (avail.pickupAdhocAddress?.trim()) {
+            pushPoint(avail.pickupAdhocLat ?? null, avail.pickupAdhocLng ?? null);
+          }
+          if (avail.dropoffAdhocAddress?.trim()) {
+            pushPoint(avail.dropoffAdhocLat ?? null, avail.dropoffAdhocLng ?? null);
+          }
         }
       }
     }
+  }
+  for (const ride of lockedLessons ?? []) {
+    pushPoint(ride.pickupLat, ride.pickupLng);
+    pushPoint(ride.dropoffLat, ride.dropoffLng);
   }
   return points;
 }
@@ -586,7 +705,7 @@ export async function fetchOsrmDistanceMatrix(
       seen.add(k);
       unique.push(p);
     }
-    if (unique.length >= 60) break;
+    if (unique.length >= 90) break;
   }
 
   if (unique.length < 2 || !settings.enableExternalRouting) {

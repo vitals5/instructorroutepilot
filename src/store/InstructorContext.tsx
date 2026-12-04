@@ -15,14 +15,18 @@ import {
   apiCheckVehicleBlockerConflicts,
   apiCreateBlockedPeriod,
   apiCreateBranch,
+  apiCreateInstructorStudentLocation,
   apiCreateLesson,
+  apiCreateSpecialLocation,
   apiCreateStudent,
   apiCreateTopicTemplate,
   apiCreateVehicle,
   apiCreateVehicleBlocker,
   apiDeleteBlockedPeriod,
   apiDeleteBranch,
+  apiDeleteInstructorStudentLocation,
   apiDeleteLesson,
+  apiDeleteSpecialLocation,
   apiDeleteStudent,
   apiDeleteTopicTemplate,
   apiDeleteVehicle,
@@ -41,8 +45,10 @@ import {
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
   apiUpdateInstructorProfile,
+  apiUpdateInstructorStudentLocation,
   apiUpdateLesson,
   apiUpdateLessonStatus,
+  apiUpdateSpecialLocation,
   apiUpdateStudent,
   apiUpdateTopicTemplate,
   apiUpdateVehicle,
@@ -54,7 +60,9 @@ import {
   type StudentInviteIssueResult,
   type UpsertInstructorProfilePayload,
   type UpsertLessonPayload,
+  type UpsertSpecialLocationPayload,
   type UpsertStudentPayload,
+  type UpsertStudentSavedLocationPayload,
   type VehicleBlockerUpsertPayload,
 } from '../services/apiClient';
 import type {
@@ -74,7 +82,9 @@ import type {
   LessonTopicTemplateDto,
   PlannedRideDto,
   RideCategory,
+  SpecialLocationDto,
   StudentDto,
+  StudentSavedLocationDto,
   VehicleBlockedPeriodDto,
   VehicleBlockerConflictRideDto,
   VehicleDto,
@@ -141,6 +151,24 @@ interface InstructorContextValue {
   createBranch: (payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
   updateBranch: (id: string, payload: Omit<BranchDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBranch: (id: string) => Promise<void>;
+  createStudentLocation: (
+    studentId: string,
+    payload: UpsertStudentSavedLocationPayload,
+  ) => Promise<{ location: StudentSavedLocationDto | null; geocodingWarning: string | null }>;
+  updateStudentLocation: (
+    studentId: string,
+    locationId: string,
+    payload: UpsertStudentSavedLocationPayload,
+  ) => Promise<{ location: StudentSavedLocationDto | null; geocodingWarning: string | null }>;
+  deleteStudentLocation: (studentId: string, locationId: string) => Promise<void>;
+  createSpecialLocation: (
+    payload: UpsertSpecialLocationPayload,
+  ) => Promise<{ specialLocation: SpecialLocationDto | null; geocodingWarning: string | null }>;
+  updateSpecialLocation: (
+    id: string,
+    payload: UpsertSpecialLocationPayload,
+  ) => Promise<{ specialLocation: SpecialLocationDto | null; geocodingWarning: string | null }>;
+  deleteSpecialLocation: (id: string) => Promise<void>;
   createVehicle: (payload: Omit<VehicleDto, 'id' | 'instructorId'>) => Promise<void>;
   updateVehicle: (id: string, payload: Omit<VehicleDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteVehicle: (id: string) => Promise<void>;
@@ -412,6 +440,77 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspace((prev) => (prev ? { ...prev, branches: res.branches } : prev));
   }, []);
 
+  const createStudentLocation = useCallback(
+    async (studentId: string, payload: UpsertStudentSavedLocationPayload) => {
+      const res = await apiCreateInstructorStudentLocation(studentId, payload);
+      setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+      return {
+        location: res.location,
+        geocodingWarning: res.geocodingWarning ?? null,
+      };
+    },
+    [],
+  );
+
+  const updateStudentLocation = useCallback(
+    async (
+      studentId: string,
+      locationId: string,
+      payload: UpsertStudentSavedLocationPayload,
+    ) => {
+      const res = await apiUpdateInstructorStudentLocation(studentId, locationId, payload);
+      setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+      return {
+        location: res.location,
+        geocodingWarning: res.geocodingWarning ?? null,
+      };
+    },
+    [],
+  );
+
+  const deleteStudentLocation = useCallback(
+    async (studentId: string, locationId: string) => {
+      const res = await apiDeleteInstructorStudentLocation(studentId, locationId);
+      setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+    },
+    [],
+  );
+
+  const createSpecialLocation = useCallback(
+    async (payload: UpsertSpecialLocationPayload) => {
+      const res = await apiCreateSpecialLocation(payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, specialLocations: res.specialLocations } : prev,
+      );
+      return {
+        specialLocation: res.specialLocation,
+        geocodingWarning: res.geocodingWarning ?? null,
+      };
+    },
+    [],
+  );
+
+  const updateSpecialLocation = useCallback(
+    async (id: string, payload: UpsertSpecialLocationPayload) => {
+      const res = await apiUpdateSpecialLocation(id, payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, specialLocations: res.specialLocations } : prev,
+      );
+      return {
+        specialLocation: res.specialLocation,
+        geocodingWarning: res.geocodingWarning ?? null,
+      };
+    },
+    [],
+  );
+
+  const deleteSpecialLocation = useCallback(async (id: string) => {
+    const res = await apiDeleteSpecialLocation(id);
+    setWorkspace((prev) =>
+      prev ? { ...prev, specialLocations: res.specialLocations } : prev,
+    );
+  }, []);
+
   const createVehicle = useCallback(async (payload: Omit<VehicleDto, 'id' | 'instructorId'>) => {
     const res = await apiCreateVehicle(payload);
     setWorkspace((prev) => (prev ? { ...prev, vehicles: res.vehicles } : prev));
@@ -602,8 +701,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         : prev,
     );
+    if (res.geocodingWarning) {
+      pushToast('info', res.geocodingWarning);
+    }
     return res.inviteResult ?? null;
-  }, []);
+  }, [pushToast]);
 
   const syncStudents = useCallback((students: StudentDto[]) => {
     setWorkspace((prev) => (prev ? { ...prev, students } : prev));
@@ -621,8 +723,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         : prev,
     );
+    if (res.geocodingWarning) {
+      pushToast('info', res.geocodingWarning);
+    }
     return res.inviteResult ?? null;
-  }, []);
+  }, [pushToast]);
 
   const requestStudentAvailability = useCallback(
     async (studentId: string, customMessage?: string) => {
@@ -1168,6 +1273,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         createBranch,
         updateBranch,
         deleteBranch,
+        createStudentLocation,
+        updateStudentLocation,
+        deleteStudentLocation,
+        createSpecialLocation,
+        updateSpecialLocation,
+        deleteSpecialLocation,
         createVehicle,
         updateVehicle,
         deleteVehicle,

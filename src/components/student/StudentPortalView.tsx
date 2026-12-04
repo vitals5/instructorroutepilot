@@ -17,33 +17,35 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Route,
   Save,
   ShieldAlert,
   Trash2,
   User,
   XCircle,
 } from 'lucide-react';
-import {
-  formatSingleLineAddress,
-  SINGLE_LINE_ADDRESS_PLACEHOLDER,
-} from '../../domain/address';
+import { formatSingleLineAddress } from '../../domain/address';
 import {
   formatDateDe,
   formatWeekdayShortDe,
   todayIso,
 } from '../../domain/dateUtils';
 import { formatExamCountdownLabel } from '../../domain/examCountdown';
+import { isOneWayRide } from '../../domain/locationHelpers';
 import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
+  apiCreateStudentLocation,
   apiDeleteStudentAccount,
+  apiDeleteStudentLocation,
   apiGetStudentAvailabilities,
   apiGetStudentDataExport,
   apiGetStudentLessons,
   apiGetStudentProfile,
   apiSaveStudentAvailabilities,
   apiUpdateStudentLessonStatus,
+  apiUpdateStudentLocation,
   apiUpdateStudentPreferences,
 } from '../../services/apiClient';
 import { exportTextToFile } from '../../services/routing';
@@ -57,11 +59,13 @@ import type {
   StudentPortalProfile,
 } from '../../types/api';
 import { LegalFooter } from '../legal/LegalFooter';
+import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSelector';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { BrandLogo } from '../common/BrandLogo';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
+import { SavedLocationsManager } from '../common/SavedLocationsManager';
 import {
   MiniProgressBar,
   SectionCard,
@@ -119,6 +123,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
   const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlotDto[]>([]);
   const [savingSlots, setSavingSlots] = useState(false);
+  const [slotGeocodingWarning, setSlotGeocodingWarning] = useState<string | null>(null);
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<StudentPortalLesson | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -180,7 +185,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
     try {
       const res = await apiSaveStudentAvailabilities(slots);
       setSlots(res.availabilities);
-      pushToast('success', 'Deine Zeitfenster wurden gespeichert.');
+      setSlotGeocodingWarning(res.geocodingWarning ?? null);
+      if (res.geocodingWarning) {
+        pushToast('info', res.geocodingWarning);
+      } else {
+        pushToast('success', 'Deine Zeitfenster wurden gespeichert.');
+      }
     } catch (err) {
       pushToast(
         'error',
@@ -611,6 +621,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                                 Fahrlehrer: {lesson.instructorName}
                               </span>
                             )}
+                            {isOneWayRide(lesson) && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
+                                <Route className="h-3 w-3" />
+                                <span>Einwegfahrt</span>
+                              </span>
+                            )}
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
@@ -729,6 +745,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                                 Fahrlehrer: {lesson.instructorName}
                               </span>
                             )}
+                            {isOneWayRide(lesson) && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
+                                <Route className="h-3 w-3" />
+                                <span>Einwegfahrt</span>
+                              </span>
+                            )}
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
@@ -797,15 +819,45 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
         )}
 
         {tab === 'availability' && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
+            <SavedLocationsManager
+              locations={profile?.savedLocations ?? []}
+              onCreate={async (payload) => {
+                const res = await apiCreateStudentLocation(payload);
+                setProfile((prev) =>
+                  prev ? { ...prev, savedLocations: res.locations } : prev,
+                );
+                return {
+                  location: res.location,
+                  geocodingWarning: res.geocodingWarning,
+                };
+              }}
+              onUpdate={async (id, payload) => {
+                const res = await apiUpdateStudentLocation(id, payload);
+                setProfile((prev) =>
+                  prev ? { ...prev, savedLocations: res.locations } : prev,
+                );
+                return {
+                  location: res.location,
+                  geocodingWarning: res.geocodingWarning,
+                };
+              }}
+              onDelete={async (id) => {
+                const res = await apiDeleteStudentLocation(id);
+                setProfile((prev) =>
+                  prev ? { ...prev, savedLocations: res.locations } : prev,
+                );
+              }}
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  Deine verfügbaren Zeiten &amp; abweichender Abholort
+                  Deine verfügbaren Zeiten &amp; Abhol-/Zielorte
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Trage hier ein, wann du regelmäßig oder an einzelnen Tagen Zeit hast — sowie
-                  optional einen anderen Abholort (z. B. Berufsschule oder Arbeitsplatz).
+                  Lege pro Zeitfenster fest, wo deine Fahrstunde starten und enden soll (z. B.
+                  Berufsschule → Wohnort oder Flexibel).
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -836,7 +888,20 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
               </div>
             </div>
 
-            <div className="mt-4 space-y-3">
+            {slotGeocodingWarning && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <p className="font-semibold">Hinweis zur Adress-Verortung</p>
+                  <p>{slotGeocodingWarning}</p>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3">
               {slots.length === 0 ? (
                 <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
                   Noch keine Zeitfenster eingetragen (ohne Eintrag gilt: flexibel innerhalb
@@ -878,7 +943,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                       </button>
                     </div>
 
-                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                       {slot.specificDate !== null ? (
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
@@ -940,32 +1005,29 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         />
                       </div>
-
-                      {!slot.isExclusion && (
-                        <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Abweichender Abholort (opt.)
-                          </label>
-                          <input
-                            type="text"
-                            value={slot.pickupOverrideAddress ?? ''}
-                            onChange={(e) =>
-                              updateSlot(idx, {
-                                pickupOverrideAddress: e.target.value || null,
-                              })
-                            }
-                            placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                      )}
                     </div>
+
+                    {!slot.isExclusion && (
+                      <div className="mt-2.5">
+                        <AvailabilityLocationSelector
+                          slot={slot}
+                          onChange={(next) => updateSlot(idx, next)}
+                          homeAddress={
+                            profile ? formatSingleLineAddress(profile.homeAddress) : ''
+                          }
+                          savedLocations={profile?.savedLocations ?? []}
+                          branches={profile?.schoolBranches ?? []}
+                          specialLocations={profile?.schoolSpecialLocations ?? []}
+                          compact
+                        />
+                      </div>
+                    )}
                   </div>
                 ))
               )}
             </div>
 
-            <div className="mt-5 flex justify-end">
+            <div className="flex justify-end">
               <button
                 type="button"
                 disabled={savingSlots}

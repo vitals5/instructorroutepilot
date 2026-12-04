@@ -1,13 +1,33 @@
 import React, { useState } from 'react';
-import { Building2, Lock, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  Compass,
+  Lock,
+  MapPin,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   formatSingleLineAddress,
   parseSingleLineAddress,
+  SINGLE_LINE_ADDRESS_PLACEHOLDER,
 } from '../../domain/address';
+import {
+  formatSavedLocationAddress,
+  SPECIAL_LOCATION_CATEGORY_LABELS,
+} from '../../domain/locationHelpers';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { BranchDto } from '../../types/api';
+import type {
+  BranchDto,
+  SpecialLocationCategory,
+  SpecialLocationDto,
+} from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
@@ -16,13 +36,34 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 const COLOR_PRESETS = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
 
 export const BranchesView: React.FC = () => {
-  const { workspace, canManageSchool, createBranch, updateBranch, deleteBranch } = useInstructor();
+  const {
+    workspace,
+    canManageSchool,
+    createBranch,
+    updateBranch,
+    deleteBranch,
+    createSpecialLocation,
+    updateSpecialLocation,
+    deleteSpecialLocation,
+  } = useInstructor();
   const { pushToast } = useToast();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BranchDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BranchDto | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [specialModalOpen, setSpecialModalOpen] = useState(false);
+  const [editingSpecial, setEditingSpecial] = useState<SpecialLocationDto | null>(null);
+  const [deleteSpecialTarget, setDeleteSpecialTarget] = useState<SpecialLocationDto | null>(null);
+  const [savingSpecial, setSavingSpecial] = useState(false);
+  const [specialLabel, setSpecialLabel] = useState('');
+  const [specialCategory, setSpecialCategory] =
+    useState<SpecialLocationCategory>('meeting_point');
+  const [specialAddress, setSpecialAddress] = useState('');
+  const [specialNotes, setSpecialNotes] = useState('');
+  const [specialIsActive, setSpecialIsActive] = useState(true);
+  const [specialGeocodingWarning, setSpecialGeocodingWarning] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
@@ -121,6 +162,77 @@ export const BranchesView: React.FC = () => {
       pushToast('error', err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
     }
   };
+
+  const openCreateSpecial = () => {
+    setEditingSpecial(null);
+    setSpecialLabel('');
+    setSpecialCategory('meeting_point');
+    setSpecialAddress('');
+    setSpecialNotes('');
+    setSpecialIsActive(true);
+    setSpecialModalOpen(true);
+  };
+
+  const openEditSpecial = (sl: SpecialLocationDto) => {
+    setEditingSpecial(sl);
+    setSpecialLabel(sl.label);
+    setSpecialCategory(sl.locationCategory);
+    setSpecialAddress(formatSavedLocationAddress(sl));
+    setSpecialNotes(sl.notes ?? '');
+    setSpecialIsActive(sl.isActive);
+    setSpecialModalOpen(true);
+  };
+
+  const handleSubmitSpecial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!specialLabel.trim() || !specialAddress.trim()) {
+      pushToast('error', 'Bitte Bezeichnung und vollständige Adresse angeben.');
+      return;
+    }
+    setSavingSpecial(true);
+    try {
+      const payload = {
+        label: specialLabel.trim(),
+        locationCategory: specialCategory,
+        address: specialAddress.trim(),
+        notes: specialNotes.trim() || null,
+        isActive: specialIsActive,
+      };
+      const res = editingSpecial
+        ? await updateSpecialLocation(editingSpecial.id, payload)
+        : await createSpecialLocation(payload);
+      setSpecialGeocodingWarning(res.geocodingWarning ?? null);
+      if (res.geocodingWarning) {
+        pushToast('info', res.geocodingWarning);
+      } else {
+        pushToast(
+          'success',
+          editingSpecial ? 'Sonder-Treffpunkt aktualisiert.' : 'Sonder-Treffpunkt angelegt.',
+        );
+      }
+      setSpecialModalOpen(false);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Sonder-Treffpunkt konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingSpecial(false);
+    }
+  };
+
+  const handleConfirmDeleteSpecial = async () => {
+    if (!deleteSpecialTarget) return;
+    try {
+      await deleteSpecialLocation(deleteSpecialTarget.id);
+      pushToast('info', `Sonder-Treffpunkt „${deleteSpecialTarget.label}“ gelöscht.`);
+      setDeleteSpecialTarget(null);
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
+    }
+  };
+
+  const specialLocations = workspace.specialLocations ?? [];
 
   return (
     <div className="space-y-5">
@@ -353,6 +465,259 @@ export const BranchesView: React.FC = () => {
         destructive
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Fahrschulweite Sonder-Treffpunkte */}
+      <section className="space-y-4 border-t border-slate-200 pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <Compass className="h-4.5 w-4.5 text-teal-700" />
+              <span>Sonder-Treffpunkte der Fahrschule</span>
+            </h2>
+            <p className="text-xs text-slate-600">
+              Gemeinsame Treffpunkte (z. B. Pendlerparkplatz, TÜV/Prüfstelle, Bahnhof oder
+              Übungsplatz) für Schüler-Zeitfenster und KI-Anschlussketten (X1, X2, …).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openCreateSpecial}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Neuer Sonder-Treffpunkt</span>
+          </button>
+        </div>
+
+        {specialGeocodingWarning && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div>
+                <p className="font-semibold">Adresse auf Karte nicht eindeutig verortet</p>
+                <p>{specialGeocodingWarning}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSpecialGeocodingWarning(null)}
+              className="rounded p-1 text-amber-700 hover:bg-amber-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {specialLocations.length === 0 ? (
+          <EmptyState
+            icon={<Compass className="h-6 w-6" />}
+            title="Noch kein Sonder-Treffpunkt angelegt"
+            description="Hinterlegen Sie wiederkehrende Treffpunkte wie Bahnhöfe, Pendlerparkplätze oder Prüfstellen, damit Schüler sie direkt im Zeitfenster wählen können."
+            action={
+              <button
+                type="button"
+                onClick={openCreateSpecial}
+                className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
+              >
+                Ersten Sonder-Treffpunkt anlegen
+              </button>
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {specialLocations.map((sl, index) => {
+              const hasGps = sl.latitude !== null && sl.longitude !== null;
+              return (
+                <div
+                  key={sl.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-teal-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-900">
+                            X{index + 1}
+                          </span>
+                          <h3 className="font-semibold text-slate-900">{sl.label}</h3>
+                        </div>
+                        <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          {SPECIAL_LOCATION_CATEGORY_LABELS[sl.locationCategory]}
+                        </span>
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                          sl.isActive
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {sl.isActive ? 'Aktiv' : 'Inaktiv'}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-xs text-slate-600">
+                      {formatSavedLocationAddress(sl) || 'Keine Adresse hinterlegt'}
+                    </p>
+                    {sl.notes && (
+                      <p className="mt-1 text-[11px] text-slate-500">{sl.notes}</p>
+                    )}
+
+                    <div className="mt-2">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                          hasGps
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {hasGps ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>GPS aktiv</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>Ohne GPS</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => openEditSpecial(sl)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Bearbeiten</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteSpecialTarget(sl)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Löschen</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <Modal
+        isOpen={specialModalOpen}
+        title={
+          editingSpecial ? 'Sonder-Treffpunkt bearbeiten' : 'Neuen Sonder-Treffpunkt anlegen'
+        }
+        onClose={() => setSpecialModalOpen(false)}
+      >
+        <form onSubmit={(e) => void handleSubmitSpecial(e)} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Bezeichnung *
+              </label>
+              <input
+                type="text"
+                required
+                value={specialLabel}
+                onChange={(e) => setSpecialLabel(e.target.value)}
+                placeholder="z. B. P+R Autobahn-Pendlerparkplatz"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Kategorie
+              </label>
+              <select
+                value={specialCategory}
+                onChange={(e) => setSpecialCategory(e.target.value as SpecialLocationCategory)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                {(
+                  Object.keys(SPECIAL_LOCATION_CATEGORY_LABELS) as SpecialLocationCategory[]
+                ).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {SPECIAL_LOCATION_CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Adresse *
+              </label>
+              <input
+                type="text"
+                required
+                value={specialAddress}
+                onChange={(e) => setSpecialAddress(e.target.value)}
+                placeholder={SINGLE_LINE_ADDRESS_PLACEHOLDER}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Hinweis (optional)
+              </label>
+              <input
+                type="text"
+                value={specialNotes}
+                onChange={(e) => setSpecialNotes(e.target.value)}
+                placeholder="z. B. Treffpunkt am Nordeingang neben der Bäckerei"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={specialIsActive}
+              onChange={(e) => setSpecialIsActive(e.target.checked)}
+            />
+            Aktiv (im Schüler-Portal &amp; Zeitfenstern auswählbar)
+          </label>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setSpecialModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={savingSpecial}
+              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {savingSpecial ? 'Speichere…' : 'Speichern'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteSpecialTarget)}
+        title="Sonder-Treffpunkt löschen?"
+        message={`Möchten Sie den Sonder-Treffpunkt „${deleteSpecialTarget?.label ?? ''}“ wirklich löschen? Betroffene Zeitfenster fallen automatisch auf Standard-Orte zurück.`}
+        confirmLabel="Löschen"
+        destructive
+        onConfirm={() => void handleConfirmDeleteSpecial()}
+        onCancel={() => setDeleteSpecialTarget(null)}
       />
     </div>
   );

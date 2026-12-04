@@ -51,6 +51,30 @@ export type LessonLocationType =
   | 'meeting_point'
   | 'custom'
   | 'handoff';
+export type StudentLocationCategory =
+  | 'home'
+  | 'school'
+  | 'work'
+  | 'transit_hub'
+  | 'custom';
+export type SpecialLocationCategory =
+  | 'meeting_point'
+  | 'transit_hub'
+  | 'exam_center'
+  | 'practice_area'
+  | 'custom';
+export type AvailabilityPickupLocationType =
+  | 'student_location'
+  | 'branch'
+  | 'special_location'
+  | 'custom_adhoc';
+export type AvailabilityDropoffLocationType =
+  | 'same_as_pickup'
+  | 'student_location'
+  | 'branch'
+  | 'special_location'
+  | 'custom_adhoc'
+  | 'flexible';
 export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 export type ActiveInstructorTab =
   | 'calendar'
@@ -245,6 +269,35 @@ export interface BlockedPeriodDto {
   label: string;
 }
 
+export interface StudentSavedLocationDto {
+  id: string;
+  studentId: string;
+  label: string;
+  locationCategory: StudentLocationCategory;
+  street: string;
+  postalCode: string;
+  city: string;
+  latitude: number | null;
+  longitude: number | null;
+  isDefaultHome: boolean;
+  createdAt?: string;
+}
+
+export interface SpecialLocationDto {
+  id: string;
+  schoolId: string;
+  label: string;
+  locationCategory: SpecialLocationCategory;
+  street: string;
+  postalCode: string;
+  city: string;
+  latitude: number | null;
+  longitude: number | null;
+  notes?: string | null;
+  isActive: boolean;
+  createdAt?: string;
+}
+
 export interface AvailabilitySlotDto {
   id?: string;
   studentId?: string;
@@ -255,6 +308,16 @@ export interface AvailabilitySlotDto {
   pickupOverrideAddress: string | null;
   pickupOverrideLat?: number | null;
   pickupOverrideLng?: number | null;
+  pickupLocationType?: AvailabilityPickupLocationType;
+  pickupLocationId?: string | null;
+  pickupAdhocAddress?: string | null;
+  pickupAdhocLat?: number | null;
+  pickupAdhocLng?: number | null;
+  dropoffLocationType?: AvailabilityDropoffLocationType;
+  dropoffLocationId?: string | null;
+  dropoffAdhocAddress?: string | null;
+  dropoffAdhocLat?: number | null;
+  dropoffAdhocLng?: number | null;
   isExclusion: boolean;
   note: string | null;
 }
@@ -390,6 +453,7 @@ export interface StudentDto {
   reminderEmailsEnabled?: boolean;
   notes: string | null;
   isActive: boolean;
+  savedLocations?: StudentSavedLocationDto[];
   availabilities: AvailabilitySlotDto[];
   nextLessonVehicle: ResolvedVehicleInfo;
   requiredSpecialUnits: SpecialRideTargets;
@@ -686,6 +750,7 @@ export interface InstructorWorkspaceDto {
   lessons: PlannedRideDto[];
   schoolLessons?: PlannedRideDto[];
   topicTemplates?: LessonTopicTemplateDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
   openBillingSyncCount?: number;
   aiLimits?: AiPlanningLimitsDto;
@@ -870,6 +935,17 @@ export interface StudentPortalProfile {
   practicalExamStatus?: PracticalExamStatus;
   examCountdown?: ExamCountdownSummaryDto | null;
   openForShortNotice?: boolean;
+  savedLocations?: StudentSavedLocationDto[];
+  schoolBranches?: Array<{
+    id: string;
+    name: string;
+    street: string;
+    postalCode: string;
+    city: string;
+    lat: number | null;
+    lng: number | null;
+  }>;
+  schoolSpecialLocations?: SpecialLocationDto[];
 }
 
 export interface StudentPortalLesson {

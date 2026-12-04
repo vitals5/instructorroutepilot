@@ -10,6 +10,7 @@ import type {
   ResolvedVehicleInfo,
   RideCategory,
   RideTransmissionType,
+  SpecialLocationDto,
   StudentDto,
   TransmissionType,
   VehicleBlockedPeriodDto,
@@ -34,6 +35,10 @@ import {
   resolveVehicleDayAnchorLocation,
   studentHomeToLocation,
 } from './distance.js';
+import {
+  endpointToLocationDescriptor,
+  resolveAvailabilityLocationEndpoints,
+} from './studentLocations.js';
 import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
 import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
 import {
@@ -546,6 +551,7 @@ export interface ComputeGapFillersInput {
   schoolLessons: PlannedRideDto[];
   vehicles: VehicleDto[];
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   workRules: WorkRulesDto;
   favoriteStudentIds: string[];
   cancelledRide?: PlannedRideDto | null;
@@ -565,6 +571,7 @@ export function computeGapFillerCandidates(
     schoolLessons,
     vehicles,
     branches,
+    specialLocations = [],
     workRules,
     favoriteStudentIds,
     cancelledRide,
@@ -806,31 +813,40 @@ export function computeGapFillerCandidates(
       continue;
     }
 
-    const overrideAddr =
-      avCheck.status === 'exact_slot' ? avCheck.matchingSlot.pickupOverrideAddress?.trim() || '' : '';
-    const pickupType: 'home' | 'custom' = overrideAddr ? 'custom' : 'home';
-    const studentLoc: LocationDescriptor = overrideAddr
-      ? {
-          label: overrideAddr,
-          addressText: overrideAddr,
-          lat:
-            avCheck.status === 'exact_slot' ? (avCheck.matchingSlot.pickupOverrideLat ?? null) : null,
-          lng:
-            avCheck.status === 'exact_slot' ? (avCheck.matchingSlot.pickupOverrideLng ?? null) : null,
-        }
-      : studentHomeToLocation(stu);
+    const resolvedEndpoints =
+      avCheck.status === 'exact_slot'
+        ? resolveAvailabilityLocationEndpoints({
+            slot: avCheck.matchingSlot,
+            student: stu,
+            branches,
+            specialLocations,
+          })
+        : null;
 
+    const pickupLoc: LocationDescriptor = resolvedEndpoints
+      ? endpointToLocationDescriptor(resolvedEndpoints.pickup)
+      : studentHomeToLocation(stu);
+    const dropoffLoc: LocationDescriptor =
+      resolvedEndpoints && !resolvedEndpoints.dropoff.isFlexible
+        ? endpointToLocationDescriptor(resolvedEndpoints.dropoff)
+        : pickupLoc;
+
+    const pickupType: 'home' | 'custom' =
+      resolvedEndpoints && resolvedEndpoints.pickup.kind !== 'home' ? 'custom' : 'home';
     const pickupAddress =
-      overrideAddr ||
+      pickupLoc.addressText ||
       formatAddress({
         street: stu.homeStreet,
         postalCode: stu.homePostalCode,
         city: stu.homeCity,
       });
-    const pickupLabel = overrideAddr || `Wohnort ${stu.fullName}`;
+    const pickupLabel =
+      resolvedEndpoints && resolvedEndpoints.pickup.kind !== 'home'
+        ? resolvedEndpoints.pickup.realLabel
+        : `Wohnort ${stu.fullName}`;
 
-    const beforeEst = estimateLocationTravel(anchorBeforeDesc, studentLoc);
-    const afterEst = estimateLocationTravel(studentLoc, anchorAfterDesc);
+    const beforeEst = estimateLocationTravel(anchorBeforeDesc, pickupLoc);
+    const afterEst = estimateLocationTravel(dropoffLoc, anchorAfterDesc);
     const detourBeforeMin = beforeEst.minutes;
     const detourAfterMin = afterEst.minutes;
     const totalDetourMin = detourBeforeMin + detourAfterMin;
@@ -970,8 +986,8 @@ export function computeGapFillerCandidates(
       pickupType,
       pickupLabel,
       pickupAddress,
-      pickupLat: studentLoc.lat ?? null,
-      pickupLng: studentLoc.lng ?? null,
+      pickupLat: pickupLoc.lat ?? null,
+      pickupLng: pickupLoc.lng ?? null,
       availabilityMatch: avCheck.status === 'exact_slot' ? 'exact_slot' : 'no_slot_fallback',
       detourBeforeMin,
       detourAfterMin,

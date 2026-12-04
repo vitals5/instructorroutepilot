@@ -26,8 +26,13 @@ import {
   resolveStudentStatusChange,
   STUDENT_ACTION_STATUSES,
 } from '../services/lessonStatus.js';
-import { resolveAvailabilityOverrideCoords } from '../services/routing.js';
 import { getRequiredSpecialUnits } from '../services/trainingRules.js';
+import {
+  loadSchoolSpecialLocations,
+  loadStudentSavedLocations,
+  normalizeIncomingAvailabilitySlot,
+  resolveAvailabilityAdhocCoords,
+} from '../services/studentLocations.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
   loadInstructorBlockedPeriods,
@@ -37,6 +42,8 @@ import {
   loadSchoolLessons,
 } from '../services/workspace.js';
 import type {
+  AvailabilityDropoffLocationType,
+  AvailabilityPickupLocationType,
   AvailabilitySlotDto,
   LessonStatus,
   LicenseClass,
@@ -47,6 +54,22 @@ import type {
   VehicleType,
 } from '../types.js';
 
+const pickupLocationTypeEnum = z.enum([
+  'student_location',
+  'branch',
+  'special_location',
+  'custom_adhoc',
+]);
+
+const dropoffLocationTypeEnum = z.enum([
+  'same_as_pickup',
+  'student_location',
+  'branch',
+  'special_location',
+  'custom_adhoc',
+  'flexible',
+]);
+
 const studentAvailabilityUpdateSchema = z.object({
   availabilities: z
     .array(
@@ -56,6 +79,12 @@ const studentAvailabilityUpdateSchema = z.object({
         startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
         endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
         pickupOverrideAddress: z.string().max(250).nullable().optional(),
+        pickupLocationType: pickupLocationTypeEnum.optional(),
+        pickupLocationId: z.string().uuid().nullable().optional(),
+        pickupAdhocAddress: z.string().max(250).nullable().optional(),
+        dropoffLocationType: dropoffLocationTypeEnum.optional(),
+        dropoffLocationId: z.string().uuid().nullable().optional(),
+        dropoffAdhocAddress: z.string().max(250).nullable().optional(),
         isExclusion: z.boolean().default(false),
         note: z.string().max(200).nullable().optional(),
       }),
@@ -151,12 +180,28 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(404).send({ error: 'Fahrschülerprofil nicht gefunden.' });
     }
 
-    const [vehicles, rules] = await Promise.all([
-      loadInstructorVehicles(vehicleScopeId),
-      effectiveInstructorId
-        ? loadInstructorWorkRules(effectiveInstructorId)
-        : loadInstructorWorkRules(vehicleScopeId),
-    ]);
+    const [vehicles, rules, savedLocations, schoolBranchesRaw, schoolSpecialLocations] =
+      await Promise.all([
+        loadInstructorVehicles(vehicleScopeId),
+        effectiveInstructorId
+          ? loadInstructorWorkRules(effectiveInstructorId)
+          : loadInstructorWorkRules(vehicleScopeId),
+        loadStudentSavedLocations(studentId).catch(() => []),
+        loadInstructorBranches(vehicleScopeId).catch(() => []),
+        loadSchoolSpecialLocations(vehicleScopeId).catch(() => []),
+      ]);
+    const schoolBranches = schoolBranchesRaw
+      .filter((b) => b.isActive)
+      .map((b) => ({
+        id: b.id,
+        name: b.name,
+        street: b.street,
+        postalCode: b.postalCode,
+        city: b.city,
+        lat: b.lat,
+        lng: b.lng,
+      }));
+    const activeSpecialLocations = schoolSpecialLocations.filter((sp) => sp.isActive);
 
     const regularUnits = row.completed_regular_units ?? row.completed_lessons_count ?? 0;
     const nextLessonVehicle = resolveRequiredVehicle({
@@ -312,6 +357,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         practicalExamStatus: visibleToStudent ? rawExamStatus : 'none',
         examCountdown: studentExamCountdown,
         openForShortNotice: row.open_for_short_notice ?? true,
+        savedLocations,
+        schoolBranches,
+        schoolSpecialLocations: activeSpecialLocations,
       },
     };
   });
@@ -590,6 +638,16 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       pickup_override_address: string | null;
       pickup_override_lat: number | null;
       pickup_override_lng: number | null;
+      pickup_location_type?: AvailabilityPickupLocationType | null;
+      pickup_location_id?: string | null;
+      pickup_adhoc_address?: string | null;
+      pickup_adhoc_lat?: number | null;
+      pickup_adhoc_lng?: number | null;
+      dropoff_location_type?: AvailabilityDropoffLocationType | null;
+      dropoff_location_id?: string | null;
+      dropoff_adhoc_address?: string | null;
+      dropoff_adhoc_lat?: number | null;
+      dropoff_adhoc_lng?: number | null;
       is_exclusion: boolean;
       note: string | null;
     }>(
@@ -597,19 +655,37 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       [studentId],
     );
 
-    return res.rows.map((a) => ({
-      id: a.id,
-      studentId: a.student_id,
-      dayOfWeek: a.day_of_week,
-      specificDate: a.specific_date ? String(a.specific_date).slice(0, 10) : null,
-      startTime: normalizePgTime(String(a.start_time)),
-      endTime: normalizePgTime(String(a.end_time)),
-      pickupOverrideAddress: a.pickup_override_address,
-      pickupOverrideLat: a.pickup_override_lat ?? null,
-      pickupOverrideLng: a.pickup_override_lng ?? null,
-      isExclusion: a.is_exclusion,
-      note: a.note,
-    }));
+    return res.rows.map((a) => {
+      const legacyOverride = a.pickup_override_address ?? null;
+      const pickupAdhoc = a.pickup_adhoc_address ?? legacyOverride ?? null;
+      const pickupType: AvailabilityPickupLocationType =
+        a.pickup_location_type ?? (pickupAdhoc ? 'custom_adhoc' : 'student_location');
+      const dropoffType: AvailabilityDropoffLocationType =
+        a.dropoff_location_type ?? 'same_as_pickup';
+      return {
+        id: a.id,
+        studentId: a.student_id,
+        dayOfWeek: a.day_of_week,
+        specificDate: a.specific_date ? String(a.specific_date).slice(0, 10) : null,
+        startTime: normalizePgTime(String(a.start_time)),
+        endTime: normalizePgTime(String(a.end_time)),
+        pickupOverrideAddress: legacyOverride,
+        pickupOverrideLat: a.pickup_override_lat ?? null,
+        pickupOverrideLng: a.pickup_override_lng ?? null,
+        pickupLocationType: pickupType,
+        pickupLocationId: a.pickup_location_id ?? null,
+        pickupAdhocAddress: pickupAdhoc,
+        pickupAdhocLat: a.pickup_adhoc_lat ?? a.pickup_override_lat ?? null,
+        pickupAdhocLng: a.pickup_adhoc_lng ?? a.pickup_override_lng ?? null,
+        dropoffLocationType: dropoffType,
+        dropoffLocationId: a.dropoff_location_id ?? null,
+        dropoffAdhocAddress: a.dropoff_adhoc_address ?? null,
+        dropoffAdhocLat: a.dropoff_adhoc_lat ?? null,
+        dropoffAdhocLng: a.dropoff_adhoc_lng ?? null,
+        isExclusion: a.is_exclusion,
+        note: a.note,
+      };
+    });
   };
 
   app.get('/api/student/availabilities', { preHandler: studentGuard }, async (request) => {
@@ -636,14 +712,66 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       }
     }
 
-    const prevCoordsRes = await getPool().query<{
-      pickup_override_address: string | null;
-      pickup_override_lat: number | null;
-      pickup_override_lng: number | null;
-    }>(
-      'SELECT pickup_override_address, pickup_override_lat, pickup_override_lng FROM student_availabilities WHERE student_id = $1',
-      [studentId],
-    );
+    const prevCoordsRes = await getPool()
+      .query<{
+        pickup_override_address: string | null;
+        pickup_override_lat: number | null;
+        pickup_override_lng: number | null;
+        pickup_adhoc_address?: string | null;
+        pickup_adhoc_lat?: number | null;
+        pickup_adhoc_lng?: number | null;
+        dropoff_adhoc_address?: string | null;
+        dropoff_adhoc_lat?: number | null;
+        dropoff_adhoc_lng?: number | null;
+      }>(
+        'SELECT * FROM student_availabilities WHERE student_id = $1',
+        [studentId],
+      )
+      .catch(() => ({ rows: [] as Array<{
+        pickup_override_address: string | null;
+        pickup_override_lat: number | null;
+        pickup_override_lng: number | null;
+        pickup_adhoc_address?: string | null;
+        pickup_adhoc_lat?: number | null;
+        pickup_adhoc_lng?: number | null;
+        dropoff_adhoc_address?: string | null;
+        dropoff_adhoc_lat?: number | null;
+        dropoff_adhoc_lng?: number | null;
+      }> }));
+
+    // Validate any referenced student saved location / branch / special location IDs
+    const schoolScopeId = request.authUser!.schoolId ?? request.authUser!.instructorId;
+    const [ownLocations, schoolBranches, schoolSpecials] = await Promise.all([
+      loadStudentSavedLocations(studentId).catch(() => []),
+      schoolScopeId ? loadInstructorBranches(schoolScopeId).catch(() => []) : Promise.resolve([]),
+      schoolScopeId ? loadSchoolSpecialLocations(schoolScopeId).catch(() => []) : Promise.resolve([]),
+    ]);
+    const ownLocIds = new Set(ownLocations.map((l) => l.id));
+    const schoolBranchIds = new Set(schoolBranches.map((b) => b.id));
+    const schoolSpecialIds = new Set(schoolSpecials.map((sp) => sp.id));
+
+    for (const rawAv of parsed.data.availabilities) {
+      const norm = normalizeIncomingAvailabilitySlot(rawAv);
+      if (norm.pickupLocationType === 'student_location' && norm.pickupLocationId && ownLocIds.size > 0 && !ownLocIds.has(norm.pickupLocationId)) {
+        return reply.code(400).send({ error: 'Ungültiger gespeicherter Abholort.' });
+      }
+      if (norm.pickupLocationType === 'branch' && norm.pickupLocationId && schoolBranchIds.size > 0 && !schoolBranchIds.has(norm.pickupLocationId)) {
+        return reply.code(400).send({ error: 'Ungültige Filiale als Abholort.' });
+      }
+      if (norm.pickupLocationType === 'special_location' && norm.pickupLocationId && schoolSpecialIds.size > 0 && !schoolSpecialIds.has(norm.pickupLocationId)) {
+        return reply.code(400).send({ error: 'Ungültiger Sonderort als Abholort.' });
+      }
+      if (norm.dropoffLocationType === 'student_location' && norm.dropoffLocationId && ownLocIds.size > 0 && !ownLocIds.has(norm.dropoffLocationId)) {
+        return reply.code(400).send({ error: 'Ungültiger gespeicherter Zielort.' });
+      }
+      if (norm.dropoffLocationType === 'branch' && norm.dropoffLocationId && schoolBranchIds.size > 0 && !schoolBranchIds.has(norm.dropoffLocationId)) {
+        return reply.code(400).send({ error: 'Ungültige Filiale als Zielort.' });
+      }
+      if (norm.dropoffLocationType === 'special_location' && norm.dropoffLocationId && schoolSpecialIds.size > 0 && !schoolSpecialIds.has(norm.dropoffLocationId)) {
+        return reply.code(400).send({ error: 'Ungültiger Sonderort als Zielort.' });
+      }
+    }
+
     let geocodingMode: 'address' | 'postal_only' = 'address';
     if (request.authUser!.instructorId) {
       try {
@@ -653,44 +781,103 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         // keep default
       }
     }
-    const overrideCoords = await resolveAvailabilityOverrideCoords(
-      parsed.data.availabilities,
-      prevCoordsRes.rows.map((r) => ({
-        address: r.pickup_override_address,
-        lat: r.pickup_override_lat,
-        lng: r.pickup_override_lng,
+    const adhocResolved = await resolveAvailabilityAdhocCoords({
+      slots: parsed.data.availabilities,
+      previousSlots: prevCoordsRes.rows.map((r) => ({
+        pickupOverrideAddress: r.pickup_override_address,
+        pickupOverrideLat: r.pickup_override_lat,
+        pickupOverrideLng: r.pickup_override_lng,
+        pickupAdhocAddress: r.pickup_adhoc_address ?? r.pickup_override_address,
+        pickupAdhocLat: r.pickup_adhoc_lat ?? r.pickup_override_lat,
+        pickupAdhocLng: r.pickup_adhoc_lng ?? r.pickup_override_lng,
+        dropoffAdhocAddress: r.dropoff_adhoc_address ?? null,
+        dropoffAdhocLat: r.dropoff_adhoc_lat ?? null,
+        dropoffAdhocLng: r.dropoff_adhoc_lng ?? null,
       })),
       geocodingMode,
-    );
+    });
 
     await withTransaction(async (client) => {
       await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [
         studentId,
       ]);
       for (const [idx, av] of parsed.data.availabilities.entries()) {
-        await client.query(
-          `INSERT INTO student_availabilities (
-             student_id, day_of_week, specific_date, start_time, end_time,
-             pickup_override_address, is_exclusion, note,
-             pickup_override_lat, pickup_override_lng
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [
-            studentId,
-            av.specificDate ? null : av.dayOfWeek ?? null,
-            av.specificDate ?? null,
-            av.startTime,
-            av.endTime,
-            av.pickupOverrideAddress?.trim() || null,
-            av.isExclusion,
-            av.note?.trim() || null,
-            overrideCoords[idx]?.lat ?? null,
-            overrideCoords[idx]?.lng ?? null,
-          ],
-        );
+        const norm = normalizeIncomingAvailabilitySlot(av);
+        const pLat = adhocResolved.pickupCoords[idx]?.lat ?? null;
+        const pLng = adhocResolved.pickupCoords[idx]?.lng ?? null;
+        const dLat = adhocResolved.dropoffCoords[idx]?.lat ?? null;
+        const dLng = adhocResolved.dropoffCoords[idx]?.lng ?? null;
+        const hasExtendedFields =
+          Boolean(av.pickupLocationType) ||
+          Boolean(av.dropoffLocationType) ||
+          Boolean(av.pickupAdhocAddress) ||
+          Boolean(av.dropoffAdhocAddress) ||
+          av.pickupLocationId !== undefined ||
+          av.dropoffLocationId !== undefined;
+
+        if (!hasExtendedFields) {
+          await client.query(
+            `INSERT INTO student_availabilities (
+               student_id, day_of_week, specific_date, start_time, end_time,
+               pickup_override_address, is_exclusion, note,
+               pickup_override_lat, pickup_override_lng
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [
+              studentId,
+              av.specificDate ? null : av.dayOfWeek ?? null,
+              av.specificDate ?? null,
+              av.startTime,
+              av.endTime,
+              norm.legacyOverrideAddress,
+              av.isExclusion,
+              av.note?.trim() || null,
+              pLat,
+              pLng,
+            ],
+          );
+        } else {
+          await client.query(
+            `INSERT INTO student_availabilities (
+               student_id, day_of_week, specific_date, start_time, end_time,
+               pickup_override_address, is_exclusion, note,
+               pickup_override_lat, pickup_override_lng,
+               pickup_location_type, pickup_location_id,
+               pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
+               dropoff_location_type, dropoff_location_id,
+               dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+            [
+              studentId,
+              av.specificDate ? null : av.dayOfWeek ?? null,
+              av.specificDate ?? null,
+              av.startTime,
+              av.endTime,
+              norm.legacyOverrideAddress,
+              av.isExclusion,
+              av.note?.trim() || null,
+              pLat,
+              pLng,
+              norm.pickupLocationType,
+              norm.pickupLocationId,
+              norm.pickupAdhocAddress,
+              pLat,
+              pLng,
+              norm.dropoffLocationType,
+              norm.dropoffLocationId,
+              norm.dropoffAdhocAddress,
+              dLat,
+              dLng,
+            ],
+          );
+        }
       }
     });
 
-    return reply.send({ availabilities: await loadOwnAvailabilities(studentId) });
+    return reply.send({
+      availabilities: await loadOwnAvailabilities(studentId),
+      geocodingWarning: adhocResolved.geocodingWarning,
+      geocodingFailedAddresses: adhocResolved.failedAddresses,
+    });
   });
 
   app.get('/api/student/data-export', { preHandler: studentGuard }, async (request, reply) => {
@@ -737,8 +924,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(404).send({ error: 'Fahrschüler-Konto nicht gefunden.' });
     }
 
-    const [availabilities, lessons, consentStatus] = await Promise.all([
+    const [availabilities, savedLocations, lessons, consentStatus] = await Promise.all([
       loadOwnAvailabilities(studentId),
+      loadStudentSavedLocations(studentId).catch(() => []),
       loadStudentLessons(studentId),
       getUserConsentsAndStatus(
         studentId,
@@ -781,6 +969,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         createdAt: new Date(row.created_at).toISOString(),
         updatedAt: new Date(row.updated_at).toISOString(),
       },
+      savedLocations,
       availabilities,
       lessons,
       consents: consentStatus.consents,

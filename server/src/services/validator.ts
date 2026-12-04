@@ -776,6 +776,74 @@ export function validateLessonAgainstRules(
   const prev = sortedBefore[0];
   if (prev) {
     checkAdjacentGap(prev, lesson, 'vor', lesson.startTime);
+
+    if (
+      prev.studentId !== lesson.studentId &&
+      prev.dropoffLat != null &&
+      prev.dropoffLng != null &&
+      lesson.pickupLat != null &&
+      lesson.pickupLng != null
+    ) {
+      const gap = startMin - timeToMinutes(prev.endTime);
+      const transfer = estimateLocationTravel(
+        {
+          label: prev.dropoffLabel,
+          addressText: prev.dropoffAddress,
+          lat: prev.dropoffLat,
+          lng: prev.dropoffLng,
+        },
+        {
+          label: lesson.pickupLabel,
+          addressText: lesson.pickupAddress,
+          lat: lesson.pickupLat,
+          lng: lesson.pickupLng,
+        },
+        context.roadMatrix,
+      );
+      if (transfer.minutes > gap + 5) {
+        pushIssue(
+          'warning',
+          'TRANSFER_TIME_EXCEEDS_GAP',
+          `Transferzeit von ${prev.dropoffLabel || 'Vorherigem Ziel'} nach ${
+            lesson.pickupLabel || 'Abholort'
+          } (ca. ${transfer.minutes} Min.) überschreitet die Pause von ${gap} Min. vor ${
+            lesson.startTime
+          }.`,
+        );
+      }
+    }
+  }
+
+  // Recommend double lesson when pickup and dropoff are >= 20 minutes apart on a single 45-min slot
+  if (
+    lesson.durationMin <= 45 &&
+    lesson.pickupLat != null &&
+    lesson.pickupLng != null &&
+    lesson.dropoffLat != null &&
+    lesson.dropoffLng != null
+  ) {
+    const oneWayMin = estimateLocationTravel(
+      {
+        label: lesson.pickupLabel,
+        addressText: lesson.pickupAddress,
+        lat: lesson.pickupLat,
+        lng: lesson.pickupLng,
+      },
+      {
+        label: lesson.dropoffLabel,
+        addressText: lesson.dropoffAddress,
+        lat: lesson.dropoffLat,
+        lng: lesson.dropoffLng,
+      },
+      context.roadMatrix,
+    ).minutes;
+    if (oneWayMin >= 20) {
+      pushIssue(
+        'warning',
+        'ONE_WAY_LONG_SINGLE_LESSON',
+        `Einweg-Strecke (${lesson.pickupLabel} → ${lesson.dropoffLabel}) beträgt ca. ${oneWayMin} Min. — nach Möglichkeit Doppelstunde (90 Min.) statt 45 Min. einplanen.`,
+      );
+    }
   }
 
   const sortedAfter = sameDayActive

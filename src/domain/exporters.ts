@@ -297,11 +297,15 @@ export function exportLessonsToIcs(
     }) · ${RIDE_CATEGORY_LABELS[l.category] ?? l.category}${
       l.lessonTopic?.trim() ? ` · ${l.lessonTopic.trim()}` : ''
     }`;
+    const isOneWay =
+      (l.pickupAddress || '').trim().toLowerCase() !== (l.dropoffAddress || '').trim().toLowerCase() ||
+      (l.pickupLabel || '').trim().toLowerCase() !== (l.dropoffLabel || '').trim().toLowerCase();
     const descParts = [
       `Klasse: ${stu?.licenseClass ?? 'B'}`,
       `Fahrzeug: ${l.vehicleCode}${l.secondaryVehicleCode ? ` + ${l.secondaryVehicleCode}` : ''} (${formatTransmissionLabel(l.transmission)})`,
       `Status: ${STATUS_LABELS[l.status] ?? l.status}`,
       `Dauer: ${l.durationMin} Min.`,
+      ...(isOneWay ? [`Abholung: ${l.pickupLabel} | Ende: ${l.dropoffLabel}`] : []),
       `Abholung: ${l.pickupLabel} (${l.pickupAddress})`,
       `Ziel: ${l.dropoffLabel} (${l.dropoffAddress})`,
     ];
@@ -406,10 +410,14 @@ export function exportStudentLessonsToIcs(
     const summary = `Fahrstunde (${RIDE_CATEGORY_LABELS[l.category] ?? l.category}${
       l.lessonTopic?.trim() ? ` · ${l.lessonTopic.trim()}` : ''
     }) · ${l.vehicleCode}`;
+    const isOneWay =
+      (l.pickupAddress || '').trim().toLowerCase() !== (l.dropoffAddress || '').trim().toLowerCase() ||
+      (l.pickupLabel || '').trim().toLowerCase() !== (l.dropoffLabel || '').trim().toLowerCase();
     const descParts = [
       `Fahrzeug: ${l.vehicleCode}${l.secondaryVehicleCode ? ` + ${l.secondaryVehicleCode}` : ''} (${formatTransmissionLabel(l.transmission)})`,
       `Status: ${STATUS_LABELS[l.status] ?? l.status}`,
       `Dauer: ${l.durationMin} Min.`,
+      ...(isOneWay ? [`Abholung: ${l.pickupLabel} | Ende: ${l.dropoffLabel}`] : []),
       `Abholung: ${l.pickupLabel} (${l.pickupAddress})`,
       `Ziel: ${l.dropoffLabel} (${l.dropoffAddress})`,
     ];

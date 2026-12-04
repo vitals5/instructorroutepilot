@@ -76,9 +76,11 @@ import type {
   StudentStatus,
   TransmissionType,
 } from '../../types/api';
+import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSelector';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
+import { SavedLocationsManager } from '../common/SavedLocationsManager';
 import {
   MiniProgressBar,
   SegmentedTabs,
@@ -114,6 +116,9 @@ export const StudentsView: React.FC = () => {
     workspace,
     createStudent,
     updateStudent,
+    createStudentLocation,
+    updateStudentLocation,
+    deleteStudentLocation,
     syncStudents,
     anonymizeStudent,
     deleteStudent,
@@ -2220,186 +2225,228 @@ export const StudentsView: React.FC = () => {
                 )}
               </div>
 
-              {/* Zeitfenster */}
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
-                    Verfügbare Zeitfenster &amp; Ausschlüsse
-                  </span>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAvailabilities((prev) => [
-                          ...prev,
-                          {
-                            dayOfWeek: 1,
-                            specificDate: null,
-                            startTime: '15:00',
-                            endTime: '19:00',
-                            pickupOverrideAddress: null,
-                            isExclusion: false,
-                            note: null,
-                          },
-                        ])
-                      }
-                      className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800"
-                    >
-                      + Wöchentlich
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAvailabilities((prev) => [
-                          ...prev,
-                          {
-                            dayOfWeek: null,
-                            specificDate: todayIso(),
-                            startTime: '14:00',
-                            endTime: '18:00',
-                            pickupOverrideAddress: null,
-                            isExclusion: false,
-                            note: null,
-                          },
-                        ])
-                      }
-                      className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
-                    >
-                      + Einzeldatum
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAvailabilities((prev) => [
-                          ...prev,
-                          {
-                            dayOfWeek: 2,
-                            specificDate: null,
-                            startTime: '08:00',
-                            endTime: '13:00',
-                            pickupOverrideAddress: null,
-                            isExclusion: true,
-                            note: null,
-                          },
-                        ])
-                      }
-                      className="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700"
-                    >
-                      + Sperrzeit
-                    </button>
-                  </div>
-                </div>
+              {/* Gespeicherte Orte & Zeitfenster */}
+              <div className="space-y-3">
+                {(() => {
+                  const editingLive = editing
+                    ? workspace.students.find((s) => s.id === editing.id) ?? editing
+                    : null;
+                  const savedLocs = editingLive?.savedLocations ?? [];
+                  const parsedHomeCoords =
+                    homeLat.trim() && homeLng.trim() && Number.isFinite(Number(homeLat)) && Number.isFinite(Number(homeLng))
+                      ? { lat: Number(homeLat), lng: Number(homeLng) }
+                      : editingLive?.homeLat != null && editingLive?.homeLng != null
+                        ? { lat: editingLive.homeLat, lng: editingLive.homeLng }
+                        : null;
 
-                {availabilities.map((av, idx) => (
-                  <div
-                    key={idx}
-                    className={`grid grid-cols-1 gap-2 rounded-xl border p-2.5 sm:grid-cols-12 ${
-                      av.isExclusion
-                        ? 'border-rose-200 bg-rose-50/40'
-                        : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    {av.specificDate !== null ? (
-                      <input
-                        type="date"
-                        value={av.specificDate}
-                        onChange={(e) =>
-                          setAvailabilities((prev) =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? { ...x, specificDate: e.target.value, dayOfWeek: null }
-                                : x,
-                            ),
-                          )
-                        }
-                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
-                      />
-                    ) : (
-                      <select
-                        value={av.dayOfWeek ?? 1}
-                        onChange={(e) =>
-                          setAvailabilities((prev) =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? { ...x, dayOfWeek: Number(e.target.value), specificDate: null }
-                                : x,
-                            ),
-                          )
-                        }
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs sm:col-span-2"
-                      >
-                        {DAY_NAMES.map((d) => (
-                          <option key={d.num} value={d.num}>
-                            {d.label}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    <input
-                      type="time"
-                      value={av.startTime}
-                      onChange={(e) =>
-                        setAvailabilities((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, startTime: e.target.value } : x)),
-                        )
-                      }
-                      className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
-                    />
-                    <input
-                      type="time"
-                      value={av.endTime}
-                      onChange={(e) =>
-                        setAvailabilities((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, endTime: e.target.value } : x)),
-                        )
-                      }
-                      className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
-                    />
-                    <div className="flex flex-col gap-1 sm:col-span-5">
-                      <input
-                        type="text"
-                        placeholder={
-                          av.isExclusion
-                            ? 'Sperrzeit'
-                            : 'Abweich. Abholort (Straße Nr., PLZ Ort)'
-                        }
-                        disabled={av.isExclusion}
-                        value={av.pickupOverrideAddress ?? ''}
-                        onChange={(e) =>
-                          setAvailabilities((prev) =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    pickupOverrideAddress: e.target.value || null,
-                                    pickupOverrideLat: null,
-                                    pickupOverrideLng: null,
-                                  }
-                                : x,
-                            ),
-                          )
-                        }
-                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:bg-slate-100"
-                      />
-                      {!av.isExclusion && av.pickupOverrideAddress?.trim() && (
-                        <span className="font-mono text-[10px] text-slate-500">
-                          {av.pickupOverrideLat != null && av.pickupOverrideLng != null
-                            ? `GPS aktiv (${av.pickupOverrideLat.toFixed(4)}, ${av.pickupOverrideLng.toFixed(4)})`
-                            : 'GPS wird beim Speichern automatisch bestimmt'}
-                        </span>
+                  return (
+                    <>
+                      {editingLive ? (
+                        <SavedLocationsManager
+                          locations={savedLocs}
+                          onCreate={(payload) =>
+                            createStudentLocation(editingLive.id, payload)
+                          }
+                          onUpdate={(locId, payload) =>
+                            updateStudentLocation(editingLive.id, locId, payload)
+                          }
+                          onDelete={(locId) =>
+                            deleteStudentLocation(editingLive.id, locId)
+                          }
+                          compact
+                        />
+                      ) : (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                          Hinweis: Weitere feste Abhol-/Zielorte (z. B. Berufsschule,
+                          Arbeitsplatz, Bahnhof) können direkt nach dem Anlegen gepflegt
+                          werden.
+                        </div>
                       )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAvailabilities((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="inline-flex items-center justify-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-600 hover:bg-rose-50 sm:col-span-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-700">
+                          Verfügbare Zeitfenster, Abhol-/Zielorte &amp; Ausschlüsse
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAvailabilities((prev) => [
+                                ...prev,
+                                {
+                                  dayOfWeek: 1,
+                                  specificDate: null,
+                                  startTime: '15:00',
+                                  endTime: '19:00',
+                                  pickupOverrideAddress: null,
+                                  isExclusion: false,
+                                  note: null,
+                                },
+                              ])
+                            }
+                            className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800"
+                          >
+                            + Wöchentlich
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAvailabilities((prev) => [
+                                ...prev,
+                                {
+                                  dayOfWeek: null,
+                                  specificDate: todayIso(),
+                                  startTime: '14:00',
+                                  endTime: '18:00',
+                                  pickupOverrideAddress: null,
+                                  isExclusion: false,
+                                  note: null,
+                                },
+                              ])
+                            }
+                            className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
+                          >
+                            + Einzeldatum
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAvailabilities((prev) => [
+                                ...prev,
+                                {
+                                  dayOfWeek: 2,
+                                  specificDate: null,
+                                  startTime: '08:00',
+                                  endTime: '13:00',
+                                  pickupOverrideAddress: null,
+                                  isExclusion: true,
+                                  note: null,
+                                },
+                              ])
+                            }
+                            className="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700"
+                          >
+                            + Sperrzeit
+                          </button>
+                        </div>
+                      </div>
+
+                      {availabilities.map((av, idx) => (
+                        <div
+                          key={idx}
+                          className={`space-y-2 rounded-xl border p-2.5 ${
+                            av.isExclusion
+                              ? 'border-rose-200 bg-rose-50/40'
+                              : 'border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
+                            {av.specificDate !== null ? (
+                              <input
+                                type="date"
+                                value={av.specificDate}
+                                onChange={(e) =>
+                                  setAvailabilities((prev) =>
+                                    prev.map((x, i) =>
+                                      i === idx
+                                        ? {
+                                            ...x,
+                                            specificDate: e.target.value,
+                                            dayOfWeek: null,
+                                          }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                                className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
+                              />
+                            ) : (
+                              <select
+                                value={av.dayOfWeek ?? 1}
+                                onChange={(e) =>
+                                  setAvailabilities((prev) =>
+                                    prev.map((x, i) =>
+                                      i === idx
+                                        ? {
+                                            ...x,
+                                            dayOfWeek: Number(e.target.value),
+                                            specificDate: null,
+                                          }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs sm:col-span-2"
+                              >
+                                {DAY_NAMES.map((d) => (
+                                  <option key={d.num} value={d.num}>
+                                    {d.label}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <input
+                              type="time"
+                              value={av.startTime}
+                              onChange={(e) =>
+                                setAvailabilities((prev) =>
+                                  prev.map((x, i) =>
+                                    i === idx ? { ...x, startTime: e.target.value } : x,
+                                  ),
+                                )
+                              }
+                              className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
+                            />
+                            <input
+                              type="time"
+                              value={av.endTime}
+                              onChange={(e) =>
+                                setAvailabilities((prev) =>
+                                  prev.map((x, i) =>
+                                    i === idx ? { ...x, endTime: e.target.value } : x,
+                                  ),
+                                )
+                              }
+                              className="rounded-lg border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAvailabilities((prev) =>
+                                  prev.filter((_, i) => i !== idx),
+                                )
+                              }
+                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-600 hover:bg-rose-50 sm:col-span-1"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {!av.isExclusion ? (
+                            <AvailabilityLocationSelector
+                              slot={av}
+                              onChange={(next) =>
+                                setAvailabilities((prev) =>
+                                  prev.map((x, i) => (i === idx ? next : x)),
+                                )
+                              }
+                              homeAddress={homeAddress}
+                              homeCoords={parsedHomeCoords}
+                              savedLocations={savedLocs}
+                              branches={workspace.branches}
+                              specialLocations={workspace.specialLocations ?? []}
+                              compact
+                            />
+                          ) : (
+                            <div className="text-[11px] font-medium text-rose-700">
+                              Harte Sperrzeit – in diesem Zeitraum wird der Schüler nicht verplant.
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           )}

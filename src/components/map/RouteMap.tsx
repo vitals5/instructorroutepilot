@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import { timeToMinutes } from '../../domain/dateUtils';
+import { isOneWayRide } from '../../domain/locationHelpers';
 import { RIDE_CATEGORY_LABELS, isRideActiveStatus } from '../../domain/trainingRules';
 import {
   coordKey,
@@ -460,20 +461,24 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         ) {
           addedDropoffDots.add(dk);
           const dotColor = item.vehicleColor;
+          const labelText = `Ziel #${item.index}`;
+          const pillW = Math.max(48, labelText.length * 6.5 + 12);
           const dotIcon = L.divIcon({
             className: 'irp-map-dropoff',
-            html: `<div style="width:10px;height:10px;border-radius:9999px;background:${dotColor};border:2px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.4);"></div>`,
-            iconSize: [10, 10],
-            iconAnchor: [5, 5],
+            html: `<div style="min-width:${pillW}px;height:22px;padding:0 6px;border-radius:9999px;background:#ffffff;color:${dotColor};border:2px solid ${dotColor};box-shadow:0 2px 5px rgba(15,23,42,.3);font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;white-space:nowrap;">${labelText}</div>`,
+            iconSize: [pillW, 22],
+            iconAnchor: [Math.round(pillW / 2), 11],
           });
-          L.marker([item.dropoffCoords.lat, item.dropoffCoords.lng], {
+          const dropMarker = L.marker([item.dropoffCoords.lat, item.dropoffCoords.lng], {
             icon: dotIcon,
-            zIndexOffset: 400,
-          })
-            .bindPopup(
-              `<div style="font-size:12px"><strong>Zielort #${item.index}</strong><br/>${escapeHtml(item.lesson.dropoffLabel)}</div>`,
-            )
-            .addTo(group);
+            zIndexOffset: 480,
+          }).bindPopup(
+            `<div style="font-size:12px;line-height:1.4"><strong>Zielort #${item.index} (${escapeHtml(item.lesson.startTime)}–${escapeHtml(item.lesson.endTime)})</strong><br/>${escapeHtml(item.studentName)}<br/>Start: ${escapeHtml(item.lesson.pickupLabel)}<br/>Ende: <strong>${escapeHtml(item.lesson.dropoffLabel)}</strong>${item.lesson.dropoffAddress ? `<br/><span style="color:#64748b">${escapeHtml(item.lesson.dropoffAddress)}</span>` : ''}</div>`,
+          );
+          if (onSelectRef.current) {
+            dropMarker.on('click', () => openLessonSafely(item.lesson));
+          }
+          dropMarker.addTo(group);
         }
       }
 
@@ -654,9 +659,17 @@ export const RouteMap: React.FC<RouteMapProps> = ({
             <span className="text-[11px] text-slate-400">Keine Fahrten an diesem Tag</span>
           )}
           {dayLessons.length > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
-            </span>
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="rounded-full border-2 border-teal-700 bg-white px-1.5 py-0 text-[9.5px] font-bold text-teal-800">
+                  Ziel
+                </span>
+                Zielort (Einweg)
+              </span>
+            </>
           )}
           {showHomeLegend && (
             <span className="inline-flex items-center gap-1">
@@ -981,6 +994,11 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                       </div>
                       <div className="truncate text-[11px] text-slate-500">
                         {item.lesson.pickupLabel} → {item.lesson.dropoffLabel}
+                        {isOneWayRide(item.lesson) && (
+                          <span className="ml-1.5 rounded bg-cyan-50 px-1 py-0.2 text-[9.5px] font-semibold text-cyan-800">
+                            Einweg
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>

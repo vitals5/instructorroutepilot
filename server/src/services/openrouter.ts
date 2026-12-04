@@ -16,6 +16,7 @@ import type {
   PlannedRideDto,
   RideCategory,
   RideTransmissionType,
+  SpecialLocationDto,
   StudentDto,
   ValidationIssue,
   VehicleDto,
@@ -47,6 +48,10 @@ import {
   resolveVehicleDayAnchorLocation,
   type RoadMatrix,
 } from './distance.js';
+import {
+  findMatchingAvailabilitySlotForRide,
+  resolveAvailabilityLocationEndpoints,
+} from './studentLocations.js';
 import { generateLocalHeuristicPlan } from './localOptimizer.js';
 import { buildRepairPrompt, buildSchedulingPrompts } from './promptBuilder.js';
 import {
@@ -114,9 +119,11 @@ const aiPlannedRideSchema = z.object({
   secondary_vehicle_id: z.string().nullable().optional(),
   secondary_vehicle_code: z.string().nullable().optional(),
   pickup_type: preprocessLocationType('home'),
+  pickup_node_id: z.string().nullable().optional(),
   pickup_location: z.string().optional(),
   pickup_address: z.string().optional(),
   dropoff_type: preprocessLocationType('home'),
+  dropoff_node_id: z.string().nullable().optional(),
   dropoff_location: z.string().optional(),
   dropoff_address: z.string().optional(),
   estimated_empty_drive_min: optionalFiniteNumber(240),
@@ -197,9 +204,11 @@ interface CanonicalRawRide {
   isCombinedBlock?: boolean;
   attachedToLockedRideId?: string | null;
   pickupType: LessonLocationType;
+  pickupNodeId?: string;
   pickupLocation?: string;
   pickupAddress?: string;
   dropoffType: LessonLocationType;
+  dropoffNodeId?: string;
   dropoffLocation?: string;
   dropoffAddress?: string;
   estimatedEmptyDriveMin?: number;
@@ -546,6 +555,7 @@ function hydrateAiLessons(params: {
   instructorProfile?: InstructorProfileDto | null;
   rawRides: CanonicalRawRide[];
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
   workRules: WorkRulesDto;
@@ -558,6 +568,7 @@ function hydrateAiLessons(params: {
     instructorProfile,
     rawRides,
     branches,
+    specialLocations = [],
     vehicles,
     students,
     workRules,
@@ -695,15 +706,98 @@ function hydrateAiLessons(params: {
     const startMin = timeToMinutes(raw.startTime);
     const endMin = timeToMinutes(raw.endTime);
 
+    const resolveFromNodeToken = (
+      tokenSource: string | undefined,
+    ): { type: LessonLocationType; label: string; address: string; lat: number | null; lng: number | null } | null => {
+      if (!tokenSource) return null;
+      const stuLocMatch = tokenSource.match(/\b(S\d+_LOC_\d+)\b/i)?.[1]?.toUpperCase();
+      if (stuLocMatch && session.studentLocationByAnonId[stuLocMatch]) {
+        const sl = session.studentLocationByAnonId[stuLocMatch];
+        return {
+          type: sl.category === 'transit_hub' ? 'meeting_point' : 'custom',
+          label: sl.realLabel,
+          address: sl.realAddress,
+          lat: sl.lat ?? null,
+          lng: sl.lng ?? null,
+        };
+      }
+      const stuHomeMatch = tokenSource.match(/\b(S\d+)_HOME\b/i)?.[1]?.toUpperCase();
+      if (stuHomeMatch && session.studentByAnonId[stuHomeMatch]) {
+        const targetStu = students.find((x) => x.id === session.studentByAnonId[stuHomeMatch].realId);
+        if (targetStu) {
+          return {
+            type: 'home',
+            label: `Wohnort ${targetStu.fullName}`,
+            address: formatAddress({
+              street: targetStu.homeStreet,
+              postalCode: targetStu.homePostalCode,
+              city: targetStu.homeCity,
+            }),
+            lat: targetStu.homeLat,
+            lng: targetStu.homeLng,
+          };
+        }
+      }
+      const customToken = tokenSource.match(/\b(X\d+)\b/i)?.[1]?.toUpperCase();
+      if (customToken && session.customByAnonId[customToken]) {
+        const custom = session.customByAnonId[customToken];
+        return {
+          type: custom.realSpecialLocationId ? 'meeting_point' : 'custom',
+          label: custom.realLabel,
+          address: custom.realAddress,
+          lat: custom.lat ?? null,
+          lng: custom.lng ?? null,
+        };
+      }
+      const branchToken = tokenSource.match(/\b(F\d+)\b/i)?.[1]?.toUpperCase();
+      if (branchToken && session.branchByAnonId[branchToken]) {
+        const b = branches.find((x) => x.id === session.branchByAnonId[branchToken].realId);
+        if (b) {
+          return {
+            type: 'branch',
+            label: b.name,
+            address: formatAddress({ street: b.street, postalCode: b.postalCode, city: b.city }),
+            lat: b.lat,
+            lng: b.lng,
+          };
+        }
+      }
+      if (/\bH1\b/i.test(tokenSource) && session.hasInstructorHome && instructorProfile) {
+        return {
+          type: 'custom',
+          label: 'Wohnort Fahrlehrer',
+          address: formatAddress({
+            street: instructorProfile.homeStreet,
+            postalCode: instructorProfile.homePostalCode,
+            city: instructorProfile.homeCity,
+          }),
+          lat: instructorProfile.homeLat,
+          lng: instructorProfile.homeLng,
+        };
+      }
+      return null;
+    };
+
     const resolveEndpoint = (
       type: LessonLocationType,
+      rawNodeId: string | undefined,
       rawLocation: string | undefined,
       rawAddress: string | undefined,
       fallback: string,
       isPickup: boolean,
-    ): { label: string; address: string; lat: number | null; lng: number | null } => {
+    ): { type: LessonLocationType; label: string; address: string; lat: number | null; lng: number | null } => {
+      const explicitNode =
+        resolveFromNodeToken(rawNodeId) ?? resolveFromNodeToken(rawLocation);
+      if (explicitNode) {
+        return {
+          ...explicitNode,
+          type: type === 'meeting_point' || type === 'handoff' ? type : explicitNode.type,
+        };
+      }
+
       if (type === 'home' && student) {
         return {
+          type: 'home',
           label: `Wohnort ${student.fullName}`,
           address: formatAddress({
             street: student.homeStreet,
@@ -722,6 +816,7 @@ function hydrateAiLessons(params: {
           : branch;
         if (resolvedBranch) {
           return {
+            type: 'branch',
             label: resolvedBranch.name,
             address: formatAddress({
               street: resolvedBranch.street,
@@ -734,23 +829,13 @@ function hydrateAiLessons(params: {
         }
       }
 
-      const customToken = rawLocation?.match(/\b(X\d+)\b/i)?.[1]?.toUpperCase();
-      if (customToken && session.customByAnonId[customToken]) {
-        const custom = session.customByAnonId[customToken];
-        return {
-          label: custom.realLabel,
-          address: custom.realAddress,
-          lat: custom.lat ?? null,
-          lng: custom.lng ?? null,
-        };
-      }
-
       if (type === 'handoff') {
         const branchToken = rawLocation?.match(/\b(F\d+)\b/i)?.[1]?.toUpperCase();
         if (branchToken && session.branchByAnonId[branchToken]) {
           const b = branches.find((x) => x.id === session.branchByAnonId[branchToken].realId);
           if (b) {
             return {
+              type: 'handoff',
               label: b.name,
               address: formatAddress({ street: b.street, postalCode: b.postalCode, city: b.city }),
               lat: b.lat,
@@ -765,6 +850,7 @@ function hydrateAiLessons(params: {
           );
           if (targetStu) {
             return {
+              type: 'handoff',
               label: `Wohnort ${targetStu.fullName}`,
               address: formatAddress({
                 street: targetStu.homeStreet,
@@ -787,6 +873,7 @@ function hydrateAiLessons(params: {
         );
         if (override) {
           return {
+            type,
             label: override.address,
             address: override.address,
             lat: override.lat,
@@ -802,6 +889,7 @@ function hydrateAiLessons(params: {
           ? formatAddress({ street: branch.street, postalCode: branch.postalCode, city: branch.city })
           : '';
       return {
+        type,
         label: decodedLabel,
         address: decodedAddress,
         lat: null,
@@ -809,20 +897,65 @@ function hydrateAiLessons(params: {
       };
     };
 
-    const pickup = resolveEndpoint(
+    const matchingAvail = student
+      ? findMatchingAvailabilitySlotForRide(student, raw.date, startMin, endMin)
+      : null;
+    const slotEndpoints =
+      student && matchingAvail
+        ? resolveAvailabilityLocationEndpoints({
+            slot: matchingAvail,
+            student,
+            branches,
+            specialLocations,
+          })
+        : null;
+
+    let pickup = resolveEndpoint(
       raw.pickupType,
+      raw.pickupNodeId,
       raw.pickupLocation,
       raw.pickupAddress,
       'Abholort',
       true,
     );
-    const dropoff = resolveEndpoint(
+    if (
+      slotEndpoints &&
+      slotEndpoints.pickup.kind !== 'home' &&
+      !raw.pickupNodeId &&
+      raw.pickupType === 'home'
+    ) {
+      pickup = {
+        type: slotEndpoints.pickup.lessonLocationType,
+        label: slotEndpoints.pickup.realLabel,
+        address: slotEndpoints.pickup.realAddress,
+        lat: slotEndpoints.pickup.lat,
+        lng: slotEndpoints.pickup.lng,
+      };
+    }
+
+    let dropoff = resolveEndpoint(
       raw.dropoffType,
+      raw.dropoffNodeId,
       raw.dropoffLocation,
       raw.dropoffAddress,
       'Zielort',
       false,
     );
+    if (
+      slotEndpoints &&
+      !slotEndpoints.dropoff.isFlexible &&
+      slotEndpoints.dropoff.kind !== 'home' &&
+      !raw.dropoffNodeId &&
+      raw.dropoffType === 'home'
+    ) {
+      dropoff = {
+        type: slotEndpoints.dropoff.lessonLocationType,
+        label: slotEndpoints.dropoff.realLabel,
+        address: slotEndpoints.dropoff.realAddress,
+        lat: slotEndpoints.dropoff.lat,
+        lng: slotEndpoints.dropoff.lng,
+      };
+    }
 
     // Deadhead estimate along the chronological chain on raw.date
     const priorSameDay = [
@@ -908,12 +1041,12 @@ function hydrateAiLessons(params: {
       startTime: raw.startTime,
       endTime: raw.endTime,
       durationMin: meta.durationMin,
-      pickupType: raw.pickupType,
+      pickupType: pickup.type,
       pickupLabel: pickup.label,
       pickupAddress: pickup.address,
       pickupLat: pickup.lat,
       pickupLng: pickup.lng,
-      dropoffType: raw.dropoffType,
+      dropoffType: dropoff.type,
       dropoffLabel: dropoff.label,
       dropoffAddress: dropoff.address,
       dropoffLat: dropoff.lat,
@@ -944,6 +1077,7 @@ export function parseAndHydrateAiResponse(params: {
   rangeStart: string;
   rangeEnd: string;
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
   workRules: WorkRulesDto;
@@ -1084,9 +1218,11 @@ export function parseAndHydrateAiResponse(params: {
       isCombinedBlock: r.is_combined_block,
       attachedToLockedRideId: r.attached_to_locked_ride_id,
       pickupType: r.pickup_type,
+      pickupNodeId: r.pickup_node_id ?? undefined,
       pickupLocation: r.pickup_location,
       pickupAddress: r.pickup_address,
       dropoffType: r.dropoff_type,
+      dropoffNodeId: r.dropoff_node_id ?? undefined,
       dropoffLocation: r.dropoff_location,
       dropoffAddress: r.dropoff_address,
       estimatedEmptyDriveMin: r.estimated_empty_drive_min,
@@ -1098,6 +1234,7 @@ export function parseAndHydrateAiResponse(params: {
       instructorProfile: params.instructorProfile,
       rawRides: canonicalRides,
       branches: params.branches,
+      specialLocations: params.specialLocations,
       vehicles: params.vehicles,
       students: params.students,
       workRules: params.workRules,
@@ -1195,6 +1332,7 @@ export function parseAndHydrateAiResponse(params: {
     instructorProfile: params.instructorProfile,
     rawRides: canonicalRides,
     branches: params.branches,
+    specialLocations: params.specialLocations,
     vehicles: params.vehicles,
     students: params.students,
     workRules: params.workRules,
@@ -2065,6 +2203,7 @@ export async function generateAiSchedulePlan(params: {
   rangeStart: string;
   rangeEnd: string;
   branches: BranchDto[];
+  specialLocations?: SpecialLocationDto[];
   vehicles: VehicleDto[];
   students: StudentDto[];
   selectedStudentIds?: string[];
@@ -2123,6 +2262,8 @@ export async function generateAiSchedulePlan(params: {
     params.branches,
     params.students,
     params.instructorProfile,
+    params.specialLocations,
+    params.existingLessons,
   );
   for (const slot of params.externalVehicleBusySlots ?? []) {
     if (typeof slot.pickupLat === 'number' && typeof slot.pickupLng === 'number') {
@@ -2145,6 +2286,7 @@ export async function generateAiSchedulePlan(params: {
       rangeEnd: params.rangeEnd,
       instructorProfile: params.instructorProfile,
       branches: params.branches,
+      specialLocations: params.specialLocations,
       vehicles: params.vehicles,
       students: params.students,
       selectedStudentIds: params.selectedStudentIds,
@@ -2172,6 +2314,7 @@ export async function generateAiSchedulePlan(params: {
     params.branches,
     params.vehicles,
     params.instructorProfile,
+    params.specialLocations,
   );
   if (leaks.length > 0) {
     throw new Error(`Datenschutz-Prüfung fehlgeschlagen (${leaks.join(', ')})`);
@@ -2219,6 +2362,7 @@ export async function generateAiSchedulePlan(params: {
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       branches: params.branches,
+      specialLocations: params.specialLocations,
       vehicles: params.vehicles,
       students: params.students,
       selectedStudentIds: params.selectedStudentIds,
@@ -2477,6 +2621,7 @@ export async function generateAiSchedulePlan(params: {
         rangeStart: params.rangeStart,
         rangeEnd: params.rangeEnd,
         branches: params.branches,
+        specialLocations: params.specialLocations,
         vehicles: params.vehicles,
         students: params.students,
         workRules: params.workRules,
@@ -2752,6 +2897,7 @@ export async function generateAiSchedulePlan(params: {
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       branches: params.branches,
+      specialLocations: params.specialLocations,
       vehicles: params.vehicles,
       students: params.students,
       selectedStudentIds: params.selectedStudentIds,

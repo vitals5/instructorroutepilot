@@ -59,10 +59,14 @@ import type {
   SchoolStaffMemberDto,
   ShortNoticeOfferClaimResponseDto,
   ShortNoticeOfferStatusDto,
+  SpecialLocationCategory,
+  SpecialLocationDto,
   StaffInviteDto,
   StudentDto,
+  StudentLocationCategory,
   StudentPortalLesson,
   StudentPortalProfile,
+  StudentSavedLocationDto,
   SystemPromptDiffStatsDto,
   SystemPromptExportBundleDto,
   SystemPromptImportResultDto,
@@ -1343,6 +1347,7 @@ export const apiCreateStudent = (payload: UpsertStudentPayload) =>
     favoriteStudentIds?: string[];
     schoolInstructors?: SchoolInstructorSummaryDto[];
     inviteResult?: StudentInviteIssueResult | null;
+    geocodingWarning?: string | null;
   }>('/api/instructor/students', {
     method: 'POST',
     body: payload,
@@ -1354,6 +1359,7 @@ export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
     lessons?: PlannedRideDto[];
     schoolLessons?: PlannedRideDto[];
     inviteResult?: StudentInviteIssueResult | null;
+    geocodingWarning?: string | null;
   }>(`/api/instructor/students/${id}`, {
     method: 'PUT',
     body: payload,
@@ -1857,10 +1863,147 @@ export const apiGetStudentAvailabilities = () =>
   apiRequest<{ availabilities: AvailabilitySlotDto[] }>('/api/student/availabilities');
 
 export const apiSaveStudentAvailabilities = (availabilities: AvailabilitySlotDto[]) =>
-  apiRequest<{ availabilities: AvailabilitySlotDto[] }>('/api/student/availabilities', {
+  apiRequest<{
+    availabilities: AvailabilitySlotDto[];
+    geocodingWarning?: string | null;
+    geocodingFailedAddresses?: string[];
+  }>('/api/student/availabilities', {
     method: 'PUT',
     body: { availabilities },
   });
+
+// --- Gespeicherte Schülerorte & Fahrschul-Sonder-Treffpunkte ---
+export interface UpsertStudentSavedLocationPayload {
+  label: string;
+  locationCategory: StudentLocationCategory;
+  address?: string;
+  street?: string;
+  postalCode?: string;
+  city?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface UpsertSpecialLocationPayload {
+  label: string;
+  locationCategory: SpecialLocationCategory;
+  address?: string;
+  street?: string;
+  postalCode?: string;
+  city?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  notes?: string | null;
+  isActive?: boolean;
+}
+
+export const apiGetStudentLocations = () =>
+  apiRequest<{ locations: StudentSavedLocationDto[] }>('/api/student/locations');
+
+export const apiCreateStudentLocation = (payload: UpsertStudentSavedLocationPayload) =>
+  apiRequest<{
+    location: StudentSavedLocationDto | null;
+    locations: StudentSavedLocationDto[];
+    geocodingWarning: string | null;
+  }>('/api/student/locations', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateStudentLocation = (
+  id: string,
+  payload: UpsertStudentSavedLocationPayload,
+) =>
+  apiRequest<{
+    location: StudentSavedLocationDto | null;
+    locations: StudentSavedLocationDto[];
+    geocodingWarning: string | null;
+  }>(`/api/student/locations/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiDeleteStudentLocation = (id: string) =>
+  apiRequest<{ locations: StudentSavedLocationDto[] }>(
+    `/api/student/locations/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiCreateInstructorStudentLocation = (
+  studentId: string,
+  payload: UpsertStudentSavedLocationPayload,
+) =>
+  apiRequest<{
+    location: StudentSavedLocationDto | null;
+    locations: StudentSavedLocationDto[];
+    students: StudentDto[];
+    geocodingWarning: string | null;
+  }>(`/api/instructor/students/${encodeURIComponent(studentId)}/locations`, {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateInstructorStudentLocation = (
+  studentId: string,
+  locationId: string,
+  payload: UpsertStudentSavedLocationPayload,
+) =>
+  apiRequest<{
+    location: StudentSavedLocationDto | null;
+    locations: StudentSavedLocationDto[];
+    students: StudentDto[];
+    geocodingWarning: string | null;
+  }>(
+    `/api/instructor/students/${encodeURIComponent(studentId)}/locations/${encodeURIComponent(locationId)}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiDeleteInstructorStudentLocation = (
+  studentId: string,
+  locationId: string,
+) =>
+  apiRequest<{
+    locations: StudentSavedLocationDto[];
+    students: StudentDto[];
+  }>(
+    `/api/instructor/students/${encodeURIComponent(studentId)}/locations/${encodeURIComponent(locationId)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiGetSpecialLocations = () =>
+  apiRequest<{ specialLocations: SpecialLocationDto[] }>('/api/instructor/special-locations');
+
+export const apiCreateSpecialLocation = (payload: UpsertSpecialLocationPayload) =>
+  apiRequest<{
+    specialLocation: SpecialLocationDto | null;
+    specialLocations: SpecialLocationDto[];
+    geocodingWarning: string | null;
+  }>('/api/instructor/special-locations', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateSpecialLocation = (
+  id: string,
+  payload: UpsertSpecialLocationPayload,
+) =>
+  apiRequest<{
+    specialLocation: SpecialLocationDto | null;
+    specialLocations: SpecialLocationDto[];
+    geocodingWarning: string | null;
+  }>(`/api/instructor/special-locations/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiDeleteSpecialLocation = (id: string) =>
+  apiRequest<{ specialLocations: SpecialLocationDto[] }>(
+    `/api/instructor/special-locations/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
 
 // --- Rechtstexte, Einwilligungen (DSGVO / TDDDG / AVV) & Betroffenenrechte ---
 export const apiGetLegalDocuments = () =>
