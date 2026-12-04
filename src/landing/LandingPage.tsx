@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
+  BookOpen,
   Calculator,
   CalendarClock,
   CheckCircle2,
@@ -39,6 +40,7 @@ import {
   LANDING_NAV_ITEMS,
   PARALLEL_ARGUMENTS,
   PARALLEL_COMPARISON,
+  SEO_TOPIC_PAGES,
   TECH_API_URL,
   type ParallelArgumentItem,
   type ScreenshotMediaItem,
@@ -280,6 +282,7 @@ export const LandingPage: React.FC = () => {
                     item={HERO_DESKTOP_SCREENSHOT}
                     onZoom={setLightboxItem}
                     eager
+                    priority
                   />
 
                   <div className="mt-4 mx-auto w-44 sm:mt-0 sm:absolute sm:right-0 sm:bottom-0 sm:w-44 md:w-48">
@@ -572,6 +575,51 @@ export const LandingPage: React.FC = () => {
             </div>
           </section>
 
+          {/* 2.4b Themen- & Praxis-Ratgeber (Deep SEO Content Hubs) */}
+          <section id="ratgeber" className="py-16 sm:py-20">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="mx-auto max-w-3xl text-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E3A5F]/20 bg-[#1E3A5F]/5 px-3 py-1 text-xs font-bold text-[#1E3A5F] dark:border-[#40E0D0]/30 dark:bg-[#40E0D0]/10 dark:text-[#40E0D0]">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Praxis-Ratgeber &amp; Funktions-Guides</span>
+                </span>
+                <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E3A5F] sm:text-3xl dark:text-white">
+                  Jedes Fachthema verständlich auf einer eigenen Detailseite
+                </h2>
+                <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
+                  Erfahren Sie im Detail, wie Fahrschulen RoutePilot Leerfahrten reduziert,
+                  Absagen per Web-Push schließt und den Fuhrpark rechtssicher koordiniert.
+                </p>
+              </div>
+
+              <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {SEO_TOPIC_PAGES.map((topic) => (
+                  <a
+                    key={topic.slug}
+                    href={`./${topic.slug}/`}
+                    className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-500/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36] dark:hover:border-[#40E0D0]/60"
+                  >
+                    <div>
+                      <span className="inline-flex items-center rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-bold text-teal-800 dark:border-[#40E0D0]/35 dark:bg-[#40E0D0]/10 dark:text-[#40E0D0]">
+                        {topic.badge}
+                      </span>
+                      <h3 className="mt-3 text-base font-bold text-[#1E3A5F] group-hover:text-teal-700 dark:text-white dark:group-hover:text-[#40E0D0]">
+                        {topic.title}
+                      </h3>
+                      <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                        {topic.description}
+                      </p>
+                    </div>
+                    <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-[#40E0D0]">
+                      <span>Ratgeber lesen</span>
+                      <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </section>
+
           {/* Geräte & Desktop-Client */}
           <section id="geraete" className="py-16 sm:py-20">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -847,14 +895,17 @@ export const LandingPage: React.FC = () => {
                           }`}
                         />
                       </button>
-                      {isOpen && (
-                        <div
-                          id={panelId}
-                          className="border-t border-slate-100 px-5 py-4 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300"
-                        >
-                          {item.answer}
-                        </div>
-                      )}
+                      <div
+                        id={panelId}
+                        hidden={!isOpen}
+                        className={
+                          isOpen
+                            ? 'border-t border-slate-100 px-5 py-4 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300'
+                            : 'hidden'
+                        }
+                      >
+                        {item.answer}
+                      </div>
                     </div>
                   );
                 })}
@@ -893,14 +944,19 @@ export const LandingPage: React.FC = () => {
 
                 <div className="lg:col-span-5">
                   <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700">
-                    <img
-                      src={brandAssetUrl('landing-banner.png')}
-                      alt="Fahrschulen RoutePilot – KI-Tourenplanung Banner"
-                      loading="lazy"
-                      decoding="async"
-                      className="block h-auto w-full object-contain"
-                      draggable={false}
-                    />
+                    <picture>
+                      <source srcSet={brandAssetUrl('landing-banner.webp')} type="image/webp" />
+                      <img
+                        src={brandAssetUrl('landing-banner.png')}
+                        alt="Fahrschulen RoutePilot – KI-Tourenplanung Banner"
+                        width={544}
+                        height={217}
+                        loading="lazy"
+                        decoding="async"
+                        className="block h-auto w-full object-contain"
+                        draggable={false}
+                      />
+                    </picture>
                   </div>
                 </div>
               </div>

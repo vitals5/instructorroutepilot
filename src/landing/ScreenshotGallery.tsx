@@ -15,19 +15,24 @@ interface PictureScreenshotProps {
   item: ScreenshotMediaItem;
   className?: string;
   eager?: boolean;
+  priority?: boolean;
 }
 
 export const PictureScreenshot: React.FC<PictureScreenshotProps> = ({
   item,
   className = '',
   eager = false,
+  priority = false,
 }) => (
   <picture>
     <source srcSet={item.webp} type="image/webp" />
     <img
       src={item.png}
       alt={item.alt}
+      width={item.width}
+      height={item.height}
       loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : undefined}
       decoding="async"
       className={className}
       draggable={false}
@@ -39,6 +44,7 @@ interface DeviceFrameProps {
   item: ScreenshotMediaItem;
   onZoom: (item: ScreenshotMediaItem) => void;
   eager?: boolean;
+  priority?: boolean;
   className?: string;
 }
 
@@ -49,6 +55,7 @@ export const DesktopFrame: React.FC<DeviceFrameProps> = ({
   item,
   onZoom,
   eager = false,
+  priority = false,
   className = '',
 }) => (
   <div
@@ -78,6 +85,7 @@ export const DesktopFrame: React.FC<DeviceFrameProps> = ({
       <PictureScreenshot
         item={item}
         eager={eager}
+        priority={priority}
         className="block h-auto w-full object-cover transition duration-300 group-hover:scale-[1.01]"
       />
       <span className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/75 px-3 py-1.5 text-[11px] font-semibold text-white opacity-90 shadow-md backdrop-blur-xs transition group-hover:bg-[#1E3A5F] group-hover:opacity-100">

@@ -1,3 +1,7 @@
+import { LANDING_FAQ_ITEMS, SEO_TOPIC_PAGES, type FaqEntry } from '../seo/seoPages';
+
+export { SEO_TOPIC_PAGES, type FaqEntry };
+
 export const APP_LOGIN_URL = './index.html#login';
 export const APP_REGISTER_URL = './index.html#register';
 export const DESKTOP_RELEASES_URL =
@@ -19,6 +23,7 @@ export const LANDING_NAV_ITEMS: ReadonlyArray<LandingNavItem> = [
   { label: 'Vorteile', href: '#vorteile' },
   { label: 'Parallelbetrieb', href: '#parallelbetrieb' },
   { label: 'KI-Planer & Map', href: '#einblicke' },
+  { label: 'Ratgeber', href: '#ratgeber' },
   { label: 'PC & Smartphone', href: '#geraete' },
   { label: 'Testphase (0 €)', href: '#testphase' },
   { label: 'FAQ', href: '#faq' },
@@ -48,11 +53,11 @@ export const PARALLEL_COMPARISON: {
     title: 'Fahrschulen RoutePilot',
     subtitle: 'Spezialist für KI-Touren- & Terminoptimierung',
     points: [
-      'Berechnet im Live-Stream optimierte Tages- und Wochenketten mit minimalen Leerfahrten – inklusive Teil-Rettung konfliktfreier Fahrten.',
-      'Prüfungs-Countdown (Wochen-Tempo & Engpass-Ampel) und Spontan-Nachrücker-Radar füllen kurzfristige Absagen per Ranking & Einmal-Buchungslink.',
-      'Ausbildungs- & Fahrzeugtyp-Logik: B197-Wechsel ab Termin 5, Motorrad im Verbund mit flexiblem Begleit-PKW, flexible BE-Zugfahrzeuge mit 5 Pflicht-Sonderfahrten, Dunkelheit & klare Fahrzeugtyp-Symbole.',
-      'Schnellstart im Parallelbetrieb: DSGVO-konformer CSV-/Excel-Schülerimport mit KI-Spaltenmapping & Rollback, Modus „Nur Planung“ (ohne E-Mail) sowie .ics-, CSV- & JSON-Exporte.',
-      'Fahrschüler pflegen ihre Zeitfenster selbst am Handy, sehen geplante Fahrstundenthemen und erhalten automatische .ics-Terminerinnerungen.',
+      'Berechnet im Live-Stream optimierte Anschlussketten dank zeitfenster-gebundener Abhol- und Zielorte (Schule, Arbeitsplatz, Bahnhof) – inklusive Teil-Rettung konfliktfreier Fahrten.',
+      'Prüfungs-Countdown (Wochen-Tempo & Engpass-Ampel), Web-Push bei Stornos und das Spontan-Nachrücker-Radar füllen kurzfristige Absagen per Ranking & Einmal-Buchungslink.',
+      'Ausbildungs- & Fuhrpark-Logik: B197-Wechsel, Motorrad+PKW-Verbund, BE mit 5 Pflicht-Sonderfahrten, Werkstatt- & E-Auto-Ladeblocker sowie Ferien-/Intensivkurs-Modus.',
+      'Schnellstart im Parallelbetrieb: CSV-/Excel-Import mit KI-Spaltenmapping & Rollback, revisionssichere Abrechnungs-Abgleichliste, Modus „Nur Planung“ sowie .ics-, CSV- & JSON-Exporte.',
+      'Fahrschüler pflegen ihre Zeitfenster und Abholorte am Handy selbst, erhalten automatische Wochen-Reminder sowie .ics-Terminerinnerungen und sehen geplante Themen.',
     ],
   },
 };
@@ -69,20 +74,20 @@ export const PARALLEL_ARGUMENTS: ReadonlyArray<ParallelArgumentItem> = [
   {
     id: 'sunday-tetris',
     badge: 'Zeit- & Kostenersparnis',
-    title: 'Schluss mit dem „Termin-Tetris“ & teuren Ausfällen',
+    title: 'Schluss mit „Termin-Tetris“, Leerfahrten & Ausfällen',
     description:
-      'Schüler geben ihre Zeiten selbst frei und die Live-KI plant auf Knopfdruck inklusive Blockgröße (1–4 Std.) und Teil-Rettung. Sagt jemand kurzfristig ab, findet das Spontan-Nachrücker-Radar sofort passende Kandidaten in der Nähe.',
+      'Schüler hinterlegen Zeitfenster inklusive individueller Abhol- und Zielorte. Die Live-KI verkettet Fahrten ohne Leerfahrten inklusive Ferien-/Intensivkurs-Modus; bei Absagen meldet ein Web-Push sofort freie Slots ans Spontan-Nachrücker-Radar.',
     highlight:
-      'Doppelter Hebel: Weniger Leerfahrten durch KI-Routenketten und kaum noch verlorene Lücken durch Ranking & 1-Klick-Nachrücker-Link.',
+      'Weniger Leerfahrten durch KI-Kettenlogik und sofortige Lückenfüllung per Web-Push, Ranking & Einmal-Link.',
   },
   {
     id: 'training-fleet-logic',
     badge: 'Weniger Planungsfehler',
-    title: 'Ausbildungs-, Prüfungs- & Fuhrpark-Logik integriert',
+    title: 'Ausbildungs-, Prüfungs-, Werkstatt- & Lade-Logik integriert',
     description:
-      'Der Prüfungs-Countdown errechnet das nötige Wochen-Tempo und warnt bei Engpässen. Dazu kennt RoutePilot B197-Umschaltungen, den Motorrad-Verbund mit flexiblem Begleit-PKW, BE (flexibler Zug-PKW, 5 Pflicht-Sonderfahrten mit Anhänger), saisonale Dunkelheit und eigene Fahrzeugtyp-Symbole.',
+      'Der Prüfungs-Countdown errechnet das nötige Wochen-Tempo und warnt bei Engpässen. Dazu kennt RoutePilot B197, Motorrad+PKW-Verbund, BE (5 Pflicht-Sonderfahrten), Dunkelheit sowie Werkstatt-/HU- und E-Auto-Ladeblocker.',
     highlight:
-      'Verhindert Dispositionsfehler und unmögliche Fahrzeug-/Filial-Wechsel bereits vor der Terminzusage.',
+      'Verhindert Dispositionsfehler, Doppelbelegungen und vergessene E-Auto-Ladefenster bereits vor der Terminzusage.',
   },
   {
     id: 'dispatcher-handoff',
@@ -96,20 +101,20 @@ export const PARALLEL_ARGUMENTS: ReadonlyArray<ParallelArgumentItem> = [
   {
     id: 'no-lock-in',
     badge: 'Herstellerunabhängig',
-    title: 'Sofortstart per CSV-/Excel-Import ohne Systemwechsel',
+    title: 'CSV-/Excel-Import & Abrechnungs-Abgleichliste ohne Systemwechsel',
     description:
-      'Fahrschulen RoutePilot bleibt unabhängig von Verlagen oder Verwaltungs-Suiten. Bestehende Schülerlisten übernehmen Sie in Minuten per CSV/XLSX-Upload inklusive pseudonymisiertem KI-Spaltenmapping, Vorlagen und 1-Klick-Rollback.',
+      'Fahrschulen RoutePilot bleibt unabhängig von Verlagen oder Verwaltungs-Suiten. Bestehende Schülerlisten starten per CSV/XLSX-Upload (inkl. Rollback); absolvierte Stunden überträgt die revisionssichere Abrechnungs-Abgleichliste sauber ins Hauptsystem.',
     highlight:
-      'Keine Wechselhürde: über CSV-/Excel-Import sowie offene .ics-, CSV- und JSON-Exporte ab Tag 1 parallel nutzbar.',
+      'Keine Wechselhürde: über CSV-/Excel-Import, Abrechnungs-Abgleichliste sowie .ics-, CSV- & JSON-Exporte ab Tag 1 parallel nutzbar.',
   },
   {
     id: 'mobile-focus',
     badge: 'Alltagstauglich',
-    title: 'Schlankes Smartphone-Erlebnis mit Themen & „Nur Planung“',
+    title: 'Smartphone-PWA, automatische Wochen-Reminder & „Nur Planung“',
     description:
-      'Im Fahrschulwagen reduziert RoutePilot auf das Wesentliche: sichtbare Ausbildungsthemen bleiben strikt von internen Fahrlehrer-Notizen getrennt, und die Karte blendet auf Wunsch jede Fahrt einzeln ein.',
+      'Im Fahrschulwagen bleiben Ausbildungsthemen strikt von internen Fahrlehrer-Notizen getrennt, während der wöchentliche Zeitfenster-Reminder automatisch an fehlende Schüler-Verfügbarkeiten erinnert.',
     highlight:
-      'Auch für Schüler ohne E-Mail im Modus „Nur Planung“ nutzbar – inklusive 1-Klick-Nachrücker- & Messenger-Text.',
+      'Auch für Schüler ohne E-Mail im Modus „Nur Planung“ nutzbar – inklusive Web-Push und 1-Klick-Nachrücker-Link.',
   },
 ];
 
@@ -121,6 +126,8 @@ export interface ScreenshotMediaItem {
   device: 'desktop' | 'mobile';
   webp: string;
   png: string;
+  width: number;
+  height: number;
   alt: string;
 }
 
@@ -143,6 +150,8 @@ export const HERO_DESKTOP_SCREENSHOT: ScreenshotMediaItem = {
   device: 'desktop',
   webp: screenshotAssetUrl('calendar-map-desktop.webp'),
   png: screenshotAssetUrl('calendar-map-desktop.png'),
+  width: 1440,
+  height: 900,
   alt: 'Fahrschulen RoutePilot Desktop-Ansicht mit Terminkalender und OpenStreetMap-Kartenroute',
 };
 
@@ -155,6 +164,8 @@ export const HERO_MOBILE_SCREENSHOT: ScreenshotMediaItem = {
   device: 'mobile',
   webp: screenshotAssetUrl('mobile-instructor.webp'),
   png: screenshotAssetUrl('mobile-instructor.png'),
+  width: 600,
+  height: 1298,
   alt: 'Fahrschulen RoutePilot Smartphone-Ansicht der Tageskette für Fahrlehrer unterwegs',
 };
 
@@ -195,6 +206,8 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
         device: 'desktop',
         webp: screenshotAssetUrl('ai-planner-desktop.webp'),
         png: screenshotAssetUrl('ai-planner-desktop.png'),
+        width: 1440,
+        height: 900,
         alt: 'KI-Routen- und Fahrtenplaner in Fahrschulen RoutePilot mit Zeitraum, Blockgröße und Schülerauswahl',
       },
     ],
@@ -221,6 +234,8 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
         device: 'desktop',
         webp: screenshotAssetUrl('students-counters-desktop.webp'),
         png: screenshotAssetUrl('students-counters-desktop.png'),
+        width: 1440,
+        height: 900,
         alt: 'Schülerverwaltung mit B197-Fortschritt und Sonderfahrten-Zählern in Fahrschulen RoutePilot',
       },
       {
@@ -232,6 +247,8 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
         device: 'desktop',
         webp: screenshotAssetUrl('fleet-branches-desktop.webp'),
         png: screenshotAssetUrl('fleet-branches-desktop.png'),
+        width: 1440,
+        height: 900,
         alt: 'Fuhrparkverwaltung mit Fahrzeugpool, B197-Wechselschwelle und Depotregeln in Fahrschulen RoutePilot',
       },
     ],
@@ -259,67 +276,12 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
         device: 'mobile',
         webp: screenshotAssetUrl('mobile-student.webp'),
         png: screenshotAssetUrl('mobile-student.png'),
+        width: 600,
+        height: 1298,
         alt: 'Mobiles Fahrschüler-Portal mit Sonderfahrten-Übersicht und Zeitfenster-Auswahl',
       },
     ],
   },
 ];
 
-export interface FaqEntry {
-  id: string;
-  question: string;
-  answer: string;
-}
-
-export const FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
-  {
-    id: 'faq-existing-system',
-    question: 'Müssen wir unsere bestehende Fahrschulverwaltung oder Theorie-App ersetzen?',
-    answer:
-      'Nein. Fahrschulen RoutePilot ist genau dafür konzipiert, als spezialisierter KI-Dispositions- und Tourenplaner neben Ihrer bestehenden Verwaltungs- und Theorie-Software zu laufen – vollkommen unabhängig vom eingesetzten Lernmittel- oder Verwaltungsanbieter. Rechnungen, Prüfungsanmeldungen und Theorie-Bögen bleiben in Ihrem gewohnten System; RoutePilot optimiert gezielt Ihre täglichen Routen, Schüler-Zeitfenster, Sonderfahrten und den geteilten Fuhrpark und stellt offene .ics-, CSV- und JSON-Exporte bereit.',
-  },
-  {
-    id: 'faq-cost',
-    question: 'Entstehen uns in der Testphase wirklich keinerlei Kosten?',
-    answer:
-      'Ja. Während der aktuellen offenen Pilot- und Testphase nutzen Sie Fahrschulen RoutePilot vollständig für 0,00 € – inklusive KI-Tourenoptimierung, E-Mail-Erinnerungen und Teamfunktionen. Sie hinterlegen keine Zahlungsdaten und es findet keine automatische Umwandlung in ein kostenpflichtiges Abo statt.',
-  },
-  {
-    id: 'faq-install',
-    question:
-      'Müssen wir eine Software installieren oder läuft alles im Browser und auf dem Handy?',
-    answer:
-      'Alles läuft direkt in jedem modernen Browser auf PC, Mac, Tablet und Smartphone – ganz ohne Installation. Zusätzlich lässt sich die Web-App als PWA direkt auf den Startbildschirm von Android/iOS legen. Für Windows-Arbeitsplätze im Büro steht optional der Windows-Desktop-Client (Electron) über GitHub Releases bereit; beide greifen synchron auf dieselben Cloud-Daten zu.',
-  },
-  {
-    id: 'faq-team',
-    question:
-      'Wie funktioniert die Planung mit mehreren Fahrlehrern und geteilten Fahrzeugen?',
-    answer:
-      'Fahrschulen legen ihr Team unter einem gemeinsamen Fahrschul-Konto an. Fahrzeuge können einem Stamm-Fahrlehrer oder einer Filiale zugewiesen werden und bleiben dennoch teamweit sichtbar. Der KI-Planer und die Kalenderansicht prüfen automatisch alle Belegungszeiten von Kollegen und vermeiden Doppelbelegungen sowie unmögliche Fahrzeugsprünge.',
-  },
-  {
-    id: 'faq-privacy',
-    question: 'Was passiert mit unseren Fahrschülerdaten (DSGVO / AVV)?',
-    answer:
-      'Sämtliche Produktivdaten liegen auf einem Serverstandort in Deutschland (EU). Vor jeder KI-Routenberechnung ersetzt unser EU-Server alle Klarnamen, E-Mail-Adressen und Straßenadressen durch anonyme Platzhalter (S1, F1, V1, H1). Ein vollständiger Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO) ist direkt bei der Registrierung integriert und jederzeit im Account abrufbar.',
-  },
-  {
-    id: 'faq-dispatcher',
-    question: 'Kann unsere Bürokraft die Termine für alle Fahrlehrer planen?',
-    answer:
-      'Ja. Neben Fahrlehrern und Fahrschulleitung gibt es die eigene Rolle „Zuteiler / Bürokraft“. Zuteiler können für ausgewählte oder alle Fahrlehrer Termine anlegen, verschieben und KI-Pläne vorbereiten – Fahrlehrer sehen transparent, welcher Kollege oder Zuteiler den Termin erstellt hat.',
-  },
-  {
-    id: 'faq-import',
-    question: 'Wie schnell können wir unseren bestehenden Schülerstamm übernehmen?',
-    answer:
-      'In wenigen Minuten über den integrierten CSV-/Excel-Import (.csv und .xlsx). Passende Spalten werden lokal oder per DSGVO-pseudonymisiertem KI-Mapping zugeordnet und als Vorlage gespeichert; fehlende Adress-Koordinaten ergänzt der Server im Hintergrund. Auf Wunsch lässt sich jeder Import-Durchgang per 1-Klick-Rollback sauber rückgängig machen.',
-  },
-  {
-    id: 'faq-cancellations-exams',
-    question: 'Wie hilft RoutePilot bei kurzfristigen Absagen und nahenden Prüfungsterminen?',
-    answer:
-      'Hinterlegen Sie pro Schüler das praktische Prüfungsdatum, berechnet RoutePilot automatisch die verbleibenden Wochenstunden und warnt bei Engpässen per Ampel. Sagt ein Schüler kurzfristig ab, rankt das Spontan-Nachrücker-Radar sofort passende Ersatzkandidaten nach Prüfungsdringlichkeit, Routenumweg und Fahrzeug-Kompatibilität – inklusive atomarer 1-Klick-Annahme per Einmal-Link oder Messenger-Text.',
-  },
-];
+export const FAQ_ITEMS: ReadonlyArray<FaqEntry> = LANDING_FAQ_ITEMS;

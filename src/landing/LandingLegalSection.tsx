@@ -3,6 +3,7 @@ import {
   Cookie,
   Download,
   FileText,
+  Mail,
   Printer,
   Scale,
   Shield,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { LegalMarkdown } from '../components/legal/LegalMarkdown';
 import { APP_VERSION_INFO } from '../domain/version';
+import { CONTACT_EMAIL, SEO_TOPIC_PAGES } from '../seo/seoPages';
 import {
   createConsentPreferences,
   getDefaultConsentPreferences,
@@ -119,57 +121,94 @@ export function useLandingLegal(): LandingLegalController {
 }
 
 export const LandingLegalFooter: React.FC<{ legal: LandingLegalController }> = ({ legal }) => {
+  const openModalOnPlainClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    docType: LegalDocType,
+  ) => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+      e.preventDefault();
+      legal.openDoc(docType);
+    }
+  };
+
   return (
     <footer className="landing-shell-print-hide border-t border-slate-200 bg-white/95 text-slate-600 dark:border-slate-800 dark:bg-[#09182d] dark:text-slate-300">
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs">
-          <button
-            type="button"
-            onClick={() => legal.openDoc('imprint')}
-            className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
-          >
-            <Scale className="h-3.5 w-3.5 text-slate-400" />
-            <span>Impressum</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => legal.openDoc('privacy')}
-            className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
-            <span>Datenschutzerklärung</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => legal.openDoc('terms')}
-            className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
-          >
-            <FileText className="h-3.5 w-3.5 text-slate-400" />
-            <span>AGB &amp; Nutzungsbedingungen</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => legal.openDoc('dpa_avv')}
-            className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
-          >
-            <FileText className="h-3.5 w-3.5 text-slate-400" />
-            <span>AVV (Art. 28)</span>
-          </button>
-          <button
-            type="button"
-            onClick={legal.openConsent}
-            className="inline-flex items-center gap-1.5 font-semibold text-teal-700 transition hover:text-teal-900 hover:underline dark:text-[#40E0D0] dark:hover:text-teal-300"
-          >
-            <Cookie className="h-3.5 w-3.5" />
-            <span>Cookie- &amp; Speicher-Einstellungen</span>
-          </button>
+      <div className="mx-auto max-w-7xl space-y-4 px-4 py-8 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs">
+            <a
+              href="./impressum/"
+              onClick={(e) => openModalOnPlainClick(e, 'imprint')}
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
+            >
+              <Scale className="h-3.5 w-3.5 text-slate-400" />
+              <span>Impressum</span>
+            </a>
+            <a
+              href="./datenschutz/"
+              onClick={(e) => openModalOnPlainClick(e, 'privacy')}
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
+              <span>Datenschutzerklärung</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => legal.openDoc('terms')}
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
+            >
+              <FileText className="h-3.5 w-3.5 text-slate-400" />
+              <span>AGB &amp; Nutzungsbedingungen</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => legal.openDoc('dpa_avv')}
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
+            >
+              <FileText className="h-3.5 w-3.5 text-slate-400" />
+              <span>AVV (Art. 28)</span>
+            </button>
+            <button
+              type="button"
+              onClick={legal.openConsent}
+              className="inline-flex items-center gap-1.5 font-semibold text-teal-700 transition hover:text-teal-900 hover:underline dark:text-[#40E0D0] dark:hover:text-teal-300"
+            >
+              <Cookie className="h-3.5 w-3.5" />
+              <span>Cookie- &amp; Speicher-Einstellungen</span>
+            </button>
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-[#1E3A5F] hover:underline dark:text-slate-200 dark:hover:text-[#40E0D0]"
+            >
+              <Mail className="h-3.5 w-3.5 text-slate-400" />
+              <span>Kontakt</span>
+            </a>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <span>Fahrschulen RoutePilot · v{APP_VERSION_INFO.version}</span>
+            <span aria-hidden="true">·</span>
+            <span>Keine Tracking-Cookies</span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-          <span>Fahrschulen RoutePilot · v{APP_VERSION_INFO.version}</span>
-          <span aria-hidden="true">·</span>
-          <span>Keine Tracking-Cookies</span>
-        </div>
+        <nav
+          aria-label="Ratgeber-Links im Footer"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-200/70 pt-3 text-[11px] text-slate-500 dark:border-slate-800/80 dark:text-slate-400"
+        >
+          <span className="font-semibold text-slate-600 dark:text-slate-300">
+            Themen-Ratgeber:
+          </span>
+          {SEO_TOPIC_PAGES.map((page) => (
+            <a
+              key={page.slug}
+              href={`./${page.slug}/`}
+              className="transition hover:text-[#1E3A5F] hover:underline dark:hover:text-[#40E0D0]"
+            >
+              {page.navTitle}
+            </a>
+          ))}
+        </nav>
       </div>
     </footer>
   );

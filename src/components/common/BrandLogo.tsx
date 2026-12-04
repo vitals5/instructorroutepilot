@@ -12,10 +12,18 @@ export interface BrandLogoProps {
   alt?: string;
 }
 
-const BRAND_LOGO_FILES: Record<NonNullable<BrandLogoProps['variant']>, string> = {
-  icon: 'app-icon.png',
-  mark: 'logo-mark.png',
-  horizontal: 'logo-horizontal.png',
+const BRAND_LOGO_FILES: Record<
+  NonNullable<BrandLogoProps['variant']>,
+  { png: string; webp?: string; width: number; height: number }
+> = {
+  icon: { png: 'app-icon.png', width: 512, height: 512 },
+  mark: { png: 'logo-mark.png', webp: 'logo-mark.webp', width: 116, height: 116 },
+  horizontal: {
+    png: 'logo-horizontal.png',
+    webp: 'logo-horizontal.webp',
+    width: 371,
+    height: 116,
+  },
 };
 
 /**
@@ -26,15 +34,30 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   variant = 'icon',
   alt = 'Fahrschulen RoutePilot',
 }) => {
-  return (
+  const asset = BRAND_LOGO_FILES[variant];
+  const imgElement = (
     <img
-      src={brandAssetUrl(BRAND_LOGO_FILES[variant])}
+      src={brandAssetUrl(asset.png)}
       alt={alt}
+      width={asset.width}
+      height={asset.height}
+      decoding="async"
       className={`shrink-0 object-contain select-none ${
         variant === 'icon' ? 'shadow-sm' : ''
       } ${className}`}
       draggable={false}
     />
+  );
+
+  if (!asset.webp) {
+    return imgElement;
+  }
+
+  return (
+    <picture className="inline-flex shrink-0">
+      <source srcSet={brandAssetUrl(asset.webp)} type="image/webp" />
+      {imgElement}
+    </picture>
   );
 };
 
@@ -50,12 +73,19 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({ className = '' }) => {
     <div
       className={`overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-md ${className}`}
     >
-      <img
-        src={brandAssetUrl('landing-banner.png')}
-        alt="Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen"
-        className="block h-auto w-full object-contain select-none"
-        draggable={false}
-      />
+      <picture>
+        <source srcSet={brandAssetUrl('landing-banner.webp')} type="image/webp" />
+        <img
+          src={brandAssetUrl('landing-banner.png')}
+          alt="Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen"
+          width={544}
+          height={217}
+          loading="lazy"
+          decoding="async"
+          className="block h-auto w-full object-contain select-none"
+          draggable={false}
+        />
+      </picture>
     </div>
   );
 };
@@ -67,19 +97,28 @@ export type BrandBenefitVariant =
 
 const BENEFIT_META: Record<
   BrandBenefitVariant,
-  { file: string; alt: string }
+  { file: string; webp: string; alt: string; width: number; height: number }
 > = {
   'ki-planung': {
     file: 'badge-ki-planung.png',
+    webp: 'badge-ki-planung.webp',
     alt: 'KI-Planung — Intelligente Routen- und Zeitoptimierung',
+    width: 164,
+    height: 164,
   },
   fahrzeugsharing: {
     file: 'badge-fahrzeugsharing.png',
+    webp: 'badge-fahrzeugsharing.webp',
     alt: 'Fahrzeugsharing — Gemeinsamer Fuhrpark ohne Doppelbelegung',
+    width: 164,
+    height: 164,
   },
   'fahrlehrer-entlastung': {
     file: 'badge-fahrlehrer-entlastung.png',
+    webp: 'badge-fahrlehrer-entlastung.webp',
     alt: 'Fahrlehrer-Entlastung — Weniger Büroarbeit durch Automatisierung',
+    width: 164,
+    height: 164,
   },
 };
 
@@ -122,11 +161,18 @@ export const BrandBenefitBadge: React.FC<BrandBenefitBadgeProps> = ({
 }) => {
   const meta = BENEFIT_META[variant];
   return (
-    <img
-      src={brandAssetUrl(meta.file)}
-      alt={meta.alt}
-      className={`shrink-0 object-contain select-none ${className}`}
-      draggable={false}
-    />
+    <picture className="inline-flex shrink-0">
+      <source srcSet={brandAssetUrl(meta.webp)} type="image/webp" />
+      <img
+        src={brandAssetUrl(meta.file)}
+        alt={meta.alt}
+        width={meta.width}
+        height={meta.height}
+        loading="lazy"
+        decoding="async"
+        className={`shrink-0 object-contain select-none ${className}`}
+        draggable={false}
+      />
+    </picture>
   );
 };

@@ -4,6 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import {
+  SEO_TOPIC_PAGES,
+  SEO_TRUST_PAGES,
+  renderAppPrerenderHtml,
+  renderLandingFaqAndWebsiteJsonLd,
+  renderLandingPrerenderHtml,
+  renderSeoTopicPageHtml,
+  renderSeoTrustPageHtml,
+} from './src/seo/seoPages';
 
 interface BuildMetadata {
   version: string;
@@ -69,12 +78,18 @@ function instructorRoutePilotServiceWorkerPlugin(cacheVersion: string): Plugin {
         './icons/icon-maskable-512.png',
         './icons/apple-touch-icon.png',
         './brands/logo-horizontal.png',
+        './brands/logo-horizontal.webp',
         './brands/logo-mark.png',
+        './brands/logo-mark.webp',
         './brands/landing-banner.png',
+        './brands/landing-banner.webp',
         './brands/app-icon.png',
         './brands/badge-ki-planung.png',
+        './brands/badge-ki-planung.webp',
         './brands/badge-fahrzeugsharing.png',
+        './brands/badge-fahrzeugsharing.webp',
         './brands/badge-fahrlehrer-entlastung.png',
+        './brands/badge-fahrlehrer-entlastung.webp',
       ];
       const bundleAssets = Object.keys(bundle)
         .filter((fileName) => fileName.startsWith('assets/'))
@@ -178,7 +193,14 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    const navFallback = url.pathname.endsWith('/landing.html') ? './landing.html' : './index.html';
+    const isLandingNav =
+      url.pathname === '/landing.html' || url.pathname.endsWith('/landing.html');
+    const isRootAppNav = url.pathname === '/' || url.pathname === '/index.html';
+    const navFallback = isLandingNav
+      ? './landing.html'
+      : isRootAppNav
+        ? './index.html'
+        : undefined;
     event.respondWith(networkFirst(request, navFallback));
     return;
   }
@@ -293,12 +315,55 @@ self.addEventListener('notificationclick', (event) => {
   };
 }
 
+function instructorRoutePilotSeoPlugin(): Plugin {
+  return {
+    name: 'instructorroutepilot-seo',
+    apply: 'build',
+    transformIndexHtml(html, ctx) {
+      const fileName = (ctx.filename || ctx.path || '').replace(/\\/g, '/');
+      if (fileName.endsWith('/landing.html') || html.includes('id="landing-root"')) {
+        const faqSchemaTag = `    <script type="application/ld+json">\n${renderLandingFaqAndWebsiteJsonLd()}\n    </script>\n`;
+        return html
+          .replace('</head>', `${faqSchemaTag}  </head>`)
+          .replace(
+            '<div id="landing-root"></div>',
+            `<div id="landing-root">${renderLandingPrerenderHtml()}</div>`,
+          );
+      }
+      if (fileName.endsWith('/index.html') || html.includes('id="root"')) {
+        return html.replace(
+          '<div id="root"></div>',
+          `<div id="root">${renderAppPrerenderHtml()}</div>`,
+        );
+      }
+      return html;
+    },
+    generateBundle() {
+      for (const page of SEO_TOPIC_PAGES) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${page.slug}/index.html`,
+          source: renderSeoTopicPageHtml(page),
+        });
+      }
+      for (const trustPage of SEO_TRUST_PAGES) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${trustPage.slug}/index.html`,
+          source: renderSeoTrustPageHtml(trustPage),
+        });
+      }
+    },
+  };
+}
+
 const buildMetadata = readBuildMetadata();
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    instructorRoutePilotSeoPlugin(),
     instructorRoutePilotServiceWorkerPlugin(`v${buildMetadata.version}-${buildMetadata.commit}`),
   ],
   base: process.env.VITE_BASE_PATH || './',
