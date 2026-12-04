@@ -79,10 +79,7 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     expect(appHtml.toLowerCase()).not.toContain('fonts.googleapis');
 
     const verificationFile = resolve(process.cwd(), 'public', 'google003bac8681b47037.html');
-    expect(existsSync(verificationFile)).toBe(true);
-    expect(readFileSync(verificationFile, 'utf8').trim()).toBe(
-      'google-site-verification: google003bac8681b47037.html',
-    );
+    expect(existsSync(verificationFile)).toBe(false);
 
     const robotsPath = resolve(process.cwd(), 'public', 'robots.txt');
     expect(existsSync(robotsPath)).toBe(true);
