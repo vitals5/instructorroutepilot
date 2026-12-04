@@ -41,6 +41,7 @@ import {
   ToggleOptionCard,
 } from '../common/UiChrome';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { PushNotificationsCard } from './PushNotificationsCard';
 
 type SettingsTabId = 'notifications' | 'export' | 'maps_app' | 'security_gdpr';
 
@@ -199,103 +200,107 @@ export const SettingsView: React.FC = () => {
       />
 
       {settingsTab === 'notifications' && (
-        <SectionCard
-          tone="sky"
-          icon={<BellRing className="h-4.5 w-4.5" />}
-          title="E-Mail-Benachrichtigungen & Terminerinnerungen"
-          subtitle="Automatische Erinnerungen vor Fahrstunden (.ics), Sofort-Infos beim Anlegen und Absage-Alarme."
-          action={<ContextHelpLink category="students" />}
-        >
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="space-y-5">
+          <PushNotificationsCard />
+
+          <SectionCard
+            tone="sky"
+            icon={<BellRing className="h-4.5 w-4.5" />}
+            title="E-Mail-Benachrichtigungen & Terminerinnerungen"
+            subtitle="Automatische Erinnerungen vor Fahrstunden (.ics), Sofort-Infos beim Anlegen und Absage-Alarme."
+            action={<ContextHelpLink category="students" />}
+          >
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <ToggleOptionCard
+                  tone="sky"
+                  checked={remindersMasterDraft}
+                  onChange={setRemindersMasterDraft}
+                  title="Automatische Terminerinnerungen an Fahrschüler"
+                  description="Versendet rechtzeitig eine E-Mail-Erinnerung inkl. passender .ics-Kalenderdatei sowie Fahrzeug, Zeit & Abholort (sofern beim Schüler aktiviert; inkl. 1-Klick-Abmeldelink)."
+                />
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Vorlaufzeit für Terminerinnerungen
+                  </label>
+                  <select
+                    value={reminderOffsetDraft}
+                    onChange={(e) => setReminderOffsetDraft(Number(e.target.value))}
+                    disabled={!remindersMasterDraft}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+                  >
+                    <option value={2}>2 Stunden vor Termin</option>
+                    <option value={6}>6 Stunden vor Termin</option>
+                    <option value={12}>12 Stunden vor Termin (Standard)</option>
+                    <option value={24}>24 Stunden (1 Tag) vor Termin</option>
+                    <option value={48}>48 Stunden (2 Tage) vor Termin</option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Bei Änderung der Vorlaufzeit werden alle künftigen Erinnerungen automatisch neu
+                    berechnet.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <ToggleOptionCard
+                  tone="teal"
+                  checked={notifyOnCancelDraft}
+                  onChange={setNotifyOnCancelDraft}
+                  title="E-Mail-Alarm bei Schüler-Absagen"
+                  description={
+                    <>
+                      Benachrichtigt dich sofort an{' '}
+                      <strong>{workspace.instructorProfile.email || 'deine Kontoadresse'}</strong>,
+                      wenn ein Schüler eine Fahrstunde im Portal absagt.
+                    </>
+                  }
+                />
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Hinweisfrist für kurzfristige Absagen (Schüler-Portal)
+                  </label>
+                  <select
+                    value={minCancelNoticeDraft}
+                    onChange={(e) => setMinCancelNoticeDraft(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value={0}>Kein Kurzfristig-Hinweis (0 Std.)</option>
+                    <option value={12}>12 Stunden vor Fahrbeginn</option>
+                    <option value={24}>24 Stunden vor Fahrbeginn (Standard)</option>
+                    <option value={48}>48 Stunden vor Fahrbeginn</option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Zeigt dem Fahrschüler vor der Absage einen deutlichen Hinweis und markiert
+                    entsprechende Absagen in deiner E-Mail-Benachrichtigung.
+                  </p>
+                </div>
+              </div>
+
               <ToggleOptionCard
                 tone="sky"
-                checked={remindersMasterDraft}
-                onChange={setRemindersMasterDraft}
-                title="Automatische Terminerinnerungen an Fahrschüler"
-                description="Versendet rechtzeitig eine E-Mail-Erinnerung inkl. passender .ics-Kalenderdatei sowie Fahrzeug, Zeit & Abholort (sofern beim Schüler aktiviert; inkl. 1-Klick-Abmeldelink)."
+                checked={notifyOnLessonCreatedDraft}
+                onChange={setNotifyOnLessonCreatedDraft}
+                title="Sofortige Termin-E-Mail beim Anlegen neuer Fahrstunden (inkl. .ics-Kalenderdatei)"
+                description="Standardvorgabe für manuell angelegte Termine und verbindliche Übernahmen aus dem KI-Planer (direkt im jeweiligen Dialog an- oder abwählbar). Sendet sofort eine Bestätigungs-E-Mail samt passender .ics-Kalenderdatei an aktivierte Fahrschüler."
               />
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Vorlaufzeit für Terminerinnerungen
-                </label>
-                <select
-                  value={reminderOffsetDraft}
-                  onChange={(e) => setReminderOffsetDraft(Number(e.target.value))}
-                  disabled={!remindersMasterDraft}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+              <div className="flex justify-end border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  disabled={savingNotifications}
+                  onClick={() => void handleSaveNotificationSettings()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
                 >
-                  <option value={2}>2 Stunden vor Termin</option>
-                  <option value={6}>6 Stunden vor Termin</option>
-                  <option value={12}>12 Stunden vor Termin (Standard)</option>
-                  <option value={24}>24 Stunden (1 Tag) vor Termin</option>
-                  <option value={48}>48 Stunden (2 Tage) vor Termin</option>
-                </select>
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Bei Änderung der Vorlaufzeit werden alle künftigen Erinnerungen automatisch neu
-                  berechnet.
-                </p>
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingNotifications ? 'Speichere…' : 'Benachrichtigungen speichern'}</span>
+                </button>
               </div>
             </div>
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ToggleOptionCard
-                tone="teal"
-                checked={notifyOnCancelDraft}
-                onChange={setNotifyOnCancelDraft}
-                title="E-Mail-Alarm bei Schüler-Absagen"
-                description={
-                  <>
-                    Benachrichtigt dich sofort an{' '}
-                    <strong>{workspace.instructorProfile.email || 'deine Kontoadresse'}</strong>,
-                    wenn ein Schüler eine Fahrstunde im Portal absagt.
-                  </>
-                }
-              />
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Hinweisfrist für kurzfristige Absagen (Schüler-Portal)
-                </label>
-                <select
-                  value={minCancelNoticeDraft}
-                  onChange={(e) => setMinCancelNoticeDraft(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value={0}>Kein Kurzfristig-Hinweis (0 Std.)</option>
-                  <option value={12}>12 Stunden vor Fahrbeginn</option>
-                  <option value={24}>24 Stunden vor Fahrbeginn (Standard)</option>
-                  <option value={48}>48 Stunden vor Fahrbeginn</option>
-                </select>
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Zeigt dem Fahrschüler vor der Absage einen deutlichen Hinweis und markiert
-                  entsprechende Absagen in deiner E-Mail-Benachrichtigung.
-                </p>
-              </div>
-            </div>
-
-            <ToggleOptionCard
-              tone="sky"
-              checked={notifyOnLessonCreatedDraft}
-              onChange={setNotifyOnLessonCreatedDraft}
-              title="Sofortige Termin-E-Mail beim Anlegen neuer Fahrstunden (inkl. .ics-Kalenderdatei)"
-              description="Standardvorgabe für manuell angelegte Termine und verbindliche Übernahmen aus dem KI-Planer (direkt im jeweiligen Dialog an- oder abwählbar). Sendet sofort eine Bestätigungs-E-Mail samt passender .ics-Kalenderdatei an aktivierte Fahrschüler."
-            />
-
-            <div className="flex justify-end border-t border-slate-100 pt-3">
-              <button
-                type="button"
-                disabled={savingNotifications}
-                onClick={() => void handleSaveNotificationSettings()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{savingNotifications ? 'Speichere…' : 'Benachrichtigungen speichern'}</span>
-              </button>
-            </div>
-          </div>
-        </SectionCard>
+          </SectionCard>
+        </div>
       )}
 
       {settingsTab === 'export' && <DateRangeExportPanel mode="instructor" workspace={workspace} />}

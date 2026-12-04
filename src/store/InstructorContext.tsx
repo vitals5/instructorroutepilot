@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { todayIso } from '../domain/dateUtils';
+import { parseCalendarDeepLinkHash } from '../services/webPush';
 import {
   isDispatcherRole,
   isSchoolAdminRole,
@@ -140,6 +141,12 @@ interface InstructorContextValue {
   setActiveTab: (tab: ActiveInstructorTab) => void;
   selectedDate: string;
   setSelectedDate: (iso: string) => void;
+  pendingGapFillerTarget: {
+    date: string;
+    rideId?: string | null;
+    instructorId?: string | null;
+  } | null;
+  clearPendingGapFillerTarget: () => void;
   stagedProposal: AiPlanProposal | null;
   setStagedProposal: (proposal: AiPlanProposal | null) => void;
   reloadWorkspace: () => Promise<void>;
@@ -269,16 +276,6 @@ interface InstructorContextValue {
 
 const InstructorContext = createContext<InstructorContextValue | null>(null);
 
-function extractCalendarDateFromHash(): string | null {
-  if (typeof window === 'undefined') return null;
-  const hash = window.location.hash || '';
-  if (!hash.includes('/calendar')) return null;
-  const qIdx = hash.indexOf('?');
-  if (qIdx < 0) return null;
-  const dateParam = new URLSearchParams(hash.slice(qIdx + 1)).get('date')?.trim() ?? '';
-  return /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : null;
-}
-
 export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -289,9 +286,29 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [targetInstructorId, setTargetInstructorIdState] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveInstructorTab>('calendar');
-  const [selectedDate, setSelectedDate] = useState<string>(
-    () => extractCalendarDateFromHash() ?? todayIso(),
-  );
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    if (typeof window === 'undefined') return todayIso();
+    return parseCalendarDeepLinkHash(window.location.hash).date ?? todayIso();
+  });
+  const [pendingGapFillerTarget, setPendingGapFillerTarget] = useState<{
+    date: string;
+    rideId?: string | null;
+    instructorId?: string | null;
+  } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const parsed = parseCalendarDeepLinkHash(window.location.hash);
+    if (parsed.date && (parsed.openGapFiller || parsed.rideId)) {
+      return {
+        date: parsed.date,
+        rideId: parsed.rideId,
+        instructorId: parsed.instructorId,
+      };
+    }
+    return null;
+  });
+  const clearPendingGapFillerTarget = useCallback(() => {
+    setPendingGapFillerTarget(null);
+  }, []);
   const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
   const [aiJobState, setAiJobState] = useState<AiJobUiState | null>(null);
   const pollRunIdRef = useRef(0);
@@ -310,10 +327,17 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const syncFromHash = () => {
-      const target = extractCalendarDateFromHash();
-      if (target) {
-        setSelectedDate(target);
+      const parsed = parseCalendarDeepLinkHash(window.location.hash);
+      if (parsed.date) {
+        setSelectedDate(parsed.date);
         setActiveTab('calendar');
+        if (parsed.openGapFiller || parsed.rideId) {
+          setPendingGapFillerTarget({
+            date: parsed.date,
+            rideId: parsed.rideId,
+            instructorId: parsed.instructorId,
+          });
+        }
       }
     };
     window.addEventListener('hashchange', syncFromHash);
@@ -395,8 +419,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         isSchoolAdminRole(user.role) || isDispatcherRole(user.role);
       let initialTarget: string | null = isDispatcherRole(user.role) ? null : user.id;
       if (canSwitch && typeof window !== 'undefined') {
+        const deepLinkInstructor = parseCalendarDeepLinkHash(window.location.hash).instructorId;
         const stored = window.sessionStorage.getItem(targetStorageKey(user.id));
-        if (isDispatcherRole(user.role) && stored === user.id) {
+        if (deepLinkInstructor) {
+          initialTarget = deepLinkInstructor;
+        } else if (isDispatcherRole(user.role) && stored === user.id) {
           window.sessionStorage.removeItem(targetStorageKey(user.id));
           initialTarget = null;
         } else if (stored) {
@@ -413,6 +440,68 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof navigator === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      !user ||
+      !isSchoolStaffRole(user.role)
+    ) {
+      return undefined;
+    }
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const msg = event.data as
+        | {
+            type?: string;
+            targetHash?: string;
+            data?: {
+              date?: string;
+              ride_id?: string;
+              open_gap_filler?: boolean;
+              instructor_id?: string;
+            };
+          }
+        | undefined;
+      if (!msg || msg.type !== 'PUSH_NOTIFICATION_CLICK') return;
+
+      const parsedFromHash = msg.targetHash
+        ? parseCalendarDeepLinkHash(msg.targetHash)
+        : { date: null, rideId: null, openGapFiller: false, instructorId: null };
+      const targetDate = parsedFromHash.date ?? msg.data?.date ?? null;
+      const targetRideId = parsedFromHash.rideId ?? msg.data?.ride_id ?? null;
+      const targetInstructor =
+        parsedFromHash.instructorId ?? msg.data?.instructor_id ?? null;
+      const openRadar =
+        parsedFromHash.openGapFiller || Boolean(msg.data?.open_gap_filler);
+
+      if (!targetDate) return;
+      setSelectedDate(targetDate);
+      setActiveTab('calendar');
+      if (openRadar || targetRideId) {
+        setPendingGapFillerTarget({
+          date: targetDate,
+          rideId: targetRideId,
+          instructorId: targetInstructor,
+        });
+      }
+      if (targetInstructor && canSwitchInstructor) {
+        setTargetInstructorHeader(targetInstructor);
+        setTargetInstructorIdState(targetInstructor);
+        window.sessionStorage.setItem(targetStorageKey(user.id), targetInstructor);
+        void reloadWorkspace(targetInstructor);
+      } else {
+        void reloadWorkspace();
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [user, canSwitchInstructor, reloadWorkspace]);
 
   const createBranch = useCallback(async (payload: Omit<BranchDto, 'id' | 'instructorId'>) => {
     const res = await apiCreateBranch(payload);
@@ -1264,6 +1353,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         setActiveTab,
         selectedDate,
         setSelectedDate,
+        pendingGapFillerTarget,
+        clearPendingGapFillerTarget,
         stagedProposal,
         setStagedProposal,
         reloadWorkspace,

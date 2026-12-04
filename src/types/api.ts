@@ -1854,3 +1854,28 @@ export interface SystemPromptImportResultDto {
   importedVersions: SystemPromptVersionDto[];
   activatedVersion: SystemPromptVersionDto;
 }
+
+export interface PushSubscriptionDto {
+  id: string;
+  endpoint: string;
+  deviceLabel: string;
+  isActive: boolean;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface PushOverviewDto {
+  configured: boolean;
+  publicKey: string | null;
+  pushOnStudentCancel: boolean;
+  subscriptions: PushSubscriptionDto[];
+}
+
+export interface PushTestResultDto {
+  ok: boolean;
+  sentCount: number;
+  expiredCleanedCount: number;
+  failedCount: number;
+  subscriptions: PushSubscriptionDto[];
+  message: string;
+}

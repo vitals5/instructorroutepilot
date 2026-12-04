@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -93,6 +93,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     setTargetInstructorId,
     selectedDate,
     setSelectedDate,
+    pendingGapFillerTarget,
+    clearPendingGapFillerTarget,
     patchLessonDetails,
     updateLessonStatus,
     deleteLesson,
@@ -121,6 +123,71 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
   const [quickTopic, setQuickTopic] = useState('');
   const [quickInternalNotes, setQuickInternalNotes] = useState('');
   const [savingDetails, setSavingDetails] = useState(false);
+
+  useEffect(() => {
+    if (!pendingGapFillerTarget || !workspace) return;
+    setViewMode('day');
+    const targetDate = pendingGapFillerTarget.date;
+    if (selectedDate !== targetDate) {
+      setSelectedDate(targetDate);
+    }
+    const pool = [...workspace.lessons, ...(workspace.schoolLessons ?? [])];
+    const matchedRide = pendingGapFillerTarget.rideId
+      ? pool.find((l) => l.id === pendingGapFillerTarget.rideId)
+      : undefined;
+    if (matchedRide) {
+      setGapFillerRequest({
+        cancelledRideId: matchedRide.id,
+        date: matchedRide.date,
+        startTime: matchedRide.startTime,
+        endTime: matchedRide.endTime,
+        vehicleId: matchedRide.vehicleId ?? null,
+        secondaryVehicleId: matchedRide.secondaryVehicleId ?? null,
+        excludedStudentId: matchedRide.studentId,
+      });
+    } else {
+      const firstCancelledOnDay = workspace.lessons.find(
+        (l) =>
+          l.date === targetDate &&
+          (l.status === 'cancelled_by_student' ||
+            l.status === 'cancelled' ||
+            l.status === 'cancelled_billable'),
+      );
+      if (firstCancelledOnDay) {
+        setGapFillerRequest({
+          cancelledRideId: firstCancelledOnDay.id,
+          date: firstCancelledOnDay.date,
+          startTime: firstCancelledOnDay.startTime,
+          endTime: firstCancelledOnDay.endTime,
+          vehicleId: firstCancelledOnDay.vehicleId ?? null,
+          secondaryVehicleId: firstCancelledOnDay.secondaryVehicleId ?? null,
+          excludedStudentId: firstCancelledOnDay.studentId,
+        });
+      } else {
+        setGapFillerRequest({
+          date: targetDate,
+          startTime: '14:00',
+          endTime: '15:30',
+          vehicleId: null,
+          secondaryVehicleId: null,
+        });
+      }
+    }
+    clearPendingGapFillerTarget();
+    if (typeof window !== 'undefined' && window.location.hash.includes('gapFiller')) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}#/calendar?date=${encodeURIComponent(targetDate)}`,
+      );
+    }
+  }, [
+    pendingGapFillerTarget,
+    workspace,
+    selectedDate,
+    setSelectedDate,
+    clearPendingGapFillerTarget,
+  ]);
 
   const canSaveAsTemplate =
     user?.role === 'school_admin' || user?.role === 'instructor';

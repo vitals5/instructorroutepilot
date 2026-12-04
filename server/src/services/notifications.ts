@@ -19,6 +19,11 @@ import {
 } from './mailer.js';
 import { getEffectiveSmtpConfig } from './smtpSettings.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
+import {
+  buildCancellationPushPayload,
+  dispatchPushToUserSubscriptions,
+  getVapidConfig,
+} from './webPush.js';
 
 export interface QueryRunner {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
@@ -594,6 +599,113 @@ export async function enqueueStudentCancellationAlert(
   return { queued: true };
 }
 
+/**
+ * Enqueues GDPR-minimized Web Push notifications to the lesson's instructor as well as
+ * all active dispatchers and school admins within the same school who enabled push on cancellations.
+ */
+export async function enqueueStudentCancellationPush(
+  params: {
+    lessonId: string;
+    cancelledAtIso: string;
+    isShortNotice?: boolean;
+  },
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<{ queuedCount: number }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+
+  if (!getVapidConfig().configured) {
+    return { queuedCount: 0 };
+  }
+
+  const rideRes = await db.query(
+    `SELECT
+       r.id AS lesson_id,
+       r.school_id,
+       r.instructor_id,
+       r.student_id,
+       to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+       r.start_time,
+       r.end_time
+     FROM planned_rides r
+     WHERE r.id = $1
+     LIMIT 1`,
+    [params.lessonId],
+  );
+
+  if (rideRes.rows.length === 0) {
+    return { queuedCount: 0 };
+  }
+
+  const row = rideRes.rows[0];
+  const schoolId = String(row.school_id ?? row.instructor_id);
+  const instructorId = String(row.instructor_id);
+  const lessonId = String(row.lesson_id);
+  const studentId = String(row.student_id);
+  const lessonDate = String(row.lesson_date);
+  const startTime = normalizePgTime(String(row.start_time));
+  const endTime = normalizePgTime(String(row.end_time));
+
+  const recipRes = await db.query(
+    `SELECT DISTINCT u.id, u.email, u.role
+       FROM users u
+       JOIN push_subscriptions ps ON ps.user_id = u.id AND ps.is_active = TRUE
+      WHERE u.school_id = $1
+        AND u.is_active = TRUE
+        AND COALESCE(u.push_on_student_cancel, TRUE) = TRUE
+        AND (
+          u.id = $2
+          OR u.role IN ('dispatcher', 'school_admin')
+        )`,
+    [schoolId, instructorId],
+  );
+
+  if (recipRes.rows.length === 0) {
+    return { queuedCount: 0 };
+  }
+
+  let queuedCount = 0;
+  for (const recipient of recipRes.rows) {
+    const recipientId = String(recipient.id);
+    const recipientEmail = String(
+      recipient.email ?? `push+${recipientId}@routepilot.local`,
+    );
+    const idempotencyKey = `student_cancel_push:${lessonId}:${recipientId}:${params.cancelledAtIso}`;
+    const pushPayload = {
+      recipientUserId: recipientId,
+      schoolId,
+      rideId: lessonId,
+      instructorId,
+      lessonDate,
+      startTime,
+      endTime,
+      isShortNotice: Boolean(params.isShortNotice),
+      openGapFiller: true,
+    };
+
+    await db.query(
+      `INSERT INTO notification_jobs (
+         job_type, idempotency_key, instructor_id, student_id, lesson_id,
+         recipient_email, payload, scheduled_for, status, next_attempt_at
+       )
+       VALUES ('student_cancellation_push', $1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $7)
+       ON CONFLICT (idempotency_key) DO NOTHING`,
+      [
+        idempotencyKey,
+        recipientId,
+        studentId,
+        lessonId,
+        recipientEmail,
+        JSON.stringify(pushPayload),
+        now.toISOString(),
+      ],
+    );
+    queuedCount += 1;
+  }
+
+  return { queuedCount };
+}
+
 function sleep(ms: number): Promise<void> {
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -1035,6 +1147,83 @@ export async function processDueNotificationJobs(options?: {
           },
         });
         summary.sent += 1;
+      } else if (jobType === 'student_cancellation_push') {
+        const vapid = getVapidConfig();
+        if (!vapid.configured) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'VAPID nicht konfiguriert',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const recipientUserId = String(payload.recipientUserId ?? job.instructor_id);
+        const rideId = String(job.lesson_id ?? payload.rideId ?? '');
+        const pushPayload = buildCancellationPushPayload({
+          rideId,
+          instructorId: payload.instructorId ? String(payload.instructorId) : null,
+          lessonDate: String(payload.lessonDate ?? ''),
+          startTime: normalizePgTime(String(payload.startTime ?? '')),
+          endTime: normalizePgTime(String(payload.endTime ?? '')),
+        });
+
+        const dispatchRes = await dispatchPushToUserSubscriptions({
+          userId: recipientUserId,
+          payload: pushPayload,
+          db,
+          vapidConfig: vapid,
+        });
+
+        if (
+          dispatchRes.totalDevices === 0 ||
+          (dispatchRes.sentCount === 0 && dispatchRes.failedCount === 0)
+        ) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = $2,
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [
+              jobId,
+              dispatchRes.expiredCleanedCount > 0
+                ? 'Abgelaufene Push-Registrierung(en) automatisch bereinigt'
+                : 'Keine aktive Push-Registrierung vorhanden',
+            ],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        if (dispatchRes.sentCount === 0 && dispatchRes.failedCount > 0) {
+          throw new Error(dispatchRes.lastError || 'Web-Push-Zustellung fehlgeschlagen');
+        }
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'STUDENT_CANCELLATION_PUSH_SENT',
+          userId: recipientUserId,
+          details: {
+            rideId,
+            sentCount: dispatchRes.sentCount,
+            expiredCleanedCount: dispatchRes.expiredCleanedCount,
+          },
+        });
+        summary.sent += 1;
       }
 
       if (batchDelayMs > 0 && idx < jobs.length - 1) {
@@ -1043,8 +1232,15 @@ export async function processDueNotificationJobs(options?: {
     } catch (err) {
       const nextAttempts = Number(job.attempts ?? 0) + 1;
       const maxAttempts = Number(job.max_attempts ?? 3);
-      const permanentBounce = isPermanentSmtpBounceError(err);
-      const errInfo = describeSmtpError(err);
+      const permanentBounce =
+        jobType !== 'student_cancellation_push' && isPermanentSmtpBounceError(err);
+      const errInfo =
+        jobType === 'student_cancellation_push'
+          ? {
+              errorCode: 'WEB_PUSH_FAILED',
+              message: err instanceof Error ? err.message : String(err),
+            }
+          : describeSmtpError(err);
       const errText = `${errInfo.errorCode}: ${errInfo.message}`.slice(0, 500);
 
       if (permanentBounce || nextAttempts >= maxAttempts) {

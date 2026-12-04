@@ -15,6 +15,7 @@ import {
   cancelPendingRemindersForStudent,
   cancelRideReminderJobs,
   enqueueStudentCancellationAlert,
+  enqueueStudentCancellationPush,
   resyncUpcomingRemindersForStudent,
   syncRideReminderJob,
   triggerNotificationWorkerSoon,
@@ -601,6 +602,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         reason: decision.cleanReason,
         isShortNotice,
         minCancelNoticeHours,
+        cancelledAtIso,
+      }).catch(() => {});
+      await enqueueStudentCancellationPush({
+        lessonId: id,
+        isShortNotice,
         cancelledAtIso,
       }).catch(() => {});
       triggerNotificationWorkerSoon();

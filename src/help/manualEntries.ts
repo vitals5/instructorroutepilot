@@ -1962,4 +1962,36 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zu Filialen & Treffpunkten',
     },
   },
+  {
+    id: 'web-push-cancellation-alerts',
+    title: 'Echtzeit-Push-Benachrichtigungen (PWA & Browser) bei Termin-Stornos',
+    roles: ['instructor'],
+    category: 'calendar',
+    keywords: [
+      'Push',
+      'Web Push',
+      'VAPID',
+      'Service Worker',
+      'Benachrichtigung',
+      'Android',
+      'Storno',
+      'Absage',
+      'Nachrücker',
+      'Radar',
+    ],
+    summary:
+      'Fahrlehrer, Zuteiler und Fahrschulleitung erhalten bei Schüler-Absagen sofort eine datensparsame System-Push-Benachrichtigung auf Smartphone oder Büro-PC – mit Direkt-Sprung ins Nachrücker-Radar.',
+    steps: [
+      'Öffnen Sie in der Web-App (HTTPS auf Smartphone/Chrome oder Büro-Browser) unter „Einstellungen & Export → Benachrichtigungen“ die Karte „Echtzeit-Push-Benachrichtigungen“.',
+      'Aktivieren Sie den Schalter „Push-Benachrichtigungen auf diesem Gerät aktivieren“ und bestätigen Sie die Browser-Freigabe. Sie können mehrere Geräte parallel registrieren und je Gerät über „Test-Push senden“ prüfen.',
+      'Sobald ein Fahrschüler eine bevorstehende Fahrstunde im Schüler-Portal absagt, sendet RoutePilot asynchron eine Push-Nachricht („Termin-Storno in RoutePilot“) an den zuständigen Fahrlehrer sowie aktivierte Zuteiler/Admins der Fahrschule.',
+      'Durch Antippen der Benachrichtigung öffnet sich sofort der betroffene Kalendertag und das Spontan-Nachrücker-Radar für den frei gewordenen Zeitslot.',
+    ],
+    tip: 'Zum Schutz sensibler Daten enthält der Text auf dem Sperrbildschirm niemals Schüler-Klarnamen oder Adressen; die vollständigen Termindetails lädt erst die angemeldete App.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'settings',
+      label: 'Push-Einstellungen öffnen',
+    },
+  },
 ];

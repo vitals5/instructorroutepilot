@@ -286,3 +286,50 @@ export function reloadForPwaUpdate(): void {
     window.location.reload();
   }
 }
+
+/**
+ * Returns the active Service Worker registration (registering on demand in HTTPS/localhost contexts).
+ */
+export async function ensureServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return null;
+  }
+  const isElectron = Boolean(window.irpElectron?.isElectron);
+  const hasServiceWorkerApi = 'serviceWorker' in navigator;
+  if (
+    !shouldRegisterServiceWorker({
+      isDev: Boolean(typeof import.meta !== 'undefined' && import.meta.env?.DEV),
+      isElectron,
+      protocol: window.location.protocol,
+      hostname: window.location.hostname,
+      hasServiceWorkerApi,
+    })
+  ) {
+    return null;
+  }
+
+  if (activeRegistration) {
+    return activeRegistration;
+  }
+
+  try {
+    const baseUrl =
+      typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+        ? import.meta.env.BASE_URL
+        : './';
+    const { scriptUrl, scope } = resolveServiceWorkerUrls(baseUrl);
+    const existing = await navigator.serviceWorker.getRegistration(scope);
+    if (existing) {
+      activeRegistration = existing;
+      updatePwaState({ isServiceWorkerRegistered: true });
+      return existing;
+    }
+    const registered = await navigator.serviceWorker.register(scriptUrl, { scope });
+    activeRegistration = registered;
+    updatePwaState({ isServiceWorkerRegistered: true });
+    await navigator.serviceWorker.ready;
+    return registered;
+  } catch {
+    return null;
+  }
+}

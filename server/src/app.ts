@@ -11,13 +11,14 @@ import { registerBillingSyncRoutes } from './routes/billingSync.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerLegalRoutes } from './routes/legal.js';
 import { registerLocationRoutes } from './routes/locations.js';
+import { registerPushRoutes } from './routes/push.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.4.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -188,6 +189,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAiPlanningRoutes(app);
   await registerBillingSyncRoutes(app);
   await registerVehicleBlockerRoutes(app);
+  await registerPushRoutes(app);
 
   return app;
 }

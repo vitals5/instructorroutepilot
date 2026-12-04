@@ -53,6 +53,9 @@ import type {
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
   PlannedRideDto,
+  PushOverviewDto,
+  PushSubscriptionDto,
+  PushTestResultDto,
   RegisterInstructorResponseDto,
   RideCategory,
   SchoolInstructorSummaryDto,
@@ -2205,3 +2208,53 @@ export const apiSetVehicleElectricProfile = (
       body: { electricSeasonProfile },
     },
   );
+
+// --- Web Push (VAPID & Service Worker) ---
+export const apiGetVapidPublicKey = () =>
+  apiRequest<{ configured: boolean; publicKey: string | null }>(
+    '/api/push/vapid-public-key',
+  );
+
+export const apiGetPushSubscriptions = () =>
+  apiRequest<PushOverviewDto>('/api/push/subscriptions');
+
+export const apiSubscribePush = (payload: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  deviceLabel?: string;
+}) =>
+  apiRequest<{
+    subscription: PushSubscriptionDto | null;
+    subscriptions: PushSubscriptionDto[];
+  }>('/api/push/subscribe', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiDeletePushSubscription = (id: string) =>
+  apiRequest<{ ok: boolean; subscriptions: PushSubscriptionDto[] }>(
+    `/api/push/subscriptions/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiUnsubscribePushEndpoint = (endpoint: string) =>
+  apiRequest<{
+    ok: boolean;
+    removed: boolean;
+    subscriptions: PushSubscriptionDto[];
+  }>('/api/push/unsubscribe', {
+    method: 'POST',
+    body: { endpoint },
+  });
+
+export const apiUpdatePushPreferences = (pushOnStudentCancel: boolean) =>
+  apiRequest<{ pushOnStudentCancel: boolean }>('/api/push/preferences', {
+    method: 'PATCH',
+    body: { pushOnStudentCancel },
+  });
+
+export const apiSendTestPush = (subscriptionId?: string) =>
+  apiRequest<PushTestResultDto>('/api/push/test', {
+    method: 'POST',
+    body: subscriptionId ? { subscriptionId } : {},
+  });

@@ -189,6 +189,95 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(cacheFirst(request));
 });
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      try {
+        payload = { body: event.data.text() };
+      } catch {
+        payload = {};
+      }
+    }
+  }
+  const title =
+    typeof payload.title === 'string' && payload.title.trim()
+      ? payload.title.trim()
+      : 'Termin-Storno in RoutePilot';
+  const body =
+    typeof payload.body === 'string' && payload.body.trim()
+      ? payload.body.trim()
+      : 'Eine Fahrstunde wurde abgesagt – jetzt Nachrücker finden.';
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : {};
+  const tag =
+    typeof payload.tag === 'string' && payload.tag.trim()
+      ? payload.tag.trim()
+      : data.ride_id
+        ? 'irp-cancel-' + data.ride_id
+        : 'irp-push';
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: typeof payload.icon === 'string' && payload.icon ? payload.icon : './icons/icon-192.png',
+      badge: typeof payload.badge === 'string' && payload.badge ? payload.badge : './icons/icon-192.png',
+      tag,
+      renotify: true,
+      data,
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data =
+    event.notification && event.notification.data && typeof event.notification.data === 'object'
+      ? event.notification.data
+      : {};
+  const query = new URLSearchParams();
+  if (typeof data.date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(data.date)) {
+    query.set('date', data.date);
+  }
+  if (typeof data.ride_id === 'string' && data.ride_id.trim()) {
+    query.set('rideId', data.ride_id.trim());
+  }
+  if (data.open_gap_filler === true || data.type === 'ride_cancelled') {
+    query.set('gapFiller', '1');
+  }
+  if (typeof data.instructor_id === 'string' && data.instructor_id.trim()) {
+    query.set('instructorId', data.instructor_id.trim());
+  }
+  const qs = query.toString();
+  const targetHash = qs ? '#/calendar?' + qs : '#/calendar';
+  const targetUrl = new URL('./' + targetHash, self.registration.scope).href;
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then(async (windowClients) => {
+        for (const client of windowClients) {
+          if (client.url && new URL(client.url).origin === self.location.origin) {
+            client.postMessage({
+              type: 'PUSH_NOTIFICATION_CLICK',
+              data,
+              targetHash,
+            });
+            if (typeof client.focus === 'function') {
+              await client.focus();
+            }
+            return client;
+          }
+        }
+        if (typeof self.clients.openWindow === 'function') {
+          return self.clients.openWindow(targetUrl);
+        }
+        return null;
+      })
+  );
+});
 `;
 
       this.emitFile({
