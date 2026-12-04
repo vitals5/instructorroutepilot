@@ -91,6 +91,29 @@ describe('Fahrschulen RoutePilot PWA helpers & manifest', () => {
     for (const icon of manifest.icons) {
       expect(existsSync(resolve(publicDir, icon.src.replace(/^\.\//, '')))).toBe(true);
     }
+    expect(manifest.icons.some((icon) => icon.src === './icons/icon-192-v2.png')).toBe(true);
+    expect(manifest.icons.some((icon) => icon.src === './icons/icon-256-v2.png')).toBe(true);
+    expect(manifest.icons.some((icon) => icon.src === './icons/icon-512-v2.png')).toBe(true);
+    expect(manifest.icons.some((icon) => icon.src === './icons/icon-maskable-512-v2.png')).toBe(
+      true,
+    );
+
+    const icoMagic = Buffer.from([0x00, 0x00, 0x01, 0x00]);
+    const publicFaviconIco = resolve(publicDir, 'favicon.ico');
+    const buildIconIco = resolve(process.cwd(), 'build', 'icon.ico');
+    const buildIconPng = resolve(process.cwd(), 'build', 'icon.png');
+    expect(existsSync(publicFaviconIco)).toBe(true);
+    expect(existsSync(buildIconIco)).toBe(true);
+    expect(existsSync(buildIconPng)).toBe(true);
+    expect(readFileSync(publicFaviconIco).subarray(0, 4)).toEqual(icoMagic);
+    expect(readFileSync(buildIconIco).subarray(0, 4)).toEqual(icoMagic);
+
+    const electronBuilderYml = readFileSync(
+      resolve(process.cwd(), 'electron-builder.yml'),
+      'utf8',
+    );
+    expect(electronBuilderYml).toContain('icon: build/icon.ico');
+
     expect(existsSync(resolve(publicDir, 'icons/apple-touch-icon.png'))).toBe(true);
     expect(existsSync(resolve(publicDir, 'favicon.svg'))).toBe(true);
   });

@@ -988,9 +988,10 @@ export function renderSeoTopicPageHtml(page: SeoTopicPage): string {
     <meta name="twitter:description" content="${escapeHtml(page.description)}" />
     <meta name="twitter:image" content="${imageUrl}" />
     <link rel="preload" as="image" type="image/webp" href="${webpPath}" fetchpriority="high" />
-    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png" />
+    <link rel="icon" href="../favicon.ico?v=2" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=2" />
+    <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192-v2.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=2" />
     <script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>
     <style>${SHARED_SUBPAGE_CSS}</style>
     ${THEME_INIT_SCRIPT}
@@ -1163,9 +1164,10 @@ export function renderSeoTrustPageHtml(page: SeoTrustPage): string {
     <meta property="og:url" content="${pageUrl}" />
     <meta property="og:title" content="${escapeHtml(page.title)}" />
     <meta property="og:description" content="${escapeHtml(page.description)}" />
-    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png" />
+    <link rel="icon" href="../favicon.ico?v=2" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=2" />
+    <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192-v2.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=2" />
     <script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>
     <style>${SHARED_SUBPAGE_CSS}</style>
     ${THEME_INIT_SCRIPT}

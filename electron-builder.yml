@@ -8,15 +8,18 @@ files:
   - dist-electron/**/*
   - package.json
 win:
+  icon: build/icon.ico
   target:
     - nsis
   artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 mac:
+  icon: build/icon.png
   category: public.app-category.productivity
   target:
     - dmg
   artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 linux:
+  icon: build/icon.png
   category: Office
   target:
     - AppImage

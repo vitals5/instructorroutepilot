@@ -72,10 +72,12 @@ function instructorRoutePilotServiceWorkerPlugin(cacheVersion: string): Plugin {
         './index.html',
         './landing.html',
         './manifest.webmanifest',
+        './favicon.ico',
         './favicon.svg',
-        './icons/icon-192.png',
-        './icons/icon-512.png',
-        './icons/icon-maskable-512.png',
+        './icons/icon-192-v2.png',
+        './icons/icon-256-v2.png',
+        './icons/icon-512-v2.png',
+        './icons/icon-maskable-512-v2.png',
         './icons/apple-touch-icon.png',
         './brands/logo-horizontal.png',
         './brands/logo-horizontal.webp',
@@ -209,7 +211,9 @@ self.addEventListener('fetch', (event) => {
 
   if (
     url.pathname.endsWith('/manifest.webmanifest') ||
-    url.pathname === '/manifest.webmanifest'
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname.includes('/icons/') ||
+    url.pathname.includes('/favicon.')
   ) {
     event.respondWith(networkFirst(request));
     return;
@@ -250,8 +254,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: typeof payload.icon === 'string' && payload.icon ? payload.icon : './icons/icon-192.png',
-      badge: typeof payload.badge === 'string' && payload.badge ? payload.badge : './icons/icon-192.png',
+      icon: typeof payload.icon === 'string' && payload.icon ? payload.icon : './icons/icon-192-v2.png',
+      badge: typeof payload.badge === 'string' && payload.badge ? payload.badge : './icons/icon-192-v2.png',
       tag,
       renotify: true,
       data,
