@@ -10,6 +10,7 @@ import {
   computeStudentExamCountdown,
   extractBerlinDateAndTime,
 } from '../services/examCountdown.js';
+import { loadIntensivePeriodsForStudent } from '../services/intensivePeriods.js';
 import { getUserConsentsAndStatus } from '../services/legal.js';
 import {
   cancelPendingRemindersForStudent,
@@ -143,6 +144,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       exam_auto_adjust_weekly_target?: boolean | null;
       practical_exam_failed_at?: Date | string | null;
       open_for_short_notice?: boolean | null;
+      availability_reminder_opt_in?: boolean | null;
     }>(
       `SELECT
          u.id, u.email, u.full_name, u.phone, u.school_id,
@@ -164,7 +166,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.practical_exam_date, u.practical_exam_status, u.practical_exam_visible_to_student,
          u.estimated_remaining_regular_units, u.exam_countdown_buffer_days,
          u.practical_exam_has_time, u.exam_auto_adjust_weekly_target,
-         u.practical_exam_failed_at, u.open_for_short_notice
+         u.practical_exam_failed_at, u.open_for_short_notice, u.availability_reminder_opt_in
        FROM users u
        LEFT JOIN driving_schools ds ON ds.id = u.school_id
        LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -181,7 +183,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(404).send({ error: 'Fahrschülerprofil nicht gefunden.' });
     }
 
-    const [vehicles, rules, savedLocations, schoolBranchesRaw, schoolSpecialLocations] =
+    const [vehicles, rules, savedLocations, schoolBranchesRaw, schoolSpecialLocations, intensivePeriods] =
       await Promise.all([
         loadInstructorVehicles(vehicleScopeId),
         effectiveInstructorId
@@ -190,6 +192,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         loadStudentSavedLocations(studentId).catch(() => []),
         loadInstructorBranches(vehicleScopeId).catch(() => []),
         loadSchoolSpecialLocations(vehicleScopeId).catch(() => []),
+        loadIntensivePeriodsForStudent(studentId).catch(() => []),
       ]);
     const schoolBranches = schoolBranchesRaw
       .filter((b) => b.isActive)
@@ -358,6 +361,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         practicalExamStatus: visibleToStudent ? rawExamStatus : 'none',
         examCountdown: studentExamCountdown,
         openForShortNotice: row.open_for_short_notice ?? true,
+        availabilityReminderOptIn: row.availability_reminder_opt_in ?? true,
+        intensivePeriods,
         savedLocations,
         schoolBranches,
         schoolSpecialLocations: activeSpecialLocations,
@@ -463,9 +468,13 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       .object({
         reminderEmailsEnabled: z.boolean().optional(),
         openForShortNotice: z.boolean().optional(),
+        availabilityReminderOptIn: z.boolean().optional(),
       })
       .refine(
-        (v) => v.reminderEmailsEnabled !== undefined || v.openForShortNotice !== undefined,
+        (v) =>
+          v.reminderEmailsEnabled !== undefined ||
+          v.openForShortNotice !== undefined ||
+          v.availabilityReminderOptIn !== undefined,
         { message: 'Mindestens eine Einstellung muss angegeben werden.' },
       );
     const parsed = schema.safeParse(request.body);
@@ -473,34 +482,27 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(400).send({ error: 'Ungültige Benachrichtigungseinstellung.' });
     }
     const studentId = request.authUser!.id;
-    const { reminderEmailsEnabled, openForShortNotice } = parsed.data;
+    const { reminderEmailsEnabled, openForShortNotice, availabilityReminderOptIn } = parsed.data;
 
-    if (reminderEmailsEnabled !== undefined && openForShortNotice !== undefined) {
-      await getPool().query(
-        `UPDATE users
-            SET reminder_emails_enabled = $1,
-                open_for_short_notice = $2,
-                updated_at = NOW()
-          WHERE id = $3 AND role = 'student'`,
-        [reminderEmailsEnabled, openForShortNotice, studentId],
-      );
-    } else if (reminderEmailsEnabled !== undefined) {
-      await getPool().query(
-        `UPDATE users
-            SET reminder_emails_enabled = $1,
-                updated_at = NOW()
-          WHERE id = $2 AND role = 'student'`,
-        [reminderEmailsEnabled, studentId],
-      );
-    } else if (openForShortNotice !== undefined) {
-      await getPool().query(
-        `UPDATE users
-            SET open_for_short_notice = $1,
-                updated_at = NOW()
-          WHERE id = $2 AND role = 'student'`,
-        [openForShortNotice, studentId],
-      );
+    const updates: string[] = [];
+    const params: unknown[] = [];
+    if (reminderEmailsEnabled !== undefined) {
+      params.push(reminderEmailsEnabled);
+      updates.push(`reminder_emails_enabled = $${params.length}`);
     }
+    if (openForShortNotice !== undefined) {
+      params.push(openForShortNotice);
+      updates.push(`open_for_short_notice = $${params.length}`);
+    }
+    if (availabilityReminderOptIn !== undefined) {
+      params.push(availabilityReminderOptIn);
+      updates.push(`availability_reminder_opt_in = $${params.length}`);
+    }
+    params.push(studentId);
+    await getPool().query(
+      `UPDATE users SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $${params.length} AND role = 'student'`,
+      params,
+    );
 
     if (reminderEmailsEnabled === true) {
       await resyncUpcomingRemindersForStudent(studentId).catch(() => {});
@@ -514,6 +516,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     return reply.send({
       ...(reminderEmailsEnabled !== undefined ? { reminderEmailsEnabled } : {}),
       ...(openForShortNotice !== undefined ? { openForShortNotice } : {}),
+      ...(availabilityReminderOptIn !== undefined ? { availabilityReminderOptIn } : {}),
     });
   });
 

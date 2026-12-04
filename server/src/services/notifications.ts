@@ -16,6 +16,7 @@ import {
   sendRideReminderEmail,
   sendShortNoticeOfferEmail,
   sendStudentCancellationAlertEmail,
+  sendWeeklyAvailabilityReminderEmail,
 } from './mailer.js';
 import { getEffectiveSmtpConfig } from './smtpSettings.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
@@ -1221,6 +1222,80 @@ export async function processDueNotificationJobs(options?: {
             rideId,
             sentCount: dispatchRes.sentCount,
             expiredCleanedCount: dispatchRes.expiredCleanedCount,
+          },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'weekly_availability_reminder') {
+        const studentCheck = await db.query(
+          `SELECT email, is_active, account_status, student_status, availability_reminder_opt_in
+             FROM users
+            WHERE id = $1 AND role = 'student'
+            LIMIT 1`,
+          [String(job.student_id)],
+        );
+        const stuLive = studentCheck.rows[0];
+        const studentEmail = String(stuLive?.email ?? job.recipient_email ?? '')
+          .trim()
+          .toLowerCase();
+
+        if (
+          !stuLive ||
+          !stuLive.is_active ||
+          stuLive.account_status !== 'active' ||
+          stuLive.student_status !== 'active' ||
+          stuLive.availability_reminder_opt_in === false ||
+          !studentEmail
+        ) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Schüler inaktiv, abgemeldet oder ohne gültige E-Mail',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        await sendWeeklyAvailabilityReminderEmail({
+          to: studentEmail,
+          studentId: String(job.student_id),
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Deine Fahrschule'),
+          schoolName: payload.schoolName ? String(payload.schoolName) : null,
+          targetPeriodLabel: String(payload.targetPeriodLabel ?? payload.targetWeekKey ?? 'nächste Woche'),
+          targetWeekKey: String(payload.targetWeekKey ?? ''),
+          examDateDe: payload.examDateDe ? String(payload.examDateDe) : null,
+          daysUntilExam:
+            payload.daysUntilExam !== undefined && payload.daysUntilExam !== null
+              ? Number(payload.daysUntilExam)
+              : null,
+          openOverland: Number(payload.openOverland ?? 0),
+          openHighway: Number(payload.openHighway ?? 0),
+          openNight: Number(payload.openNight ?? 0),
+          customMessage: payload.customMessage ? String(payload.customMessage) : null,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'WEEKLY_AVAILABILITY_REMINDER_SENT',
+          userId: String(job.student_id),
+          email: studentEmail,
+          details: {
+            instructorId: String(job.instructor_id),
+            weekKey: String(payload.targetWeekKey ?? ''),
+            mode: String(payload.mode ?? 'auto'),
           },
         });
         summary.sent += 1;

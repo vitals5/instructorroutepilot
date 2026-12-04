@@ -40,6 +40,11 @@ import {
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
 import {
+  findActiveIntensivePeriodForDate,
+  getEffectiveMaxBlockUnitsForDate,
+  getEffectiveWeeklyTargetForDates,
+} from './intensivePeriods.js';
+import {
   evaluateEvVehicleDayChain,
   getEffectiveEvChargeDurationMinutes,
   getEffectiveEvMaxDriveMinutes,
@@ -308,13 +313,12 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
   const effectiveTargetByStudent = new Map<string, number>();
 
   for (const s of eligibleStudents) {
-    const effectiveTarget =
-      s.examAutoAdjustWeeklyTarget && s.examCountdown
-        ? Math.max(s.desiredLessonsPerWeek, s.examCountdown.recommendedWeeklyTarget)
-        : s.desiredLessonsPerWeek;
-    effectiveTargetByStudent.set(s.id, effectiveTarget);
+    const baseTarget = getEffectiveWeeklyTargetForDates(s, plannableDates);
+    effectiveTargetByStudent.set(s.id, baseTarget);
 
     for (const wk of weekBuckets) {
+      const datesInWk = plannableDates.filter((d) => getIsoWeekNumber(d) === wk);
+      const effectiveTarget = getEffectiveWeeklyTargetForDates(s, datesInWk);
       const lockedInWeek = input.lockedLessons.filter(
         (l) =>
           l.studentId === s.id &&
@@ -409,9 +413,8 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
         const rawUnitDuration =
           s.lessonDurationMin || input.workRules.defaultLessonDurationMin || 45;
-        const studentMaxBlockUnits = s.maxBlockUnits
-          ? Math.min(maxBlockUnits, s.maxBlockUnits)
-          : maxBlockUnits;
+        const activeIntensivePeriod = findActiveIntensivePeriodForDate(s.intensivePeriods, date);
+        const studentMaxBlockUnits = getEffectiveMaxBlockUnitsForDate(s, date, maxBlockUnits);
         const studentMaxBlockMinutes = studentMaxBlockUnits * 45;
         const effectiveUnitDuration =
           rawUnitDuration <= studentMaxBlockMinutes ? rawUnitDuration : 45;
@@ -985,7 +988,20 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             if (evBreakInsertedFor?.lunchOverlap) score -= 12;
             if (units > 1) score -= Math.min(60, 18 + (units - 1) * 12);
             if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) score -= 18;
-            if ((proposedCountByStudent.get(s.id) ?? 0) === 0) score -= 24;
+            if ((proposedCountByStudent.get(s.id) ?? 0) === 0) score -= 55;
+            if (activeIntensivePeriod) {
+              if (startMin < 14 * 60) score -= 22;
+              else score -= 10;
+              if (units >= 3) score -= 18;
+              else if (units >= 2) score -= 10;
+              if (
+                activeIntensivePeriod.focusGoal &&
+                /sonder|überland|autobahn|nacht/i.test(activeIntensivePeriod.focusGoal) &&
+                chosenCategory !== 'regular'
+              ) {
+                score -= 12;
+              }
+            }
             if (s.practicalExamStatus === 'scheduled' && s.examCountdown) {
               const urgency = s.examCountdown.readinessStatus;
               if (urgency === 'critical_bottleneck') {

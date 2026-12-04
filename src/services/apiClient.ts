@@ -18,6 +18,7 @@ import type {
   ReportAiDiagnosticPayload,
   ReportAiDiagnosticResponseDto,
   AuthUser,
+  AvailabilityReminderCoverageResponseDto,
   AvailabilitySlotDto,
   BackupConfigDto,
   BackupItemDto,
@@ -45,6 +46,8 @@ import type {
   InactiveStudentRetentionOverview,
   InstructorProfileDto,
   InstructorWorkspaceDto,
+  IntensiveDropoffLocationType,
+  IntensiveWeekdayWindow,
   LegalDocType,
   LegalDocumentDto,
   LegalOperatorConfigDto,
@@ -66,6 +69,7 @@ import type {
   SpecialLocationDto,
   StaffInviteDto,
   StudentDto,
+  StudentIntensivePeriodDto,
   StudentLocationCategory,
   StudentPortalLesson,
   StudentPortalProfile,
@@ -86,6 +90,7 @@ import type {
   VehicleBlockerConflictRideDto,
   VehicleDto,
   VerifyEmailResponseDto,
+  WeeklyAvailabilityReminderSettingsDto,
   WorkRulesDto,
 } from '../types/api';
 
@@ -1332,6 +1337,7 @@ export interface UpsertStudentPayload {
   syncExamCalendarBlock?: boolean;
   removeExamCalendarBlock?: boolean;
   openForShortNotice?: boolean;
+  availabilityReminderOptIn?: boolean;
 }
 
 export interface StudentInviteIssueResult {
@@ -1853,8 +1859,13 @@ export const apiUpdateStudentLessonStatus = (
 export const apiUpdateStudentPreferences = (payload: {
   reminderEmailsEnabled?: boolean;
   openForShortNotice?: boolean;
+  availabilityReminderOptIn?: boolean;
 }) =>
-  apiRequest<{ reminderEmailsEnabled?: boolean; openForShortNotice?: boolean }>(
+  apiRequest<{
+    reminderEmailsEnabled?: boolean;
+    openForShortNotice?: boolean;
+    availabilityReminderOptIn?: boolean;
+  }>(
     '/api/student/preferences',
     {
       method: 'PATCH',
@@ -2258,3 +2269,150 @@ export const apiSendTestPush = (subscriptionId?: string) =>
     method: 'POST',
     body: subscriptionId ? { subscriptionId } : {},
   });
+
+// --- Automatischer wöchentlicher Zeitfenster-Reminder & Intensiv-/Ferien-Modus ---
+export const apiGetAvailabilityReminderSettings = () =>
+  apiRequest<{ settings: WeeklyAvailabilityReminderSettingsDto }>(
+    '/api/instructor/availability-reminder/settings',
+  );
+
+export const apiUpdateAvailabilityReminderSettings = (payload: {
+  enabled: boolean;
+  weekday: number;
+  time: string;
+  horizonDays: number;
+  minSlots: number;
+  scope?: 'school' | 'instructor';
+}) =>
+  apiRequest<{ settings: WeeklyAvailabilityReminderSettingsDto }>(
+    '/api/instructor/availability-reminder/settings',
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiGetAvailabilityReminderCoverage = (payload: {
+  rangeStart: string;
+  rangeEnd: string;
+  selectedStudentIds?: string[];
+}) =>
+  apiRequest<{ coverage: AvailabilityReminderCoverageResponseDto }>(
+    '/api/instructor/availability-reminder/coverage',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiSendMissingAvailabilityReminders = (payload: {
+  rangeStart: string;
+  rangeEnd: string;
+  selectedStudentIds?: string[];
+  studentIds?: string[];
+  customMessage?: string;
+}) =>
+  apiRequest<{
+    ok: boolean;
+    weekKey: string;
+    evaluatedCount: number;
+    enqueuedCount: number;
+    skippedAlreadyRemindedCount: number;
+    skippedCoveredCount: number;
+    skippedIneligibleCount: number;
+    enqueuedStudentIds: string[];
+    coverage: AvailabilityReminderCoverageResponseDto;
+  }>('/api/instructor/availability-reminder/send-missing', {
+    method: 'POST',
+    body: payload,
+  });
+
+export interface IntensivePeriodUpsertPayload {
+  title: string;
+  startDate: string;
+  endDate: string;
+  dailyStartTime: string;
+  dailyEndTime: string;
+  activeWeekdays: number[];
+  weekdaySchedules?: Partial<Record<string, IntensiveWeekdayWindow>> | null;
+  intensiveUnitsPerWeek: number;
+  intensiveMaxBlockUnits: 1 | 2 | 3 | 4;
+  focusGoal?: string | null;
+  defaultPickupLocationId?: string | null;
+  defaultDropoffLocationType: IntensiveDropoffLocationType;
+  defaultDropoffLocationId?: string | null;
+}
+
+export const apiListInstructorStudentIntensivePeriods = (studentId: string) =>
+  apiRequest<{ intensivePeriods: StudentIntensivePeriodDto[] }>(
+    `/api/instructor/students/${encodeURIComponent(studentId)}/intensive-periods`,
+  );
+
+export const apiCreateInstructorStudentIntensivePeriod = (
+  studentId: string,
+  payload: IntensivePeriodUpsertPayload,
+) =>
+  apiRequest<{
+    intensivePeriod: StudentIntensivePeriodDto | null;
+    intensivePeriods: StudentIntensivePeriodDto[];
+  }>(`/api/instructor/students/${encodeURIComponent(studentId)}/intensive-periods`, {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateInstructorStudentIntensivePeriod = (
+  studentId: string,
+  periodId: string,
+  payload: IntensivePeriodUpsertPayload,
+) =>
+  apiRequest<{
+    intensivePeriod: StudentIntensivePeriodDto | null;
+    intensivePeriods: StudentIntensivePeriodDto[];
+  }>(
+    `/api/instructor/students/${encodeURIComponent(studentId)}/intensive-periods/${encodeURIComponent(periodId)}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiDeleteInstructorStudentIntensivePeriod = (
+  studentId: string,
+  periodId: string,
+) =>
+  apiRequest<{ ok: boolean; intensivePeriods: StudentIntensivePeriodDto[] }>(
+    `/api/instructor/students/${encodeURIComponent(studentId)}/intensive-periods/${encodeURIComponent(periodId)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiListStudentIntensivePeriods = () =>
+  apiRequest<{ intensivePeriods: StudentIntensivePeriodDto[] }>(
+    '/api/student/intensive-periods',
+  );
+
+export const apiCreateStudentIntensivePeriod = (payload: IntensivePeriodUpsertPayload) =>
+  apiRequest<{
+    intensivePeriod: StudentIntensivePeriodDto | null;
+    intensivePeriods: StudentIntensivePeriodDto[];
+  }>('/api/student/intensive-periods', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateStudentIntensivePeriod = (
+  periodId: string,
+  payload: IntensivePeriodUpsertPayload,
+) =>
+  apiRequest<{
+    intensivePeriod: StudentIntensivePeriodDto | null;
+    intensivePeriods: StudentIntensivePeriodDto[];
+  }>(`/api/student/intensive-periods/${encodeURIComponent(periodId)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiDeleteStudentIntensivePeriod = (periodId: string) =>
+  apiRequest<{ ok: boolean; intensivePeriods: StudentIntensivePeriodDto[] }>(
+    `/api/student/intensive-periods/${encodeURIComponent(periodId)}`,
+    { method: 'DELETE' },
+  );

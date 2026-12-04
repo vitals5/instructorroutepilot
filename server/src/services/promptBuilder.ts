@@ -45,6 +45,11 @@ import {
 } from './evCharging.js';
 import { getHolidayOnDate } from './holidays.js';
 import {
+  findActiveIntensivePeriodsForRange,
+  getEffectivePositiveSlotsForDate,
+  getEffectiveWeeklyTargetForDates,
+} from './intensivePeriods.js';
+import {
   DEFAULT_AI_PLANNING_OPTIONS,
   getB197PhaseInfo,
   getRequiredSpecialUnits,
@@ -79,7 +84,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 2. **Pufferzeit (zwischen verschiedenen Schülern):**
    - Zwischen zwei aufeinanderfolgenden Fahrstunden **unterschiedlicher** Fahrschüler muss mindestens \`work_rules.buffer_minutes\` ({{buffer_minutes}} Min.) Pause/Übergangszeit liegen (plus notwendige Transferzeit).
    - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Mehrere direkt aufeinanderfolgende Einheiten desselben Schülers (oder direkt vor/nach einem \`existing_locked_ride\` desselben Schülers mit selbem Fahrzeug/Gespann und gleicher Kategorie) gelten als **zusammenhängender Verbundblock ohne Pufferunterbrechung**, sofern Zeitfenster und Fahrzeug-/Getrieberegel dies zulassen.
-   - **Maximale Blockgröße (\`max_block_units\`):** Eine einzelne Fahrstunde oder nahtlos aneinandergrenzende Termine desselben Schülers (Abstand < \`buffer_minutes\`) dürfen insgesamt **NIEMALS länger als \`planning_options.max_block_units\` Einheiten ({{max_block_units}} Std. = {{max_block_minutes}} Min.)** am Stück dauern.
+   - **Maximale Blockgröße (\`max_block_units\`):** Eine einzelne Fahrstunde oder nahtlos aneinandergrenzende Termine desselben Schülers (Abstand < \`buffer_minutes\`) dürfen insgesamt **NIEMALS länger als \`planning_options.max_block_units\` Einheiten ({{max_block_units}} Std. = {{max_block_minutes}} Min.)** am Stück dauern. **Ausnahme Ferien-/Intensivkurs-Modus (\`is_intensive_course: true\`):** An Tagen innerhalb \`intensive_period\` gilt die am Schüler angegebene \`intensive_max_block_units\` (maximal 4 Einheiten = 180 Min. am Stück), unter strikter Einhaltung der Arbeitszeiten und E-Auto-Ladepausen (\`max_consecutive_drive_minutes\`).
 3. **Schüler-Verfügbarkeit, Ausschlusszeiten & Wochenkontingent:**
    - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Ausschlusszeiten (\`exclusions\`) eingeplant werden.
    - Beachte \`desired_lessons_per_week\`, \`already_locked_units_this_week\` und \`remaining_units_target\` sowie die Einheitendauer (\`lesson_duration_min\`).
@@ -128,6 +133,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 3. **Filial-, Wohnort- & Depot-Anbindung:** Filialen (\`branches\`), Sonder-Treffpunkte (\`special_locations\`), den Fahrlehrer-Wohnort (\`H1\` bei Privatfahrzeugen) sowie Fahrzeug-/Anhänger-Standorte (\`home_location\`, \`day_start_location\`, \`day_end_location\`) sinnvoll als Start/Ende/Wechselpunkt einbinden.
 4. **Fahrzeug-Kontinuität:** Fahrzeug- und Anhängerwechsel innerhalb eines Tages auf das Minimum reduzieren.
 5. **Prüfungs-Priorisierung ohne Verdrängung:** Die Grundregel „Breite Abdeckung aller ausgewählten Schüler vor maximalen Blöcken“ bleibt erhalten. Bei der Reihenfolge der Einplanung und beim Auffüllen freier Restkapazitäten sind Schüler mit nahendem praktischen Prüfungstermin (\`exam_readiness_status: "critical_bottleneck"\` oder \`"tight"\`, absteigende Dringlichkeit bzw. kleineres \`days_until_exam\`) vorrangig zu bedienen — insbesondere für noch offene Pflicht-Sonderfahrten (\`overland\`, \`highway\`, \`night\`).
+6. **Ferien- & Intensivkurs-Modus (\`is_intensive_course: true\`):** Die oberste Grundregel (Phase 1: möglichst alle ausgewählten Schüler mindestens 1× abdecken) bleibt auch gegenüber Intensivschülern vollständig geschützt! Danach (in Phase 2 der Verteilung) erhalten Schüler mit \`is_intensive_course: true\` Vorrang bei Vormittags-/Mittags-Slots (08:00–14:00 Uhr) sowie beim Auffüllen freier Restkapazitäten bis \`intensive_units_per_week\`, bevorzugt als kompakte 2er- bis 4er-Blöcke (z. B. Überland-/Autobahn-/Sonderfahrten-Blöcke oder gemäß \`focus_goal\`) unter strikter Beachtung der B197-, Fahrzeug- und E-Auto-Lade-Regeln.
 
 ### 4. AUSGABEFORMAT (STRIKTES JSON)
 Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke (\`\`\`json) und ohne Text außerhalb des JSON:
@@ -643,10 +649,17 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         anchoredUnits += ex.unitsCount;
       }
     }
+    const activeIntensivePeriods = findActiveIntensivePeriodsForRange(
+      s.intensivePeriods,
+      input.rangeStart,
+      input.rangeEnd,
+    );
+    const primaryIntensive = activeIntensivePeriods[0] ?? null;
+    const baseWeeklyTarget = getEffectiveWeeklyTargetForDates(s, dates);
     const effectiveWeeklyTarget =
       s.examAutoAdjustWeeklyTarget && s.examCountdown
-        ? Math.max(s.desiredLessonsPerWeek, s.examCountdown.recommendedWeeklyTarget)
-        : s.desiredLessonsPerWeek;
+        ? Math.max(baseWeeklyTarget, s.examCountdown.recommendedWeeklyTarget)
+        : baseWeeklyTarget;
     const remainingTarget = Math.max(0, effectiveWeeklyTarget - anchoredUnits);
 
     const regularCompleted = s.completedRegularUnits ?? s.completedLessonsCount;
@@ -675,98 +688,113 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
 
     const requiredSpecial = s.requiredSpecialUnits ?? getRequiredSpecialUnits(s.licenseClass);
 
-    const availabilities = s.availabilities
-      .filter((a) => !a.isExclusion)
-      .map((a) => {
-        const resolved = resolveAvailabilityLocationEndpoints({
-          slot: a,
-          student: s,
-          branches: input.branches,
-          specialLocations: input.specialLocations,
-        });
-
-        const mapEndpointToNode = (
-          ep: ReturnType<typeof resolveAvailabilityLocationEndpoints>['pickup'],
-        ): { nodeId: string; anonLabel: string } => {
-          if (ep.isFlexible) {
-            return { nodeId: 'FLEXIBLE', anonLabel: 'FLEXIBLE' };
-          }
-          if (ep.kind === 'home') {
-            return { nodeId: `${anonId}_HOME`, anonLabel: `${anonId}_HOME (Wohnort)` };
-          }
-          if (ep.kind === 'student_saved' && ep.locationId) {
-            const locEntry = session.studentLocationByRealId[ep.locationId];
-            if (locEntry) {
-              return {
-                nodeId: locEntry.anonId,
-                anonLabel: `${locEntry.anonId} (${locEntry.categoryLabelDe})`,
-              };
-            }
-          }
-          if (ep.kind === 'branch' && ep.locationId) {
-            const bEntry = session.branchByRealId[ep.locationId];
-            const bAnon = bEntry?.anonId ?? branchAnonId;
-            return { nodeId: bAnon, anonLabel: `Filiale ${bAnon}` };
-          }
-          if (ep.kind === 'special_location' && ep.locationId) {
-            const spEntry = session.specialLocationByRealId[ep.locationId];
-            if (spEntry) {
-              return { nodeId: spEntry.anonId, anonLabel: `Sonderort ${spEntry.anonId}` };
-            }
-          }
-          if (ep.kind === 'adhoc' && ep.realAddress) {
-            const cEntry = session.customByKey[makeCustomLocationKey(ep.realAddress, ep.realAddress)];
-            if (cEntry) {
-              return { nodeId: cEntry.anonId, anonLabel: `Sonderort ${cEntry.anonId}` };
-            }
-          }
-          return { nodeId: `${anonId}_HOME`, anonLabel: `${anonId}_HOME (Wohnort)` };
-        };
-
-        const pickupNode = mapEndpointToNode(resolved.pickup);
-        const dropoffNode = mapEndpointToNode(resolved.dropoff);
-        const pickupToDropoffMin = resolved.dropoff.isFlexible
-          ? null
-          : pickupNode.nodeId === dropoffNode.nodeId
-            ? 0
-            : estimateLocationTravel(
-                endpointToLocationDescriptor(resolved.pickup),
-                endpointToLocationDescriptor(resolved.dropoff),
-                input.roadMatrix,
-              ).minutes;
-        const recommendedMinUnits =
-          pickupToDropoffMin !== null && pickupToDropoffMin >= 20 && maxBlockUnits >= 2 ? 2 : 1;
-
-        const overrideAddr = a.pickupOverrideAddress?.trim();
-        const customAnon = overrideAddr
-          ? session.customByKey[makeCustomLocationKey(overrideAddr, overrideAddr)]?.anonId
-          : pickupNode.nodeId.startsWith('X')
-            ? pickupNode.nodeId
-            : undefined;
-
-        return {
-          day_of_week: a.specificDate ? null : a.dayOfWeek,
-          weekday: a.specificDate
-            ? null
-            : a.dayOfWeek
-              ? WEEKDAY_LABELS_LONG[NUM_TO_WEEKDAY[a.dayOfWeek] ?? 'mon']
-              : null,
-          specific_date: a.specificDate,
-          start_time: a.startTime,
-          end_time: a.endTime,
-          pickup_node_id: pickupNode.nodeId,
-          pickup_label: pickupNode.anonLabel,
-          dropoff_node_id: dropoffNode.nodeId,
-          dropoff_label: dropoffNode.anonLabel,
-          pickup_to_dropoff_min: pickupToDropoffMin,
-          recommended_min_units: recommendedMinUnits,
-          pickup_override_location: customAnon
-            ? `Sonderort ${customAnon}`
-            : pickupNode.nodeId !== `${anonId}_HOME`
-              ? pickupNode.anonLabel
-              : null,
-        };
+    const mapResolvedSlotToPayload = (
+      a: (typeof s.availabilities)[number],
+      overrideSpecificDate?: string,
+    ) => {
+      const resolved = resolveAvailabilityLocationEndpoints({
+        slot: a,
+        student: s,
+        branches: input.branches,
+        specialLocations: input.specialLocations,
       });
+
+      const mapEndpointToNode = (
+        ep: ReturnType<typeof resolveAvailabilityLocationEndpoints>['pickup'],
+      ): { nodeId: string; anonLabel: string } => {
+        if (ep.isFlexible) {
+          return { nodeId: 'FLEXIBLE', anonLabel: 'FLEXIBLE' };
+        }
+        if (ep.kind === 'home') {
+          return { nodeId: `${anonId}_HOME`, anonLabel: `${anonId}_HOME (Wohnort)` };
+        }
+        if (ep.kind === 'student_saved' && ep.locationId) {
+          const locEntry = session.studentLocationByRealId[ep.locationId];
+          if (locEntry) {
+            return {
+              nodeId: locEntry.anonId,
+              anonLabel: `${locEntry.anonId} (${locEntry.categoryLabelDe})`,
+            };
+          }
+        }
+        if (ep.kind === 'branch' && ep.locationId) {
+          const bEntry = session.branchByRealId[ep.locationId];
+          const bAnon = bEntry?.anonId ?? branchAnonId;
+          return { nodeId: bAnon, anonLabel: `Filiale ${bAnon}` };
+        }
+        if (ep.kind === 'special_location' && ep.locationId) {
+          const spEntry = session.specialLocationByRealId[ep.locationId];
+          if (spEntry) {
+            return { nodeId: spEntry.anonId, anonLabel: `Sonderort ${spEntry.anonId}` };
+          }
+        }
+        if (ep.kind === 'adhoc' && ep.realAddress) {
+          const cEntry = session.customByKey[makeCustomLocationKey(ep.realAddress, ep.realAddress)];
+          if (cEntry) {
+            return { nodeId: cEntry.anonId, anonLabel: `Sonderort ${cEntry.anonId}` };
+          }
+        }
+        return { nodeId: `${anonId}_HOME`, anonLabel: `${anonId}_HOME (Wohnort)` };
+      };
+
+      const pickupNode = mapEndpointToNode(resolved.pickup);
+      const dropoffNode = mapEndpointToNode(resolved.dropoff);
+      const pickupToDropoffMin = resolved.dropoff.isFlexible
+        ? null
+        : pickupNode.nodeId === dropoffNode.nodeId
+          ? 0
+          : estimateLocationTravel(
+              endpointToLocationDescriptor(resolved.pickup),
+              endpointToLocationDescriptor(resolved.dropoff),
+              input.roadMatrix,
+            ).minutes;
+      const effectiveSlotMaxBlock = primaryIntensive
+        ? Math.max(maxBlockUnits, primaryIntensive.intensiveMaxBlockUnits)
+        : maxBlockUnits;
+      const recommendedMinUnits =
+        pickupToDropoffMin !== null && pickupToDropoffMin >= 20 && effectiveSlotMaxBlock >= 2 ? 2 : 1;
+
+      const overrideAddr = a.pickupOverrideAddress?.trim();
+      const customAnon = overrideAddr
+        ? session.customByKey[makeCustomLocationKey(overrideAddr, overrideAddr)]?.anonId
+        : pickupNode.nodeId.startsWith('X')
+          ? pickupNode.nodeId
+          : undefined;
+
+      const effSpecific = overrideSpecificDate ?? a.specificDate;
+      return {
+        day_of_week: effSpecific ? null : a.dayOfWeek,
+        weekday: effSpecific
+          ? WEEKDAY_LABELS_LONG[getWeekday(effSpecific)]
+          : a.dayOfWeek
+            ? WEEKDAY_LABELS_LONG[NUM_TO_WEEKDAY[a.dayOfWeek] ?? 'mon']
+            : null,
+        specific_date: effSpecific,
+        start_time: a.startTime,
+        end_time: a.endTime,
+        pickup_node_id: pickupNode.nodeId,
+        pickup_label: pickupNode.anonLabel,
+        dropoff_node_id: dropoffNode.nodeId,
+        dropoff_label: dropoffNode.anonLabel,
+        pickup_to_dropoff_min: pickupToDropoffMin,
+        recommended_min_units: recommendedMinUnits,
+        pickup_override_location: customAnon
+          ? `Sonderort ${customAnon}`
+          : pickupNode.nodeId !== `${anonId}_HOME`
+            ? pickupNode.anonLabel
+            : null,
+      };
+    };
+
+    const availabilities =
+      activeIntensivePeriods.length > 0
+        ? dates.flatMap((d) => {
+            const eff = getEffectivePositiveSlotsForDate(s, d);
+            return eff.slots.map((slot) => mapResolvedSlotToPayload(slot, d));
+          })
+        : s.availabilities
+            .filter((a) => !a.isExclusion)
+            .map((a) => mapResolvedSlotToPayload(a));
 
     const exclusions = s.availabilities
       .filter((a) => a.isExclusion)
@@ -818,6 +846,31 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
             exam_readiness_status: s.examCountdown.readinessStatus,
           }
         : {}),
+      ...(primaryIntensive
+        ? {
+            is_intensive_course: true,
+            intensive_units_per_week: primaryIntensive.intensiveUnitsPerWeek,
+            intensive_max_block_units: primaryIntensive.intensiveMaxBlockUnits,
+            intensive_period: {
+              start_date: primaryIntensive.startDate,
+              end_date: primaryIntensive.endDate,
+              active_weekdays: primaryIntensive.activeWeekdays,
+              focus_goal: primaryIntensive.focusGoal
+                ? sanitizeFreeTextForAi(
+                    primaryIntensive.focusGoal,
+                    session,
+                    input.students,
+                    input.branches,
+                    input.vehicles,
+                    input.instructorProfile,
+                    input.specialLocations,
+                  )
+                : null,
+            },
+          }
+        : {
+            is_intensive_course: false,
+          }),
       availabilities,
       exclusions,
     };
@@ -878,6 +931,10 @@ ${
   }${
     vehicleBusySlotsPayload.some((sb) => sb.source === 'vehicle_blocker')
       ? `\n- **Werkstatt- & Fahrzeug-Blocker:** Alle Einträge in \`vehicle_busy_slots\` mit \`source: "vehicle_blocker"\` (\`maintenance\`, \`inspection\`, \`repair\`, \`tire_change\`, \`charging\`) sperren das Fahrzeug hart über alle Fahrlehrer — beachte \`last_known_location\` als Rückgabeort nach Blocker-Ende.`
+      : ''
+  }${
+    studentsPayload.some((st) => st.is_intensive_course)
+      ? `\n- **Ferien- & Intensivkurs-Modus (\`is_intensive_course: true\`):** Wahre zuerst eine breite Grundabdeckung aller übrigen Schüler (kein Verdrängen auf 0 Stunden). Nutze bei Intensivschülern danach bevorzugt Vormittags-/Mittags-Slots sowie freie Restkapazitäten bis \`intensive_units_per_week\` für kompakte 2er- bis 4er-Blöcke (bis \`intensive_max_block_units\`), unter strikter Beachtung aller B197-, Fahrzeug- und E-Auto-Ladepausenregeln.`
       : ''
   }
 

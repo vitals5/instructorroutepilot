@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { closePool, runMigrations } from './db.js';
 import { startAiPlanJobCleanup, stopAiPlanJobCleanup } from './services/aiPlanJobs.js';
+import { startAvailabilityReminderScheduler } from './services/availabilityReminders.js';
 import { startBackupScheduler } from './services/backupScheduler.js';
 import { startGeocodingWorker, stopGeocodingWorker } from './services/geocodingWorker.js';
 import { startNotificationWorker, stopNotificationWorker } from './services/notifications.js';
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
   const app = await createApp();
   const scheduler = startBackupScheduler();
   const cleanupScheduler = startUnverifiedCleanupScheduler();
+  const availabilityReminderScheduler = startAvailabilityReminderScheduler();
   startNotificationWorker();
   startGeocodingWorker();
   startAiPlanJobCleanup();
@@ -32,6 +34,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     scheduler.stop();
     cleanupScheduler.stop();
+    availabilityReminderScheduler.stop();
     stopNotificationWorker();
     stopGeocodingWorker();
     stopAiPlanJobCleanup();

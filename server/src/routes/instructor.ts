@@ -350,6 +350,7 @@ const studentSchema = z.object({
   syncExamCalendarBlock: z.boolean().optional(),
   removeExamCalendarBlock: z.boolean().optional(),
   openForShortNotice: z.boolean().optional(),
+  availabilityReminderOptIn: z.boolean().optional(),
 });
 
 const lessonSchema = z.object({
@@ -1700,6 +1701,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const examAutoAdjustWeeklyTarget = d.examAutoAdjustWeeklyTarget ?? false;
     const examFailedAt = examStatus === 'failed' ? todayBerlinIso() : null;
     const openForShortNotice = d.openForShortNotice ?? true;
+    const availabilityReminderOptIn = d.availabilityReminderOptIn ?? true;
 
     let createdStudentId: string;
     try {
@@ -1720,7 +1722,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              estimated_remaining_regular_units, exam_countdown_buffer_days,
              practical_exam_has_time, practical_exam_duration_min,
              exam_auto_adjust_weekly_target, practical_exam_failed_at,
-             open_for_short_notice
+             open_for_short_notice, availability_reminder_opt_in
            ) VALUES (
              $1,$2,$3,'student',$4,$5,$6,$7,$8,$9,
              $10,$11,$12,$13,$14,
@@ -1731,7 +1733,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              $27,$28,$29,$30,$31,
              TRUE,NOW(),TRUE,
              $32,$33,$34,$35,
-             $36,$37,$38,$39,$40,$41,$42,$43,$44,$45
+             $36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46
            ) RETURNING id`,
           [
             cleanEmail,
@@ -1779,6 +1781,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             examAutoAdjustWeeklyTarget,
             examFailedAt,
             openForShortNotice,
+            availabilityReminderOptIn,
           ],
         );
         const studentId = ins.rows[0].id;
@@ -1989,6 +1992,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       exam_auto_adjust_weekly_target?: boolean | null;
       practical_exam_failed_at?: Date | string | null;
       open_for_short_notice?: boolean | null;
+      availability_reminder_opt_in?: boolean | null;
     }>(
       `SELECT id, email, password_hash, primary_instructor_id,
               home_street, home_postal_code, home_city, home_lat, home_lng,
@@ -1997,7 +2001,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               practical_exam_duration_min, practical_exam_visible_to_student,
               estimated_remaining_regular_units, exam_countdown_buffer_days,
               exam_auto_adjust_weekly_target, practical_exam_failed_at,
-              open_for_short_notice
+              open_for_short_notice, availability_reminder_opt_in
        FROM users
        WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) AND role = 'student'`,
       [id, ctx.schoolId],
@@ -2163,6 +2167,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             : null;
     const nextOpenForShortNotice =
       d.openForShortNotice ?? cur.open_for_short_notice ?? true;
+    const nextAvailabilityReminderOptIn =
+      d.availabilityReminderOptIn ?? cur.availability_reminder_opt_in ?? true;
 
     try {
       await withTransaction(async (client) => {
@@ -2212,6 +2218,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              exam_auto_adjust_weekly_target = $42,
              practical_exam_failed_at = $43,
              open_for_short_notice = $44,
+             availability_reminder_opt_in = $45,
              updated_at = NOW()
            WHERE id = $28 AND (school_id = $29 OR instructor_id = $29)`,
           [
@@ -2259,6 +2266,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             nextExamAutoAdjustWeeklyTarget,
             nextExamFailedAt,
             nextOpenForShortNotice,
+            nextAvailabilityReminderOptIn,
           ],
         );
 

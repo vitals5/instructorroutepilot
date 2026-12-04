@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Flame,
   GraduationCap,
   Loader2,
   Mail,
@@ -70,6 +71,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
   const [maxDetourMinutes, setMaxDetourMinutes] = useState(15);
   const [includeWithoutAvailability, setIncludeWithoutAvailability] = useState(false);
   const [includeOptedOut, setIncludeOptedOut] = useState(false);
+  const [onlyIntensiveFilter, setOnlyIntensiveFilter] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -342,6 +344,15 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               {!c.openForShortNotice && (
                 <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
                   Opt-Out
+                </span>
+              )}
+              {c.isIntensiveActive && (
+                <span
+                  title={`Intensiv-/Ferien-Zeitraum${c.intensivePeriodTitle ? `: ${c.intensivePeriodTitle}` : ''}${c.intensiveUnitsPerWeek ? ` (${c.intensiveUnitsPerWeek} Std./Wo.)` : ''}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 ring-1 ring-amber-300"
+                >
+                  <Flame className="h-3 w-3 text-amber-600" />
+                  Intensiv / Ferien
                 </span>
               )}
             </div>
@@ -658,6 +669,18 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                 />
                 <span>Auch Opt-Out-Schüler</span>
               </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={onlyIntensiveFilter}
+                  onChange={(e) => setOnlyIntensiveFilter(e.target.checked)}
+                  className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="inline-flex items-center gap-1 font-medium text-amber-900">
+                  <Flame className="h-3.5 w-3.5 text-amber-600" />
+                  Nur Intensiv-/Ferienschüler
+                </span>
+              </label>
             </div>
           </div>
 
@@ -713,21 +736,28 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             </div>
           )}
 
-          {!loading && !error && result && (
+          {!loading && !error && result && (() => {
+            const visibleCandidates = onlyIntensiveFilter
+              ? result.candidates.filter((c) => Boolean(c.isIntensiveActive))
+              : result.candidates;
+            const visibleFarther = onlyIntensiveFilter
+              ? result.fartherCandidates.filter((c) => Boolean(c.isIntensiveActive))
+              : result.fartherCandidates;
+            return (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-700 uppercase">
                   <Clock className="h-4 w-4 text-teal-700" />
-                  <span>Passende Nachrücker ({result.candidates.length})</span>
+                  <span>Passende Nachrücker ({visibleCandidates.length})</span>
                 </div>
-                {result.candidates.length > 0 && (
+                {visibleCandidates.length > 0 && (
                   <span className="text-[11px] text-slate-500">
                     Sortiert nach Prüfungs-Dringlichkeit, Favoriten, Nähe &amp; Wochen-Soll
                   </span>
                 )}
               </div>
 
-              {result.candidates.length === 0 ? (
+              {visibleCandidates.length === 0 ? (
                 <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
                   <p className="font-semibold text-slate-800">
                     Keine direkten Nachrücker im aktuellen Filter gefunden.
@@ -741,6 +771,15 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                     <span>· Opt-Out: {result.excludedCountByReason.optedOut}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {onlyIntensiveFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyIntensiveFilter(false)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                      >
+                        <span>Intensiv-Filter zurücksetzen</span>
+                      </button>
+                    )}
                     {!includeWithoutAvailability && (
                       <button
                         type="button"
@@ -774,11 +813,11 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {result.candidates.map((c) => renderCandidateCard(c, false))}
+                  {visibleCandidates.map((c) => renderCandidateCard(c, false))}
                 </div>
               )}
 
-              {result.fartherCandidates.length > 0 && (
+              {visibleFarther.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <button
                     type="button"
@@ -787,7 +826,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   >
                     <span>
                       Weiter entfernt (&gt; {result.slot.maxDetourMinutes} Min. Umweg):{' '}
-                      {result.fartherCandidates.length} Kandidaten
+                      {visibleFarther.length} Kandidaten
                     </span>
                     <span className="text-teal-700">
                       {showFarther ? 'Ausblenden' : 'Anzeigen'}
@@ -795,13 +834,14 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   </button>
                   {showFarther && (
                     <div className="space-y-2.5">
-                      {result.fartherCandidates.map((c) => renderCandidateCard(c, true))}
+                      {visibleFarther.map((c) => renderCandidateCard(c, true))}
                     </div>
                   )}
                 </div>
               )}
             </>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>

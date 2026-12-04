@@ -1994,4 +1994,63 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Push-Einstellungen öffnen',
     },
   },
+  {
+    id: 'weekly-availability-reminder',
+    title: 'Automatischer wöchentlicher Zeitfenster-Reminder („Zeitfenster-Stupser“)',
+    roles: ['instructor', 'student'],
+    category: 'ai-planner',
+    keywords: [
+      'Zeitfenster',
+      'Reminder',
+      'Erinnerung',
+      'Donnerstag',
+      'Stupser',
+      'Verfügbarkeit',
+      'Säumige Schüler',
+      'Abdeckung',
+    ],
+    summary:
+      'Ein automatischer Hintergrund-Job erinnert aktive Fahrschüler genau einmal pro Kalenderwoche an fehlende Zeitfenster – ausschließlich wenn weder ausreichende Verfügbarkeiten noch genügend gebuchte Termine vorliegen.',
+    steps: [
+      'Konfigurieren Sie unter „Einstellungen & Export → Benachrichtigungen“ Wochentag (Standard: Donnerstag), Uhrzeit (17:00 Uhr), Ziel-Horizont (7 oder 14 Tage) und Mindest-Abdeckung.',
+      'Der Background-Worker prüft automatisch, welche aktiven Schüler für den Zielzeitraum noch keine Zeitfenster eingetragen haben (pausierte, abgemeldete, im Urlaub gesperrte oder bereits ausgebuchte Schüler werden übersprungen; maximal 1 Auto-Mail je Kalenderwoche).',
+      'Im KI-Planer sehen Sie unter Schritt 2 den Abdeckungs-Status („X von Y ausgewählten Schülern haben Zeitfenster hinterlegt“) und können säumige Schüler jederzeit manuell mit 1 Klick erinnern.',
+      'Im Schüler-Portal führt der Deep-Link direkt zu „Meine Zeitfenster“; unter „Mein Profil“ kann der Schüler die wöchentliche Erinnerung jederzeit an- oder abwählen.',
+    ],
+    tip: 'Auch nach einem Server-Neustart verhindert der wöchentliche Idempotenz-Schutz zuverlässig jede Doppel-Erinnerung innerhalb derselben Kalenderwoche.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'settings',
+      label: 'Reminder-Regeln öffnen',
+    },
+  },
+  {
+    id: 'intensive-holiday-course-mode',
+    title: 'Ferien- & Intensivkurs-Modus (ganztägige Blockplanung)',
+    roles: ['instructor', 'student'],
+    category: 'ai-planner',
+    keywords: [
+      'Ferien',
+      'Intensivkurs',
+      'Urlaub',
+      'Blockplanung',
+      'Sonderfahrten',
+      'Sommerferien',
+      'Normalmodus',
+    ],
+    summary:
+      'Für Schulferien oder Urlaub können befristete Intensiv-Zeiträume mit ganztägigen Zeitfenstern (z. B. 08:00–18:00 Uhr), erhöhtem Wochenziel und bis zu 4 Einheiten am Stück angelegt werden.',
+    steps: [
+      'Fahrschüler (im Portal unter „Meine Zeitfenster“) und Fahrlehrer (in der Schülerkartei → „Zeitfenster & Abholorte“) wählen klar zwischen „Ich bin verreist (Sperrzeit)“ und „Ich habe frei / Ferien (Intensiv-Zeitraum)“.',
+      'Definieren Sie Von-/Bis-Datum, aktive Wochentage, Tagesfenster, das erhöhte Wochenziel (z. B. 6–10 Einheiten/Woche), die erlaubte Tages-Blockgröße (bis 4 Einheiten) und den Abhol-/Zielort.',
+      'Im KI-Planer bleiben Erst-Termine aller regulären Schüler in Phase 1 geschützt; in Phase 2 erhalten Intensivschüler Vorrang bei Vormittags-/Mittags-Slots und kompakten Sonderfahrten-Blöcken.',
+      'Nach Ablauf des Enddatums kehrt RoutePilot automatisch ohne manuelles Nachpflegen wieder zum regulären Wochenziel und zu den normalen Zeitfenstern zurück.',
+    ],
+    tip: 'Bei langen 3er- oder 4er-Intensivblöcken auf Elektrofahrzeugen greifen automatisch die bestehenden E-Auto-Reichweiten- und Ladepausen-Regeln.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'planner',
+      label: 'Zum KI-Planer',
+    },
+  },
 ];

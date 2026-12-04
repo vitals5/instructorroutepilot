@@ -41,6 +41,7 @@ import {
   ToggleOptionCard,
 } from '../common/UiChrome';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { AvailabilityReminderSettingsCard } from './AvailabilityReminderSettingsCard';
 import { PushNotificationsCard } from './PushNotificationsCard';
 
 type SettingsTabId = 'notifications' | 'export' | 'maps_app' | 'security_gdpr';
@@ -202,6 +203,7 @@ export const SettingsView: React.FC = () => {
       {settingsTab === 'notifications' && (
         <div className="space-y-5">
           <PushNotificationsCard />
+          <AvailabilityReminderSettingsCard />
 
           <SectionCard
             tone="sky"

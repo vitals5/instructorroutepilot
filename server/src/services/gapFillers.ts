@@ -39,6 +39,11 @@ import {
   endpointToLocationDescriptor,
   resolveAvailabilityLocationEndpoints,
 } from './studentLocations.js';
+import {
+  findActiveIntensivePeriodForDate,
+  getEffectivePositiveSlotsForDate,
+  getEffectiveWeeklyTargetForDates,
+} from './intensivePeriods.js';
 import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
 import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
 import {
@@ -479,7 +484,7 @@ function mergePositiveDaySlots(slots: AvailabilitySlotDto[]): TimeRange[] {
 }
 
 function findMatchingAvailability(
-  availabilities: AvailabilitySlotDto[],
+  student: Pick<StudentDto, 'availabilities' | 'intensivePeriods'>,
   dateIso: string,
   startMin: number,
   endMin: number,
@@ -488,7 +493,7 @@ function findMatchingAvailability(
   | { status: 'excluded' }
   | { status: 'missing' } {
   const wkNum = getWeekdayNumber(dateIso);
-  const forDay = availabilities.filter(
+  const forDay = (student.availabilities ?? []).filter(
     (a) => a.specificDate === dateIso || (a.specificDate === null && a.dayOfWeek === wkNum),
   );
 
@@ -500,7 +505,7 @@ function findMatchingAvailability(
     }
   }
 
-  const positive = forDay.filter((a) => !a.isExclusion);
+  const { slots: positive } = getEffectivePositiveSlotsForDate(student, dateIso);
   const exactSingle = positive.find((a) => {
     const avStart = timeToMinutes(a.startTime);
     const avEnd = timeToMinutes(a.endTime);
@@ -784,7 +789,7 @@ export function computeGapFillerCandidates(
       continue;
     }
 
-    const avCheck = findMatchingAvailability(stu.availabilities ?? [], date, startMin, endMin);
+    const avCheck = findMatchingAvailability(stu, date, startMin, endMin);
     if (avCheck.status === 'excluded') {
       excludedCountByReason.availabilityOrExclusion += 1;
       continue;
@@ -885,7 +890,9 @@ export function computeGapFillerCandidates(
         (sum, r) => sum + getRideUnitsCount(r, stu, workRules.defaultLessonDurationMin),
         0,
       );
-    const weeklyDeficitUnits = Math.max(0, (stu.desiredLessonsPerWeek ?? 0) - plannedUnitsThisWeek);
+    const activeIntensive = findActiveIntensivePeriodForDate(stu.intensivePeriods, date);
+    const effectiveWeeklyTarget = getEffectiveWeeklyTargetForDates(stu, [date]);
+    const weeklyDeficitUnits = Math.max(0, effectiveWeeklyTarget - plannedUnitsThisWeek);
 
     const cd = stu.examCountdown ?? null;
     const examBoost =
@@ -907,6 +914,7 @@ export function computeGapFillerCandidates(
     const proximityBoost = Math.max(0, 40 - Math.round(totalDetourMin * 1.5));
     const weeklyDeficitBoost = Math.min(30, weeklyDeficitUnits * 10);
     const nightDarknessBoost = isDarknessSlot && openNight > 0 ? 30 : 0;
+    const intensiveMorningBoost = activeIntensive && startMin < 14 * 60 ? 12 : 0;
     const penalties =
       (avCheck.status === 'missing' ? 35 : 0) + (vehMatch.requiresVehicleSwitch ? 20 : 0);
 
@@ -915,7 +923,8 @@ export function computeGapFillerCandidates(
       favoriteOrOwnBoost +
       proximityBoost +
       weeklyDeficitBoost +
-      nightDarknessBoost -
+      nightDarknessBoost +
+      intensiveMorningBoost -
       penalties;
 
     const suggestedTopic = getDefaultLessonTopicForCategory(suggestedCategory, stu.licenseClass);
@@ -925,6 +934,9 @@ export function computeGapFillerCandidates(
       : `Anfahrt ${detourBeforeMin} Min. · Weiterfahrt ${detourAfterMin} Min.`;
 
     const matchReasons: string[] = [];
+    if (activeIntensive) {
+      matchReasons.push(`Intensiv / Ferien (${activeIntensive.title})`);
+    }
     if (examBoost >= 120) matchReasons.push('Prüfungs-Engpass');
     else if (examBoost >= 75) matchReasons.push('Erhöhter Prüfungs-Takt');
     else if (examBoost > 0) matchReasons.push('Anstehende Prüfung');
@@ -1015,6 +1027,9 @@ export function computeGapFillerCandidates(
         penalties,
       },
       matchReasons,
+      isIntensiveActive: Boolean(activeIntensive),
+      intensivePeriodTitle: activeIntensive?.title ?? null,
+      intensiveUnitsPerWeek: activeIntensive ? activeIntensive.intensiveUnitsPerWeek : null,
     };
 
     if (detourBeforeMin <= maxDetourMinutes && detourAfterMin <= maxDetourMinutes) {

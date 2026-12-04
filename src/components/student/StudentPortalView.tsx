@@ -8,12 +8,14 @@ import {
   CheckCircle2,
   Clock3,
   Download,
+  Flame,
   GraduationCap,
   HelpCircle,
   Loader2,
   LogOut,
   MapPin,
   Moon,
+  Plane,
   Plus,
   Radar,
   RefreshCw,
@@ -26,6 +28,7 @@ import {
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import {
+  addDays,
   formatDateDe,
   formatWeekdayShortDe,
   todayIso,
@@ -36,14 +39,17 @@ import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
+  apiCreateStudentIntensivePeriod,
   apiCreateStudentLocation,
   apiDeleteStudentAccount,
+  apiDeleteStudentIntensivePeriod,
   apiDeleteStudentLocation,
   apiGetStudentAvailabilities,
   apiGetStudentDataExport,
   apiGetStudentLessons,
   apiGetStudentProfile,
   apiSaveStudentAvailabilities,
+  apiUpdateStudentIntensivePeriod,
   apiUpdateStudentLessonStatus,
   apiUpdateStudentLocation,
   apiUpdateStudentPreferences,
@@ -63,6 +69,7 @@ import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSele
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { BrandLogo } from '../common/BrandLogo';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
+import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
@@ -90,7 +97,35 @@ const DAY_OPTIONS = [
 type StudentPortalTab = 'lessons' | 'availability' | 'profile' | 'help';
 
 export const StudentPortalView: React.FC = () => {
-  const [tab, setTab] = useState<StudentPortalTab>('lessons');
+  const [tab, setTab] = useState<StudentPortalTab>(() => {
+    const h = window.location.hash.toLowerCase();
+    if (h.startsWith('#/student/availability') || h.startsWith('#/student/intensive') || h.startsWith('#/availability')) {
+      return 'availability';
+    }
+    if (h.startsWith('#/student/profile')) {
+      return 'profile';
+    }
+    return 'lessons';
+  });
+  const [openIntensiveSignal, setOpenIntensiveSignal] = useState<number>(() =>
+    window.location.hash.toLowerCase().startsWith('#/student/intensive') ? 1 : 0,
+  );
+
+  useEffect(() => {
+    const applyHash = () => {
+      const h = window.location.hash.toLowerCase();
+      if (h.startsWith('#/student/intensive')) {
+        setTab('availability');
+        setOpenIntensiveSignal((n) => n + 1);
+      } else if (h.startsWith('#/student/availability') || h.startsWith('#/availability')) {
+        setTab('availability');
+      } else if (h.startsWith('#/student/profile')) {
+        setTab('profile');
+      }
+    };
+    window.addEventListener('hashchange', applyHash);
+    return () => window.removeEventListener('hashchange', applyHash);
+  }, []);
 
   return (
     <HelpProvider
@@ -102,7 +137,12 @@ export const StudentPortalView: React.FC = () => {
       }}
       onOpenFullManual={() => setTab('help')}
     >
-      <StudentPortalInner tab={tab} setTab={setTab} />
+      <StudentPortalInner
+        tab={tab}
+        setTab={setTab}
+        openIntensiveSignal={openIntensiveSignal}
+        onTriggerIntensiveCreate={() => setOpenIntensiveSignal((n) => n + 1)}
+      />
       <HelpQuickDrawer />
     </HelpProvider>
   );
@@ -111,9 +151,16 @@ export const StudentPortalView: React.FC = () => {
 interface StudentPortalInnerProps {
   tab: StudentPortalTab;
   setTab: (tab: StudentPortalTab) => void;
+  openIntensiveSignal: number;
+  onTriggerIntensiveCreate: () => void;
 }
 
-const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) => {
+const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
+  tab,
+  setTab,
+  openIntensiveSignal,
+  onTriggerIntensiveCreate,
+}) => {
   const { logout } = useAuth();
   const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
@@ -129,6 +176,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
   const [cancelReason, setCancelReason] = useState('');
   const [savingReminderPref, setSavingReminderPref] = useState(false);
   const [savingShortNoticePref, setSavingShortNoticePref] = useState(false);
+  const [savingWeeklyAvailReminderPref, setSavingWeeklyAvailReminderPref] = useState(false);
+  const [vacationFormOpen, setVacationFormOpen] = useState(false);
+  const [vacationStartDate, setVacationStartDate] = useState(() => addDays(todayIso(), 1));
+  const [vacationEndDate, setVacationEndDate] = useState(() => addDays(todayIso(), 7));
+  const [vacationReason, setVacationReason] = useState('Urlaub / Verreist');
+  const [savingVacation, setSavingVacation] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -282,6 +335,83 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
       );
     } finally {
       setSavingShortNoticePref(false);
+    }
+  };
+
+  const handleToggleWeeklyAvailReminders = async (nextOptIn: boolean) => {
+    setSavingWeeklyAvailReminderPref(true);
+    try {
+      const res = await apiUpdateStudentPreferences({ availabilityReminderOptIn: nextOptIn });
+      const effective = res.availabilityReminderOptIn ?? nextOptIn;
+      setProfile((prev) =>
+        prev ? { ...prev, availabilityReminderOptIn: effective } : prev,
+      );
+      pushToast(
+        'success',
+        effective
+          ? 'Wöchentliche Zeitfenster-Erinnerung aktiviert.'
+          : 'Wöchentliche Zeitfenster-Erinnerung deaktiviert.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Erinnerungseinstellung konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingWeeklyAvailReminderPref(false);
+    }
+  };
+
+  const handleSaveVacationExclusions = async () => {
+    if (!vacationStartDate || !vacationEndDate || vacationEndDate < vacationStartDate) {
+      pushToast('warning', 'Bitte gültiges Start- und Enddatum für die Sperrzeit wählen.');
+      return;
+    }
+    const newExclusions: AvailabilitySlotDto[] = [];
+    let cursor = vacationStartDate;
+    let guard = 0;
+    while (cursor <= vacationEndDate && guard < 45) {
+      newExclusions.push({
+        dayOfWeek: null,
+        specificDate: cursor,
+        startTime: '00:00',
+        endTime: '23:59',
+        pickupOverrideAddress: null,
+        isExclusion: true,
+        note: vacationReason.trim() || 'Verreist / Sperrzeit',
+      });
+      cursor = addDays(cursor, 1);
+      guard += 1;
+    }
+
+    const existingKeys = new Set(
+      slots.map((s) => `${s.isExclusion ? '1' : '0'}|${s.specificDate ?? ''}|${s.startTime}|${s.endTime}`),
+    );
+    const mergedSlots = [
+      ...slots,
+      ...newExclusions.filter(
+        (ex) => !existingKeys.has(`1|${ex.specificDate ?? ''}|${ex.startTime}|${ex.endTime}`),
+      ),
+    ];
+
+    setSavingVacation(true);
+    try {
+      const res = await apiSaveStudentAvailabilities(mergedSlots);
+      setSlots(res.availabilities);
+      setVacationFormOpen(false);
+      pushToast(
+        'success',
+        `Sperrzeit für ${formatDateDe(vacationStartDate)} bis ${formatDateDe(vacationEndDate)} gespeichert.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Sperrzeit konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingVacation(false);
     }
   };
 
@@ -820,6 +950,145 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
 
         {tab === 'availability' && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
+            <div className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50/80 via-white to-amber-50/70 p-4 space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Ferien oder Urlaub eintragen? Wähle direkt aus:
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Damit keine Verwechslung passiert: Gib kurz an, ob du im Zeitraum nicht da bist oder ob du in den Ferien extra viel fahren möchtest.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setVacationFormOpen((v) => !v)}
+                  className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
+                    vacationFormOpen
+                      ? 'border-rose-400 bg-rose-50/80 ring-2 ring-rose-200'
+                      : 'border-rose-200 bg-white hover:bg-rose-50/50'
+                  }`}
+                >
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700">
+                    <Plane className="h-4 w-4" />
+                  </span>
+                  <span>
+                    <span className="block text-xs font-bold text-slate-900">
+                      Ich bin verreist / nicht da (Sperrzeit eintragen)
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-slate-600">
+                      Blockiert den Zeitraum zuverlässig für deine Fahrstundenplanung.
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVacationFormOpen(false);
+                    onTriggerIntensiveCreate();
+                  }}
+                  className="flex items-start gap-3 rounded-xl border border-amber-300 bg-white p-3 text-left transition-all hover:bg-amber-50/70"
+                >
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                    <Flame className="h-4 w-4" />
+                  </span>
+                  <span>
+                    <span className="block text-xs font-bold text-slate-900">
+                      Ich habe frei / Ferien und möchte intensiv fahren
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-slate-600">
+                      Erhöht dein Wochenziel &amp; nutzt ganztägige Vormittags-/Ferienzeiten.
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              {vacationFormOpen && (
+                <div className="rounded-xl border border-rose-200 bg-white p-3.5 space-y-3">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        Nicht da ab
+                      </label>
+                      <input
+                        type="date"
+                        value={vacationStartDate}
+                        onChange={(e) => setVacationStartDate(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        Bis einschließlich
+                      </label>
+                      <input
+                        type="date"
+                        value={vacationEndDate}
+                        onChange={(e) => setVacationEndDate(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        Grund (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={vacationReason}
+                        onChange={(e) => setVacationReason(e.target.value)}
+                        maxLength={80}
+                        placeholder="z. B. Urlaub"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setVacationFormOpen(false)}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600"
+                    >
+                      Abbrechen
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingVacation}
+                      onClick={() => void handleSaveVacationExclusions()}
+                      className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      {savingVacation ? 'Speichere…' : 'Sperrzeit direkt speichern'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <IntensivePeriodsManager
+              mode="student"
+              periods={profile?.intensivePeriods ?? []}
+              savedLocations={profile?.savedLocations ?? []}
+              externalOpenCreateSignal={openIntensiveSignal}
+              onCreate={async (payload) => {
+                const res = await apiCreateStudentIntensivePeriod(payload);
+                setProfile((prev) =>
+                  prev ? { ...prev, intensivePeriods: res.intensivePeriods } : prev,
+                );
+              }}
+              onUpdate={async (periodId, payload) => {
+                const res = await apiUpdateStudentIntensivePeriod(periodId, payload);
+                setProfile((prev) =>
+                  prev ? { ...prev, intensivePeriods: res.intensivePeriods } : prev,
+                );
+              }}
+              onDelete={async (periodId) => {
+                const res = await apiDeleteStudentIntensivePeriod(periodId);
+                setProfile((prev) =>
+                  prev ? { ...prev, intensivePeriods: res.intensivePeriods } : prev,
+                );
+              }}
+            />
+
             <SavedLocationsManager
               locations={profile?.savedLocations ?? []}
               onCreate={async (payload) => {
@@ -1123,6 +1392,18 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({ tab, setTab }) 
                     Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.
                   </p>
                 )}
+                <ToggleOptionCard
+                  tone="amber"
+                  checked={profile.availabilityReminderOptIn !== false}
+                  disabled={savingWeeklyAvailReminderPref}
+                  onChange={(checked) => void handleToggleWeeklyAvailReminders(checked)}
+                  title={
+                    profile.availabilityReminderOptIn !== false
+                      ? 'Wöchentlicher Zeitfenster-Reminder aktiviert'
+                      : 'Wöchentlicher Zeitfenster-Reminder deaktiviert'
+                  }
+                  description="Erinnert dich einmal wöchentlich nur dann per E-Mail, wenn du für die nächste Woche noch keine freien Zeitfenster hinterlegt hast (und dein Wochenkontingent noch nicht ausgebucht ist)."
+                />
               </div>
             </SectionCard>
 

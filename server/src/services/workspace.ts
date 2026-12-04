@@ -28,6 +28,7 @@ import type {
   SchoolInstructorSummaryDto,
   SpecialLocationDto,
   StudentDto,
+  StudentIntensivePeriodDto,
   StudentSavedLocationDto,
   StudentStatus,
   TransmissionType,
@@ -49,6 +50,7 @@ import {
   computeStudentExamCountdown,
   extractBerlinDateAndTime,
 } from './examCountdown.js';
+import { loadIntensivePeriodsByStudentIds } from './intensivePeriods.js';
 import { getBerlinTodayIso } from './lessonStatus.js';
 import {
   loadSchoolVehicleBlockedPeriods,
@@ -497,6 +499,8 @@ export async function loadInstructorStudents(
     exam_auto_adjust_weekly_target?: boolean | null;
     practical_exam_failed_at?: Date | string | null;
     open_for_short_notice?: boolean | null;
+    availability_reminder_opt_in?: boolean | null;
+    last_availability_reminder_week?: string | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -510,10 +514,11 @@ export async function loadInstructorStudents(
   const studentIds = stuRes.rows.map((s) => s.id);
   const availByStudent = new Map<string, AvailabilitySlotDto[]>();
   const savedLocsByStudent = new Map<string, StudentSavedLocationDto[]>();
+  const intensiveByStudent = new Map<string, StudentIntensivePeriodDto[]>();
   const activeInviteByStudent = new Map<string, { token: string; expiresAt: string }>();
 
   if (studentIds.length > 0) {
-    const [avRes, invRes, loadedLocsMap] = await Promise.all([
+    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap] = await Promise.all([
       db.query<{
         id: string;
         student_id: string;
@@ -556,10 +561,16 @@ export async function loadInstructorStudents(
       loadStudentSavedLocationsByStudentIds(studentIds, db).catch(
         () => new Map<string, StudentSavedLocationDto[]>(),
       ),
+      loadIntensivePeriodsByStudentIds(studentIds, db).catch(
+        () => new Map<string, StudentIntensivePeriodDto[]>(),
+      ),
     ]);
 
     for (const [sid, list] of loadedLocsMap.entries()) {
       savedLocsByStudent.set(sid, list);
+    }
+    for (const [sid, list] of loadedIntensiveMap.entries()) {
+      intensiveByStudent.set(sid, list);
     }
 
     for (const a of avRes.rows) {
@@ -710,6 +721,9 @@ export async function loadInstructorStudents(
       examAutoAdjustWeeklyTarget: Boolean(r.exam_auto_adjust_weekly_target),
       practicalExamFailedAt: failedAtIso,
       openForShortNotice: r.open_for_short_notice ?? true,
+      availabilityReminderOptIn: r.availability_reminder_opt_in ?? true,
+      lastAvailabilityReminderWeek: r.last_availability_reminder_week ?? null,
+      intensivePeriods: intensiveByStudent.get(r.id) ?? [],
     };
   });
 }

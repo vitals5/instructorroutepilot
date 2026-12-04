@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Flame,
   GraduationCap,
   History,
   KeyRound,
@@ -42,6 +43,10 @@ import {
   computeStudentExamCountdownPreview,
   formatExamCountdownLabel,
 } from '../../domain/examCountdown';
+import {
+  getNextOrActiveIntensivePeriod,
+  isStudentIntensiveTodayOrSoon,
+} from '../../domain/intensivePeriods';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import {
   findDuplicateStudentNameMatches,
@@ -57,7 +62,10 @@ import {
   VEHICLE_TYPE_LABELS,
 } from '../../domain/trainingRules';
 import {
+  apiCreateInstructorStudentIntensivePeriod,
   apiCreateStudentInvite,
+  apiDeleteInstructorStudentIntensivePeriod,
+  apiUpdateInstructorStudentIntensivePeriod,
   type StudentInviteIssueResult,
 } from '../../services/apiClient';
 import {
@@ -79,6 +87,7 @@ import type {
 import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSelector';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
+import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
 import {
@@ -127,6 +136,7 @@ export const StudentsView: React.FC = () => {
     patchLessonDetails,
     createTopicTemplate,
     requestStudentAvailability,
+    reloadWorkspace,
   } = useInstructor();
   const { pushToast } = useToast();
   const canSaveAsTemplate =
@@ -146,6 +156,7 @@ export const StudentsView: React.FC = () => {
   >('all');
   const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'colleagues'>('all');
   const [examFilter, setExamFilter] = useState<'all' | 'upcoming_exams' | 'bottlenecks'>('all');
+  const [intensiveOnlyFilter, setIntensiveOnlyFilter] = useState(false);
   const [requestingAvailId, setRequestingAvailId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [studentModalTab, setStudentModalTab] = useState<StudentModalTabId>('basic');
@@ -178,6 +189,7 @@ export const StudentsView: React.FC = () => {
   const [showManualPassword, setShowManualPassword] = useState(false);
   const [reminderEmailsEnabled, setReminderEmailsEnabled] = useState(true);
   const [openForShortNotice, setOpenForShortNotice] = useState(true);
+  const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(true);
   const [sendInviteEmailOnSave, setSendInviteEmailOnSave] = useState(true);
   const [inviteToggleTouched, setInviteToggleTouched] = useState(false);
   const [homeAddress, setHomeAddress] = useState('');
@@ -213,6 +225,7 @@ export const StudentsView: React.FC = () => {
 
   const filtered = useMemo(() => {
     if (!workspace) return [];
+    const today = todayIso();
     const q = search.trim().toLowerCase();
     return workspace.students
       .filter((s) => {
@@ -220,6 +233,7 @@ export const StudentsView: React.FC = () => {
         if (favoriteFilter === 'colleagues' && s.isFavorite) return false;
         if (classFilter !== 'all' && s.licenseClass !== classFilter) return false;
         if (portalFilter !== 'all' && getStudentPortalState(s) !== portalFilter) return false;
+        if (intensiveOnlyFilter && !isStudentIntensiveTodayOrSoon(s, today)) return false;
         if (examFilter === 'upcoming_exams') {
           const cd = s.examCountdown;
           const isUpcoming =
@@ -245,7 +259,7 @@ export const StudentsView: React.FC = () => {
         );
       })
       .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
-  }, [workspace, search, classFilter, portalFilter, favoriteFilter, examFilter]);
+  }, [workspace, search, classFilter, portalFilter, favoriteFilter, examFilter, intensiveOnlyFilter]);
 
   const duplicateNameMatches = useMemo(() => {
     if (!workspace || !modalOpen) return [];
@@ -302,6 +316,7 @@ export const StudentsView: React.FC = () => {
     setShowManualPassword(false);
     setReminderEmailsEnabled(true);
     setOpenForShortNotice(true);
+    setAvailabilityReminderOptIn(true);
     setSendInviteEmailOnSave(true);
     setInviteToggleTouched(false);
     setPendingDowngradeConfirm(false);
@@ -359,6 +374,7 @@ export const StudentsView: React.FC = () => {
     setShowManualPassword(false);
     setReminderEmailsEnabled(s.reminderEmailsEnabled ?? true);
     setOpenForShortNotice(s.openForShortNotice ?? true);
+    setAvailabilityReminderOptIn(s.availabilityReminderOptIn ?? true);
     setSendInviteEmailOnSave(false);
     setInviteToggleTouched(false);
     setPendingDowngradeConfirm(false);
@@ -643,6 +659,7 @@ export const StudentsView: React.FC = () => {
         isActive: true,
         reminderEmailsEnabled,
         openForShortNotice,
+        availabilityReminderOptIn,
         sendInviteEmail: cleanEmailValue ? sendInviteEmailOnSave : false,
         availabilities,
         practicalExamStatus,
@@ -874,6 +891,21 @@ export const StudentsView: React.FC = () => {
             <option value="upcoming_exams">Mit Prüfungstermin</option>
             <option value="bottlenecks">Nur Engpässe / erhöhter Takt</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setIntensiveOnlyFilter((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              intensiveOnlyFilter
+                ? 'border-amber-400 bg-amber-100 text-amber-950'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-amber-50'
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5 text-amber-600" />
+            <span>
+              Nur Intensiv-/Ferienschüler (
+              {workspace.students.filter((s) => isStudentIntensiveTodayOrSoon(s, todayIso())).length})
+            </span>
+          </button>
           {schoolInstructors.length > 1 && (
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
               {(
@@ -979,6 +1011,10 @@ export const StudentsView: React.FC = () => {
                     : 'border-l-emerald-500';
 
             const isFav = Boolean(stu.isFavorite);
+            const nextIntensive = getNextOrActiveIntensivePeriod(
+              stu.intensivePeriods,
+              todayIso(),
+            );
 
             return (
               <div
@@ -1070,6 +1106,14 @@ export const StudentsView: React.FC = () => {
                             className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
                           >
                             <Radar className="h-3 w-3" /> Kein Spontan-Nachrücker
+                          </span>
+                        )}
+                        {nextIntensive && (
+                          <span
+                            title={`${nextIntensive.title}: ${formatDateDe(nextIntensive.startDate)}–${formatDateDe(nextIntensive.endDate)} · ${nextIntensive.intensiveUnitsPerWeek} Std./Woche (${nextIntensive.dailyStartTime}–${nextIntensive.dailyEndTime})`}
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-300"
+                          >
+                            <Flame className="h-3 w-3 text-amber-600" /> Intensiv / Ferien
                           </span>
                         )}
                       </div>
@@ -2176,6 +2220,13 @@ export const StudentsView: React.FC = () => {
                     title="Spontan verfügbar / Nachrücker-Liste"
                     description="Bei kurzfristigen Terminabsagen im Nachrücker-Radar berücksichtigen."
                   />
+                  <ToggleOptionCard
+                    tone="amber"
+                    checked={availabilityReminderOptIn}
+                    onChange={setAvailabilityReminderOptIn}
+                    title="Wöchentliche Zeitfenster-Erinnerung per E-Mail"
+                    description="Erinnert den Schüler wöchentlich automatisch an fehlende Zeitfenster (nur falls noch keine Verfügbarkeiten für die Folgewoche vorliegen)."
+                  />
                 </div>
 
                 <p className="text-[11px] leading-relaxed text-slate-500">
@@ -2242,24 +2293,54 @@ export const StudentsView: React.FC = () => {
                   return (
                     <>
                       {editingLive ? (
-                        <SavedLocationsManager
-                          locations={savedLocs}
-                          onCreate={(payload) =>
-                            createStudentLocation(editingLive.id, payload)
-                          }
-                          onUpdate={(locId, payload) =>
-                            updateStudentLocation(editingLive.id, locId, payload)
-                          }
-                          onDelete={(locId) =>
-                            deleteStudentLocation(editingLive.id, locId)
-                          }
-                          compact
-                        />
+                        <div className="space-y-3">
+                          <IntensivePeriodsManager
+                            mode="instructor"
+                            periods={editingLive.intensivePeriods ?? []}
+                            savedLocations={savedLocs}
+                            compact
+                            onCreate={async (payload) => {
+                              await apiCreateInstructorStudentIntensivePeriod(
+                                editingLive.id,
+                                payload,
+                              );
+                              await reloadWorkspace();
+                            }}
+                            onUpdate={async (periodId, payload) => {
+                              await apiUpdateInstructorStudentIntensivePeriod(
+                                editingLive.id,
+                                periodId,
+                                payload,
+                              );
+                              await reloadWorkspace();
+                            }}
+                            onDelete={async (periodId) => {
+                              await apiDeleteInstructorStudentIntensivePeriod(
+                                editingLive.id,
+                                periodId,
+                              );
+                              await reloadWorkspace();
+                            }}
+                          />
+                          <SavedLocationsManager
+                            locations={savedLocs}
+                            onCreate={(payload) =>
+                              createStudentLocation(editingLive.id, payload)
+                            }
+                            onUpdate={(locId, payload) =>
+                              updateStudentLocation(editingLive.id, locId, payload)
+                            }
+                            onDelete={(locId) =>
+                              deleteStudentLocation(editingLive.id, locId)
+                            }
+                            compact
+                          />
+                        </div>
                       ) : (
                         <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
                           Hinweis: Weitere feste Abhol-/Zielorte (z. B. Berufsschule,
-                          Arbeitsplatz, Bahnhof) können direkt nach dem Anlegen gepflegt
-                          werden.
+                          Arbeitsplatz, Bahnhof) sowie Ferien-/Intensiv-Zeiträume können
+                          direkt nach dem Anlegen gepflegt werden.
                         </div>
                       )}
 

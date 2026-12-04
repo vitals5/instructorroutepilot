@@ -15,6 +15,7 @@ import type {
 import { isTimeRangeInDarkness } from './darkness.js';
 import {
   formatDateDe,
+  getDatesInRange,
   getIsoWeekNumber,
   getWeekday,
   getWeekdayNumber,
@@ -36,6 +37,11 @@ import {
   evaluateEvVehicleDayChain,
   resolveEvChargingLocation,
 } from './evCharging.js';
+import {
+  getEffectiveMaxBlockUnitsForDate,
+  getEffectivePositiveSlotsForDate,
+  getEffectiveWeeklyTargetForDates,
+} from './intensivePeriods.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import {
   getRideUnitsCount,
@@ -191,14 +197,12 @@ export function isStudentAvailableForWindow(
   const weekday = getWeekday(date);
   const weekdayNum = getWeekdayNumber(date);
 
-  const positiveSlots = student.availabilities.filter((a) => !a.isExclusion);
-  if (positiveSlots.length > 0) {
-    const specificDateSlots = positiveSlots.filter((a) => a.specificDate === date);
-    const weekdaySlots = positiveSlots.filter(
-      (a) => a.specificDate === null && a.dayOfWeek === weekdayNum,
-    );
-    const applicableSlots = [...specificDateSlots, ...weekdaySlots];
-
+  const {
+    slots: applicableSlots,
+    fromIntensivePeriod,
+    hasAnyConfiguredPositiveSlots,
+  } = getEffectivePositiveSlotsForDate(student, date);
+  if (hasAnyConfiguredPositiveSlots) {
     if (applicableSlots.length === 0) {
       return {
         available: false,
@@ -219,7 +223,9 @@ export function isStudentAvailableForWindow(
         .join(', ');
       return {
         available: false,
-        reason: `${student.fullName} ist am ${WEEKDAY_LABELS_SHORT[weekday]} nur um ${slotDesc} verfügbar.`,
+        reason: fromIntensivePeriod
+          ? `${student.fullName} ist am ${WEEKDAY_LABELS_SHORT[weekday]} (Intensiv-Zeitraum „${fromIntensivePeriod.title}“) nur um ${slotDesc} verfügbar.`
+          : `${student.fullName} ist am ${WEEKDAY_LABELS_SHORT[weekday]} nur um ${slotDesc} verfügbar.`,
       };
     }
   }
@@ -921,11 +927,35 @@ export function validateSchedulePlan(
     }
   }
 
+  const rangeDatesAll =
+    context.rangeStart && context.rangeEnd
+      ? getDatesInRange(context.rangeStart, context.rangeEnd)
+      : [];
+
   for (const key of proposedStudentWeeks) {
     const [studentId, wkStr] = key.split('|');
     const wk = Number(wkStr);
     const student = context.students.find((s) => s.id === studentId);
-    if (!student || student.desiredLessonsPerWeek <= 0) continue;
+    if (!student) continue;
+
+    const rangeWeekDates = rangeDatesAll.filter((d) => getIsoWeekNumber(d) === wk);
+    const weekDates =
+      rangeWeekDates.length > 0
+        ? rangeWeekDates
+        : Array.from(
+            new Set(
+              combined
+                .filter(
+                  (r) =>
+                    r.studentId === studentId &&
+                    isValidIsoDate(r.date) &&
+                    getIsoWeekNumber(r.date) === wk,
+                )
+                .map((r) => r.date),
+            ),
+          );
+    const effectiveWeeklyTarget = getEffectiveWeeklyTargetForDates(student, weekDates);
+    if (effectiveWeeklyTarget <= 0) continue;
 
     let weeklyUnits = 0;
     for (const r of combined) {
@@ -953,19 +983,18 @@ export function validateSchedulePlan(
       }
     }
 
-    if (weeklyUnits > student.desiredLessonsPerWeek) {
+    if (weeklyUnits > effectiveWeeklyTarget) {
       issues.push({
         id: `WEEKLY_QUOTA_EXCEEDED_${studentId}_${wk}`,
         severity: 'warning',
         code: 'WEEKLY_QUOTA_EXCEEDED',
-        message: `${student.fullName} hat in KW ${wk} ${weeklyUnits} Einheiten geplant (Wochenwunsch: ${student.desiredLessonsPerWeek}).`,
+        message: `${student.fullName} hat in KW ${wk} ${weeklyUnits} Einheiten geplant (Wochenziel: ${effectiveWeeklyTarget}).`,
       });
     }
   }
 
   const maxBlockUnits = context.planningOptions?.maxBlockUnits;
   if (maxBlockUnits) {
-    const maxBlockMinutes = maxBlockUnits * 45;
     const breakThreshold = Math.max(1, context.workRules.bufferMinutes);
     const proposedIdSet = new Set(proposedLessons.map((r) => r.id));
 
@@ -988,13 +1017,17 @@ export function validateSchedulePlan(
           (r) => proposedIdSet.has(r.id) && r.source === 'ai',
         );
         if (!firstProposedAi) return;
+        const student = context.students.find((s) => s.id === firstProposedAi.studentId);
+        const effectiveMaxUnits = student
+          ? getEffectiveMaxBlockUnitsForDate(student, firstProposedAi.date, maxBlockUnits)
+          : maxBlockUnits;
+        const effectiveMaxMinutes = effectiveMaxUnits * 45;
         const totalMin = rides.reduce(
           (sum, r) =>
             sum + Math.max(0, timeToMinutes(r.endTime) - timeToMinutes(r.startTime)),
           0,
         );
-        if (totalMin > maxBlockMinutes) {
-          const student = context.students.find((s) => s.id === firstProposedAi.studentId);
+        if (totalMin > effectiveMaxMinutes) {
           const studentLabel = student?.fullName ?? firstProposedAi.studentId;
           issues.push({
             id: `MAX_BLOCK_EXCEEDED_${firstProposedAi.id}_${issues.length}`,
@@ -1004,7 +1037,7 @@ export function validateSchedulePlan(
             date: firstProposedAi.date,
             message: `Verbundblock für ${studentLabel} am ${formatDateDe(
               firstProposedAi.date,
-            )} dauert ${totalMin} Min. und überschreitet die gewählte maximale Blockgröße von ${maxBlockUnits} Std. (${maxBlockMinutes} Min.).`,
+            )} dauert ${totalMin} Min. und überschreitet die erlaubte maximale Blockgröße von ${effectiveMaxUnits} Std. (${effectiveMaxMinutes} Min.).`,
           });
         }
       };

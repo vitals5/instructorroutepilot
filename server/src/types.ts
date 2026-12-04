@@ -115,6 +115,11 @@ export interface DrivingSchoolDto {
   dpaAcceptedAt: string | null;
   dpaVersion: string | null;
   createdAt: string;
+  weeklyReminderEnabled?: boolean;
+  weeklyReminderWeekday?: number;
+  weeklyReminderTime?: string;
+  weeklyReminderHorizonDays?: number;
+  weeklyReminderMinSlots?: number;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -448,6 +453,9 @@ export interface StudentDto {
   practicalExamFailedAt?: string | null;
   examCountdown?: ExamCountdownSummaryDto | null;
   openForShortNotice?: boolean;
+  availabilityReminderOptIn?: boolean;
+  lastAvailabilityReminderWeek?: string | null;
+  intensivePeriods?: StudentIntensivePeriodDto[];
 }
 
 export interface LessonTopicTemplateDto {
@@ -1287,6 +1295,9 @@ export interface GapFillerCandidateDto {
     penalties: number;
   };
   matchReasons: string[];
+  isIntensiveActive?: boolean;
+  intensivePeriodTitle?: string | null;
+  intensiveUnitsPerWeek?: number | null;
 }
 
 export interface GapFillerSlotContextDto {
@@ -1357,4 +1368,74 @@ export interface PushTestResultDto {
   failedCount: number;
   subscriptions: PushSubscriptionDto[];
   message: string;
+}
+
+export interface IntensiveWeekdayWindow {
+  startTime: string;
+  endTime: string;
+}
+
+export type IntensiveDropoffLocationType = 'same_as_pickup' | 'student_location' | 'flexible';
+
+export interface StudentIntensivePeriodDto {
+  id: string;
+  studentId: string;
+  schoolId: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  dailyStartTime: string;
+  dailyEndTime: string;
+  activeWeekdays: number[];
+  weekdaySchedules: Partial<Record<string, IntensiveWeekdayWindow>> | null;
+  intensiveUnitsPerWeek: number;
+  intensiveMaxBlockUnits: 1 | 2 | 3 | 4;
+  focusGoal: string | null;
+  defaultPickupLocationId: string | null;
+  defaultDropoffLocationType: IntensiveDropoffLocationType;
+  defaultDropoffLocationId: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface WeeklyAvailabilityReminderSettingsDto {
+  scope: 'school' | 'instructor';
+  enabled: boolean;
+  weekday: number;
+  time: string;
+  horizonDays: number;
+  minSlots: number;
+  nextTargetWeekKey: string;
+  nextTargetRangeStart: string;
+  nextTargetRangeEnd: string;
+  canEditSchoolDefaults: boolean;
+}
+
+export interface StudentAvailabilityCoverageItemDto {
+  studentId: string;
+  fullName: string;
+  email: string | null;
+  accountStatus: AccountStatus;
+  availabilityReminderOptIn: boolean;
+  lastAvailabilityReminderWeek: string | null;
+  alreadyRemindedThisWeek: boolean;
+  matchingSlotCount: number;
+  bookedUnits: number;
+  targetUnits: number;
+  canSendManualReminder: boolean;
+  skipReason: string | null;
+}
+
+export interface AvailabilityReminderCoverageResponseDto {
+  rangeStart: string;
+  rangeEnd: string;
+  weekKey: string;
+  totalSelected: number;
+  coveredCount: number;
+  missingCount: number;
+  remindableCount: number;
+  alreadyRemindedCount: number;
+  noPortalOrNoEmailCount: number;
+  optedOutCount: number;
+  missingStudents: StudentAvailabilityCoverageItemDto[];
 }

@@ -13,7 +13,8 @@ import type {
   StudentLocationCategory,
   StudentSavedLocationDto,
 } from '../types.js';
-import { getWeekdayNumber, timeToMinutes } from './dateUtils.js';
+import { timeToMinutes } from './dateUtils.js';
+import { getEffectivePositiveSlotsForDate } from './intensivePeriods.js';
 import {
   formatAddress,
   parseSingleLineAddress,
@@ -412,19 +413,12 @@ export async function resolveAvailabilityAdhocCoords(params: {
  * Returns the best matching non-exclusion availability slot for a ride on a specific date/window.
  */
 export function findMatchingAvailabilitySlotForRide(
-  student: Pick<StudentDto, 'availabilities'>,
+  student: Pick<StudentDto, 'availabilities' | 'intensivePeriods'>,
   date: string,
   startMin: number,
   endMin: number,
 ): AvailabilitySlotDto | null {
-  const weekdayNum = getWeekdayNumber(date);
-  const specific = student.availabilities.filter(
-    (a) => !a.isExclusion && a.specificDate === date,
-  );
-  const weekly = student.availabilities.filter(
-    (a) => !a.isExclusion && a.specificDate === null && a.dayOfWeek === weekdayNum,
-  );
-  const candidates = [...specific, ...weekly];
+  const { slots: candidates } = getEffectivePositiveSlotsForDate(student, date);
   if (candidates.length === 0) return null;
 
   const exactFit = candidates.find(

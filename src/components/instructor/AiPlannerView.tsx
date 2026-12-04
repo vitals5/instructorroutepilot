@@ -8,7 +8,9 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Flame,
   Loader2,
+  Mail,
   Route,
   Send,
   ShieldCheck,
@@ -26,6 +28,10 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { formatLessonShareText } from '../../domain/studentPortal';
+import {
+  findActiveIntensivePeriodsForRange,
+  isStudentIntensiveInRange,
+} from '../../domain/intensivePeriods';
 import { isOneWayRide } from '../../domain/locationHelpers';
 import {
   ALL_RIDE_CATEGORIES,
@@ -35,11 +41,16 @@ import {
   RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
 import { APP_VERSION_INFO } from '../../domain/version';
-import { apiReportAiDiagnostic } from '../../services/apiClient';
+import {
+  apiGetAvailabilityReminderCoverage,
+  apiReportAiDiagnostic,
+  apiSendMissingAvailabilityReminders,
+} from '../../services/apiClient';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AiPlanJobPhase,
+  AvailabilityReminderCoverageResponseDto,
   MaxBlockUnits,
   PlannedRideDto,
   ReportAiDiagnosticResponseDto,
@@ -131,6 +142,12 @@ export const AiPlannerView: React.FC = () => {
   const [studentPoolFilter, setStudentPoolFilter] = useState<'all' | 'favorites' | 'colleagues'>(
     'all',
   );
+  const [onlyIntensiveFilter, setOnlyIntensiveFilter] = useState(false);
+  const [availabilityCoverage, setAvailabilityCoverage] =
+    useState<AvailabilityReminderCoverageResponseDto | null>(null);
+  const [loadingCoverage, setLoadingCoverage] = useState(false);
+  const [showMissingCoverageDetails, setShowMissingCoverageDetails] = useState(false);
+  const [sendingMissingReminders, setSendingMissingReminders] = useState(false);
   const [enabledCategories, setEnabledCategories] = useState<RideCategory[]>(
     DEFAULT_AI_PLANNING_OPTIONS.enabledCategories,
   );
@@ -174,6 +191,40 @@ export const AiPlannerView: React.FC = () => {
     }
   }, [showLiveReasoning, aiJobState?.reasoningText]);
 
+  const selectedIdsKey = selectedStudentIds.join(',');
+  useEffect(() => {
+    if (!workspace || !rangeStart || !rangeEnd || rangeEnd < rangeStart) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLoadingCoverage(true);
+      void apiGetAvailabilityReminderCoverage({
+        rangeStart,
+        rangeEnd,
+        selectedStudentIds: selectedIdsKey ? selectedIdsKey.split(',') : undefined,
+      })
+        .then((res) => {
+          if (!cancelled) {
+            setAvailabilityCoverage(res.coverage);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setAvailabilityCoverage(null);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setLoadingCoverage(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [workspace, workspace?.instructorProfile.id, workspace?.students, rangeStart, rangeEnd, selectedIdsKey]);
+
   if (!workspace) return null;
 
   const schoolInstructors = workspace.schoolInstructors ?? [];
@@ -182,7 +233,11 @@ export const AiPlannerView: React.FC = () => {
     .filter((s) => s.isActive && s.studentStatus === 'active')
     .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
   const favoriteStudents = activeStudents.filter((s) => Boolean(s.isFavorite));
+  const intensiveInRangeCount = activeStudents.filter((s) =>
+    isStudentIntensiveInRange(s, rangeStart, rangeEnd),
+  ).length;
   const visibleStudents = activeStudents.filter((s) => {
+    if (onlyIntensiveFilter && !isStudentIntensiveInRange(s, rangeStart, rangeEnd)) return false;
     if (studentPoolFilter === 'favorites') return Boolean(s.isFavorite);
     if (studentPoolFilter === 'colleagues') return !s.isFavorite;
     return true;
@@ -758,6 +813,18 @@ export const AiPlannerView: React.FC = () => {
                     ))}
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setOnlyIntensiveFilter((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    onlyIntensiveFilter
+                      ? 'border-amber-400 bg-amber-100 text-amber-950'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-amber-50'
+                  }`}
+                >
+                  <Flame className="h-3.5 w-3.5 text-amber-600" />
+                  <span>Nur Intensiv-/Ferienschüler ({intensiveInRangeCount})</span>
+                </button>
                 {selectedStudentIds.length > 0 && (
                   <button
                     type="button"
@@ -815,11 +882,119 @@ export const AiPlannerView: React.FC = () => {
                 automatisch über OSM ermittelt.
               </div>
             )}
+
+            {availabilityCoverage && availabilityCoverage.totalSelected > 0 && (
+              <div
+                className={`mb-2.5 rounded-xl border px-3 py-2 text-xs ${
+                  availabilityCoverage.missingCount === 0
+                    ? 'border-emerald-200 bg-emerald-50/75 text-emerald-900'
+                    : 'border-amber-200 bg-amber-50/75 text-amber-950'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">
+                      {availabilityCoverage.coveredCount} von {availabilityCoverage.totalSelected}{' '}
+                      ausgewählten Schülern haben Zeitfenster (oder ihr Wochenkontingent) für{' '}
+                      {availabilityCoverage.weekKey} hinterlegt
+                    </span>
+                    {loadingCoverage && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500" />
+                    )}
+                    {availabilityCoverage.missingCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowMissingCoverageDetails((v) => !v)}
+                        className="rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200 hover:bg-white"
+                      >
+                        {showMissingCoverageDetails
+                          ? 'Liste ausblenden'
+                          : `${availabilityCoverage.missingCount} fehlend anzeigen`}
+                      </button>
+                    )}
+                  </div>
+                  {availabilityCoverage.missingCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={
+                        sendingMissingReminders || availabilityCoverage.remindableCount === 0
+                      }
+                      onClick={async () => {
+                        setSendingMissingReminders(true);
+                        try {
+                          const res = await apiSendMissingAvailabilityReminders({
+                            rangeStart,
+                            rangeEnd,
+                            selectedStudentIds:
+                              selectedStudentIds.length > 0 ? selectedStudentIds : undefined,
+                          });
+                          setAvailabilityCoverage(res.coverage);
+                          pushToast(
+                            'success',
+                            res.enqueuedCount > 0
+                              ? `${res.enqueuedCount} Zeitfenster-Erinnerung(en) werden per E-Mail versendet.`
+                              : 'Keine versendbaren E-Mail-Erinnerungen (fehlendes Portal/Opt-Out).',
+                          );
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            err instanceof Error
+                              ? err.message
+                              : 'Erinnerungen konnten nicht versendet werden.',
+                          );
+                        } finally {
+                          setSendingMissingReminders(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-2xs hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {sendingMissingReminders ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Mail className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {availabilityCoverage.remindableCount > 0
+                          ? `Jetzt ${availabilityCoverage.remindableCount} säumige Schüler erinnern`
+                          : 'Keine E-Mail-Adresse / Opt-Out'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {showMissingCoverageDetails && availabilityCoverage.missingStudents.length > 0 && (
+                  <div className="mt-2 grid grid-cols-1 gap-1.5 border-t border-amber-200/70 pt-2 sm:grid-cols-2">
+                    {availabilityCoverage.missingStudents.map((ms) => (
+                      <div
+                        key={ms.studentId}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white/85 px-2.5 py-1 text-[11px] text-slate-700"
+                      >
+                        <span className="font-semibold text-slate-900">{ms.fullName}</span>
+                        <span className="text-slate-500">
+                          {ms.skipReason
+                            ? ms.skipReason
+                            : ms.alreadyRemindedThisWeek
+                              ? 'Bereits erinnert (erneut möglich)'
+                              : 'E-Mail bereit'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2">
               {visibleStudents.map((s) => {
                 const checked = selectedStudentIds.includes(s.id);
                 const isFav = Boolean(s.isFavorite);
                 const hasColleagueBooking = colleagueBookedStudentIds.has(s.id);
+                const activeIntensivePeriods = findActiveIntensivePeriodsForRange(
+                  s.intensivePeriods,
+                  rangeStart,
+                  rangeEnd,
+                );
+                const activeIntensive = activeIntensivePeriods[0] ?? null;
                 return (
                   <button
                     key={s.id}
@@ -837,6 +1012,15 @@ export const AiPlannerView: React.FC = () => {
                     <span>
                       {s.fullName} ({s.licenseClass})
                     </span>
+                    {activeIntensive && (
+                      <span
+                        title={`${activeIntensive.title}: ${formatDateDe(activeIntensive.startDate)}–${formatDateDe(activeIntensive.endDate)} · ${activeIntensive.intensiveUnitsPerWeek} Std./Wo.`}
+                        className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-300"
+                      >
+                        <Flame className="h-3 w-3 text-amber-600" />
+                        Intensiv / Ferien
+                      </span>
+                    )}
                     {s.practicalExamStatus === 'scheduled' && s.examCountdown && (
                       <span
                         title={`Praktische Prüfung am ${s.examCountdown.examDateIso ?? ''} · Soll: ${s.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Wo.`}

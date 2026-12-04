@@ -7,8 +7,10 @@ import { registerAdminBackupRoutes } from './routes/adminBackups.js';
 import { registerAdminSystemPromptRoutes } from './routes/adminSystemPrompts.js';
 import { registerAiPlanningRoutes } from './routes/aiPlanning.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerAvailabilityReminderRoutes } from './routes/availabilityReminders.js';
 import { registerBillingSyncRoutes } from './routes/billingSync.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
+import { registerIntensivePeriodRoutes } from './routes/intensivePeriods.js';
 import { registerLegalRoutes } from './routes/legal.js';
 import { registerLocationRoutes } from './routes/locations.js';
 import { registerPushRoutes } from './routes/push.js';
@@ -18,7 +20,7 @@ import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.5.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -190,6 +192,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerBillingSyncRoutes(app);
   await registerVehicleBlockerRoutes(app);
   await registerPushRoutes(app);
+  await registerAvailabilityReminderRoutes(app);
+  await registerIntensivePeriodRoutes(app);
 
   return app;
 }

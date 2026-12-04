@@ -140,6 +140,35 @@ export function getIsoWeekNumber(iso: string): number {
   return Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }
 
+/** Returns ISO-8601 week key such as `2026-W50`, using ISO week-numbering year across year boundaries. */
+export function getIsoWeekKey(iso: string): string {
+  const dt = parseIsoDate(iso);
+  const utcDate = new Date(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()));
+  const dayNum = utcDate.getUTCDay() || 7;
+  utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
+  const isoYear = utcDate.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const wk = Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${isoYear}-W${String(wk).padStart(2, '0')}`;
+}
+
+/** Returns next calendar week Monday..end range (7..14 days) relative to `todayIso`. */
+export function getNextCalendarWeekRange(
+  todayIso: string,
+  horizonDays = 7,
+): { startDate: string; endDate: string; weekKey: string } {
+  const clampedHorizon = Math.max(7, Math.min(14, Math.round(horizonDays || 7)));
+  const weekdayNum = getWeekdayNumber(todayIso);
+  const daysUntilNextMonday = 8 - weekdayNum;
+  const startDate = addDays(todayIso, daysUntilNextMonday);
+  const endDate = addDays(startDate, clampedHorizon - 1);
+  return {
+    startDate,
+    endDate,
+    weekKey: getIsoWeekKey(startDate),
+  };
+}
+
 const berlinWallFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Berlin',
   year: 'numeric',

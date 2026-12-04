@@ -19,6 +19,7 @@ export type OutgoingEmailKind =
   | 'student_cancellation_alert'
   | 'admin_ai_diagnostic'
   | 'student_availability_request'
+  | 'weekly_availability_reminder'
   | 'short_notice_offer';
 
 export interface OutgoingEmailAttachment {
@@ -1188,6 +1189,114 @@ export async function sendShortNoticeOfferEmail(params: {
       html,
       kind: 'short_notice_offer',
       meta: { studentId: params.studentId, offerUrl: claimUrl },
+    },
+    cfg,
+  );
+}
+
+export async function sendWeeklyAvailabilityReminderEmail(params: {
+  to: string;
+  studentId: string;
+  studentName: string;
+  instructorName: string;
+  schoolName?: string | null;
+  targetPeriodLabel: string;
+  targetWeekKey: string;
+  examDateDe?: string | null;
+  daysUntilExam?: number | null;
+  openOverland?: number;
+  openHighway?: number;
+  openNight?: number;
+  customMessage?: string | null;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const availabilityUrl = `${getFrontendOrigin()}/#/student/availability`;
+  const profileUrl = `${getFrontendOrigin()}/#/student/profile`;
+  const schoolLabel = params.schoolName?.trim() || params.instructorName;
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+
+  const countdownLine =
+    params.examDateDe && params.daysUntilExam !== null && params.daysUntilExam !== undefined
+      ? params.daysUntilExam >= 0
+        ? `Hinweis zu deiner praktischen Prüfung am ${params.examDateDe}: Noch ${params.daysUntilExam} Tage!`
+        : `Hinweis zu deiner praktischen Prüfung (${params.examDateDe})`
+      : '';
+
+  const specialParts: string[] = [];
+  if ((params.openOverland ?? 0) > 0) specialParts.push(`${params.openOverland}× Überland`);
+  if ((params.openHighway ?? 0) > 0) specialParts.push(`${params.openHighway}× Autobahn`);
+  if ((params.openNight ?? 0) > 0) specialParts.push(`${params.openNight}× Nachtfahrt`);
+  const specialLine =
+    specialParts.length > 0 ? `Offene Sonderfahrten: ${specialParts.join(', ')}.` : '';
+
+  const subject = `Bitte Zeitfenster für ${params.targetPeriodLabel} eintragen · ${schoolLabel}`;
+
+  const text = [
+    `Hallo ${firstName},`,
+    '',
+    `damit ${params.instructorName} (${schoolLabel}) die Touren für ${params.targetPeriodLabel} (${params.targetWeekKey}) optimal planen kann, trage bitte kurz deine freien Zeitfenster im Schüler-Portal ein.`,
+    ...(countdownLine ? ['', countdownLine] : []),
+    ...(specialLine ? [specialLine] : []),
+    ...(params.customMessage?.trim() ? ['', `Hinweis deiner Fahrschule:`, params.customMessage.trim()] : []),
+    '',
+    `Tipp: Wenn du Ferien oder Urlaub hast, kannst du im Portal direkt angeben, ob du verreist bist (Sperrzeit) oder intensiv fahren möchtest.`,
+    '',
+    `Meine Zeitfenster jetzt eintragen:`,
+    availabilityUrl,
+    '',
+    `Du kannst diese wöchentliche Erinnerung jederzeit im Portal unter „Mein Profil“ deaktivieren: ${profileUrl}`,
+    '',
+    `Viele Grüße`,
+    `${params.instructorName} (${schoolLabel})`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Zeitfenster für ${escapeHtml(params.targetPeriodLabel)} eintragen</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        für <strong>${escapeHtml(params.targetPeriodLabel)}</strong> sind bei dir aktuell noch keine ausreichenden Verfügbarkeiten eingetragen. Bitte hinterlege kurz deine freien Zeiten im Schüler-Portal, damit <strong>${escapeHtml(params.instructorName)}</strong> (${escapeHtml(schoolLabel)}) dich direkt mit einplanen kann.
+      </p>
+      ${
+        countdownLine || specialLine
+          ? `<div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px; color: #115e59;">
+               ${countdownLine ? `<div style="font-weight: 700;">${escapeHtml(countdownLine)}</div>` : ''}
+               ${specialLine ? `<div style="margin-top: 4px;">${escapeHtml(specialLine)}</div>` : ''}
+             </div>`
+          : ''
+      }
+      ${
+        params.customMessage?.trim()
+          ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px;">
+               <div style="font-weight: 700; margin-bottom: 4px;">Nachricht deiner Fahrschule:</div>
+               <div style="white-space: pre-wrap;">${escapeHtml(params.customMessage.trim())}</div>
+             </div>`
+          : ''
+      }
+      <p style="font-size: 12.5px; color: #475569; line-height: 1.5;">
+        Ferien oder Urlaub? Im Bereich „Meine Zeitfenster“ kannst du klar wählen, ob du verreist bist (Sperrzeit) oder mehr fahren möchtest (Intensiv-Zeitraum).
+      </p>
+      <p style="margin: 22px 0;">
+        <a href="${escapeHtml(availabilityUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 11px 18px; border-radius: 10px;">
+          Meine Zeitfenster eintragen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #64748b;">
+        Direktlink: ${escapeHtml(availabilityUrl)}<br />
+        Wöchentliche Zeitfenster-Erinnerung abbestellen: <a href="${escapeHtml(profileUrl)}" style="color: #0f766e;">Mein Profil öffnen</a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'weekly_availability_reminder',
+      meta: { studentId: params.studentId },
     },
     cfg,
   );
