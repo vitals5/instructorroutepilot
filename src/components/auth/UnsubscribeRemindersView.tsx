@@ -1,26 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { BellOff, BellRing, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
+import { extractUnsubscribeTokenFromUrl } from '../../domain/authRoute';
 import { apiUnsubscribeReminders } from '../../services/apiClient';
 import { BrandLogo } from '../common/BrandLogo';
 import { LegalFooter } from '../legal/LegalFooter';
 
-const processedUnsubscribeTokens = new Set<string>();
+export { extractUnsubscribeTokenFromUrl };
 
-export function extractUnsubscribeTokenFromUrl(): string | null {
-  if (typeof window === 'undefined') return null;
-  const hash = window.location.hash || '';
-  if (hash.includes('unsubscribe-reminders')) {
-    const qIdx = hash.indexOf('?');
-    if (qIdx >= 0) {
-      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
-      if (tok) return tok;
-    }
-  }
-  const searchTok = new URLSearchParams(window.location.search)
-    .get('unsubscribe_token')
-    ?.trim();
-  return searchTok || null;
-}
+const processedUnsubscribeTokens = new Set<string>();
 
 export const UnsubscribeRemindersView: React.FC = () => {
   const [token] = useState<string>(() => extractUnsubscribeTokenFromUrl() ?? '');

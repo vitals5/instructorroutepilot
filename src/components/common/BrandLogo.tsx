@@ -53,9 +53,22 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     return imgElement;
   }
 
+  const webpSource =
+    variant === 'horizontal' ? (
+      <source
+        srcSet={`${brandAssetUrl('logo-horizontal-1x.webp')} 186w, ${brandAssetUrl(
+          'logo-horizontal-2x.webp',
+        )} 282w, ${brandAssetUrl(asset.webp)} 371w`}
+        sizes="141px"
+        type="image/webp"
+      />
+    ) : (
+      <source srcSet={brandAssetUrl(asset.webp)} type="image/webp" />
+    );
+
   return (
     <picture className="inline-flex shrink-0">
-      <source srcSet={brandAssetUrl(asset.webp)} type="image/webp" />
+      {webpSource}
       {imgElement}
     </picture>
   );
@@ -80,7 +93,8 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({ className = '' }) => {
           alt="Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen"
           width={544}
           height={217}
-          loading="lazy"
+          loading="eager"
+          fetchPriority="high"
           decoding="async"
           className="block h-auto w-full object-contain select-none"
           draggable={false}

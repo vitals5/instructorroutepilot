@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Cookie,
   Download,
@@ -10,9 +10,12 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { LegalMarkdown } from '../components/legal/LegalMarkdown';
 import { APP_VERSION_INFO } from '../domain/version';
 import { CONTACT_EMAIL, SEO_TOPIC_PAGES } from '../seo/seoPages';
+
+const LegalMarkdown = React.lazy(() =>
+  import('../components/legal/LegalMarkdown').then((m) => ({ default: m.LegalMarkdown })),
+);
 import {
   createConsentPreferences,
   getDefaultConsentPreferences,
@@ -323,7 +326,15 @@ export const LandingLegalModals: React.FC<{ legal: LandingLegalController }> = (
             </div>
 
             <div className="print-legal-body flex-1 overflow-y-auto px-6 py-5">
-              <LegalMarkdown content={currentDoc.contentMarkdown} />
+              <Suspense
+                fallback={
+                  <div className="py-8 text-center text-xs text-slate-500">
+                    Rechtsdokument wird geladen…
+                  </div>
+                }
+              >
+                <LegalMarkdown content={currentDoc.contentMarkdown} />
+              </Suspense>
             </div>
           </div>
         </div>

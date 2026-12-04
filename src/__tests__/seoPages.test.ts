@@ -179,5 +179,54 @@ describe('Fahrschulen RoutePilot deep SEO topic pages, trust pages, JSON-LD & We
     const viteConfig = readFileSync(resolve(process.cwd(), 'vite.config.ts'), 'utf8');
     expect(viteConfig).toContain('isRootAppNav');
     expect(viteConfig).toContain('instructorRoutePilotSeoPlugin');
+    expect(viteConfig).toContain('./brands/logo-horizontal-1x.webp');
+    expect(viteConfig).toContain('./brands/logo-horizontal-2x.webp');
+  });
+
+  it('enforces PageSpeed LCP preload, responsive logo WebP variants, main landmark, and route code splitting', () => {
+    const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(indexHtml).toContain('href="./brands/landing-banner.webp"');
+    expect(indexHtml).toContain('fetchpriority="high"');
+    expect(indexHtml).toContain(
+      '<link rel="preconnect" href="https://instructorroutepilot-api.vs-net.uk" crossorigin />',
+    );
+
+    const publicDir = resolve(process.cwd(), 'public');
+    for (const variant of ['logo-horizontal-1x.webp', 'logo-horizontal-2x.webp']) {
+      const p = resolve(publicDir, 'brands', variant);
+      expect(existsSync(p)).toBe(true);
+      const bytes = readFileSync(p);
+      expect(bytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+      expect(bytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
+    }
+
+    const mainTsx = readFileSync(resolve(process.cwd(), 'src/main.tsx'), 'utf8');
+    expect(mainTsx).not.toContain('leaflet/dist/leaflet.css');
+
+    const routeMapTsx = readFileSync(
+      resolve(process.cwd(), 'src/components/map/RouteMap.tsx'),
+      'utf8',
+    );
+    expect(routeMapTsx).toContain("import 'leaflet/dist/leaflet.css'");
+
+    const authViewTsx = readFileSync(
+      resolve(process.cwd(), 'src/components/auth/AuthView.tsx'),
+      'utf8',
+    );
+    expect(authViewTsx).toContain('<main');
+
+    const brandLogoTsx = readFileSync(
+      resolve(process.cwd(), 'src/components/common/BrandLogo.tsx'),
+      'utf8',
+    );
+    expect(brandLogoTsx).toContain('loading="eager"');
+    expect(brandLogoTsx).toContain('fetchPriority="high"');
+    expect(brandLogoTsx).toContain('logo-horizontal-1x.webp');
+
+    const appTsx = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    expect(appTsx).toContain('React.lazy');
+    expect(appTsx).toContain('InstructorWorkspace');
+    expect(appTsx).toContain('AdminPortal');
+    expect(appTsx).toContain('StudentPortalView');
   });
 });

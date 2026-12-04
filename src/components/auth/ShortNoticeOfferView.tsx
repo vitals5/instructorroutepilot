@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarClock, CheckCircle2, Loader2, MapPin, ShieldAlert } from 'lucide-react';
+import { extractShortNoticeOfferTokenFromUrl } from '../../domain/authRoute';
 import { formatDateDe, formatWeekdayShortDe } from '../../domain/dateUtils';
 import {
   ApiError,
@@ -10,22 +11,7 @@ import type { ShortNoticeOfferStatusDto } from '../../types/api';
 import { BrandLogo } from '../common/BrandLogo';
 import { LegalFooter } from '../legal/LegalFooter';
 
-export function extractShortNoticeOfferTokenFromUrl(): string | null {
-  if (typeof window === 'undefined') return null;
-  const searchTok = new URLSearchParams(window.location.search)
-    .get('short_notice_offer')
-    ?.trim();
-  if (searchTok) return searchTok;
-  const hash = window.location.hash || '';
-  if (hash.includes('short-notice-offer')) {
-    const qIdx = hash.indexOf('?');
-    if (qIdx >= 0) {
-      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
-      if (tok) return tok;
-    }
-  }
-  return null;
-}
+export { extractShortNoticeOfferTokenFromUrl };
 
 export const ShortNoticeOfferView: React.FC = () => {
   const [token] = useState<string>(() => extractShortNoticeOfferTokenFromUrl() ?? '');

@@ -50,7 +50,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(
+    () => !getStoredAuthToken() && !getStoredRefreshToken(),
+  );
 
   const persistSession = useCallback((res: AuthSessionResponse): AuthUser => {
     setStoredAuthToken(res.accessToken || res.token);
@@ -102,7 +104,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    void refreshMe();
+    if (getStoredAuthToken() || getStoredRefreshToken()) {
+      void refreshMe();
+    }
   }, [refreshMe]);
 
   const login = useCallback(

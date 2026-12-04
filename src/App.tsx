@@ -1,176 +1,53 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { isPlatformAdminRole, isSchoolStaffRole } from './domain/roles';
-import { AdminPortal } from './components/admin/AdminPortal';
-import { AuthView } from './components/auth/AuthView';
-import {
-  extractUnsubscribeTokenFromUrl,
-  UnsubscribeRemindersView,
-} from './components/auth/UnsubscribeRemindersView';
 import {
   extractShortNoticeOfferTokenFromUrl,
-  ShortNoticeOfferView,
-} from './components/auth/ShortNoticeOfferView';
+  extractUnsubscribeTokenFromUrl,
+} from './domain/authRoute';
+import { isPlatformAdminRole, isSchoolStaffRole } from './domain/roles';
+import { AuthView } from './components/auth/AuthView';
 import { ToastContainer } from './components/common/ToastContainer';
-import { HelpManualView } from './components/help/HelpManualView';
-import { HelpQuickDrawer } from './components/help/HelpQuickDrawer';
-import { AiPlannerView } from './components/instructor/AiPlannerView';
-import { BillingSyncView } from './components/instructor/BillingSyncView';
-import { BranchesView } from './components/instructor/BranchesView';
-import { CalendarView } from './components/instructor/CalendarView';
-import { LessonModal } from './components/instructor/LessonModal';
-import { ScheduleRulesView } from './components/instructor/ScheduleRulesView';
-import { SchoolTeamView } from './components/instructor/SchoolTeamView';
-import { SettingsView } from './components/instructor/SettingsView';
-import { StudentsView } from './components/instructor/StudentsView';
-import { Header } from './components/layout/Header';
-import { Sidebar } from './components/layout/Sidebar';
-import { StudentPortalView } from './components/student/StudentPortalView';
 import { ConsentBanner } from './components/legal/ConsentBanner';
-import { LegalDocumentModal } from './components/legal/LegalDocumentModal';
-import { LegalFooter } from './components/legal/LegalFooter';
-import { ReConsentModal } from './components/legal/ReConsentModal';
 import { useAuth } from './store/AuthContext';
-import { HelpProvider } from './store/HelpContext';
-import { InstructorProvider, useInstructor } from './store/InstructorContext';
-import { LegalProvider } from './store/LegalContext';
-import { useToast } from './store/ToastContext';
-import type { PlannedRideDto } from './types/api';
+import { LegalProvider, useLegal } from './store/LegalContext';
 
-const InstructorShell: React.FC = () => {
-  const {
-    workspace,
-    isLoading,
-    loadError,
-    canManageSchool,
-    reloadWorkspace,
-    activeTab,
-    setActiveTab,
-    selectedDate,
-  } = useInstructor();
-  const { pushToast } = useToast();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [lessonModalState, setLessonModalState] = useState<{
-    isOpen: boolean;
-    lesson: PlannedRideDto | null;
-    prefillDate?: string;
-    prefillStartTime?: string;
-  }>({
-    isOpen: false,
-    lesson: null,
-  });
+function lazyComponent<TProps>(
+  loader: () => Promise<React.ComponentType<TProps>>,
+): React.LazyExoticComponent<React.ComponentType<TProps>> {
+  return React.lazy(async () => ({ default: await loader() }));
+}
 
-  const openLessonModal = (
-    lesson: PlannedRideDto | null,
-    prefill?: { date: string; startTime: string },
-  ) => {
-    if (!lesson && (!workspace || workspace.students.length === 0)) {
-      pushToast('warning', 'Bitte legen Sie zuerst mindestens einen Fahrschüler an.');
-      return;
-    }
-    setLessonModalState({
-      isOpen: true,
-      lesson,
-      prefillDate: prefill?.date ?? selectedDate,
-      prefillStartTime: prefill?.startTime ?? '09:00',
-    });
-  };
+const AdminPortal = lazyComponent(() =>
+  import('./components/admin/AdminPortal').then((m) => m.AdminPortal),
+);
+const StudentPortalView = lazyComponent(() =>
+  import('./components/student/StudentPortalView').then((m) => m.StudentPortalView),
+);
+const InstructorWorkspace = lazyComponent(() =>
+  import('./components/instructor/InstructorWorkspace').then((m) => m.InstructorWorkspace),
+);
+const ShortNoticeOfferView = lazyComponent(() =>
+  import('./components/auth/ShortNoticeOfferView').then((m) => m.ShortNoticeOfferView),
+);
+const UnsubscribeRemindersView = lazyComponent(() =>
+  import('./components/auth/UnsubscribeRemindersView').then((m) => m.UnsubscribeRemindersView),
+);
+const LegalDocumentModal = lazyComponent(() =>
+  import('./components/legal/LegalDocumentModal').then((m) => m.LegalDocumentModal),
+);
+const ReConsentModal = lazyComponent(() =>
+  import('./components/legal/ReConsentModal').then((m) => m.ReConsentModal),
+);
 
-  if (isLoading && !workspace) {
-    return (
-      <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
-        Lade Cloud-Arbeitsbereich…
-      </div>
-    );
-  }
-
-  if (loadError && !workspace) {
-    return (
-      <div className="irp-shell-bg flex h-screen flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-sm font-semibold text-rose-700">{loadError}</p>
-        <button
-          type="button"
-          onClick={() => void reloadWorkspace()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
-        >
-          <RefreshCw className="h-4 w-4" />
-          <span>Erneut versuchen</span>
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <HelpProvider
-      currentRole="instructor"
-      onNavigate={(deepLink) => {
-        if (deepLink.role === 'instructor') {
-          if (deepLink.tab === 'team' && !canManageSchool) {
-            setActiveTab('calendar');
-            return;
-          }
-          setActiveTab(deepLink.tab);
-        }
-      }}
-      onOpenFullManual={() => setActiveTab('help')}
-    >
-      <div className="print-overflow-visible irp-shell-bg flex h-screen overflow-hidden">
-        <Sidebar
-          mobileOpen={mobileMenuOpen}
-          onCloseMobile={() => setMobileMenuOpen(false)}
-        />
-
-        <div className="print-overflow-visible flex min-w-0 flex-1 flex-col overflow-hidden">
-          <Header
-            onOpenMobileMenu={() => setMobileMenuOpen(true)}
-            onQuickNewLesson={() =>
-              openLessonModal(null, { date: selectedDate, startTime: '09:00' })
-            }
-          />
-
-          <main className="print-overflow-visible flex-1 overflow-y-auto p-4 sm:p-6">
-            <div className="mx-auto max-w-7xl">
-              {activeTab === 'calendar' && (
-                <CalendarView onOpenLessonModal={openLessonModal} />
-              )}
-              {activeTab === 'planner' && <AiPlannerView />}
-              {activeTab === 'billing' && <BillingSyncView />}
-              {activeTab === 'students' && <StudentsView />}
-              {activeTab === 'branches' && <BranchesView />}
-              {activeTab === 'rules' && <ScheduleRulesView />}
-              {activeTab === 'team' &&
-                (canManageSchool ? (
-                  <SchoolTeamView />
-                ) : (
-                  <CalendarView onOpenLessonModal={openLessonModal} />
-                ))}
-              {activeTab === 'settings' && <SettingsView />}
-              {activeTab === 'help' && <HelpManualView />}
-              <div className="mt-8">
-                <LegalFooter compact />
-              </div>
-            </div>
-          </main>
-        </div>
-
-        <LessonModal
-          isOpen={lessonModalState.isOpen}
-          initialLesson={lessonModalState.lesson}
-          prefillDate={lessonModalState.prefillDate}
-          prefillStartTime={lessonModalState.prefillStartTime}
-          onClose={() =>
-            setLessonModalState((prev) => ({ ...prev, isOpen: false }))
-          }
-        />
-
-        <HelpQuickDrawer />
-      </div>
-    </HelpProvider>
-  );
-};
+const RouteLoadingFallback: React.FC = () => (
+  <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
+    Ansicht wird geladen…
+  </div>
+);
 
 const AppContent: React.FC = () => {
   const { user, isAuthReady } = useAuth();
+  const { activeDoc } = useLegal();
   const [unsubscribeRouteActive, setUnsubscribeRouteActive] = useState<boolean>(() =>
     Boolean(extractUnsubscribeTokenFromUrl()),
   );
@@ -188,13 +65,21 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('hashchange', checkRoute);
   }, []);
 
+  const legalModalNode = activeDoc ? (
+    <Suspense fallback={null}>
+      <LegalDocumentModal />
+    </Suspense>
+  ) : null;
+
   if (shortNoticeOfferRouteActive) {
     return (
       <>
         <div className="app-shell-print-hide">
-          <ShortNoticeOfferView />
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <ShortNoticeOfferView />
+          </Suspense>
         </div>
-        <LegalDocumentModal />
+        {legalModalNode}
         <ToastContainer />
       </>
     );
@@ -204,9 +89,11 @@ const AppContent: React.FC = () => {
     return (
       <>
         <div className="app-shell-print-hide">
-          <UnsubscribeRemindersView />
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <UnsubscribeRemindersView />
+          </Suspense>
         </div>
-        <LegalDocumentModal />
+        {legalModalNode}
         <ToastContainer />
       </>
     );
@@ -224,17 +111,21 @@ const AppContent: React.FC = () => {
     <>
       <div className="app-shell-print-hide">
         {!user && <AuthView />}
-        {user && isPlatformAdminRole(user.role) && <AdminPortal />}
-        {user?.role === 'student' && <StudentPortalView />}
-        {user && isSchoolStaffRole(user.role) && (
-          <InstructorProvider>
-            <InstructorShell />
-          </InstructorProvider>
+        {user && (
+          <Suspense fallback={<RouteLoadingFallback />}>
+            {isPlatformAdminRole(user.role) && <AdminPortal />}
+            {user.role === 'student' && <StudentPortalView />}
+            {isSchoolStaffRole(user.role) && <InstructorWorkspace />}
+          </Suspense>
         )}
       </div>
-      <ReConsentModal />
+      {user && (
+        <Suspense fallback={null}>
+          <ReConsentModal />
+        </Suspense>
+      )}
       <ConsentBanner />
-      <LegalDocumentModal />
+      {legalModalNode}
       <ToastContainer />
     </>
   );

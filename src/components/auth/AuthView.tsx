@@ -603,9 +603,10 @@ export const AuthView: React.FC = () => {
 
   return (
     <div className="irp-auth-bg flex min-h-screen flex-col items-center justify-center p-4 sm:p-6">
-      <div className="mb-4 w-full max-w-md lg:hidden">
-        <BrandBanner />
-      </div>
+      <main className="flex w-full flex-col items-center">
+        <div className="mb-4 w-full max-w-md lg:hidden">
+          <BrandBanner />
+        </div>
 
       <div className="grid w-full max-w-5xl grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
         <div className="hidden flex-col gap-4 lg:col-span-6 lg:flex">
@@ -1473,6 +1474,7 @@ export const AuthView: React.FC = () => {
           </div>
         ))}
       </div>
+      </main>
 
       <div className="w-full max-w-3xl">
         <LegalFooter compact />

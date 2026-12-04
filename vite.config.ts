@@ -79,6 +79,8 @@ function instructorRoutePilotServiceWorkerPlugin(cacheVersion: string): Plugin {
         './icons/apple-touch-icon.png',
         './brands/logo-horizontal.png',
         './brands/logo-horizontal.webp',
+        './brands/logo-horizontal-1x.webp',
+        './brands/logo-horizontal-2x.webp',
         './brands/logo-mark.png',
         './brands/logo-mark.webp',
         './brands/landing-banner.png',
