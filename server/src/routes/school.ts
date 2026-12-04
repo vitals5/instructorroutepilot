@@ -20,6 +20,15 @@ import type { SchoolStaffMemberDto, StaffInviteDto } from '../types.js';
 const updateSchoolSchema = z.object({
   name: z.string().min(2, 'Bitte einen Fahrschulnamen mit mindestens 2 Zeichen angeben.').max(160),
   address: z.string().max(300).default(''),
+  avgUnitRevenueEur: z.number().min(0).max(1000).nullable().optional(),
+});
+
+const revenueRateSchema = z.object({
+  avgUnitRevenueEur: z
+    .number()
+    .min(0, 'Stundensatz darf nicht negativ sein.')
+    .max(1000, 'Stundensatz darf maximal 1.000,00 € betragen.')
+    .nullable(),
 });
 
 const createInviteSchema = z.object({
@@ -195,9 +204,53 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       [parsed.data.name.trim(), parsed.data.address.trim(), schoolId],
     );
 
+    if (parsed.data.avgUnitRevenueEur !== undefined) {
+      const normalizedRate =
+        parsed.data.avgUnitRevenueEur === null
+          ? null
+          : Math.round(parsed.data.avgUnitRevenueEur * 100) / 100;
+      await getPool().query(
+        `UPDATE driving_schools
+            SET avg_unit_revenue_eur = $1,
+                updated_at = NOW()
+          WHERE id = $2`,
+        [normalizedRate, schoolId],
+      );
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
+
+  app.patch(
+    '/api/school/revenue-rate',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const schoolId = request.authUser?.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = revenueRateSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: parsed.error.issues[0]?.message || 'Ungültiger Stundensatz.',
+        });
+      }
+      const normalizedRate =
+        parsed.data.avgUnitRevenueEur === null
+          ? null
+          : Math.round(parsed.data.avgUnitRevenueEur * 100) / 100;
+      await getPool().query(
+        `UPDATE driving_schools
+            SET avg_unit_revenue_eur = $1,
+                updated_at = NOW()
+          WHERE id = $2`,
+        [normalizedRate, schoolId],
+      );
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school, avgUnitRevenueEur: school?.avgUnitRevenueEur ?? normalizedRate });
+    },
+  );
 
   app.post('/api/school/invites', { preHandler: schoolAdminGuard }, async (request, reply) => {
     const authUser = request.authUser!;

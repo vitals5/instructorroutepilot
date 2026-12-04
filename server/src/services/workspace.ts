@@ -103,6 +103,19 @@ export async function loadDrivingSchool(
     );
     const row = res.rows[0];
     if (!row) return null;
+    let avgUnitRevenueEur: number | null = null;
+    try {
+      const rateRes = await db.query<{ avg_unit_revenue_eur: string | number | null }>(
+        'SELECT avg_unit_revenue_eur FROM driving_schools WHERE id = $1',
+        [schoolId],
+      );
+      const rawRate = rateRes.rows[0]?.avg_unit_revenue_eur;
+      if (rawRate !== null && rawRate !== undefined && Number.isFinite(Number(rawRate))) {
+        avgUnitRevenueEur = Number(rawRate);
+      }
+    } catch {
+      // Ignore if test mock or pre-023 schema omits avg_unit_revenue_eur
+    }
     return {
       id: row.id,
       name: row.name,
@@ -113,6 +126,7 @@ export async function loadDrivingSchool(
       dpaVersion: row.dpa_version ?? null,
       createdAt:
         row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      avgUnitRevenueEur,
     };
   } catch {
     return null;

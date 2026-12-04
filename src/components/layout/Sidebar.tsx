@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
   Building2,
   CalendarDays,
@@ -85,6 +86,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           tone: 'emerald',
           badge: openBillingCount > 0 ? `${openBillingCount} offen` : undefined,
           badgeTone: 'amber',
+        },
+        {
+          id: 'reports',
+          label: 'Wirtschaftlichkeit',
+          icon: <BarChart3 className="h-4 w-4" />,
+          tone: 'sky',
         },
       ],
     },

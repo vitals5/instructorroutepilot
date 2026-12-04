@@ -115,6 +115,7 @@ export interface DrivingSchoolDto {
   dpaAcceptedAt: string | null;
   dpaVersion: string | null;
   createdAt: string;
+  avgUnitRevenueEur?: number | null;
   weeklyReminderEnabled?: boolean;
   weeklyReminderWeekday?: number;
   weeklyReminderTime?: string;
@@ -1438,4 +1439,199 @@ export interface AvailabilityReminderCoverageResponseDto {
   noPortalOrNoEmailCount: number;
   optedOutCount: number;
   missingStudents: StudentAvailabilityCoverageItemDto[];
+}
+
+// --- Wirtschaftlichkeits-, Leerfahrten- & Auslastungs-Report ---
+export interface EfficiencyReportCategoryMetricDto {
+  ridesCount: number;
+  durationMin: number;
+  units: number;
+  completedMin: number;
+  plannedMin: number;
+}
+
+export interface EfficiencyReportCategoryBreakdownDto {
+  regular: EfficiencyReportCategoryMetricDto;
+  overland: EfficiencyReportCategoryMetricDto;
+  highway: EfficiencyReportCategoryMetricDto;
+  night: EfficiencyReportCategoryMetricDto;
+  specialClass: EfficiencyReportCategoryMetricDto;
+  practicalExam: EfficiencyReportCategoryMetricDto;
+}
+
+export interface EfficiencyReportCancellationsDto {
+  totalCancelledCount: number;
+  cancelledByStudentCount: number;
+  cancelledFreeCount: number;
+  cancelledBillableCount: number;
+  noShowCount: number;
+  totalCancelledMin: number;
+  totalCancelledUnits: number;
+  billableCancelledUnits: number;
+  rescuedRidesCount: number;
+  rescuedMin: number;
+  rescuedUnits: number;
+  rescueRatePercent: number | null;
+}
+
+export interface EfficiencyReportRoiDto {
+  avgUnitRevenueEur: number;
+  estimatedProductiveRevenueEur: number;
+  estimatedCompletedRevenueEur: number;
+  estimatedPlannedRevenueEur: number;
+  estimatedRescuedRevenueEur: number;
+  estimatedDeadheadCostEquivalentEur: number;
+  estimatedSavedDeadheadEur: number;
+}
+
+export interface EfficiencyReportSummaryDto {
+  totalProductiveRides: number;
+  completedRides: number;
+  plannedRides: number;
+  hasMixedActualAndPlanned: boolean;
+  productiveMin: number;
+  productiveUnits: number;
+  completedMin: number;
+  completedUnits: number;
+  plannedMin: number;
+  plannedUnits: number;
+  deadheadMin: number;
+  deadheadKm: number;
+  completedDeadheadMin: number;
+  plannedDeadheadMin: number;
+  totalRoadMin: number;
+  efficiencyPercent: number | null;
+  deadheadSharePercent: number | null;
+  fleetUtilizationPercent: number | null;
+  totalBlockedMin: number;
+  workshopBlockedMin: number;
+  chargingBlockedMin: number;
+  categoryBreakdown: EfficiencyReportCategoryBreakdownDto;
+  cancellations: EfficiencyReportCancellationsDto;
+  roi: EfficiencyReportRoiDto | null;
+}
+
+export interface EfficiencyReportTrendsDto {
+  previousStartDate: string;
+  previousEndDate: string;
+  previousProductiveMin: number;
+  previousProductiveUnits: number;
+  previousDeadheadMin: number;
+  previousDeadheadKm: number;
+  previousEfficiencyPercent: number | null;
+  previousDeadheadSharePercent: number | null;
+  previousFleetUtilizationPercent: number | null;
+  previousCancelledCount: number;
+  previousRescuedRidesCount: number;
+  productiveMinDeltaPct: number | null;
+  deadheadMinDeltaPct: number | null;
+  efficiencyDeltaPp: number | null;
+  deadheadShareDeltaPp: number | null;
+  fleetUtilizationDeltaPp: number | null;
+  cancelledRidesDelta: number;
+  rescuedRidesDelta: number;
+}
+
+export interface EfficiencyReportTimelineBucketDto {
+  bucketKey: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  productiveMin: number;
+  completedMin: number;
+  plannedMin: number;
+  deadheadMin: number;
+  efficiencyPercent: number | null;
+  cancelledCount: number;
+  rescuedCount: number;
+}
+
+export interface EfficiencyReportInstructorRowDto {
+  instructorId: string;
+  instructorName: string;
+  isActive: boolean;
+  ridesCount: number;
+  completedRides: number;
+  plannedRides: number;
+  productiveMin: number;
+  productiveUnits: number;
+  completedMin: number;
+  plannedMin: number;
+  deadheadMin: number;
+  deadheadKm: number;
+  efficiencyPercent: number | null;
+  deadheadSharePercent: number | null;
+  cancelledCount: number;
+  rescuedCount: number;
+  rescuedUnits: number;
+  estimatedRevenueEur: number | null;
+  estimatedRescuedRevenueEur: number | null;
+}
+
+export interface EfficiencyReportVehicleRowDto {
+  vehicleId: string;
+  code: string;
+  label: string;
+  vehicleType: VehicleType;
+  transmission: TransmissionType;
+  isElectric: boolean;
+  isActive: boolean;
+  ridesCount: number;
+  productiveMin: number;
+  productiveUnits: number;
+  deadheadMin: number;
+  deadheadKm: number;
+  workshopBlockedMin: number;
+  chargingBlockedMin: number;
+  totalBlockedMin: number;
+  availableCapacityMin: number;
+  utilizationPercent: number;
+  effectiveUtilizationPercent: number;
+}
+
+export interface EfficiencyReportCapacityForecastDto {
+  horizonDays: number;
+  horizonStart: string;
+  horizonEnd: string;
+  activeStudentsCount: number;
+  totalOpenOverlandUnits: number;
+  totalOpenHighwayUnits: number;
+  totalOpenNightUnits: number;
+  totalOpenSpecialClassUnits: number;
+  totalOpenSpecialUnits: number;
+  unscheduledSpecialUnits: number;
+  b197StudentsNeedingManualCount: number;
+  totalOpenB197ManualUnits: number;
+  unscheduledB197ManualUnits: number;
+  urgentExamStudentsCount: number;
+  urgentOpenSpecialUnits: number;
+  urgentOpenB197ManualUnits: number;
+}
+
+export interface EfficiencyReportResponseDto {
+  schoolId: string;
+  schoolName: string;
+  generatedAt: string;
+  filters: {
+    startDate: string;
+    endDate: string;
+    daysCount: number;
+    instructorId: string | null;
+    vehicleId: string | null;
+    branchId: string | null;
+  };
+  roleScope: {
+    role: UserRole;
+    canViewAllInstructors: boolean;
+    canEditRevenueRate: boolean;
+    restrictedToInstructorId: string | null;
+  };
+  avgUnitRevenueEur: number | null;
+  summary: EfficiencyReportSummaryDto;
+  trends: EfficiencyReportTrendsDto;
+  timelineGranularity: 'day' | 'week';
+  timeline: EfficiencyReportTimelineBucketDto[];
+  instructors: EfficiencyReportInstructorRowDto[];
+  vehicles: EfficiencyReportVehicleRowDto[];
+  capacityForecast8Weeks: EfficiencyReportCapacityForecastDto;
 }

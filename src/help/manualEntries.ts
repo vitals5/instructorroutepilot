@@ -2053,4 +2053,36 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zum KI-Planer',
     },
   },
+  {
+    id: 'efficiency-deadhead-roi-report',
+    title: 'Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report',
+    roles: ['instructor'],
+    category: 'ai-planner',
+    keywords: [
+      'Report',
+      'Wirtschaftlichkeit',
+      'Leerfahrten',
+      'Effizienz',
+      'Auslastung',
+      'Fuhrpark',
+      'Nachrücker',
+      'ROI',
+      'CSV',
+      'Sonderfahrten',
+    ],
+    summary:
+      'Betriebswirtschaftliche Auswertung über produktive Ausbildungszeit (Ist & Soll), geschätzte Leerfahrten, Fahrzeugauslastung inklusive Werkstatt-/E-Auto-Blockern, gerettete Ausfallstunden sowie 8-Wochen-Kapazitätsvorschau.',
+    steps: [
+      'Öffnen Sie im Menü unter „Tagesgeschäft“ den Punkt „Wirtschaftlichkeit“ und wählen Sie einen Schnellzeitraum (Diese Woche, Letzte 4 Wochen, Aktueller Monat, Letztes Quartal) oder ein eigenes Von-/Bis-Datum.',
+      'Alle Kennzahlen werden automatisch mit dem unmittelbar vorangehenden gleichlangen Vergleichszeitraum abgeglichen (z. B. Leerfahrtzeit −18 % oder gerettete Ausfallstunden durch das Nachrücker-Radar).',
+      'Die Fahrschulleitung kann optional einen durchschnittlichen Erlös pro 45-Min.-Einheit hinterlegen, um den geschätzten Produktivertrag, geretteten Umsatz und den Gegenwert eingesparter Leerfahrten direkt auszuweisen.',
+      'Exportieren Sie den vollständigen Bericht per „CSV-Export“ für Excel/Controlling oder öffnen Sie über „A4 drucken / PDF“ eine druckfertige Besprechungsvorlage.',
+    ],
+    tip: 'Aus Datenschutz- und Betriebsfriedensgründen sehen reguläre Fahrlehrer im Report ausschließlich ihre eigenen Kennzahlen sowie die allgemeine Fahrzeugauslastung — den teamweiten Vergleich sehen nur Fahrschulleitung und Zuteiler.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'reports',
+      label: 'Zum Wirtschaftlichkeits-Report',
+    },
+  },
 ];

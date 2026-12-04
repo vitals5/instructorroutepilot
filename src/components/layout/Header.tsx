@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
   Building2,
   CalendarDays,
@@ -113,6 +114,12 @@ const TAB_TITLES: Record<
     subtitle: 'Revisionssichere Übergabe an fahren-lernen, Click & Learn & Co. inkl. A4-Nachweis',
     icon: <ClipboardCheck className="h-5 w-5" />,
     tone: 'emerald',
+  },
+  reports: {
+    title: 'Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report',
+    subtitle: 'Produktive Ausbildungszeit, Leerfahrten-Anteil, Fuhrpark-Auslastung & gerettete Ausfallstunden',
+    icon: <BarChart3 className="h-5 w-5" />,
+    tone: 'sky',
   },
   students: {
     title: 'Fahrschüler & Ausbildungsklassen',

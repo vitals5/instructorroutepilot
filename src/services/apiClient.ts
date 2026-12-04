@@ -39,6 +39,7 @@ import type {
   CsvUploadSessionResponseDto,
   DiskSpaceInfoDto,
   DrivingSchoolDto,
+  EfficiencyReportResponseDto,
   ElectricSeasonProfile,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
@@ -1193,11 +1194,24 @@ export const apiGetSchoolOverview = () =>
     invites: StaffInviteDto[];
   }>('/api/school');
 
-export const apiUpdateSchool = (payload: { name: string; address: string }) =>
+export const apiUpdateSchool = (payload: {
+  name: string;
+  address: string;
+  avgUnitRevenueEur?: number | null;
+}) =>
   apiRequest<{ school: DrivingSchoolDto | null }>('/api/school', {
     method: 'PUT',
     body: payload,
   });
+
+export const apiUpdateSchoolRevenueRate = (avgUnitRevenueEur: number | null) =>
+  apiRequest<{ school: DrivingSchoolDto | null; avgUnitRevenueEur: number | null }>(
+    '/api/school/revenue-rate',
+    {
+      method: 'PATCH',
+      body: { avgUnitRevenueEur },
+    },
+  );
 
 export const apiCreateStaffInvite = (payload: {
   email: string;
@@ -2416,3 +2430,25 @@ export const apiDeleteStudentIntensivePeriod = (periodId: string) =>
     `/api/student/intensive-periods/${encodeURIComponent(periodId)}`,
     { method: 'DELETE' },
   );
+
+// --- Wirtschaftlichkeits-, Leerfahrten- & Auslastungs-Report ---
+export interface EfficiencyReportFilterParams {
+  startDate?: string;
+  endDate?: string;
+  instructorId?: string;
+  vehicleId?: string;
+  branchId?: string;
+}
+
+export const apiGetEfficiencyReport = (filters: EfficiencyReportFilterParams = {}) => {
+  const qs = new URLSearchParams();
+  if (filters.startDate) qs.set('startDate', filters.startDate);
+  if (filters.endDate) qs.set('endDate', filters.endDate);
+  if (filters.instructorId) qs.set('instructorId', filters.instructorId);
+  if (filters.vehicleId) qs.set('vehicleId', filters.vehicleId);
+  if (filters.branchId) qs.set('branchId', filters.branchId);
+  const suffix = qs.toString();
+  return apiRequest<EfficiencyReportResponseDto>(
+    `/api/reports/efficiency${suffix ? `?${suffix}` : ''}`,
+  );
+};

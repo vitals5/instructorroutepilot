@@ -19,6 +19,9 @@ const AiPlannerView = lazyComponent(() => import('./AiPlannerView').then((m) => 
 const BillingSyncView = lazyComponent(() =>
   import('./BillingSyncView').then((m) => m.BillingSyncView),
 );
+const EfficiencyReportView = lazyComponent(() =>
+  import('./EfficiencyReportView').then((m) => m.EfficiencyReportView),
+);
 const StudentsView = lazyComponent(() => import('./StudentsView').then((m) => m.StudentsView));
 const BranchesView = lazyComponent(() => import('./BranchesView').then((m) => m.BranchesView));
 const ScheduleRulesView = lazyComponent(() =>
@@ -139,6 +142,7 @@ const InstructorShell: React.FC = () => {
                 )}
                 {activeTab === 'planner' && <AiPlannerView />}
                 {activeTab === 'billing' && <BillingSyncView />}
+                {activeTab === 'reports' && <EfficiencyReportView />}
                 {activeTab === 'students' && <StudentsView />}
                 {activeTab === 'branches' && <BranchesView />}
                 {activeTab === 'rules' && <ScheduleRulesView />}

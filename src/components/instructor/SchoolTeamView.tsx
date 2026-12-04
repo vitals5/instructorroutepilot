@@ -59,6 +59,7 @@ export const SchoolTeamView: React.FC = () => {
   // Stammdaten Form
   const [schoolName, setSchoolName] = useState('');
   const [schoolAddress, setSchoolAddress] = useState('');
+  const [schoolUnitRevenueDraft, setSchoolUnitRevenueDraft] = useState('');
   const [savingSchool, setSavingSchool] = useState(false);
 
   // Invite Form
@@ -85,6 +86,11 @@ export const SchoolTeamView: React.FC = () => {
       setInvites(res.invites);
       setSchoolName(res.school?.name ?? '');
       setSchoolAddress(res.school?.address ?? '');
+      setSchoolUnitRevenueDraft(
+        res.school?.avgUnitRevenueEur !== null && res.school?.avgUnitRevenueEur !== undefined
+          ? String(res.school.avgUnitRevenueEur)
+          : '',
+      );
     } catch (err) {
       pushToast(
         'error',
@@ -112,11 +118,24 @@ export const SchoolTeamView: React.FC = () => {
 
   const handleSaveSchool = async (e: React.FormEvent) => {
     e.preventDefault();
+    const rawRate = schoolUnitRevenueDraft.replace(',', '.').trim();
+    const avgUnitRevenueEur = rawRate === '' ? null : Number(rawRate);
+    if (
+      avgUnitRevenueEur !== null &&
+      (!Number.isFinite(avgUnitRevenueEur) || avgUnitRevenueEur < 0 || avgUnitRevenueEur > 1000)
+    ) {
+      pushToast(
+        'error',
+        'Bitte einen gültigen durchschnittlichen Erlös pro 45-Min.-Einheit (0–1.000 €) angeben.',
+      );
+      return;
+    }
     setSavingSchool(true);
     try {
       const res = await apiUpdateSchool({
         name: schoolName.trim(),
         address: schoolAddress.trim(),
+        avgUnitRevenueEur,
       });
       setSchool(res.school);
       await reloadWorkspace();
@@ -421,6 +440,21 @@ export const SchoolTeamView: React.FC = () => {
               onChange={(e) => setSchoolAddress(e.target.value)}
               placeholder="z. B. Theresienplatz 1, 94315 Straubing"
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Ø Ertrag pro 45-Min.-Einheit (€, optional für ROI-Hochrechnung im Report)
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              min="0"
+              max="1000"
+              value={schoolUnitRevenueDraft}
+              onChange={(e) => setSchoolUnitRevenueDraft(e.target.value)}
+              placeholder="z. B. 60.00 (leer lassen zum Deaktivieren)"
+              className="w-full max-w-sm rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">

@@ -17,6 +17,7 @@ describe('Static manual data integrity', () => {
       'calendar',
       'planner',
       'billing',
+      'reports',
       'students',
       'branches',
       'rules',
