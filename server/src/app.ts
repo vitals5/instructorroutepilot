@@ -23,7 +23,7 @@ import { registerTrainingProofRoutes } from './routes/trainingProof.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.8.0';
+export const APP_VERSION = '2.9.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [

@@ -35,6 +35,7 @@ import {
 } from '../services/dateUtils.js';
 import { formatAddress } from '../services/distance.js';
 import { validateEmailDomainPolicy } from '../services/emailPolicy.js';
+import { checkFahrlgDailyLimitTx, FahrlgLimitError } from '../services/fahrlgCompliance.js';
 import { getAllLegalDocuments, recordUserConsents } from '../services/legal.js';
 import {
   formatSmtpError,
@@ -2293,6 +2294,22 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           ],
         });
 
+        await checkFahrlgDailyLimitTx(client, {
+          schoolId: offer.schoolId,
+          candidates: [
+            {
+              instructorId: offer.instructorId,
+              date: offer.date,
+              startTime: offer.startTime,
+              endTime: offer.endTime,
+              durationMin: offer.durationMin,
+              category: allowedCategory,
+              status: 'confirmed',
+            },
+          ],
+          confirmFahrlgOverride: false,
+        });
+
         const homeAddress = formatAddress({
           street: stu.home_street ?? '',
           postalCode: stu.home_postal_code ?? '',
@@ -2362,6 +2379,15 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       createdLessonId = txRes.lessonId;
       studentEmail = txRes.studentEmail;
     } catch (err) {
+      if (err instanceof FahrlgLimitError) {
+        return reply.code(409).send({
+          ok: false,
+          alreadyTaken: false,
+          error: 'FAHRLG_DAILY_LIMIT_EXCEEDED',
+          message:
+            'Dieses Nachrücker-Angebot kann nicht mehr gebucht werden, da das gesetzliche Tageslimit (495 Min. nach § 28 FahrlG) beim Fahrlehrer bereits erreicht ist.',
+        });
+      }
       if (err instanceof ScheduleConflictError) {
         return reply.code(409).send({
           ok: false,

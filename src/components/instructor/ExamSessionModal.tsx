@@ -18,6 +18,12 @@ import {
   getDefaultExamDurationMin,
 } from '../../domain/examSessions';
 import { formatSavedLocationAddress } from '../../domain/locationHelpers';
+import {
+  evaluateInstructorDayFahrlg,
+  isStudentTrainingActive,
+  resolveFahrlgComplianceConfig,
+} from '../../domain/fahrlgCompliance';
+import { ApiError } from '../../services/apiClient';
 import { VEHICLE_TYPE_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -85,11 +91,13 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
   const [slots, setSlots] = useState<DraftSlotState[]>([]);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmFahrlgOverride, setConfirmFahrlgOverride] = useState(false);
+  const [serverOverridePrompt, setServerOverridePrompt] = useState<string | null>(null);
 
   const activeStudents = useMemo(() => {
     if (!workspace) return [];
     return workspace.students
-      .filter((s) => s.isActive && s.studentStatus === 'active')
+      .filter((s) => isStudentTrainingActive(s))
       .slice()
       .sort((a, b) => a.fullName.localeCompare(b.fullName, 'de'));
   }, [workspace]);
@@ -118,11 +126,13 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
   useEffect(() => {
     if (!isOpen || !workspace) return;
     setErrorMsg(null);
+    setConfirmFahrlgOverride(false);
+    setServerOverridePrompt(null);
     setExamDate(initialDate);
     setInstructorId(workspace.targetInstructorId ?? workspace.instructorProfile.id);
 
     const eligible = workspace.students
-      .filter((s) => s.isActive && s.studentStatus === 'active' && s.practicalExamStatus !== 'passed')
+      .filter((s) => isStudentTrainingActive(s) && s.practicalExamStatus !== 'passed')
       .slice()
       .sort((a, b) => a.fullName.localeCompare(b.fullName, 'de'));
     const preferredStudent =
@@ -264,7 +274,81 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
     });
   }, [workspace, vehicleId, secondaryVehicleId, slots, examDate]);
 
+  const fahrlgConfig = useMemo(
+    () => resolveFahrlgComplianceConfig(workspace?.school),
+    [workspace?.school],
+  );
+
+  const liveFahrlgStatus = useMemo(() => {
+    if (!workspace || !examDate) return null;
+    const effInstId =
+      (canSwitchInstructor && instructorId) || workspace.instructorProfile.id;
+    const existingRides = workspace.schoolLessons ?? workspace.lessons;
+    const proposedRides = slots.flatMap((s, idx) => {
+      const sched = scheduleEval.items[idx];
+      const out: Array<{
+        id: string;
+        instructorId: string;
+        date: string;
+        startTime: string;
+        endTime: string;
+        durationMin: number;
+        category: 'regular' | 'practical_exam';
+        status: 'locked';
+        isWarmUp?: boolean;
+      }> = [];
+      if (s.includeWarmUp && sched?.warmUpStartTime && sched?.warmUpEndTime) {
+        out.push({
+          id: `__exam_wu_${idx}`,
+          instructorId: effInstId,
+          date: examDate,
+          startTime: sched.warmUpStartTime,
+          endTime: sched.warmUpEndTime,
+          durationMin: s.warmUpDurationMin,
+          category: 'regular',
+          status: 'locked',
+          isWarmUp: true,
+        });
+      }
+      out.push({
+        id: `__exam_slot_${idx}`,
+        instructorId: effInstId,
+        date: examDate,
+        startTime: s.examStartTime,
+        endTime: minutesToTime(timeToMinutes(s.examStartTime) + s.examDurationMin),
+        durationMin: s.examDurationMin,
+        category: 'practical_exam',
+        status: 'locked',
+      });
+      return out;
+    });
+
+    return evaluateInstructorDayFahrlg({
+      instructorId: effInstId,
+      date: examDate,
+      rides: [...existingRides, ...proposedRides],
+      config: fahrlgConfig,
+    });
+  }, [
+    workspace,
+    examDate,
+    canSwitchInstructor,
+    instructorId,
+    slots,
+    scheduleEval.items,
+    fahrlgConfig,
+  ]);
+
   if (!workspace || !isOpen) return null;
+
+  const requiresFahrlgStrictBlock =
+    Boolean(fahrlgConfig.enforceFahrlgLimit && liveFahrlgStatus?.limitExceeded) &&
+    fahrlgConfig.fahrlgEnforcementMode === 'strict_block' &&
+    !serverOverridePrompt;
+
+  const needsFahrlgOverrideCheckbox =
+    Boolean(fahrlgConfig.enforceFahrlgLimit && liveFahrlgStatus?.limitExceeded) &&
+    (fahrlgConfig.fahrlgEnforcementMode === 'warn_only' || Boolean(serverOverridePrompt));
 
   const selectedVehicle = workspace.vehicles.find((v) => v.id === vehicleId) ?? null;
 
@@ -429,6 +513,7 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
         examLocationLng: examLocationLng ?? null,
         notes: notes.trim() || null,
         sendExamReminders,
+        ...(confirmFahrlgOverride ? { confirmFahrlgOverride: true } : {}),
         slots: payloadSlots,
       });
 
@@ -445,6 +530,13 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
       onCreated?.(res);
       onClose();
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === 'FAHRLG_DAILY_LIMIT_EXCEEDED' &&
+        err.fahrlg?.canOverrideWithConfirmation
+      ) {
+        setServerOverridePrompt(err.message);
+      }
       setErrorMsg(
         err instanceof Error ? err.message : 'Prüfungstag konnte nicht gespeichert werden.',
       );
@@ -1088,6 +1180,56 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
           </div>
         )}
 
+        {liveFahrlgStatus && examDate && slots.length > 0 && (
+          <div
+            className={`space-y-1.5 rounded-2xl border p-3 text-xs ${
+              liveFahrlgStatus.limitExceeded
+                ? 'border-rose-300 bg-rose-50 text-rose-950'
+                : liveFahrlgStatus.trafficLight === 'warning' || liveFahrlgStatus.breakViolation
+                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                  : 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              <span>
+                § 28 FahrlG-Tagesbilanz ({formatDateDe(examDate)}):{' '}
+                {liveFahrlgStatus.practicalMinutes} / {liveFahrlgStatus.maxDailyPracticalMinutes} Min. (
+                {liveFahrlgStatus.practicalUnits} EH · inkl. Aufwärmfahrten
+                {fahrlgConfig.countPracticalExamsIn495Limit ? ' & Prüfungen' : ', ohne Prüfungszeit'})
+              </span>
+              <span>
+                {liveFahrlgStatus.limitExceeded
+                  ? `+${liveFahrlgStatus.exceededByMinutes} Min. drüber`
+                  : `Noch ${liveFahrlgStatus.remainingMinutes} Min. frei`}
+              </span>
+            </div>
+            {liveFahrlgStatus.warnings.map((w, idx) => (
+              <p key={idx} className="text-[11px]">
+                {w}
+              </p>
+            ))}
+            {requiresFahrlgStrictBlock && (
+              <p className="font-semibold text-rose-800">
+                Anlegen blockiert: Das schulweite FahrlG-Tageslimit (strict_block) wird durch
+                diesen Prüfungsblock überschritten.
+              </p>
+            )}
+            {needsFahrlgOverrideCheckbox && (
+              <label className="mt-1 flex items-start gap-2 rounded-xl border border-amber-300 bg-white/80 p-2 font-medium text-amber-950">
+                <input
+                  type="checkbox"
+                  checked={confirmFahrlgOverride}
+                  onChange={(e) => setConfirmFahrlgOverride(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                />
+                <span>
+                  Trotz FahrlG-Warnung anlegen und Compliance-Hinweis ausdrücklich bestätigen.
+                </span>
+              </label>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
           <button
             type="button"
@@ -1098,7 +1240,13 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={saving || slots.length === 0 || scheduleEval.hasExamOverlap}
+            disabled={
+              saving ||
+              slots.length === 0 ||
+              scheduleEval.hasExamOverlap ||
+              requiresFahrlgStrictBlock ||
+              (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride)
+            }
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             {saving ? (

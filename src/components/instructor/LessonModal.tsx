@@ -17,6 +17,11 @@ import {
 } from '../../domain/address';
 import { BILLING_SYNC_STATUS_LABELS } from '../../domain/billingSyncExport';
 import { formatDateDe, minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import {
+  evaluateInstructorDayFahrlg,
+  resolveFahrlgComplianceConfig,
+} from '../../domain/fahrlgCompliance';
+import { ApiError } from '../../services/apiClient';
 import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import {
   estimateHaversineMinutes,
@@ -112,6 +117,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [sendCreationEmail, setSendCreationEmail] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmFahrlgOverride, setConfirmFahrlgOverride] = useState(false);
+  const [serverOverridePrompt, setServerOverridePrompt] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [sigResetOpen, setSigResetOpen] = useState(false);
   const [sigResetReason, setSigResetReason] = useState('');
@@ -121,6 +128,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     if (!isOpen || !workspace) return;
     setConfirmDelete(false);
     setSaveError(null);
+    setConfirmFahrlgOverride(false);
+    setServerOverridePrompt(null);
     setSigResetOpen(false);
     setSigResetReason('');
     if (initialLesson) {
@@ -279,6 +288,55 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     selectedStudent,
     initialLesson,
   ]);
+
+  const fahrlgConfig = useMemo(
+    () => resolveFahrlgComplianceConfig(workspace?.school),
+    [workspace?.school],
+  );
+
+  const liveFahrlgStatus = useMemo(() => {
+    if (!workspace || !date) return null;
+    const effectiveInstId = initialLesson?.instructorId ?? workspace.instructorProfile.id;
+    const baseRides = (workspace.schoolLessons ?? workspace.lessons).filter(
+      (r) => !initialLesson || r.id !== initialLesson.id,
+    );
+    const sMin = timeToMinutes(startTime);
+    const eMin = timeToMinutes(endTime);
+    const durMin = Number.isFinite(sMin) && Number.isFinite(eMin) && eMin > sMin ? eMin - sMin : 0;
+    const combinedRides =
+      durMin > 0 && isRideActiveStatus(status)
+        ? [
+            ...baseRides,
+            {
+              id: initialLesson?.id ?? '__draft_lesson__',
+              instructorId: effectiveInstId,
+              date,
+              startTime,
+              endTime,
+              durationMin: durMin,
+              category,
+              status,
+              isWarmUp: initialLesson?.isWarmUp,
+            },
+          ]
+        : baseRides;
+
+    return evaluateInstructorDayFahrlg({
+      instructorId: effectiveInstId,
+      date,
+      rides: combinedRides,
+      config: fahrlgConfig,
+    });
+  }, [workspace, initialLesson, date, startTime, endTime, category, status, fahrlgConfig]);
+
+  const requiresFahrlgStrictBlock =
+    Boolean(fahrlgConfig.enforceFahrlgLimit && liveFahrlgStatus?.limitExceeded) &&
+    fahrlgConfig.fahrlgEnforcementMode === 'strict_block' &&
+    !serverOverridePrompt;
+
+  const needsFahrlgOverrideCheckbox =
+    Boolean(fahrlgConfig.enforceFahrlgLimit && liveFahrlgStatus?.limitExceeded) &&
+    (fahrlgConfig.fahrlgEnforcementMode === 'warn_only' || Boolean(serverOverridePrompt));
 
   if (!workspace) return null;
 
@@ -445,6 +503,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         internalNotes: internalNotes.trim() || null,
         aiNote: aiNote.trim() || null,
         source: initialLesson?.source ?? ('manual' as const),
+        ...(confirmFahrlgOverride ? { confirmFahrlgOverride: true } : {}),
         ...(!initialLesson
           ? { sendCreationEmail: canSendCreationEmail && sendCreationEmail }
           : {}),
@@ -464,6 +523,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       }
       onClose();
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === 'FAHRLG_DAILY_LIMIT_EXCEEDED' &&
+        err.fahrlg?.canOverrideWithConfirmation
+      ) {
+        setServerOverridePrompt(err.message);
+      }
       const msg =
         err instanceof Error ? err.message : 'Fahrstunde konnte nicht gespeichert werden.';
       setSaveError(msg);
@@ -1380,6 +1446,55 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </div>
         )}
 
+        {liveFahrlgStatus && date && (
+          <div
+            className={`space-y-1.5 rounded-xl border p-3 text-xs ${
+              liveFahrlgStatus.limitExceeded
+                ? 'border-rose-300 bg-rose-50 text-rose-950'
+                : liveFahrlgStatus.trafficLight === 'warning' || liveFahrlgStatus.breakViolation
+                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                  : 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              <span>
+                § 28 FahrlG-Tagesvorschau ({formatDateDe(date)}):{' '}
+                {liveFahrlgStatus.practicalMinutes} / {liveFahrlgStatus.maxDailyPracticalMinutes} Min. (
+                {liveFahrlgStatus.practicalUnits} EH)
+              </span>
+              <span>
+                {liveFahrlgStatus.limitExceeded
+                  ? `+${liveFahrlgStatus.exceededByMinutes} Min. drüber`
+                  : `Noch ${liveFahrlgStatus.remainingMinutes} Min. frei`}
+              </span>
+            </div>
+            {liveFahrlgStatus.warnings.map((w, idx) => (
+              <p key={idx} className="text-[11px]">
+                {w}
+              </p>
+            ))}
+            {requiresFahrlgStrictBlock && (
+              <p className="font-semibold text-rose-800">
+                Speichern gesperrt: Tageslimit gemäß schulweiter FahrlG-Regel (strict_block) überschritten.
+              </p>
+            )}
+            {needsFahrlgOverrideCheckbox && (
+              <label className="mt-1 flex items-start gap-2 rounded-lg border border-amber-300 bg-white/80 p-2 font-medium text-amber-950">
+                <input
+                  type="checkbox"
+                  checked={confirmFahrlgOverride}
+                  onChange={(e) => setConfirmFahrlgOverride(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                />
+                <span>
+                  Trotz FahrlG-Warnung speichern und Compliance-Hinweis ausdrücklich bestätigen
+                  (wird im Audit-Protokoll vermerkt).
+                </span>
+              </label>
+            )}
+          </div>
+        )}
+
         {(liveConflicts.length > 0 || saveError) && (
           <div className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
             <div className="flex items-center gap-1.5 font-semibold">
@@ -1442,7 +1557,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={
+                saving ||
+                requiresFahrlgStrictBlock ||
+                (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride)
+              }
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               {saving ? 'Speichere…' : 'Speichern'}

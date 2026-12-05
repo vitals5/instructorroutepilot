@@ -5,6 +5,7 @@ import type {
   DarknessWindowDto,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
+  FahrlgComplianceConfig,
   InstructorProfileDto,
   PlannedRideDto,
   SpecialLocationDto,
@@ -54,7 +55,13 @@ import {
   getB197PhaseInfo,
   getRequiredSpecialUnits,
   isRideActiveStatus,
+  isStudentTrainingActive,
 } from './trainingRules.js';
+import {
+  DEFAULT_FAHRLG_COMPLIANCE_CONFIG,
+  doesRideCountTowardFahrlgLimit,
+  evaluateInstructorDayFahrlg,
+} from './fahrlgCompliance.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export const AI_SYSTEM_PROMPT_MAX_LENGTH = 30_000;
@@ -123,6 +130,9 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 9. **E-Auto-Ladefenster & Reichweiten-Puffer (\`is_electric: true\`):**
    - Ist ein Fahrzeug als Elektrofahrzeug markiert (\`is_electric: true\`) und besitzt \`max_consecutive_drive_minutes > 0\`, summiere die durchgehenden Fahrminuten dieses E-Autos im Tagesverlauf (inkl. \`existing_locked_rides\` und Kollegenfahrten aus \`vehicle_busy_slots\`).
    - Bevor \`max_consecutive_drive_minutes\` überschritten wird, MUSS eine Ladepause von mindestens \`required_charge_duration_minutes\` Minuten (bevorzugt kombiniert mit der Mittagspause) eingeplant werden — idealerweise am hinterlegten \`preferred_charging_location\` (und Folgefahrt möglichst von dort starten) —, bevor weitere Fahrten auf diesem E-Fahrzeug folgen. Ein expliziter \`charging\`-Blocker in \`vehicle_busy_slots\` zählt ebenfalls als Ladepause.
+10. **Gesetzliches § 28 FahrlG-Tageslimit & ArbZG-Pausenregeln (\`work_rules.max_daily_practical_minutes\`):**
+   - Die gesamte praktische Unterrichtszeit pro Kalendertag (Summe aus bereits gebuchten \`existing_locked_rides\` in \`booked_practical_minutes_by_date\` und neu geplanten \`planned_rides\`) darf \`work_rules.max_daily_practical_minutes\` (Standard/gesetzliches Maximum: **495 Min.** = 11 Einheiten à 45 Min.) **NIEMALS überschreiten**!
+   - Bei mehr als \`work_rules.mandatory_break_after_minutes\` (Standard: 360 Min. = 6 Std.) Unterrichtszeit pro Tag MUSS mindestens \`work_rules.mandatory_break_duration_minutes\` (Standard: 30 Min.) qualifizierte Pause (am Stück oder in Blöcken ≥ 15 Min.) zwischen den Terminen liegen.
 
 ### 3. OPTIMIERUNGSZIELE (VERBUNDFAHRTEN, FIXIERTE TERMINE & ANTI-LEERFAHRT-LOGIK)
 1. **Verbundstunden & Andocken an \`existing_locked_rides\` (höchste Priorität):** Mehrere Einheiten eines Schülers am selben Tag direkt als Block planen oder mit \`attached_to_locked_ride_id\` nahtlos an bestehende Termine mit selbem Fahrzeug/Gespann andocken.
@@ -268,6 +278,7 @@ export interface PromptBuildInput {
   customInstruction?: string;
   customSystemPrompt?: string;
   planningOptions?: AiPlanningOptions;
+  fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessWindows?: DarknessWindowDto[];
   existingSession?: AnonymizationSession;
   roadMatrix?: RoadMatrix;
@@ -364,6 +375,28 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
   const dates = getDatesInRange(input.rangeStart, input.rangeEnd);
   const weekSet = new Set(dates.map((d) => getIsoWeekNumber(d)));
 
+  const fahrlgConfig = input.fahrlgConfig ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
+  const bookedPracticalMinutesByDate = Object.fromEntries(
+    dates.map((d) => {
+      const targetInstId = input.targetInstructorId ?? input.instructorProfile?.id ?? '';
+      const evalDay = evaluateInstructorDayFahrlg({
+        instructorId: targetInstId,
+        date: d,
+        rides: targetInstId
+          ? input.lockedLessons
+          : input.lockedLessons.map((l) => ({ ...l, instructorId: '' })),
+        config: fahrlgConfig,
+      });
+      return [
+        d,
+        {
+          booked_minutes: evalDay.practicalMinutes,
+          remaining_minutes: evalDay.remainingMinutes,
+        },
+      ];
+    }),
+  );
+
   const workRulesPayload = {
     active_days: input.workRules.activeDays,
     start_time: input.workRules.startTime,
@@ -389,7 +422,14 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     default_start_branch_id: session.startLocationId,
     b197_manual_from_lesson_default: manualFromDefault,
     b197_manual_lesson_count: manualCount,
+    enforce_fahrlg_limit: fahrlgConfig.enforceFahrlgLimit,
+    max_daily_practical_minutes: fahrlgConfig.maxDailyPracticalMinutes,
+    count_practical_exams_in_495_limit: fahrlgConfig.countPracticalExamsIn495Limit,
+    mandatory_break_after_minutes: fahrlgConfig.mandatoryBreakAfterMinutes,
+    mandatory_break_duration_minutes: fahrlgConfig.mandatoryBreakDurationMinutes,
+    booked_practical_minutes_by_date: bookedPracticalMinutesByDate,
   };
+  void doesRideCountTowardFahrlgLimit;
 
   const overlappingBlocked = input.blockedPeriods
     .filter((p) => p.endDate >= input.rangeStart && p.startDate <= input.rangeEnd)
@@ -622,9 +662,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
 
   const eligibleStudents = input.students.filter(
     (s) =>
-      s.isActive &&
-      s.studentStatus === 'active' &&
-      s.practicalExamStatus !== 'passed' &&
+      isStudentTrainingActive(s) &&
       (!input.selectedStudentIds || input.selectedStudentIds.includes(s.id)),
   );
 
@@ -922,6 +960,7 @@ Beachte insbesondere:
 - Nutze nur passende Fahrzeuge/Gespanne (\`vehicle_id\` + ggf. \`secondary_vehicle_id\`) aus \`vehicles\` und beachte \`completed_counts\` vs. \`required_special_units\` sowie pro B197-Schüler \`b197_switch_at_lesson\`. Bei Motorrad-Klassen (\`A\`, \`A2\`, \`A1\`, \`AM\`) immer im Verbund mit einem freien Begleit-PKW (\`secondary_vehicle_id\`, Getriebe flexibel) planen; bei \`BE\` ist der Zug-PKW flexibel, bei regulären Übungsstunden (\`regular\`) ist der Anhänger optional, während alle 5 Pflicht-Sonderfahrten (3 Überland, 1 Autobahn, 1 Nacht) zwingend mit Anhänger geplant werden müssen.
 - Beachte pro Fahrzeug \`day_start_location\` und \`day_end_location\` (Privatfahrzeuge ab \`H1\`, Filialfahrzeuge ab zugeordneter Filiale; nicht-private Anhänger/Zweiräder am Depot).
 - Prüfe pro Schüler \`exam_readiness_status\`, \`days_until_exam\`, \`required_units_per_week\` und \`total_remaining_units\`: Priorisiere Prüfungskandidaten (\`critical_bottleneck\` und \`tight\`) bei Sonderfahrten und Restkapazitäten unter Wahrung einer fairen Grundabdeckung aller ausgewählten Schüler.
+- **Gesetzliches § 28 FahrlG-Tageslimit & ArbZG-Pause:** Überschreite pro Kalendertag NIEMALS **${fahrlgConfig.maxDailyPracticalMinutes} Min.** praktische Unterrichtszeit (inkl. \`booked_practical_minutes_by_date\`) und plane bei über ${fahrlgConfig.mandatoryBreakAfterMinutes} Min. Tagesunterricht mindestens ${fahrlgConfig.mandatoryBreakDurationMinutes} Min. Pause ein.
 ${
   maxBlockUnits === 1
     ? '- Plane strikt Einzelfahrstunden von maximal 1 Std. (45 Min.) pro Block ohne nahtloses Aneinanderhängen desselben Schülers (auch nicht direkt an `existing_locked_rides`).'

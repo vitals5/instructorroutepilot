@@ -37,6 +37,18 @@ import {
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
+import {
+  FileText as ProtocolDocIcon,
+  Printer as ProtocolPrintIcon,
+  Scale as ProtocolScaleIcon,
+} from 'lucide-react';
+import {
+  downloadFahrlgProtocolCsv,
+  downloadFahrlgProtocolHtml,
+  openFahrlgProtocolPrintView,
+} from '../../domain/fahrlgProtocolExport';
+import { apiGetFahrlgProtocolReport } from '../../services/apiClient';
+import type { FahrlgProtocolReportDto } from '../../types/api';
 import { useToast } from '../../store/ToastContext';
 import type {
   EfficiencyReportCategoryMetricDto,
@@ -160,6 +172,42 @@ export const EfficiencyReportView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [rateDraft, setRateDraft] = useState<string>('');
   const [savingRate, setSavingRate] = useState(false);
+
+  const [protocolMonth, setProtocolMonth] = useState<string>(() => todayIso().slice(0, 7));
+  const [protocolInstructorId, setProtocolInstructorId] = useState<string>('');
+  const [protocolReport, setProtocolReport] = useState<FahrlgProtocolReportDto | null>(null);
+  const [protocolLoading, setProtocolLoading] = useState(false);
+  const [protocolError, setProtocolError] = useState<string | null>(null);
+
+  const loadProtocol = useCallback(async () => {
+    setProtocolLoading(true);
+    setProtocolError(null);
+    try {
+      const res = await apiGetFahrlgProtocolReport({
+        month: protocolMonth || undefined,
+        instructorId: canSwitchInstructor && protocolInstructorId ? protocolInstructorId : undefined,
+      });
+      setProtocolReport(res);
+    } catch (err) {
+      setProtocolError(
+        err instanceof Error ? err.message : 'FahrlG-Tagesprotokoll konnte nicht geladen werden.',
+      );
+    } finally {
+      setProtocolLoading(false);
+    }
+  }, [protocolMonth, protocolInstructorId, canSwitchInstructor]);
+
+  useEffect(() => {
+    void loadProtocol();
+  }, [loadProtocol]);
+
+  const handlePrintProtocol = () => {
+    if (!protocolReport) return;
+    if (!openFahrlgProtocolPrintView(protocolReport)) {
+      pushToast('warning', 'Druckdialog nicht verfügbar – lade HTML-Datei als Alternative herunter.');
+      downloadFahrlgProtocolHtml(protocolReport);
+    }
+  };
 
   const applyPreset = (nextPreset: Exclude<PresetKey, 'custom'>) => {
     const r = computePresetRange(nextPreset, todayIso());
@@ -1093,6 +1141,209 @@ export const EfficiencyReportView: React.FC = () => {
           </SectionCard>
         </>
       )}
+
+      {/* Behörden-Nachweis: FahrlG-Tagesprotokoll (§ 28 FahrlG & ArbZG) */}
+      <SectionCard
+        tone="amber"
+        icon={<ProtocolScaleIcon className="h-4.5 w-4.5" />}
+        title="Behörden-Nachweis: FahrlG-Tagesprotokoll (§ 28 FahrlG & ArbZG)"
+        subtitle="Revisionssicheres Monatsprotokoll über tägliche praktische Unterrichtszeit, Prüfungsanteile & gesetzliche Ruhepausen"
+        action={
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!protocolReport || protocolLoading}
+              onClick={() => protocolReport && downloadFahrlgProtocolCsv(protocolReport)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>CSV-Export</span>
+            </button>
+            <button
+              type="button"
+              disabled={!protocolReport || protocolLoading}
+              onClick={() => protocolReport && downloadFahrlgProtocolHtml(protocolReport)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <ProtocolDocIcon className="h-3.5 w-3.5" />
+              <span>HTML sichern</span>
+            </button>
+            <button
+              type="button"
+              disabled={!protocolReport || protocolLoading}
+              onClick={handlePrintProtocol}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+            >
+              <ProtocolPrintIcon className="h-3.5 w-3.5" />
+              <span>A4 drucken / PDF</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="no-print mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Protokoll-Monat
+            </label>
+            <input
+              type="month"
+              value={protocolMonth}
+              onChange={(e) => setProtocolMonth(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Fahrlehrer
+            </label>
+            {canSwitchInstructor ? (
+              <select
+                value={protocolInstructorId}
+                onChange={(e) => setProtocolInstructorId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+              >
+                <option value="">Alle Fahrlehrer</option>
+                {(workspace?.schoolInstructors ?? []).map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.fullName}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
+                {user?.fullName ?? 'Eigene Tage'}
+              </div>
+            )}
+          </div>
+          <div className="flex items-end">
+            <button
+              type="button"
+              disabled={protocolLoading}
+              onClick={() => void loadProtocol()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${protocolLoading ? 'animate-spin' : ''}`} />
+              <span>Protokoll laden</span>
+            </button>
+          </div>
+        </div>
+
+        {protocolError && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            {protocolError}
+          </div>
+        )}
+
+        {protocolReport && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-slate-500">Unterrichtstage</div>
+                <div className="text-lg font-bold text-slate-900">
+                  {protocolReport.summary.activeDaysCount} ({protocolReport.summary.compliantDaysCount} konform)
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-slate-500">Praxiszeit gesamt</div>
+                <div className="text-lg font-bold text-slate-900">
+                  {protocolReport.summary.totalPracticalMinutes} Min. ({protocolReport.summary.totalPracticalUnits} EH)
+                </div>
+              </div>
+              <div
+                className={`rounded-xl border p-3 ${
+                  protocolReport.summary.limitViolationDaysCount > 0
+                    ? 'border-rose-200 bg-rose-50 text-rose-900'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                <div className="opacity-80">495-Min.-Überschreitungen</div>
+                <div className="text-lg font-bold">
+                  {protocolReport.summary.limitViolationDaysCount}
+                </div>
+              </div>
+              <div
+                className={`rounded-xl border p-3 ${
+                  protocolReport.summary.breakViolationDaysCount > 0
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                <div className="opacity-80">ArbZG-Pausenhinweise</div>
+                <div className="text-lg font-bold">
+                  {protocolReport.summary.breakViolationDaysCount}
+                </div>
+              </div>
+            </div>
+
+            {protocolReport.days.length === 0 ? (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                Keine aktiven Fahrstunden im ausgewählten Monat vorhanden.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase">
+                      <th className="py-2 pr-2">Datum</th>
+                      <th className="px-2 py-2">Fahrlehrer</th>
+                      <th className="px-2 py-2 text-right">Fahrten</th>
+                      <th className="px-2 py-2">Zeitspanne</th>
+                      <th className="px-2 py-2 text-right">Praxis (Min. / EH)</th>
+                      <th className="px-2 py-2 text-right">Qualif. Pausen</th>
+                      <th className="py-2 pl-2">Status &amp; Hinweise</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {protocolReport.days.map((d) => {
+                      const badgeCls =
+                        d.trafficLight === 'critical'
+                          ? 'bg-rose-100 text-rose-900'
+                          : d.trafficLight === 'warning'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-emerald-100 text-emerald-900';
+                      const badgeText =
+                        d.trafficLight === 'critical'
+                          ? 'Limit überschritten'
+                          : d.trafficLight === 'warning'
+                            ? 'Erhöht / Prüfen'
+                            : 'Konform';
+                      return (
+                        <tr key={`${d.instructorId}_${d.date}`}>
+                          <td className="py-2 pr-2 font-semibold text-slate-900">
+                            {formatDateDe(d.date)}
+                          </td>
+                          <td className="px-2 py-2 text-slate-700">{d.instructorName}</td>
+                          <td className="px-2 py-2 text-right text-slate-700">{d.rideCount}</td>
+                          <td className="px-2 py-2 font-mono text-[11px] text-slate-600">
+                            {d.firstStartTime ?? '—'}–{d.lastEndTime ?? '—'}
+                          </td>
+                          <td className="px-2 py-2 text-right font-semibold text-slate-900">
+                            {d.practicalMinutes} Min. ({d.practicalUnits} EH)
+                          </td>
+                          <td className="px-2 py-2 text-right text-slate-600">
+                            {d.qualifyingBreakMinutes} Min.
+                            {d.requiredBreakMinutes > 0 ? ` (Soll ${d.requiredBreakMinutes})` : ''}
+                          </td>
+                          <td className="py-2 pl-2">
+                            <span className={`inline-block rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${badgeCls}`}>
+                              {badgeText}
+                            </span>
+                            {d.notes.length > 0 && (
+                              <span className="mt-0.5 block text-[10.5px] text-slate-600">
+                                {d.notes.join(' · ')}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </SectionCard>
     </div>
   );
 };

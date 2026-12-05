@@ -32,8 +32,10 @@ import type {
   CreateExamSessionResponse,
   CsvDuplicateStrategy,
   CsvGeocodingStatusDto,
+  CsvImportArchiveDecisionDto,
   CsvImportBatchSummaryDto,
   CsvImportExecuteResultDto,
+  CsvImportMode,
   CsvImportPreviewResponseDto,
   CsvMappingConfig,
   CsvMappingTemplateDto,
@@ -44,6 +46,10 @@ import type {
   EfficiencyReportResponseDto,
   ElectricSeasonProfile,
   ExamSessionDto,
+  FahrlgComplianceConfig,
+  FahrlgDailyStatusDto,
+  FahrlgEnforcementMode,
+  FahrlgProtocolReportDto,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   HandoffAffectedStudentDto,
@@ -56,6 +62,7 @@ import type {
   LegalDocumentDto,
   LegalOperatorConfigDto,
   LessonTopicTemplateDto,
+  LicenseClass,
   MyConsentsResponseDto,
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
@@ -81,6 +88,7 @@ import type {
   StudentPortalProfile,
   StudentSavedLocationDto,
   StudentTrainingProofDto,
+  TrainingStatus,
   SystemPromptDiffStatsDto,
   SystemPromptExportBundleDto,
   SystemPromptImportResultDto,
@@ -111,12 +119,18 @@ export const API_BASE_URL = (
   .trim()
   .replace(/\/+$/, '');
 
+export type ApiFahrlgErrorDetails = FahrlgDailyStatusDto & {
+  enforcementMode?: FahrlgEnforcementMode;
+  canOverrideWithConfirmation?: boolean;
+};
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code?: string;
   public readonly retryAfterSec?: number;
   public readonly requireCaptcha?: boolean;
   public readonly turnstileSiteKey?: string;
+  public readonly fahrlg?: ApiFahrlgErrorDetails;
 
   constructor(
     message: string,
@@ -126,6 +140,7 @@ export class ApiError extends Error {
       retryAfterSec?: number;
       requireCaptcha?: boolean;
       turnstileSiteKey?: string;
+      fahrlg?: ApiFahrlgErrorDetails;
     },
   ) {
     super(message);
@@ -135,6 +150,7 @@ export class ApiError extends Error {
     this.retryAfterSec = meta?.retryAfterSec;
     this.requireCaptcha = meta?.requireCaptcha;
     this.turnstileSiteKey = meta?.turnstileSiteKey;
+    this.fahrlg = meta?.fahrlg;
   }
 }
 
@@ -193,6 +209,8 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   SIGNATURE_LOCKED:
     'Diese Fahrstunde ist durch eine Schüler-Unterschrift geschützt. Bitte setzen Sie die Unterschrift bei Bedarf zuerst zurück.',
   ALREADY_SIGNED: 'Diese Fahrstunde wurde bereits vom Fahrschüler quittiert.',
+  FAHRLG_DAILY_LIMIT_EXCEEDED:
+    'Gesetzliches Tageslimit (§ 28 FahrlG – max. 495 Min. / 11 Einheiten) für diesen Tag überschritten.',
 };
 
 let onUnauthorizedCallback: (() => void) | null = null;
@@ -400,6 +418,10 @@ async function apiRequest<T>(
       requireCaptcha: parsed.require_captcha === true,
       turnstileSiteKey:
         typeof parsed.turnstile_site_key === 'string' ? parsed.turnstile_site_key : undefined,
+      fahrlg:
+        parsed.fahrlg && typeof parsed.fahrlg === 'object'
+          ? (parsed.fahrlg as ApiFahrlgErrorDetails)
+          : undefined,
     });
   }
 
@@ -1222,6 +1244,12 @@ export const apiUpdateSchoolRevenueRate = (avgUnitRevenueEur: number | null) =>
     },
   );
 
+export const apiUpdateSchoolFahrlgCompliance = (payload: FahrlgComplianceConfig) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/fahrlg-compliance', {
+    method: 'PATCH',
+    body: payload,
+  });
+
 export const apiCreateStaffInvite = (payload: {
   email: string;
   fullName: string;
@@ -1361,6 +1389,25 @@ export interface UpsertStudentPayload {
   removeExamCalendarBlock?: boolean;
   openForShortNotice?: boolean;
   availabilityReminderOptIn?: boolean;
+  trainingStatus?: TrainingStatus;
+}
+
+export interface QuickCreateStudentPayload {
+  fullName: string;
+  licenseClass: LicenseClass;
+  phone?: string | null;
+  email?: string | null;
+  homeAddress?: string;
+  homeStreet?: string;
+  homePostalCode?: string;
+  homeCity?: string;
+  defaultBranchId?: string | null;
+  notes?: string | null;
+}
+
+export interface ArchiveStudentPayload {
+  targetStatus: 'archived' | 'passed';
+  cancelFutureRides: boolean;
 }
 
 export interface StudentInviteIssueResult {
@@ -1395,6 +1442,38 @@ export const apiUpdateStudent = (id: string, payload: UpsertStudentPayload) =>
   }>(`/api/instructor/students/${id}`, {
     method: 'PUT',
     body: payload,
+  });
+
+export const apiQuickCreateStudent = (payload: QuickCreateStudentPayload) =>
+  apiRequest<{
+    student: StudentDto | null;
+    students: StudentDto[];
+    favoriteStudentIds?: string[];
+  }>('/api/instructor/students/quick', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiArchiveStudent = (id: string, payload: ArchiveStudentPayload) =>
+  apiRequest<{
+    students: StudentDto[];
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    cancelledRidesCount: number;
+  }>(`/api/instructor/students/${encodeURIComponent(id)}/archive`, {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiRestoreStudent = (
+  id: string,
+  payload?: { resetExamStatus?: boolean },
+) =>
+  apiRequest<{
+    students: StudentDto[];
+  }>(`/api/instructor/students/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+    body: payload ?? {},
   });
 
 export const apiRequestStudentAvailability = (
@@ -1559,6 +1638,8 @@ export const apiSuggestStudentImportMapping = (payload: {
 export const apiPreviewStudentImport = (payload: {
   sessionId: string;
   mappingConfig: CsvMappingConfig;
+  importMode?: CsvImportMode;
+  suggestArchiveMissing?: boolean;
 }) =>
   apiRequest<CsvImportPreviewResponseDto>('/api/instructor/students/import/preview', {
     method: 'POST',
@@ -1572,6 +1653,8 @@ export const apiExecuteStudentImport = (payload: {
   sendInviteEmails: boolean;
   addToFavorites: boolean;
   saveTemplateName?: string | null;
+  importMode?: CsvImportMode;
+  archiveDecisions?: CsvImportArchiveDecisionDto[];
 }) =>
   apiRequest<CsvImportExecuteResultDto>('/api/instructor/students/import/execute', {
     method: 'POST',
@@ -1644,6 +1727,7 @@ export interface UpsertLessonPayload {
   source?: 'manual' | 'ai';
   sendCreationEmail?: boolean;
   filledCancelledRideId?: string | null;
+  confirmFahrlgOverride?: boolean;
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
@@ -1652,6 +1736,7 @@ export const apiCreateLesson = (payload: UpsertLessonPayload) =>
     schoolLessons?: PlannedRideDto[];
     students?: StudentDto[];
     notificationsQueued?: number;
+    complianceWarnings?: string[];
   }>('/api/instructor/lessons', {
     method: 'POST',
     body: payload,
@@ -1667,6 +1752,7 @@ export const apiBatchCreateLessons = (payload: {
     schoolLessons?: PlannedRideDto[];
     students?: StudentDto[];
     notificationsQueued?: number;
+    complianceWarnings?: string[];
   }>('/api/instructor/lessons/batch', {
     method: 'POST',
     body: payload,
@@ -1677,6 +1763,7 @@ export const apiUpdateLesson = (id: string, payload: UpsertLessonPayload) =>
     lessons: PlannedRideDto[];
     schoolLessons?: PlannedRideDto[];
     students?: StudentDto[];
+    complianceWarnings?: string[];
   }>(`/api/instructor/lessons/${id}`, {
     method: 'PUT',
     body: payload,
@@ -1686,14 +1773,20 @@ export const apiUpdateLessonStatus = (
   id: string,
   status: PlannedRideDto['status'],
   note?: string | null,
+  confirmFahrlgOverride?: boolean,
 ) =>
   apiRequest<{
     lessons: PlannedRideDto[];
     schoolLessons?: PlannedRideDto[];
     students?: StudentDto[];
+    complianceWarnings?: string[];
   }>(`/api/instructor/lessons/${id}/status`, {
     method: 'PATCH',
-    body: note !== undefined ? { status, note } : { status },
+    body: {
+      status,
+      ...(note !== undefined ? { note } : {}),
+      ...(confirmFahrlgOverride !== undefined ? { confirmFahrlgOverride } : {}),
+    },
   });
 
 export const apiDeleteLesson = (id: string) =>
@@ -2459,6 +2552,20 @@ export const apiGetEfficiencyReport = (filters: EfficiencyReportFilterParams = {
   const suffix = qs.toString();
   return apiRequest<EfficiencyReportResponseDto>(
     `/api/reports/efficiency${suffix ? `?${suffix}` : ''}`,
+  );
+};
+
+export const apiGetFahrlgProtocolReport = (
+  filters: { month?: string; startDate?: string; endDate?: string; instructorId?: string } = {},
+) => {
+  const qs = new URLSearchParams();
+  if (filters.month) qs.set('month', filters.month);
+  if (filters.startDate) qs.set('startDate', filters.startDate);
+  if (filters.endDate) qs.set('endDate', filters.endDate);
+  if (filters.instructorId) qs.set('instructorId', filters.instructorId);
+  const suffix = qs.toString();
+  return apiRequest<FahrlgProtocolReportDto>(
+    `/api/reports/fahrlg-protocol${suffix ? `?${suffix}` : ''}`,
   );
 };
 

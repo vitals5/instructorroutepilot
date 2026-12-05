@@ -108,6 +108,102 @@ export interface AuthUser {
   isActive: boolean;
 }
 
+export type FahrlgEnforcementMode = 'strict_block' | 'warn_only';
+export type TrainingStatus = 'active' | 'paused' | 'passed' | 'archived';
+export type CsvImportMode = 'partial_add' | 'full_sync';
+
+export interface FahrlgComplianceConfig {
+  enforceFahrlgLimit: boolean;
+  maxDailyPracticalMinutes: number;
+  fahrlgEnforcementMode: FahrlgEnforcementMode;
+  countPracticalExamsIn495Limit: boolean;
+  mandatoryBreakAfterMinutes: number;
+  mandatoryBreakDurationMinutes: number;
+  mandatoryBreakLongAfterMinutes: number;
+  mandatoryBreakLongDurationMinutes: number;
+}
+
+export type FahrlgTrafficLight = 'normal' | 'warning' | 'critical';
+
+export interface FahrlgDailyStatusDto {
+  date: string;
+  instructorId: string;
+  practicalMinutes: number;
+  practicalUnits: number;
+  examMinutes: number;
+  warmUpMinutes: number;
+  rideCount: number;
+  maxDailyPracticalMinutes: number;
+  remainingMinutes: number;
+  exceededByMinutes: number;
+  limitExceeded: boolean;
+  requiredBreakMinutes: number;
+  qualifyingBreakMinutes: number;
+  longestBreakMinutes: number;
+  maxConsecutiveMinutes: number;
+  breakViolation: boolean;
+  breakMissingMinutes: number;
+  trafficLight: FahrlgTrafficLight;
+  warnings: string[];
+}
+
+export interface FahrlgProtocolDayRowDto {
+  date: string;
+  instructorId: string;
+  instructorName: string;
+  practicalMinutes: number;
+  practicalUnits: number;
+  examMinutes: number;
+  warmUpMinutes: number;
+  rideCount: number;
+  firstStartTime: string | null;
+  lastEndTime: string | null;
+  qualifyingBreakMinutes: number;
+  longestBreakMinutes: number;
+  requiredBreakMinutes: number;
+  maxConsecutiveMinutes: number;
+  limitExceeded: boolean;
+  breakViolation: boolean;
+  trafficLight: FahrlgTrafficLight;
+  notes: string[];
+}
+
+export interface FahrlgProtocolInstructorDto {
+  instructorId: string;
+  instructorName: string;
+  activeDaysCount: number;
+  totalPracticalMinutes: number;
+  totalPracticalUnits: number;
+  totalExamMinutes: number;
+  limitViolationDaysCount: number;
+  breakViolationDaysCount: number;
+  maxDailyMinutesObserved: number;
+}
+
+export interface FahrlgProtocolReportDto {
+  schoolId: string;
+  schoolName: string;
+  generatedAt: string;
+  filters: {
+    month: string;
+    startDate: string;
+    endDate: string;
+    instructorId: string | null;
+  };
+  complianceConfig: FahrlgComplianceConfig;
+  summary: {
+    activeDaysCount: number;
+    totalPracticalMinutes: number;
+    totalPracticalUnits: number;
+    limitViolationDaysCount: number;
+    breakViolationDaysCount: number;
+    maxDailyMinutesObserved: number;
+    compliantDaysCount: number;
+  };
+  instructors: FahrlgProtocolInstructorDto[];
+  days: FahrlgProtocolDayRowDto[];
+}
+
 export interface DrivingSchoolDto {
   id: string;
   name: string;
@@ -121,6 +217,14 @@ export interface DrivingSchoolDto {
   weeklyReminderTime?: string;
   weeklyReminderHorizonDays?: number;
   weeklyReminderMinSlots?: number;
+  enforceFahrlgLimit?: boolean;
+  maxDailyPracticalMinutes?: number;
+  fahrlgEnforcementMode?: FahrlgEnforcementMode;
+  countPracticalExamsIn495Limit?: boolean;
+  mandatoryBreakAfterMinutes?: number;
+  mandatoryBreakDurationMinutes?: number;
+  mandatoryBreakLongAfterMinutes?: number;
+  mandatoryBreakLongDurationMinutes?: number;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -428,6 +532,9 @@ export interface StudentDto {
   desiredLessonsPerWeek: number;
   lessonDurationMin: number;
   studentStatus: StudentStatus;
+  trainingStatus?: TrainingStatus;
+  archivedAt?: string | null;
+  createdViaQuickAdd?: boolean;
   accountStatus?: AccountStatus;
   activatedAt?: string | null;
   inviteDeliveryStatus?: InviteDeliveryStatus | null;
@@ -919,6 +1026,7 @@ export interface CreateExamSessionPayload {
   examLocationLng?: number | null;
   notes?: string | null;
   sendExamReminders?: boolean;
+  confirmFahrlgOverride?: boolean;
   slots: CreateExamSessionSlotInput[];
 }
 
@@ -926,6 +1034,7 @@ export interface CreateExamSessionResponse {
   session: ExamSessionDto;
   rides: PlannedRideDto[];
   warnings: ExamVehicleWarningDto[];
+  complianceWarnings?: string[];
   remindersQueued: number;
 }
 
@@ -989,6 +1098,8 @@ export type ImportTargetField =
   | 'completed_special_units'
   | 'desired_lessons_per_week'
   | 'max_block_units'
+  | 'training_status'
+  | 'practical_exam_date'
   | 'notes';
 
 export type CsvUnitMode = 'units_45' | 'minutes';
@@ -1082,6 +1193,9 @@ export interface CsvImportNormalizedStudentPreview {
   desiredLessonsPerWeek: number;
   maxBlockUnits: MaxBlockUnits | null;
   notes: string | null;
+  trainingStatus?: TrainingStatus | null;
+  rawTrainingStatus?: string | null;
+  practicalExamDate?: string | null;
   b197ManualActive: boolean;
   resolvedNextVehicleLabel: string;
 }
@@ -1092,19 +1206,50 @@ export interface CsvImportPreviewRowDto {
   duplicateReason?: string | null;
   existingStudentId?: string | null;
   existingStudentName?: string | null;
+  matchedViaQuickAdd?: boolean;
+  csvAction?: 'create' | 'update' | 'archive_from_csv' | 'skip';
   errors: string[];
   warnings: string[];
   normalized: CsvImportNormalizedStudentPreview | null;
 }
 
+export interface CsvImportArchiveCandidateDto {
+  studentId: string;
+  fullName: string;
+  email: string | null;
+  licenseClass: LicenseClass;
+  currentTrainingStatus: TrainingStatus;
+  suggestedTrainingStatus: 'passed' | 'archived';
+  reason: 'csv_status' | 'missing_from_full_export';
+  reasonLabel: string;
+  rawCsvStatus: string | null;
+  createdViaQuickAdd: boolean;
+  futureRidesCount: number;
+  futureRideDates: string[];
+  futureRideIds: string[];
+  defaultSelected: boolean;
+}
+
+export interface CsvImportArchiveDecisionDto {
+  studentId: string;
+  targetStatus: 'passed' | 'archived';
+  cancelFutureRides: boolean;
+}
+
 export interface CsvImportPreviewResponseDto {
+  importMode?: CsvImportMode;
+  suggestArchiveMissing?: boolean;
   summary: {
     totalRows: number;
     readyCount: number;
     duplicateCount: number;
     errorCount: number;
+    archiveCandidateCount?: number;
+    archiveWithFutureRidesCount?: number;
+    quickAddMatchedCount?: number;
   };
   rows: CsvImportPreviewRowDto[];
+  archiveCandidates?: CsvImportArchiveCandidateDto[];
 }
 
 export interface CsvImportBatchSummaryDto {
@@ -1127,6 +1272,8 @@ export interface CsvImportExecuteResultDto {
     errorCount: number;
     invitesQueuedOrSent: number;
     geocodingQueuedCount: number;
+    archivedCount?: number;
+    cancelledFutureRidesCount?: number;
   };
   templateSaved?: CsvMappingTemplateDto | null;
   errorCsv: string | null;
@@ -1503,6 +1650,18 @@ export interface GapFillerSearchResponseDto {
     vehicleOrB197Incompatible: number;
     bufferOrSlotOverflow: number;
     detourTooFar: number;
+  };
+  fahrlgStatus?: {
+    currentPracticalMinutes: number;
+    projectedPracticalMinutes: number;
+    maxDailyPracticalMinutes: number;
+    remainingMinutesBeforeSlot: number;
+    exceedsDailyLimit: boolean;
+    exceededByMinutes: number;
+    breakViolationAfterSlot: boolean;
+    breakWarning: string | null;
+    enforcementMode: FahrlgEnforcementMode;
+    label: string;
   };
   computedInMs: number;
 }

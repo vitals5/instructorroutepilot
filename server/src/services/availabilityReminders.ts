@@ -25,7 +25,11 @@ import {
   getIntensiveWindowForDate,
 } from './intensivePeriods.js';
 import { triggerNotificationWorkerSoon, type QueryRunner } from './notifications.js';
-import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
+import {
+  getRequiredSpecialUnits,
+  isRideActiveStatus,
+  isStudentTrainingActive,
+} from './trainingRules.js';
 import { getRideUnitsCount } from './vehicles.js';
 import {
   attachExamCountdownsToStudents,
@@ -208,8 +212,7 @@ function getStudentRemainingUnitsTotal(student: StudentDto): number {
 }
 
 export function isStudentInActiveTrainingForReminders(student: StudentDto): boolean {
-  if (!student.isActive || student.studentStatus !== 'active') return false;
-  if (student.practicalExamStatus === 'passed') return false;
+  if (!isStudentTrainingActive(student)) return false;
   const hasExamEndSet =
     student.practicalExamStatus === 'scheduled' &&
     Boolean(student.practicalExamDate || student.examCountdown?.examDateIso);

@@ -5,6 +5,7 @@ import type {
   DarknessWindowDto,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
+  FahrlgComplianceConfig,
   PlannedRideDto,
   RideTransmissionType,
   StudentDto,
@@ -42,6 +43,12 @@ import {
   getEffectivePositiveSlotsForDate,
   getEffectiveWeeklyTargetForDates,
 } from './intensivePeriods.js';
+import {
+  DEFAULT_FAHRLG_COMPLIANCE_CONFIG,
+  doesRideCountTowardFahrlgLimit,
+  evaluateInstructorDayFahrlg,
+  getRideEffectiveDurationMin,
+} from './fahrlgCompliance.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import {
   getRideUnitsCount,
@@ -88,6 +95,7 @@ export interface ValidationContext {
   rangeStart?: string;
   rangeEnd?: string;
   planningOptions?: AiPlanningOptions;
+  fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessWindowsByDate?: Record<string, DarknessWindowDto>;
   targetInstructorId?: string;
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
@@ -1102,6 +1110,86 @@ export function validateSchedulePlan(
           });
         }
       }
+    }
+  }
+
+  // FahrlG § 28 daily 495-min limit & ArbZG break check per instructor/date touched by proposedLessons
+  const fahrlgConfig = context.fahrlgConfig ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
+  const touchedInstructorDates = new Map<string, { instructorId: string; date: string }>();
+  for (const ride of proposedLessons) {
+    if (!isRideActiveStatus(ride.status) || !isValidIsoDate(ride.date)) continue;
+    const instId = ride.instructorId || context.targetInstructorId || '';
+    touchedInstructorDates.set(`${instId}|${ride.date}`, { instructorId: instId, date: ride.date });
+  }
+
+  for (const pair of touchedInstructorDates.values()) {
+    const existingForInstDay = activeExisting.filter(
+      (r) =>
+        r.date === pair.date &&
+        (r.instructorId || context.targetInstructorId || '') === pair.instructorId &&
+        doesRideCountTowardFahrlgLimit(r, fahrlgConfig),
+    );
+    const proposedForInstDay = proposedLessons
+      .filter(
+        (r) =>
+          r.date === pair.date &&
+          (r.instructorId || context.targetInstructorId || '') === pair.instructorId &&
+          doesRideCountTowardFahrlgLimit(r, fahrlgConfig),
+      )
+      .slice()
+      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+    const evalRes = evaluateInstructorDayFahrlg({
+      instructorId: pair.instructorId,
+      date: pair.date,
+      rides: combined.map((r) => ({
+        ...r,
+        instructorId: r.instructorId || pair.instructorId,
+      })),
+      config: fahrlgConfig,
+    });
+
+    if (evalRes.limitExceeded && proposedForInstDay.length > 0) {
+      let runningMin = existingForInstDay.reduce(
+        (sum, r) => sum + getRideEffectiveDurationMin(r),
+        0,
+      );
+      const excessRides: PlannedRideDto[] = [];
+      for (const pr of proposedForInstDay) {
+        runningMin += getRideEffectiveDurationMin(pr);
+        if (runningMin > fahrlgConfig.maxDailyPracticalMinutes) {
+          excessRides.push(pr);
+        }
+      }
+      const targetRides =
+        excessRides.length > 0
+          ? excessRides
+          : [proposedForInstDay[proposedForInstDay.length - 1]];
+      for (const tr of targetRides) {
+        issues.push({
+          id: `FAHRLG_DAILY_LIMIT_EXCEEDED_${tr.id}_${issues.length}`,
+          severity: 'error',
+          code: 'FAHRLG_DAILY_LIMIT_EXCEEDED',
+          lessonId: tr.id,
+          date: pair.date,
+          message:
+            evalRes.warnings[0] ||
+            `§ 28 FahrlG-Tageslimit überschritten am ${formatDateDe(pair.date)} (${evalRes.practicalMinutes}/${evalRes.maxDailyPracticalMinutes} Min.).`,
+        });
+      }
+    }
+
+    if (evalRes.breakViolation) {
+      const breakMsg =
+        evalRes.warnings.find((w) => w.startsWith('ArbZG-Pausenhinweis')) ||
+        `ArbZG-Pausenhinweis am ${formatDateDe(pair.date)}: Mind. ${evalRes.requiredBreakMinutes} Min. Pause erforderlich.`;
+      issues.push({
+        id: `FAHRLG_BREAK_REQUIRED_${pair.instructorId}_${pair.date}_${issues.length}`,
+        severity: 'warning',
+        code: 'FAHRLG_BREAK_REQUIRED',
+        date: pair.date,
+        message: breakMsg,
+      });
     }
   }
 

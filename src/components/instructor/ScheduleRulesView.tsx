@@ -53,6 +53,12 @@ import {
 import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
+import { Scale as FahrlgScaleIcon, ShieldAlert as FahrlgShieldIcon, Save as FahrlgSaveIcon } from 'lucide-react';
+import {
+  FAHRLG_LEGAL_MAX_DAILY_MINUTES,
+  resolveFahrlgComplianceConfig,
+} from '../../domain/fahrlgCompliance';
+import type { FahrlgComplianceConfig, FahrlgEnforcementMode } from '../../types/api';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -108,6 +114,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehicleElectricProfile,
     deleteVehicleBlocker,
     updateWorkRules,
+    updateSchoolFahrlgCompliance,
     createBlockedPeriod,
     deleteBlockedPeriod,
     createTopicTemplate,
@@ -118,6 +125,37 @@ export const ScheduleRulesView: React.FC = () => {
   } = useInstructor();
   const canEditTopicTemplates =
     user?.role === 'school_admin' || user?.role === 'instructor';
+
+  const [fahrlgDraft, setFahrlgDraft] = useState<FahrlgComplianceConfig>(() =>
+    resolveFahrlgComplianceConfig(workspace?.school),
+  );
+  const [savingFahrlg, setSavingFahrlg] = useState(false);
+
+  useEffect(() => {
+    setFahrlgDraft(resolveFahrlgComplianceConfig(workspace?.school));
+  }, [workspace?.school]);
+
+  const handleSaveFahrlg = async () => {
+    setSavingFahrlg(true);
+    try {
+      const effectiveMax = fahrlgDraft.enforceFahrlgLimit
+        ? Math.min(
+            FAHRLG_LEGAL_MAX_DAILY_MINUTES,
+            Math.max(45, Math.round(fahrlgDraft.maxDailyPracticalMinutes)),
+          )
+        : Math.max(45, Math.min(720, Math.round(fahrlgDraft.maxDailyPracticalMinutes)));
+      const saved = await updateSchoolFahrlgCompliance({
+        ...fahrlgDraft,
+        maxDailyPracticalMinutes: effectiveMax,
+      });
+      setFahrlgDraft(resolveFahrlgComplianceConfig(saved));
+      pushToast('success', 'FahrlG-Tageslimit- & ArbZG-Pausenregeln gespeichert.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingFahrlg(false);
+    }
+  };
   const { pushToast } = useToast();
 
   const [rulesTab, setRulesTab] = useState<RulesTabId>('fleet');
@@ -1131,6 +1169,7 @@ export const ScheduleRulesView: React.FC = () => {
       })()}
 
       {rulesTab === 'hours_b197' && (
+        <>
         <SectionCard
           tone="amber"
           icon={<Clock3 className="h-4.5 w-4.5" />}
@@ -1328,6 +1367,240 @@ export const ScheduleRulesView: React.FC = () => {
             })}
           </div>
         </SectionCard>
+
+        <SectionCard
+          tone="amber"
+          icon={<FahrlgScaleIcon className="h-4.5 w-4.5" />}
+          title="Gesetzlicher FahrlG-Tageslimit-Wächter (§ 28 FahrlG & ArbZG)"
+          subtitle="Überwacht das gesetzliche 495-Min.-Tageslimit (11 EH à 45 Min.) & Pausenregeln in KI-Planer, Kalender & Nachrücker-Radar"
+          action={
+            canManageSchool ? (
+              <button
+                type="button"
+                disabled={savingFahrlg}
+                onClick={() => void handleSaveFahrlg()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+              >
+                <FahrlgSaveIcon className="h-3.5 w-3.5" />
+                <span>{savingFahrlg ? 'Speichere…' : 'Compliance speichern'}</span>
+              </button>
+            ) : undefined
+          }
+        >
+          {!canManageSchool && (
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              <FahrlgShieldIcon className="h-4 w-4 shrink-0 text-amber-700" />
+              <span>
+                Hinweis: Diese gesetzlichen Schwellenwerte gelten schulweit und können nur durch
+                die Fahrschulleitung (<code>school_admin</code>) geändert werden.
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+              <input
+                type="checkbox"
+                disabled={!canManageSchool}
+                checked={fahrlgDraft.enforceFahrlgLimit}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setFahrlgDraft((prev) => ({
+                    ...prev,
+                    enforceFahrlgLimit: checked,
+                    maxDailyPracticalMinutes: checked
+                      ? Math.min(FAHRLG_LEGAL_MAX_DAILY_MINUTES, prev.maxDailyPracticalMinutes)
+                      : prev.maxDailyPracticalMinutes,
+                  }));
+                }}
+                className="mt-0.5 rounded border-slate-300 text-amber-700 focus:ring-amber-600"
+              />
+              <span>
+                <strong className="block text-slate-900">
+                  § 28 FahrlG Tageslimit überwachen (max. 495 Min. / Tag)
+                </strong>
+                <span className="text-slate-600">
+                  Begrenzt automatische und manuelle Fahrstunden pro Fahrlehrer auf höchstens 495
+                  Minuten (11 × 45 Min.) über alle Filialen hinweg.
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+              <input
+                type="checkbox"
+                disabled={!canManageSchool}
+                checked={fahrlgDraft.countPracticalExamsIn495Limit}
+                onChange={(e) =>
+                  setFahrlgDraft((prev) => ({
+                    ...prev,
+                    countPracticalExamsIn495Limit: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 rounded border-slate-300 text-amber-700 focus:ring-amber-600"
+              />
+              <span>
+                <strong className="block text-slate-900">
+                  Praktische Prüfungen (TÜV/DEKRA) mitzählen
+                </strong>
+                <span className="text-slate-600">
+                  Bezieht Prüfungsfahrten direkt in die 495-Min.-Tagesbilanz ein (Aufwärmfahrten
+                  zählen immer als praktischer Unterricht).
+                </span>
+              </span>
+            </label>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Max. Praxiszeit / Tag (Min.)
+              </label>
+              <input
+                type="number"
+                disabled={!canManageSchool}
+                min={45}
+                max={fahrlgDraft.enforceFahrlgLimit ? FAHRLG_LEGAL_MAX_DAILY_MINUTES : 720}
+                step={15}
+                value={fahrlgDraft.maxDailyPracticalMinutes}
+                onChange={(e) => {
+                  const val = Number.parseInt(e.target.value, 10) || 495;
+                  setFahrlgDraft((prev) => ({
+                    ...prev,
+                    maxDailyPracticalMinutes: prev.enforceFahrlgLimit
+                      ? Math.min(FAHRLG_LEGAL_MAX_DAILY_MINUTES, Math.max(45, val))
+                      : Math.min(720, Math.max(45, val)),
+                  }));
+                }}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:bg-slate-50"
+              />
+              <span className="mt-1 block text-[11px] text-slate-500">
+                Entspricht {(fahrlgDraft.maxDailyPracticalMinutes / 45).toFixed(1).replace('.0', '')}{' '}
+                Einheiten à 45 Min. (Ampel Gelb ab 405 Min.)
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Durchsetzungs-Modus
+              </label>
+              <select
+                disabled={!canManageSchool}
+                value={fahrlgDraft.fahrlgEnforcementMode}
+                onChange={(e) =>
+                  setFahrlgDraft((prev) => ({
+                    ...prev,
+                    fahrlgEnforcementMode: e.target.value as FahrlgEnforcementMode,
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-50"
+              >
+                <option value="strict_block">
+                  Strikte Blockade (strict_block – Empfohlen)
+                </option>
+                <option value="warn_only">
+                  Warnung mit Bestätigung &amp; Audit (warn_only)
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                ArbZG-Pause ab / Dauer (&gt;6h)
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="number"
+                  disabled={!canManageSchool}
+                  min={180}
+                  max={600}
+                  step={15}
+                  value={fahrlgDraft.mandatoryBreakAfterMinutes}
+                  onChange={(e) =>
+                    setFahrlgDraft((prev) => ({
+                      ...prev,
+                      mandatoryBreakAfterMinutes: Math.max(
+                        180,
+                        Number.parseInt(e.target.value, 10) || 360,
+                      ),
+                    }))
+                  }
+                  title="Unterrichtsminuten bis Pausenpflicht (Standard 360 = 6h)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
+                />
+                <input
+                  type="number"
+                  disabled={!canManageSchool}
+                  min={15}
+                  max={90}
+                  step={5}
+                  value={fahrlgDraft.mandatoryBreakDurationMinutes}
+                  onChange={(e) =>
+                    setFahrlgDraft((prev) => ({
+                      ...prev,
+                      mandatoryBreakDurationMinutes: Math.max(
+                        15,
+                        Number.parseInt(e.target.value, 10) || 30,
+                      ),
+                    }))
+                  }
+                  title="Erforderliche Pausenminuten (Standard 30)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
+                />
+              </div>
+              <span className="mt-1 block text-[11px] text-slate-500">
+                Pausenlücken ab 15 Min. werden angerechnet
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                ArbZG-Pause lang ab / Dauer (&gt;9h)
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="number"
+                  disabled={!canManageSchool}
+                  min={360}
+                  max={720}
+                  step={15}
+                  value={fahrlgDraft.mandatoryBreakLongAfterMinutes}
+                  onChange={(e) =>
+                    setFahrlgDraft((prev) => ({
+                      ...prev,
+                      mandatoryBreakLongAfterMinutes: Math.max(
+                        360,
+                        Number.parseInt(e.target.value, 10) || 540,
+                      ),
+                    }))
+                  }
+                  title="Unterrichtsminuten für lange Pause (Standard 540 = 9h)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
+                />
+                <input
+                  type="number"
+                  disabled={!canManageSchool}
+                  min={15}
+                  max={120}
+                  step={5}
+                  value={fahrlgDraft.mandatoryBreakLongDurationMinutes}
+                  onChange={(e) =>
+                    setFahrlgDraft((prev) => ({
+                      ...prev,
+                      mandatoryBreakLongDurationMinutes: Math.max(
+                        15,
+                        Number.parseInt(e.target.value, 10) || 45,
+                      ),
+                    }))
+                  }
+                  title="Erforderliche lange Pausenminuten (Standard 45)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
+                />
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+        </>
       )}
 
       {rulesTab === 'blocked' && (

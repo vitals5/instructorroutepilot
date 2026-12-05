@@ -359,6 +359,8 @@ export async function registerStudentImportRoutes(app: FastifyInstance): Promise
       const schema = z.object({
         sessionId: z.string().uuid(),
         mappingConfig: mappingConfigSchema,
+        importMode: z.enum(['partial_add', 'full_sync']).optional(),
+        suggestArchiveMissing: z.boolean().optional(),
       });
       const parsed = schema.safeParse(request.body ?? {});
       if (!parsed.success) {
@@ -385,6 +387,8 @@ export async function registerStudentImportRoutes(app: FastifyInstance): Promise
             2) as MaxBlockUnits | null,
           headerRowIndex: session.parsed.detectedHeaderRowIndex,
         },
+        importMode: parsed.data.importMode,
+        suggestArchiveMissing: parsed.data.suggestArchiveMissing,
       });
 
       return reply.send(preview);
@@ -405,6 +409,18 @@ export async function registerStudentImportRoutes(app: FastifyInstance): Promise
         sendInviteEmails: z.boolean().default(false),
         addToFavorites: z.boolean().default(false),
         saveTemplateName: z.string().trim().max(120).nullable().optional(),
+        importMode: z.enum(['partial_add', 'full_sync']).optional(),
+        archiveDecisions: z
+          .array(
+            z.object({
+              studentId: z.string().uuid(),
+              targetStatus: z.enum(['archived', 'passed']),
+              cancelFutureRides: z.boolean().default(true),
+            }),
+          )
+          .max(500)
+          .optional()
+          .default([]),
       });
       const parsed = schema.safeParse(request.body ?? {});
       if (!parsed.success) {
@@ -437,6 +453,8 @@ export async function registerStudentImportRoutes(app: FastifyInstance): Promise
           sendInviteEmails: parsed.data.sendInviteEmails,
           addToFavorites: parsed.data.addToFavorites,
           saveTemplateName: parsed.data.saveTemplateName,
+          importMode: parsed.data.importMode,
+          archiveDecisions: parsed.data.archiveDecisions,
           clientIp: extractClientIp(request),
         });
 

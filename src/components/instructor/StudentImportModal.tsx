@@ -40,8 +40,10 @@ import type {
   CsvAiPrivacyPreviewDto,
   CsvDuplicateStrategy,
   CsvGeocodingStatusDto,
+  CsvImportArchiveDecisionDto,
   CsvImportBatchSummaryDto,
   CsvImportExecuteResultDto,
+  CsvImportMode,
   CsvImportPreviewResponseDto,
   CsvMappingConfig,
   CsvMappingTemplateDto,
@@ -80,6 +82,8 @@ const IMPORT_TARGET_OPTIONS: Array<{ value: ImportTargetField; label: string }> 
   { value: 'max_block_units', label: 'Max. Blockgröße am Stück (1–4 Std.)' },
   { value: 'branch_name', label: 'Filiale (Name)' },
   { value: 'primary_instructor', label: 'Stamm-Fahrlehrer (Name / E-Mail)' },
+  { value: 'training_status', label: 'Ausbildungsstatus (aktiv / pausiert / bestanden / archiviert)' },
+  { value: 'practical_exam_date', label: 'Prüfungsdatum (TT.MM.JJJJ)' },
   { value: 'notes', label: 'Notiz / Bemerkung' },
 ];
 
@@ -114,6 +118,14 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
   const [preview, setPreview] = useState<CsvImportPreviewResponseDto | null>(null);
   const [previewFilter, setPreviewFilter] = useState<'all' | 'ready' | 'duplicate' | 'error'>('all');
+  const [importMode, setImportMode] = useState<CsvImportMode>('partial_add');
+  const [suggestArchiveMissing, setSuggestArchiveMissing] = useState(false);
+  const [archiveSelections, setArchiveSelections] = useState<
+    Record<
+      string,
+      { selected: boolean; targetStatus: 'archived' | 'passed'; cancelFutureRides: boolean }
+    >
+  >({});
   const [duplicateStrategy, setDuplicateStrategy] = useState<CsvDuplicateStrategy>('skip');
   const [sendInviteEmails, setSendInviteEmails] = useState(false);
   const [addToFavorites, setAddToFavorites] = useState(true);
@@ -129,6 +141,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
     setStep(1);
     setSession(null);
     setMappingMode('ai');
+    setImportMode('partial_add');
+    setSuggestArchiveMissing(false);
+    setArchiveSelections({});
     setSelectedTemplateId('');
     setMappingConfig(null);
     setPrivacyPreview(null);
@@ -295,7 +310,22 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
     }
   };
 
-  const handleProceedToPreview = async () => {
+  const initArchiveSelectionsFromPreview = (prev: CsvImportPreviewResponseDto) => {
+    const next: Record<
+      string,
+      { selected: boolean; targetStatus: 'archived' | 'passed'; cancelFutureRides: boolean }
+    > = {};
+    for (const cand of prev.archiveCandidates ?? []) {
+      next[cand.studentId] = {
+        selected: cand.defaultSelected,
+        targetStatus: cand.suggestedTrainingStatus,
+        cancelFutureRides: true,
+      };
+    }
+    setArchiveSelections(next);
+  };
+
+  const handleProceedToPreview = async (overrideSuggestMissing?: boolean) => {
     if (!session || !mappingConfig) return;
     const hasNameMapping = mappingConfig.rules.some(
       (r) =>
@@ -310,13 +340,18 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
       );
       return;
     }
+    const effectiveSuggest =
+      overrideSuggestMissing !== undefined ? overrideSuggestMissing : suggestArchiveMissing;
     setPreviewLoading(true);
     try {
       const prev = await apiPreviewStudentImport({
         sessionId: session.sessionId,
         mappingConfig,
+        importMode,
+        suggestArchiveMissing: effectiveSuggest,
       });
       setPreview(prev);
+      initArchiveSelectionsFromPreview(prev);
       setPreviewFilter('all');
       setStep(3);
     } catch (err) {
@@ -329,6 +364,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
     }
   };
 
+  const handleToggleSuggestMissing = (checked: boolean) => {
+    setSuggestArchiveMissing(checked);
+    void handleProceedToPreview(checked);
+  };
+
   const handleExecuteImport = async () => {
     if (!session || !mappingConfig) return;
     if (saveAsTemplate && templateName.trim().length < 2) {
@@ -338,6 +378,17 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
       );
       return;
     }
+    const archiveDecisions: CsvImportArchiveDecisionDto[] = (preview?.archiveCandidates ?? [])
+      .filter((c) => archiveSelections[c.studentId]?.selected)
+      .map((c) => {
+        const sel = archiveSelections[c.studentId];
+        return {
+          studentId: c.studentId,
+          targetStatus: sel?.targetStatus ?? c.suggestedTrainingStatus,
+          cancelFutureRides: sel?.cancelFutureRides ?? true,
+        };
+      });
+
     setExecuting(true);
     try {
       const res = await apiExecuteStudentImport({
@@ -347,6 +398,8 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
         sendInviteEmails,
         addToFavorites,
         saveTemplateName: saveAsTemplate ? templateName.trim() : null,
+        importMode,
+        archiveDecisions,
       });
       setExecuteResult(res);
       setBatches(res.batches);
@@ -358,9 +411,13 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
       });
       await reloadWorkspace();
       setStep(4);
+      const archInfo =
+        (res.summary.archivedCount ?? 0) > 0
+          ? `, ${res.summary.archivedCount} archiviert`
+          : '';
       pushToast(
         'success',
-        `Import abgeschlossen: ${res.summary.createdCount} angelegt, ${res.summary.updatedCount} aktualisiert.`,
+        `Import abgeschlossen: ${res.summary.createdCount} angelegt, ${res.summary.updatedCount} aktualisiert${archInfo}.`,
       );
     } catch (err) {
       pushToast(
@@ -593,6 +650,51 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                         </select>
                       </label>
                     </div>
+                  </div>
+
+                  {/* Import Scope / Delta Sync Mode */}
+                  <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportMode('partial_add');
+                        setSuggestArchiveMissing(false);
+                      }}
+                      className={`rounded-xl border p-2.5 text-left transition-colors ${
+                        importMode === 'partial_add'
+                          ? 'border-teal-600 bg-white ring-1 ring-teal-500'
+                          : 'border-slate-200 bg-white/70 hover:bg-white'
+                      }`}
+                    >
+                      <div className="font-semibold text-slate-900">
+                        Teil-Export / Neue Schüler ergänzen (Sicherer Standard)
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        Ergänzt neue Schüler und gleicht Duplikate ab – schlägt keine fehlenden
+                        Bestands-Schüler automatisch zum Archivieren vor.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportMode('full_sync');
+                        setSuggestArchiveMissing(true);
+                      }}
+                      className={`rounded-xl border p-2.5 text-left transition-colors ${
+                        importMode === 'full_sync'
+                          ? 'border-amber-600 bg-amber-50/70 ring-1 ring-amber-500'
+                          : 'border-slate-200 bg-white/70 hover:bg-white'
+                      }`}
+                    >
+                      <div className="font-semibold text-slate-900">
+                        Vollständiger Schüler-Abgleich (Delta-Sync)
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        Erkennt bestandene/abgemeldete oder nicht mehr im Export enthaltene
+                        Schüler und schlägt sie in Schritt 3 kontrolliert zur Archivierung vor.
+                      </p>
+                    </button>
                   </div>
 
                   {/* Mode selection */}
@@ -1123,6 +1225,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
                                 <AlertTriangle className="h-3 w-3" /> Duplikat
                               </span>
+                              {row.matchedViaQuickAdd && (
+                                <span className="mt-0.5 inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-900">
+                                  Schnell-Schüler verknüpft
+                                </span>
+                              )}
                               {row.duplicateReason && (
                                 <div className="mt-0.5 text-[10.5px] text-amber-900">
                                   {row.duplicateReason}
@@ -1147,6 +1254,17 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                             {row.normalized?.licenseClass && (
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px]">
                                 {row.normalized.licenseClass}
+                              </span>
+                            )}
+                            {row.normalized?.trainingStatus &&
+                              row.normalized.trainingStatus !== 'active' && (
+                                <span className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-800">
+                                  Status: {row.normalized.trainingStatus}
+                                </span>
+                              )}
+                            {row.normalized?.practicalExamDate && (
+                              <span className="ml-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
+                                Prüfung: {formatDateDe(row.normalized.practicalExamDate)}
                               </span>
                             )}
                           </div>
@@ -1196,6 +1314,128 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   </tbody>
                 </table>
               </div>
+
+              {(importMode === 'full_sync' || (preview.archiveCandidates?.length ?? 0) > 0) && (
+                <div className="space-y-2.5 rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <strong className="text-sm text-amber-950">
+                        Abgeschlossene / weggefallene Schüler (Vorschlag zur Archivierung:{' '}
+                        {preview.archiveCandidates?.length ?? 0})
+                      </strong>
+                      <p className="text-[11px] text-amber-900">
+                        Archivierte Schüler werden für KI-Planer, Erinnerungen &amp; Nachrücker
+                        ausgeblendet. Unterschriften, Quittungen &amp; Historie bleiben vollständig
+                        erhalten.
+                      </p>
+                    </div>
+                    {importMode === 'full_sync' && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                        <input
+                          type="checkbox"
+                          checked={suggestArchiveMissing}
+                          disabled={previewLoading}
+                          onChange={(e) => handleToggleSuggestMissing(e.target.checked)}
+                          className="rounded border-amber-400 text-amber-700"
+                        />
+                        <span>Fehlende Schüler vorschlagen</span>
+                      </label>
+                    )}
+                  </div>
+
+                  {(preview.archiveCandidates?.length ?? 0) > 0 && (
+                    <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                      {preview.archiveCandidates!.map((cand) => {
+                        const sel = archiveSelections[cand.studentId] ?? {
+                          selected: cand.defaultSelected,
+                          targetStatus: cand.suggestedTrainingStatus,
+                          cancelFutureRides: true,
+                        };
+                        return (
+                          <div
+                            key={cand.studentId}
+                            className="space-y-1.5 rounded-lg border border-amber-200 bg-white p-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-900">
+                                <input
+                                  type="checkbox"
+                                  checked={sel.selected}
+                                  onChange={(e) =>
+                                    setArchiveSelections((prev) => ({
+                                      ...prev,
+                                      [cand.studentId]: { ...sel, selected: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-amber-400 text-amber-700"
+                                />
+                                <span>
+                                  {cand.fullName} (Klasse {cand.licenseClass})
+                                </span>
+                                {cand.createdViaQuickAdd && (
+                                  <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] text-indigo-800">
+                                    Schnell-Anlage
+                                  </span>
+                                )}
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-slate-600">
+                                  {cand.reasonLabel}
+                                </span>
+                                <select
+                                  value={sel.targetStatus}
+                                  disabled={!sel.selected}
+                                  onChange={(e) =>
+                                    setArchiveSelections((prev) => ({
+                                      ...prev,
+                                      [cand.studentId]: {
+                                        ...sel,
+                                        targetStatus: e.target.value as 'archived' | 'passed',
+                                      },
+                                    }))
+                                  }
+                                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                                >
+                                  <option value="archived">Archivieren</option>
+                                  <option value="passed">Prüfung bestanden</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            {cand.futureRidesCount > 0 && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-900">
+                                <span className="font-semibold">
+                                  Achtung: {cand.futureRidesCount} geplante Zukunftsfahrt(en) ab
+                                  heute ({cand.futureRideDates.slice(0, 3).map(formatDateDe).join(', ')}
+                                  {cand.futureRideDates.length > 3 ? '…' : ''})
+                                </span>
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!sel.selected}
+                                    checked={sel.cancelFutureRides}
+                                    onChange={(e) =>
+                                      setArchiveSelections((prev) => ({
+                                        ...prev,
+                                        [cand.studentId]: {
+                                          ...sel,
+                                          cancelFutureRides: e.target.checked,
+                                        },
+                                      }))
+                                    }
+                                    className="rounded border-rose-400 text-rose-700"
+                                  />
+                                  <span>Zukünftige Fahrten automatisch stornieren &amp; Slots freigeben</span>
+                                </label>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="flex justify-between gap-2 border-t border-slate-100 pt-3">
                 <button
@@ -1253,6 +1493,18 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     {executeResult.summary.invitesQueuedOrSent}
                   </div>
                 </div>
+                {((executeResult.summary.archivedCount ?? 0) > 0 ||
+                  (executeResult.summary.cancelledFutureRidesCount ?? 0) > 0) && (
+                  <div className="col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 sm:col-span-5">
+                    <div className="text-amber-900">
+                      <strong>Delta-Abgleich:</strong>{' '}
+                      {executeResult.summary.archivedCount ?? 0} Schüler archiviert/bestanden
+                      {(executeResult.summary.cancelledFutureRidesCount ?? 0) > 0
+                        ? ` · ${executeResult.summary.cancelledFutureRidesCount} zukünftige Fahrten storniert & Zeitslots freigegeben`
+                        : ''}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {executeResult.templateSaved && (

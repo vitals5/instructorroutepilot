@@ -26,6 +26,10 @@ import {
   WARM_UP_DEFAULT_TOPIC,
 } from '../services/examSessions.js';
 import {
+  checkFahrlgDailyLimitTx,
+  FahrlgLimitError,
+} from '../services/fahrlgCompliance.js';
+import {
   cancelPracticalExamReminderJobs,
   cancelRideReminderJobs,
   enqueuePracticalExamReminderJob,
@@ -110,6 +114,7 @@ const createExamSessionSchema = z.object({
   examLocationLng: z.number().finite().nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   sendExamReminders: z.boolean().optional().default(true),
+  confirmFahrlgOverride: z.boolean().optional(),
   slots: z
     .array(slotInputSchema)
     .min(1, 'Mindestens einen Prüfling hinzufügen.')
@@ -664,6 +669,9 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
     let createdSessionId = '';
     const createdRideIds: string[] = [];
     let remindersQueued = 0;
+    let fahrlgOverrideConfirmed = false;
+    let fahrlgWarnings: string[] = [];
+    let fahrlgBreakWarnings: string[] = [];
 
     try {
       await withTransaction(async (client) => {
@@ -682,6 +690,28 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
           schoolId: ctx.schoolId,
           candidates,
         });
+
+        const fahrlgCheck = await checkFahrlgDailyLimitTx(client, {
+          schoolId: ctx.schoolId,
+          candidates: insertItems.map((item) => ({
+            instructorId: targetInstructorId,
+            date: body.examDate,
+            startTime: item.startTime,
+            endTime: item.endTime,
+            durationMin: item.durationMin,
+            category: item.category,
+            status: 'locked' as LessonStatus,
+            isWarmUp: item.isWarmUp,
+          })),
+          confirmFahrlgOverride: body.confirmFahrlgOverride,
+        });
+        for (const w of fahrlgCheck.warnings) {
+          if (!fahrlgWarnings.includes(w)) {
+            fahrlgWarnings.push(w);
+          }
+        }
+        fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
+        fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
 
         const sessIns = await client.query<{ id: string }>(
           `INSERT INTO exam_sessions (
@@ -840,6 +870,13 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
         }
       });
     } catch (err) {
+      if (err instanceof FahrlgLimitError) {
+        return reply.code(409).send({
+          error: err.message,
+          code: err.code,
+          fahrlg: err.details,
+        });
+      }
       if (err instanceof ScheduleConflictError) {
         return reply.code(409).send({ error: err.message, code: err.code });
       }
@@ -862,6 +899,31 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
         remindersQueued,
       },
     });
+    if (fahrlgOverrideConfirmed) {
+      await recordSecurityAuditEvent({
+        eventType: 'FAHRLG_LIMIT_OVERRIDE_CONFIRMED',
+        userId: ctx.authUser.id,
+        details: {
+          sessionId: createdSessionId,
+          schoolId: ctx.schoolId,
+          instructorId: targetInstructorId,
+          date: body.examDate,
+        },
+      });
+    }
+    if (fahrlgBreakWarnings.length > 0) {
+      await recordSecurityAuditEvent({
+        eventType: 'FAHRLG_BREAK_WARNING',
+        userId: ctx.authUser.id,
+        details: {
+          sessionId: createdSessionId,
+          schoolId: ctx.schoolId,
+          instructorId: targetInstructorId,
+          date: body.examDate,
+          warningsCount: fahrlgBreakWarnings.length,
+        },
+      });
+    }
 
     const [createdSessions, allSchoolRides] = await Promise.all([
       loadSchoolExamSessions(ctx.schoolId, pool, { sessionId: createdSessionId }),
@@ -872,6 +934,7 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
       session: createdSessions[0],
       rides: allSchoolRides.filter((r) => createdRideIds.includes(r.id)),
       warnings: complianceWarnings,
+      ...(fahrlgWarnings.length > 0 ? { complianceWarnings: fahrlgWarnings } : {}),
       remindersQueued,
     };
 
@@ -1104,6 +1167,9 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
           `UPDATE users
               SET practical_exam_status = 'passed',
                   practical_exam_failed_at = NULL,
+                  training_status = 'passed',
+                  student_status = 'completed',
+                  archived_at = COALESCE(archived_at, NOW()),
                   updated_at = NOW()
             WHERE id = $1 AND role = 'student'`,
           [row.student_id],

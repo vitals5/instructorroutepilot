@@ -8,6 +8,7 @@ import type {
   DarknessWindowDto,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
+  FahrlgComplianceConfig,
   InstructorProfileDto,
   PlannedRideDto,
   RideCategory,
@@ -56,9 +57,14 @@ import {
   resolveAvailabilityLocationEndpoints,
 } from './studentLocations.js';
 import {
+  DEFAULT_FAHRLG_COMPLIANCE_CONFIG,
+  evaluateInstructorDayFahrlg,
+} from './fahrlgCompliance.js';
+import {
   DEFAULT_AI_PLANNING_OPTIONS,
   getRequiredSpecialUnits,
   isRideActiveStatus,
+  isStudentTrainingActive,
   RIDE_CATEGORY_LABELS,
 } from './trainingRules.js';
 import {
@@ -93,6 +99,7 @@ export interface LocalPlannerInput {
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
   planningOptions?: AiPlanningOptions;
+  fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessWindows?: DarknessWindowDto[];
   roadMatrix?: RoadMatrix;
   session: AnonymizationSession;
@@ -277,6 +284,7 @@ function rideToEndLocation(
 
 export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProposal {
   const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+  const fahrlgConfig = input.fahrlgConfig ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
   const maxBlockUnits =
     planningOptions.maxBlockUnits ?? DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2;
   const enabledCategories: RideCategory[] =
@@ -303,9 +311,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
 
   const eligibleStudents = input.students.filter(
     (s) =>
-      s.isActive &&
-      s.studentStatus === 'active' &&
-      s.practicalExamStatus !== 'passed' &&
+      isStudentTrainingActive(s) &&
       (!input.selectedStudentIds || input.selectedStudentIds.includes(s.id)),
   );
 
@@ -444,6 +450,19 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         for (const units of unitOptions) {
           const duration = units * effectiveUnitDuration;
           const consumedQuotaUnits = Math.max(1, Math.round(duration / rawUnitDuration));
+          const effInstrId = input.targetInstructorId ?? input.instructorId;
+          const currentDayFahrlg = evaluateInstructorDayFahrlg({
+            instructorId: effInstrId,
+            date,
+            rides: dayLessons.map((l) => ({ ...l, instructorId: effInstrId })),
+            config: fahrlgConfig,
+          });
+          if (
+            fahrlgConfig.enforceFahrlgLimit &&
+            currentDayFahrlg.practicalMinutes + duration > fahrlgConfig.maxDailyPracticalMinutes
+          ) {
+            continue;
+          }
 
           const candidateStarts = new Set<number>();
           for (let t = dayStart; t + duration <= dayEnd; t += 15) {
@@ -801,6 +820,34 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               )
             ) {
               continue;
+            }
+
+            if (fahrlgConfig.enforceFahrlgLimit) {
+              const effInstrId = input.targetInstructorId ?? input.instructorId;
+              const projectedDayFahrlg = evaluateInstructorDayFahrlg({
+                instructorId: effInstrId,
+                date,
+                rides: [
+                  ...dayLessons.map((l) => ({ ...l, instructorId: effInstrId })),
+                  {
+                    id: '__fahrlg_cand__',
+                    instructorId: effInstrId,
+                    date,
+                    startTime: startStr,
+                    endTime: endStr,
+                    durationMin: duration,
+                    category: chosenCategory,
+                    status: 'draft',
+                  },
+                ],
+                config: fahrlgConfig,
+              });
+              if (projectedDayFahrlg.limitExceeded) {
+                continue;
+              }
+              if (!currentDayFahrlg.breakViolation && projectedDayFahrlg.breakViolation) {
+                continue;
+              }
             }
 
             const primaryVehObj = reqVehicle.vehicleId

@@ -41,6 +41,7 @@ import {
   RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
 import { APP_VERSION_INFO } from '../../domain/version';
+import { isStudentTrainingActive } from '../../domain/fahrlgCompliance';
 import {
   apiGetAvailabilityReminderCoverage,
   apiReportAiDiagnostic,
@@ -230,7 +231,7 @@ export const AiPlannerView: React.FC = () => {
   const schoolInstructors = workspace.schoolInstructors ?? [];
   const schoolLessons = workspace.schoolLessons ?? workspace.lessons;
   const activeStudents = workspace.students
-    .filter((s) => s.isActive && s.studentStatus === 'active' && s.practicalExamStatus !== 'passed')
+    .filter((s) => isStudentTrainingActive(s) && s.practicalExamStatus !== 'passed')
     .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
   const favoriteStudents = activeStudents.filter((s) => Boolean(s.isFavorite));
   const intensiveInRangeCount = activeStudents.filter((s) =>

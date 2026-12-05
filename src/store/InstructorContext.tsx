@@ -10,6 +10,7 @@ import {
   ApiError,
   apiAnonymizeStudent,
   apiApplyHandoff,
+  apiArchiveStudent,
   apiBatchCreateLessons,
   apiBulkSetStudentFavorites,
   apiCancelAiPlanJob,
@@ -38,11 +39,15 @@ import {
   apiGetInstructorWorkspace,
   apiPatchRideDetails,
   apiPollAiPlanJob,
+  apiQuickCreateStudent,
   apiRecordExamResult,
   apiReorderTopicTemplates,
   apiRequestStudentAvailability,
   apiResetRideSignature,
+  apiRestoreStudent,
   apiSearchGapFillers,
+  type ArchiveStudentPayload,
+  type QuickCreateStudentPayload,
   apiSendShortNoticeOfferEmail,
   apiSetStudentFavorite,
   apiSetVehicleElectricProfile,
@@ -54,6 +59,7 @@ import {
   apiUpdateInstructorStudentLocation,
   apiUpdateLesson,
   apiUpdateLessonStatus,
+  apiUpdateSchoolFahrlgCompliance,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
   apiUpdateTopicTemplate,
@@ -90,7 +96,9 @@ import type {
   BranchDto,
   CreateExamSessionPayload,
   CreateExamSessionResponse,
+  DrivingSchoolDto,
   ElectricSeasonProfile,
+  FahrlgComplianceConfig,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   InstructorWorkspaceDto,
@@ -224,16 +232,25 @@ interface InstructorContextValue {
   deleteVehicleBlocker: (id: string) => Promise<void>;
   setOpenBillingSyncCount: (count: number) => void;
   updateWorkRules: (payload: Omit<WorkRulesDto, 'instructorId'>) => Promise<void>;
+  updateSchoolFahrlgCompliance: (
+    payload: FahrlgComplianceConfig,
+  ) => Promise<DrivingSchoolDto | null>;
   createBlockedPeriod: (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBlockedPeriod: (id: string) => Promise<void>;
   toggleStudentFavorite: (studentId: string, isFavorite: boolean) => Promise<void>;
   bulkSetStudentFavorites: (studentIds: string[], isFavorite: boolean) => Promise<void>;
   applyHandoff: (substituteInstructorId: string, studentIds: string[]) => Promise<number>;
   createStudent: (payload: UpsertStudentPayload) => Promise<StudentInviteIssueResult | null>;
+  quickCreateStudent: (payload: QuickCreateStudentPayload) => Promise<StudentDto | null>;
   updateStudent: (
     id: string,
     payload: UpsertStudentPayload,
   ) => Promise<StudentInviteIssueResult | null>;
+  archiveStudent: (
+    id: string,
+    payload: ArchiveStudentPayload,
+  ) => Promise<{ cancelledRidesCount: number }>;
+  restoreStudent: (id: string, resetExamStatus?: boolean) => Promise<void>;
   requestStudentAvailability: (
     studentId: string,
     customMessage?: string,
@@ -254,6 +271,7 @@ interface InstructorContextValue {
     id: string,
     status: LessonStatus,
     note?: string | null,
+    confirmFahrlgOverride?: boolean,
   ) => Promise<void>;
   signLessonInCar: (
     rideId: string,
@@ -738,6 +756,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
+  const updateSchoolFahrlgCompliance = useCallback(async (payload: FahrlgComplianceConfig) => {
+    const res = await apiUpdateSchoolFahrlgCompliance(payload);
+    setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+    return res.school;
+  }, []);
+
   const createBlockedPeriod = useCallback(
     async (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => {
       const res = await apiCreateBlockedPeriod(payload);
@@ -839,6 +863,50 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     return res.inviteResult ?? null;
   }, [pushToast]);
 
+  const quickCreateStudent = useCallback(async (payload: QuickCreateStudentPayload) => {
+    const res = await apiQuickCreateStudent(payload);
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            students: res.students,
+            favoriteStudentIds: res.favoriteStudentIds ?? prev.favoriteStudentIds,
+          }
+        : prev,
+    );
+    return res.student;
+  }, []);
+
+  const archiveStudent = useCallback(async (id: string, payload: ArchiveStudentPayload) => {
+    const res = await apiArchiveStudent(id, payload);
+    setWorkspace((prev) => {
+      if (!prev) return prev;
+      const scopeRides =
+        prev.currentUserRole === 'instructor'
+          ? res.lessons
+          : res.schoolLessons ?? res.lessons;
+      const openBillingSyncCount = scopeRides.filter(
+        (r) =>
+          (r.status === 'completed' || r.status === 'cancelled_billable') &&
+          (r.billingSyncStatus ?? 'pending') !== 'synced' &&
+          (r.billingSyncStatus ?? 'pending') !== 'ignored',
+      ).length;
+      return {
+        ...prev,
+        students: res.students,
+        lessons: res.lessons,
+        schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+        openBillingSyncCount,
+      };
+    });
+    return { cancelledRidesCount: res.cancelledRidesCount };
+  }, []);
+
+  const restoreStudent = useCallback(async (id: string, resetExamStatus = false) => {
+    const res = await apiRestoreStudent(id, { resetExamStatus });
+    setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+  }, []);
+
   const syncStudents = useCallback((students: StudentDto[]) => {
     setWorkspace((prev) => (prev ? { ...prev, students } : prev));
   }, []);
@@ -935,24 +1003,15 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
-  const createLesson = useCallback(async (payload: UpsertLessonPayload) => {
-    const res = await apiCreateLesson(payload);
-    setWorkspace((prev) =>
-      prev
-        ? {
-            ...prev,
-            lessons: res.lessons,
-            schoolLessons: res.schoolLessons ?? prev.schoolLessons,
-            students: res.students ?? prev.students,
-          }
-        : prev,
-    );
-    return { notificationsQueued: res.notificationsQueued ?? 0 };
-  }, []);
-
-  const updateLesson = useCallback(async (id: string, payload: UpsertLessonPayload) => {
-    const res = await apiUpdateLesson(id, payload);
-    setWorkspace((prev) => {
+  const applyRideMutationToWorkspace = useCallback(
+    (
+      prev: InstructorWorkspaceDto | null,
+      res: {
+        lessons: PlannedRideDto[];
+        schoolLessons?: PlannedRideDto[];
+        students?: StudentDto[];
+      },
+    ): InstructorWorkspaceDto | null => {
       if (!prev) return prev;
       const scopeRides =
         prev.currentUserRole === 'instructor'
@@ -971,8 +1030,41 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         students: res.students ?? prev.students,
         openBillingSyncCount,
       };
-    });
-  }, []);
+    },
+    [],
+  );
+
+  const createLesson = useCallback(
+    async (payload: UpsertLessonPayload) => {
+      const res = await apiCreateLesson(payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+            }
+          : prev,
+      );
+      if (res.complianceWarnings?.length) {
+        pushToast('warning', res.complianceWarnings[0]);
+      }
+      return { notificationsQueued: res.notificationsQueued ?? 0 };
+    },
+    [pushToast],
+  );
+
+  const updateLesson = useCallback(
+    async (id: string, payload: UpsertLessonPayload) => {
+      const res = await apiUpdateLesson(id, payload);
+      setWorkspace((prev) => applyRideMutationToWorkspace(prev, res));
+      if (res.complianceWarnings?.length) {
+        pushToast('warning', res.complianceWarnings[0]);
+      }
+    },
+    [applyRideMutationToWorkspace, pushToast],
+  );
 
   const patchLessonDetails = useCallback(
     async (
@@ -1039,43 +1131,20 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
-  const applyRideMutationToWorkspace = useCallback(
-    (
-      prev: InstructorWorkspaceDto | null,
-      res: {
-        lessons: PlannedRideDto[];
-        schoolLessons?: PlannedRideDto[];
-        students?: StudentDto[];
-      },
-    ): InstructorWorkspaceDto | null => {
-      if (!prev) return prev;
-      const scopeRides =
-        prev.currentUserRole === 'instructor'
-          ? res.lessons
-          : res.schoolLessons ?? res.lessons;
-      const openBillingSyncCount = scopeRides.filter(
-        (r) =>
-          (r.status === 'completed' || r.status === 'cancelled_billable') &&
-          (r.billingSyncStatus ?? 'pending') !== 'synced' &&
-          (r.billingSyncStatus ?? 'pending') !== 'ignored',
-      ).length;
-      return {
-        ...prev,
-        lessons: res.lessons,
-        schoolLessons: res.schoolLessons ?? prev.schoolLessons,
-        students: res.students ?? prev.students,
-        openBillingSyncCount,
-      };
-    },
-    [],
-  );
-
   const updateLessonStatus = useCallback(
-    async (id: string, status: LessonStatus, note?: string | null) => {
-      const res = await apiUpdateLessonStatus(id, status, note);
+    async (
+      id: string,
+      status: LessonStatus,
+      note?: string | null,
+      confirmFahrlgOverride?: boolean,
+    ) => {
+      const res = await apiUpdateLessonStatus(id, status, note, confirmFahrlgOverride);
       setWorkspace((prev) => applyRideMutationToWorkspace(prev, res));
+      if (res.complianceWarnings?.length) {
+        pushToast('warning', res.complianceWarnings[0]);
+      }
     },
-    [applyRideMutationToWorkspace],
+    [applyRideMutationToWorkspace, pushToast],
   );
 
   const syncOfflineSignatures = useCallback(
@@ -1221,9 +1290,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     async (payload: CreateExamSessionPayload): Promise<CreateExamSessionResponse> => {
       const res = await apiCreateExamSession(payload);
       await reloadWorkspace();
+      if (res.complianceWarnings?.length) {
+        pushToast('warning', res.complianceWarnings[0]);
+      }
       return res;
     },
-    [reloadWorkspace],
+    [reloadWorkspace, pushToast],
   );
 
   const deleteExamSession = useCallback(
@@ -1590,13 +1662,17 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         deleteVehicleBlocker,
         setOpenBillingSyncCount,
         updateWorkRules,
+        updateSchoolFahrlgCompliance,
         createBlockedPeriod,
         deleteBlockedPeriod,
         toggleStudentFavorite,
         bulkSetStudentFavorites,
         applyHandoff,
         createStudent,
+        quickCreateStudent,
         updateStudent,
+        archiveStudent,
+        restoreStudent,
         requestStudentAvailability,
         anonymizeStudent,
         deleteStudent,

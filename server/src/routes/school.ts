@@ -21,6 +21,14 @@ const updateSchoolSchema = z.object({
   name: z.string().min(2, 'Bitte einen Fahrschulnamen mit mindestens 2 Zeichen angeben.').max(160),
   address: z.string().max(300).default(''),
   avgUnitRevenueEur: z.number().min(0).max(1000).nullable().optional(),
+  enforceFahrlgLimit: z.boolean().optional(),
+  maxDailyPracticalMinutes: z.number().int().min(60).max(495).optional(),
+  fahrlgEnforcementMode: z.enum(['strict_block', 'warn_only']).optional(),
+  countPracticalExamsIn495Limit: z.boolean().optional(),
+  mandatoryBreakAfterMinutes: z.number().int().min(120).max(600).optional(),
+  mandatoryBreakDurationMinutes: z.number().int().min(0).max(120).optional(),
+  mandatoryBreakLongAfterMinutes: z.number().int().min(240).max(720).optional(),
+  mandatoryBreakLongDurationMinutes: z.number().int().min(0).max(120).optional(),
 });
 
 const revenueRateSchema = z.object({
@@ -30,6 +38,26 @@ const revenueRateSchema = z.object({
     .max(1000, 'Stundensatz darf maximal 1.000,00 € betragen.')
     .nullable(),
 });
+
+const fahrlgComplianceSchema = z
+  .object({
+    enforceFahrlgLimit: z.boolean().default(true),
+    maxDailyPracticalMinutes: z
+      .number()
+      .int()
+      .min(60, 'Tageslimit muss mindestens 60 Minuten betragen.')
+      .max(495, 'Nach § 28 FahrlG dürfen maximal 495 Minuten (11 Einheiten à 45 Min.) pro Tag konfiguriert werden.'),
+    fahrlgEnforcementMode: z.enum(['strict_block', 'warn_only']).default('strict_block'),
+    countPracticalExamsIn495Limit: z.boolean().default(true),
+    mandatoryBreakAfterMinutes: z.number().int().min(120).max(600).default(360),
+    mandatoryBreakDurationMinutes: z.number().int().min(0).max(120).default(30),
+    mandatoryBreakLongAfterMinutes: z.number().int().min(240).max(720).default(540),
+    mandatoryBreakLongDurationMinutes: z.number().int().min(0).max(120).default(45),
+  })
+  .refine(
+    (d) => !d.enforceFahrlgLimit || d.maxDailyPracticalMinutes <= 495,
+    'Sofern der gesetzliche FahrlG-Schutz aktiv ist, darf das Tageslimit 495 Minuten nicht überschreiten.',
+  );
 
 const createInviteSchema = z.object({
   email: z.string().email('Bitte eine gültige E-Mail-Adresse eingeben.').max(255),
@@ -218,6 +246,42 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       );
     }
 
+    if (
+      parsed.data.enforceFahrlgLimit !== undefined ||
+      parsed.data.maxDailyPracticalMinutes !== undefined ||
+      parsed.data.fahrlgEnforcementMode !== undefined ||
+      parsed.data.countPracticalExamsIn495Limit !== undefined ||
+      parsed.data.mandatoryBreakAfterMinutes !== undefined ||
+      parsed.data.mandatoryBreakDurationMinutes !== undefined ||
+      parsed.data.mandatoryBreakLongAfterMinutes !== undefined ||
+      parsed.data.mandatoryBreakLongDurationMinutes !== undefined
+    ) {
+      await getPool().query(
+        `UPDATE driving_schools
+            SET enforce_fahrlg_limit = COALESCE($1, enforce_fahrlg_limit),
+                max_daily_practical_minutes = COALESCE($2, max_daily_practical_minutes),
+                fahrlg_enforcement_mode = COALESCE($3, fahrlg_enforcement_mode),
+                count_practical_exams_in_495_limit = COALESCE($4, count_practical_exams_in_495_limit),
+                mandatory_break_after_minutes = COALESCE($5, mandatory_break_after_minutes),
+                mandatory_break_duration_minutes = COALESCE($6, mandatory_break_duration_minutes),
+                mandatory_break_long_after_minutes = COALESCE($7, mandatory_break_long_after_minutes),
+                mandatory_break_long_duration_minutes = COALESCE($8, mandatory_break_long_duration_minutes),
+                updated_at = NOW()
+          WHERE id = $9`,
+        [
+          parsed.data.enforceFahrlgLimit ?? null,
+          parsed.data.maxDailyPracticalMinutes ?? null,
+          parsed.data.fahrlgEnforcementMode ?? null,
+          parsed.data.countPracticalExamsIn495Limit ?? null,
+          parsed.data.mandatoryBreakAfterMinutes ?? null,
+          parsed.data.mandatoryBreakDurationMinutes ?? null,
+          parsed.data.mandatoryBreakLongAfterMinutes ?? null,
+          parsed.data.mandatoryBreakLongDurationMinutes ?? null,
+          schoolId,
+        ],
+      );
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
@@ -249,6 +313,72 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       );
       const school = await loadDrivingSchool(schoolId);
       return reply.send({ school, avgUnitRevenueEur: school?.avgUnitRevenueEur ?? normalizedRate });
+    },
+  );
+
+  app.patch(
+    '/api/school/fahrlg-compliance',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = fahrlgComplianceSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message || 'Ungültige FahrlG-Compliance-Einstellungen.',
+        });
+      }
+      const d = parsed.data;
+      const effectiveMaxMinutes = d.enforceFahrlgLimit
+        ? Math.min(495, d.maxDailyPracticalMinutes)
+        : d.maxDailyPracticalMinutes;
+
+      await getPool().query(
+        `UPDATE driving_schools
+            SET enforce_fahrlg_limit = $1,
+                max_daily_practical_minutes = $2,
+                fahrlg_enforcement_mode = $3,
+                count_practical_exams_in_495_limit = $4,
+                mandatory_break_after_minutes = $5,
+                mandatory_break_duration_minutes = $6,
+                mandatory_break_long_after_minutes = $7,
+                mandatory_break_long_duration_minutes = $8,
+                updated_at = NOW()
+          WHERE id = $9`,
+        [
+          d.enforceFahrlgLimit,
+          effectiveMaxMinutes,
+          d.fahrlgEnforcementMode,
+          d.countPracticalExamsIn495Limit,
+          d.mandatoryBreakAfterMinutes,
+          d.mandatoryBreakDurationMinutes,
+          d.mandatoryBreakLongAfterMinutes,
+          d.mandatoryBreakLongDurationMinutes,
+          schoolId,
+        ],
+      );
+
+      await recordSecurityAuditEvent({
+        eventType: 'FAHRLG_COMPLIANCE_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          enforceFahrlgLimit: d.enforceFahrlgLimit,
+          maxDailyPracticalMinutes: effectiveMaxMinutes,
+          fahrlgEnforcementMode: d.fahrlgEnforcementMode,
+          countPracticalExamsIn495Limit: d.countPracticalExamsIn495Limit,
+          mandatoryBreakAfterMinutes: d.mandatoryBreakAfterMinutes,
+          mandatoryBreakDurationMinutes: d.mandatoryBreakDurationMinutes,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
     },
   );
 

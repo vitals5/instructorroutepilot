@@ -21,6 +21,7 @@ import { resolveSchoolActionContext } from '../services/schoolContext.js';
 import {
   ALL_RIDE_CATEGORIES,
   DEFAULT_AI_PLANNING_OPTIONS,
+  isStudentTrainingActive,
 } from '../services/trainingRules.js';
 import { loadInstructorWorkspace } from '../services/workspace.js';
 import type { AiPlanningOptions } from '../types.js';
@@ -136,12 +137,7 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
         parsed.data.selectedStudentIds ?? parsed.data.selected_students;
       const activeStudentMap = new Map(
         ws.students
-          .filter(
-            (s) =>
-              s.isActive &&
-              s.studentStatus === 'active' &&
-              s.practicalExamStatus !== 'passed',
-          )
+          .filter((s) => isStudentTrainingActive(s))
           .map((s) => [s.id, s]),
       );
 

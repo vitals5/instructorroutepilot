@@ -1,6 +1,7 @@
 import type {
   AvailabilitySlotDto,
   BranchDto,
+  FahrlgComplianceConfig,
   GapFillerAnchorLocation,
   GapFillerCandidateDto,
   GapFillerRequestDto,
@@ -45,7 +46,11 @@ import {
   getEffectiveWeeklyTargetForDates,
 } from './intensivePeriods.js';
 import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
-import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
+import {
+  DEFAULT_FAHRLG_COMPLIANCE_CONFIG,
+  evaluateInstructorDayFahrlg,
+} from './fahrlgCompliance.js';
+import { getRequiredSpecialUnits, isRideActiveStatus, isStudentTrainingActive } from './trainingRules.js';
 import {
   getRideUnitsCount,
   isBeTrailerMandatoryCategory,
@@ -561,6 +566,7 @@ export interface ComputeGapFillersInput {
   favoriteStudentIds: string[];
   cancelledRide?: PlannedRideDto | null;
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
+  fahrlgConfig?: FahrlgComplianceConfig | null;
   todayIso?: string;
 }
 
@@ -768,7 +774,7 @@ export function computeGapFillerCandidates(
         openSpecialTotal === 0 &&
         estReg === 0);
 
-    if (!stu.isActive || stu.studentStatus !== 'active' || hasCompletedAllExamNeed) {
+    if (!isStudentTrainingActive(stu) || hasCompletedAllExamNeed) {
       excludedCountByReason.inactiveOrCompleted += 1;
       continue;
     }
@@ -1049,6 +1055,32 @@ export function computeGapFillerCandidates(
   candidates.sort(sortCandidates);
   fartherCandidates.sort(sortCandidates);
 
+  const fahrlgConfig = input.fahrlgConfig ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
+  const currentDayFahrlg = evaluateInstructorDayFahrlg({
+    instructorId,
+    date,
+    rides: instructorDayRides,
+    config: fahrlgConfig,
+  });
+  const projectedDayFahrlg = evaluateInstructorDayFahrlg({
+    instructorId,
+    date,
+    rides: [
+      ...instructorDayRides,
+      {
+        id: '__gap_filler_slot__',
+        instructorId,
+        date,
+        startTime,
+        endTime,
+        durationMin,
+        category: 'regular',
+        status: 'confirmed',
+      },
+    ],
+    config: fahrlgConfig,
+  });
+
   const computedInMs = Math.max(1, Math.round(performance.now() - tStart));
 
   return {
@@ -1082,6 +1114,21 @@ export function computeGapFillerCandidates(
     candidates,
     fartherCandidates,
     excludedCountByReason,
+    fahrlgStatus: {
+      currentPracticalMinutes: currentDayFahrlg.practicalMinutes,
+      projectedPracticalMinutes: projectedDayFahrlg.practicalMinutes,
+      maxDailyPracticalMinutes: projectedDayFahrlg.maxDailyPracticalMinutes,
+      remainingMinutesBeforeSlot: currentDayFahrlg.remainingMinutes,
+      exceedsDailyLimit: projectedDayFahrlg.limitExceeded,
+      exceededByMinutes: projectedDayFahrlg.exceededByMinutes,
+      breakViolationAfterSlot: projectedDayFahrlg.breakViolation,
+      breakWarning:
+        projectedDayFahrlg.warnings.find((w) => w.startsWith('ArbZG-Pausenhinweis')) ?? null,
+      enforcementMode: fahrlgConfig.fahrlgEnforcementMode,
+      label: projectedDayFahrlg.limitExceeded
+        ? `Tageslimit erreicht (${projectedDayFahrlg.practicalMinutes}/${projectedDayFahrlg.maxDailyPracticalMinutes} Min.)`
+        : `${projectedDayFahrlg.practicalMinutes}/${projectedDayFahrlg.maxDailyPracticalMinutes} Min.`,
+    },
     computedInMs,
   };
 }

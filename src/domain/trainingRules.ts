@@ -5,6 +5,7 @@ import type {
   PlannableRideCategory,
   RideCategory,
   SpecialRideTargets,
+  StudentDto,
   VehicleType,
 } from '../types/api';
 
@@ -109,6 +110,22 @@ export function isRideActiveStatus(status: LessonStatus): boolean {
     status !== 'cancelled_billable' &&
     status !== 'no_show'
   );
+}
+
+export function isStudentTrainingActive(
+  student: Pick<StudentDto, 'isActive' | 'studentStatus' | 'practicalExamStatus' | 'trainingStatus'>,
+): boolean {
+  if (!student.isActive || student.studentStatus !== 'active') return false;
+  if (student.practicalExamStatus === 'passed') return false;
+  return (student.trainingStatus ?? 'active') === 'active';
+}
+
+export function isStudentArchivedOrPassed(
+  student: Pick<StudentDto, 'isActive' | 'studentStatus' | 'practicalExamStatus' | 'trainingStatus'>,
+): boolean {
+  if (student.trainingStatus === 'archived' || student.trainingStatus === 'passed') return true;
+  if (student.practicalExamStatus === 'passed') return true;
+  return !student.isActive || student.studentStatus === 'completed';
 }
 
 export interface B197PhaseInfo {

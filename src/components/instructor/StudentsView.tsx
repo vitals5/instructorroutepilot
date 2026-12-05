@@ -75,6 +75,19 @@ import {
 } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
+import {
+  Archive as ArchiveStudentIcon,
+  RotateCcw as RestoreStudentIcon,
+  Zap as QuickAddIcon,
+} from 'lucide-react';
+import {
+  SINGLE_LINE_ADDRESS_PLACEHOLDER as QUICK_ADDR_PLACEHOLDER,
+} from '../../domain/address';
+import {
+  isStudentArchivedOrPassed,
+  isStudentTrainingActive,
+} from '../../domain/fahrlgCompliance';
+import { isRideActiveStatus as isRideActiveForArchiveCheck } from '../../domain/trainingRules';
 import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilitySlotDto,
@@ -131,6 +144,9 @@ export const StudentsView: React.FC = () => {
     updateStudentLocation,
     deleteStudentLocation,
     syncStudents,
+    quickCreateStudent,
+    archiveStudent,
+    restoreStudent,
     anonymizeStudent,
     deleteStudent,
     toggleStudentFavorite,
@@ -158,8 +174,23 @@ export const StudentsView: React.FC = () => {
     'all' | Exclude<StudentPortalState, 'disabled'>
   >('all');
   const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'colleagues'>('all');
+  const [archiveFilter, setArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [examFilter, setExamFilter] = useState<'all' | 'upcoming_exams' | 'bottlenecks'>('all');
   const [intensiveOnlyFilter, setIntensiveOnlyFilter] = useState(false);
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickName, setQuickName] = useState('');
+  const [quickClass, setQuickClass] = useState<LicenseClass>('B197');
+  const [quickPhone, setQuickPhone] = useState('');
+  const [quickAddress, setQuickAddress] = useState('');
+  const [quickEmail, setQuickEmail] = useState('');
+  const [quickSaving, setQuickSaving] = useState(false);
+
+  const [archiveTarget, setArchiveTarget] = useState<StudentDto | null>(null);
+  const [archiveTargetStatus, setArchiveTargetStatus] = useState<'archived' | 'passed'>('archived');
+  const [archiveCancelFuture, setArchiveCancelFuture] = useState(true);
+  const [archivingBusy, setArchivingBusy] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [requestingAvailId, setRequestingAvailId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [studentModalTab, setStudentModalTab] = useState<StudentModalTabId>('basic');
@@ -232,6 +263,8 @@ export const StudentsView: React.FC = () => {
     const q = search.trim().toLowerCase();
     return workspace.students
       .filter((s) => {
+        if (archiveFilter === 'active' && isStudentArchivedOrPassed(s)) return false;
+        if (archiveFilter === 'archived' && !isStudentArchivedOrPassed(s)) return false;
         if (favoriteFilter === 'favorites' && !s.isFavorite) return false;
         if (favoriteFilter === 'colleagues' && s.isFavorite) return false;
         if (classFilter !== 'all' && s.licenseClass !== classFilter) return false;
@@ -262,7 +295,16 @@ export const StudentsView: React.FC = () => {
         );
       })
       .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
-  }, [workspace, search, classFilter, portalFilter, favoriteFilter, examFilter, intensiveOnlyFilter]);
+  }, [
+    workspace,
+    search,
+    archiveFilter,
+    classFilter,
+    portalFilter,
+    favoriteFilter,
+    examFilter,
+    intensiveOnlyFilter,
+  ]);
 
   const duplicateNameMatches = useMemo(() => {
     if (!workspace || !modalOpen) return [];
@@ -726,9 +768,95 @@ export const StudentsView: React.FC = () => {
     await performSave();
   };
 
-  const activeStudentsCount = workspace.students.filter(
-    (s) => s.studentStatus === 'active' && s.isActive,
+  const activeStudentsCount = workspace.students.filter((s) =>
+    isStudentTrainingActive(s),
   ).length;
+  const archivedStudentsCount = workspace.students.filter((s) =>
+    isStudentArchivedOrPassed(s),
+  ).length;
+
+  const openQuickCreate = () => {
+    setQuickName('');
+    setQuickClass('B197');
+    setQuickPhone('');
+    setQuickAddress('');
+    setQuickEmail('');
+    setQuickAddOpen(true);
+  };
+
+  const handleSubmitQuickCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (quickName.trim().length < 2) {
+      pushToast('error', 'Bitte einen Namen (mind. 2 Zeichen) angeben.');
+      return;
+    }
+    setQuickSaving(true);
+    try {
+      const stu = await quickCreateStudent({
+        fullName: quickName.trim(),
+        licenseClass: quickClass,
+        phone: quickPhone.trim() || null,
+        email: quickEmail.trim() || null,
+        homeAddress: quickAddress.trim() || undefined,
+      });
+      setQuickAddOpen(false);
+      pushToast(
+        'success',
+        `${stu?.fullName ?? quickName.trim()} per 30-Sek.-Schnell-Anlage erstellt.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Schnell-Schüler konnte nicht angelegt werden.',
+      );
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget) return;
+    setArchivingBusy(true);
+    try {
+      const res = await archiveStudent(archiveTarget.id, {
+        targetStatus: archiveTargetStatus,
+        cancelFutureRides: archiveCancelFuture,
+      });
+      pushToast(
+        'success',
+        `${archiveTarget.fullName} als „${
+          archiveTargetStatus === 'passed' ? 'Bestanden' : 'Archiviert'
+        }“ markiert${
+          res.cancelledRidesCount > 0
+            ? ` (${res.cancelledRidesCount} Zukunftsfahrt(en) storniert)`
+            : ''
+        }.`,
+      );
+      setArchiveTarget(null);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Archivierung fehlgeschlagen.',
+      );
+    } finally {
+      setArchivingBusy(false);
+    }
+  };
+
+  const handleRestoreStudent = async (stu: StudentDto) => {
+    setRestoringId(stu.id);
+    try {
+      await restoreStudent(stu.id, false);
+      pushToast('success', `${stu.fullName} wurde wieder als aktiver Schüler aktiviert.`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Wiederherstellung fehlgeschlagen.',
+      );
+    } finally {
+      setRestoringId(null);
+    }
+  };
   const favoritesCount = workspace.students.filter((s) => Boolean(s.isFavorite)).length;
   const colleaguesCount = workspace.students.length - favoritesCount;
   const portalActiveCount = workspace.students.filter(
@@ -909,6 +1037,31 @@ export const StudentsView: React.FC = () => {
               {workspace.students.filter((s) => isStudentIntensiveTodayOrSoon(s, todayIso())).length})
             </span>
           </button>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+            {(
+              [
+                {
+                  id: 'active',
+                  label: `Aktiv (${workspace.students.length - archivedStudentsCount})`,
+                },
+                { id: 'archived', label: `Archiviert / Bestanden (${archivedStudentsCount})` },
+                { id: 'all', label: `Alle (${workspace.students.length})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setArchiveFilter(opt.id)}
+                className={`rounded-lg px-2.5 py-1.5 font-semibold transition-colors ${
+                  archiveFilter === opt.id
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           {schoolInstructors.length > 1 && (
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
               {(
@@ -961,6 +1114,14 @@ export const StudentsView: React.FC = () => {
           >
             <Upload className="h-4 w-4" />
             <span>Importieren</span>
+          </button>
+          <button
+            type="button"
+            onClick={openQuickCreate}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100"
+          >
+            <QuickAddIcon className="h-4 w-4" />
+            <span>+ Schnell-Schüler</span>
           </button>
           <button
             type="button"
@@ -1119,6 +1280,24 @@ export const StudentsView: React.FC = () => {
                             <Flame className="h-3 w-3 text-amber-600" /> Intensiv / Ferien
                           </span>
                         )}
+                        {stu.createdViaQuickAdd && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                            <QuickAddIcon className="h-3 w-3" /> Schnell-Anlage
+                          </span>
+                        )}
+                        {stu.trainingStatus === 'passed' ? (
+                          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                            Bestanden
+                          </span>
+                        ) : isStudentArchivedOrPassed(stu) ? (
+                          <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                            Archiviert
+                          </span>
+                        ) : stu.trainingStatus === 'paused' || stu.studentStatus === 'paused' ? (
+                          <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            Pausiert
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500">
                         {regUnits} allg. Std. · Wunsch:{' '}
@@ -1350,6 +1529,34 @@ export const StudentsView: React.FC = () => {
                     <Pencil className="h-3.5 w-3.5" />
                     <span>Bearbeiten</span>
                   </button>
+                  {isStudentArchivedOrPassed(stu) ? (
+                    <button
+                      type="button"
+                      disabled={restoringId === stu.id}
+                      onClick={() => void handleRestoreStudent(stu)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      <RestoreStudentIcon className="h-3.5 w-3.5" />
+                      <span>
+                        {restoringId === stu.id ? 'Reaktiviere…' : 'Wiederherstellen'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArchiveTarget(stu);
+                        setArchiveTargetStatus(
+                          stu.practicalExamStatus === 'passed' ? 'passed' : 'archived',
+                        );
+                        setArchiveCancelFuture(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <ArchiveStudentIcon className="h-3.5 w-3.5" />
+                      <span>Archivieren</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setAnonymizeTarget(stu)}
@@ -3015,6 +3222,174 @@ export const StudentsView: React.FC = () => {
         student={proofStudent}
         onClose={() => setProofStudent(null)}
       />
+
+      <Modal
+        isOpen={quickAddOpen}
+        title="30-Sek.-Schnell-Schüler anlegen"
+        onClose={() => setQuickAddOpen(false)}
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={(e) => void handleSubmitQuickCreate(e)} className="space-y-3.5 text-xs">
+          <p className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-indigo-950">
+            Für spontane Neuanmeldungen: Nur Name und Klasse sind nötig. Bei einem späteren
+            CSV-Import wird dieser Datensatz automatisch erkannt und vervollständigt.
+          </p>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">Name *</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={quickName}
+              onChange={(e) => setQuickName(e.target.value)}
+              placeholder="z. B. Lukas Weber"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Führerscheinklasse *</label>
+              <select
+                value={quickClass}
+                onChange={(e) => setQuickClass(e.target.value as LicenseClass)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                {ALL_LICENSE_CLASSES.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {LICENSE_CLASS_LABELS[cls]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Telefon / Mobil</label>
+              <input
+                type="tel"
+                value={quickPhone}
+                onChange={(e) => setQuickPhone(e.target.value)}
+                placeholder="optional"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Wohnadresse / Treffpunkt (optional)
+            </label>
+            <input
+              type="text"
+              value={quickAddress}
+              onChange={(e) => setQuickAddress(e.target.value)}
+              placeholder={QUICK_ADDR_PLACEHOLDER}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              E-Mail-Adresse (optional)
+            </label>
+            <input
+              type="email"
+              value={quickEmail}
+              onChange={(e) => setQuickEmail(e.target.value)}
+              placeholder="optional (ohne E-Mail direkt im Planer nutzbar)"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setQuickAddOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="submit"
+              disabled={quickSaving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+            >
+              <QuickAddIcon className="h-3.5 w-3.5" />
+              <span>{quickSaving ? 'Lege an…' : 'Schnell anlegen'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(archiveTarget)}
+        title={`Fahrschüler archivieren: ${archiveTarget?.fullName ?? ''}`}
+        onClose={() => setArchiveTarget(null)}
+        maxWidthClass="max-w-lg"
+      >
+        {archiveTarget && (() => {
+          const today = todayIso();
+          const futureRides = (workspace.schoolLessons ?? workspace.lessons).filter(
+            (r) =>
+              r.studentId === archiveTarget.id &&
+              r.date >= today &&
+              isRideActiveForArchiveCheck(r.status),
+          );
+          return (
+            <div className="space-y-4 text-xs">
+              <p className="text-slate-600">
+                Archivierte und bestandene Schüler werden nicht mehr in der KI-Planung, den
+                wöchentlichen Erinnerungsmails und dem Lückenfüller-Radar berücksichtigt. Historie,
+                Quittungen und der A4-Ausbildungsnachweis bleiben erhalten.
+              </p>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">Ziel-Status</label>
+                <select
+                  value={archiveTargetStatus}
+                  onChange={(e) =>
+                    setArchiveTargetStatus(e.target.value as 'archived' | 'passed')
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="archived">Archiviert / Ausbildung beendet</option>
+                  <option value="passed">Prüfung bestanden</option>
+                </select>
+              </div>
+              {futureRides.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900">
+                  <div className="font-semibold">
+                    Achtung: Es existieren noch {futureRides.length} zukünftige aktive Fahrstunde(n)
+                    ab heute ({futureRides.slice(0, 3).map((r) => formatDateDe(r.date)).join(', ')}
+                    {futureRides.length > 3 ? '…' : ''}).
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={archiveCancelFuture}
+                      onChange={(e) => setArchiveCancelFuture(e.target.checked)}
+                      className="rounded border-rose-400 text-rose-700"
+                    />
+                    <span>Zukünftige Fahrten automatisch stornieren &amp; Slots freigeben</span>
+                  </label>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setArchiveTarget(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  disabled={archivingBusy}
+                  onClick={() => void handleConfirmArchive()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                >
+                  <ArchiveStudentIcon className="h-3.5 w-3.5" />
+                  <span>{archivingBusy ? 'Archiviere…' : 'Jetzt archivieren'}</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 };

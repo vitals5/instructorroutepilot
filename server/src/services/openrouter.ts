@@ -11,6 +11,7 @@ import type {
   DarknessWindowDto,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
+  FahrlgComplianceConfig,
   InstructorProfileDto,
   LessonLocationType,
   PlannedRideDto,
@@ -1085,6 +1086,7 @@ export function parseAndHydrateAiResponse(params: {
   lockedLessons: PlannedRideDto[];
   session: AnonymizationSession;
   planningOptions?: AiPlanningOptions;
+  fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessWindowsByDate?: Record<string, DarknessWindowDto>;
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -1311,6 +1313,7 @@ export function parseAndHydrateAiResponse(params: {
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       planningOptions: params.planningOptions,
+      fahrlgConfig: params.fahrlgConfig,
       darknessWindowsByDate: params.darknessWindowsByDate,
       targetInstructorId: params.instructorId,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
@@ -1350,6 +1353,7 @@ export function parseAndHydrateAiResponse(params: {
     rangeStart: params.rangeStart,
     rangeEnd: params.rangeEnd,
     planningOptions: params.planningOptions,
+    fahrlgConfig: params.fahrlgConfig,
     darknessWindowsByDate: params.darknessWindowsByDate,
     targetInstructorId: params.instructorId,
     externalVehicleBusySlots: params.externalVehicleBusySlots,
@@ -2214,6 +2218,7 @@ export async function generateAiSchedulePlan(params: {
   externalStudentBusySlots?: ExternalStudentBusySlot[];
   customInstruction?: string;
   planningOptions?: AiPlanningOptions;
+  fahrlgConfig?: FahrlgComplianceConfig | null;
   modelOverride?: string;
   abortSignal?: AbortSignal;
   preTimings?: { geocodingMs?: number };
@@ -2298,6 +2303,7 @@ export async function generateAiSchedulePlan(params: {
       customInstruction: params.customInstruction,
       customSystemPrompt: runtime.systemPrompt || undefined,
       planningOptions,
+      fahrlgConfig: params.fahrlgConfig,
       roadMatrix: routingResult.matrix,
     });
   params.onPhase?.(
@@ -2372,6 +2378,7 @@ export async function generateAiSchedulePlan(params: {
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
       planningOptions,
+      fahrlgConfig: params.fahrlgConfig,
       darknessWindows,
       roadMatrix: routingResult.matrix,
       session,
@@ -2522,6 +2529,7 @@ export async function generateAiSchedulePlan(params: {
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       planningOptions,
+      fahrlgConfig: params.fahrlgConfig,
       darknessWindowsByDate,
       targetInstructorId: params.instructorId,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
@@ -2631,6 +2639,7 @@ export async function generateAiSchedulePlan(params: {
         externalStudentBusySlots: params.externalStudentBusySlots,
         session,
         planningOptions,
+        fahrlgConfig: params.fahrlgConfig,
         darknessWindowsByDate,
         roadMatrix: routingResult.matrix,
       });
@@ -2907,6 +2916,7 @@ export async function generateAiSchedulePlan(params: {
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
       planningOptions,
+      fahrlgConfig: params.fahrlgConfig,
       darknessWindows,
       roadMatrix: routingResult.matrix,
       session,

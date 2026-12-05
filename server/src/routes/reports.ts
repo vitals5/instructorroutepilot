@@ -6,6 +6,7 @@ import {
   loadEfficiencyReportFromDb,
   resolveReportDateRange,
 } from '../services/efficiencyReports.js';
+import { loadFahrlgProtocolReportFromDb } from '../services/fahrlgCompliance.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
 
 const efficiencyQuerySchema = z.object({
@@ -18,6 +19,19 @@ const efficiencyQuerySchema = z.object({
   instructorId: z.union([z.string().uuid(), z.literal('')]).optional(),
   vehicleId: z.union([z.string().uuid(), z.literal('')]).optional(),
   branchId: z.union([z.string().uuid(), z.literal('')]).optional(),
+});
+
+const fahrlgProtocolQuerySchema = z.object({
+  month: z
+    .union([z.string().regex(/^\d{4}-\d{2}$/), z.literal('')])
+    .optional(),
+  startDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal('')])
+    .optional(),
+  endDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal('')])
+    .optional(),
+  instructorId: z.union([z.string().uuid(), z.literal('')]).optional(),
 });
 
 export async function registerReportRoutes(app: FastifyInstance): Promise<void> {
@@ -112,6 +126,64 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
         filterInstructorId,
         filterVehicleId,
         filterBranchId,
+      },
+      pool,
+    );
+
+    return reply.send(report);
+  });
+
+  app.get('/api/reports/fahrlg-protocol', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply, {
+      requireTargetInstructor: false,
+    });
+    if (!ctx) return;
+
+    const parsed = fahrlgProtocolQuerySchema.safeParse(request.query ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message || 'Ungültige Protokoll-Filterparameter.',
+      });
+    }
+
+    const q = parsed.data;
+    const isRestrictedInstructor = ctx.authUser.role === 'instructor';
+    const requestedInstructorId = q.instructorId?.trim() || null;
+
+    if (
+      isRestrictedInstructor &&
+      requestedInstructorId &&
+      requestedInstructorId !== ctx.authUser.id
+    ) {
+      return reply.code(403).send({
+        error: 'Als Fahrlehrer können Sie nur Ihr eigenes FahrlG-Tagesprotokoll einsehen.',
+      });
+    }
+
+    const pool = getPool();
+    const filterInstructorId = isRestrictedInstructor
+      ? ctx.authUser.id
+      : requestedInstructorId;
+
+    if (!isRestrictedInstructor && filterInstructorId) {
+      const instCheck = await pool.query<{ school_id: string | null }>(
+        `SELECT school_id FROM users WHERE id = $1 AND role IN ('school_admin', 'instructor')`,
+        [filterInstructorId],
+      );
+      if (instCheck.rowCount === 0 || instCheck.rows[0]?.school_id !== ctx.schoolId) {
+        return reply.code(403).send({
+          error: 'Zugriff verweigert: Fahrlehrer gehört nicht zu Ihrer Fahrschule.',
+        });
+      }
+    }
+
+    const report = await loadFahrlgProtocolReportFromDb(
+      {
+        schoolId: ctx.schoolId,
+        month: q.month?.trim() || undefined,
+        startDate: q.startDate?.trim() || undefined,
+        endDate: q.endDate?.trim() || undefined,
+        filterInstructorId,
       },
       pool,
     );

@@ -43,6 +43,8 @@ export const ALL_IMPORT_TARGET_FIELDS = [
   'completed_special_units',
   'desired_lessons_per_week',
   'max_block_units',
+  'training_status',
+  'practical_exam_date',
   'notes',
 ] as const satisfies readonly ImportTargetField[];
 
@@ -122,6 +124,21 @@ export function classifyValueToSyntheticToken(value: string): string {
       }
       return `[ZAHL: ${Math.round(numeric * 10) / 10}]`;
     }
+  }
+
+  const statusNorm = trimmed
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/\s+/g, ' ');
+  if (
+    /^(aktiv|active|laeuft|laufend|pausiert|pause|paused|bestanden|passed|abgeschlossen|fertig|completed|archiviert|archived|abgemeldet|inaktiv|inactive|ausgeschieden|geloescht|beendet)$/.test(
+      statusNorm,
+    )
+  ) {
+    return '[STATUS]';
   }
 
   const words = trimmed.split(/\s+/).filter(Boolean);
@@ -292,6 +309,15 @@ function scoreHeaderHeuristic(
   if (/(block|max block|max std|blockgroesse)/.test(norm)) {
     return { target: 'max_block_units', confidence: 0.88 };
   }
+  if (/(pruefungsdatum|pruefungstermin|exam ?date|tuev ?termin|dekra ?termin|praxis ?termin)/.test(norm)) {
+    return { target: 'practical_exam_date', confidence: 0.94 };
+  }
+  if (
+    /^(status|ausbildungsstatus|schuelerstatus|zustand|aktivitaet|teilnahmestatus|archiv)$/.test(norm) ||
+    (norm.includes('status') && !norm.includes('pruefung') && !norm.includes('einladung'))
+  ) {
+    return { target: 'training_status', confidence: 0.94 };
+  }
   if (/(notiz|bemerkung|kommentar|hinweis|notes)/.test(norm)) {
     return { target: 'notes', confidence: 0.9 };
   }
@@ -304,6 +330,8 @@ function scoreHeaderHeuristic(
   if (hasPat('[VOLLADRESSE]')) return { target: 'full_address', confidence: 0.85 };
   if (hasPat('[STRASSE_HNR]')) return { target: 'street', confidence: 0.84 };
   if (hasPat('[KLASSE:')) return { target: 'license_class', confidence: 0.85 };
+  if (hasPat('[STATUS]')) return { target: 'training_status', confidence: 0.85 };
+  if (hasPat('[DATUM]')) return { target: 'practical_exam_date', confidence: 0.78 };
   if (hasPat('[TEXT_NACHNAME_VORNAME]') || hasPat('[TEXT_NAME]')) {
     return { target: 'full_name', confidence: 0.72 };
   }

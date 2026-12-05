@@ -1373,22 +1373,36 @@ export async function processDueNotificationJobs(options?: {
       } else if (jobType === 'weekly_availability_reminder') {
         const studentCheck = await db.query(
           `SELECT email, is_active, account_status, student_status,
-                  availability_reminder_opt_in, practical_exam_status
+                  availability_reminder_opt_in, practical_exam_status,
+                  training_status
              FROM users
             WHERE id = $1 AND role = 'student'
             LIMIT 1`,
           [String(job.student_id)],
+        ).catch(() =>
+          db.query(
+            `SELECT email, is_active, account_status, student_status,
+                    availability_reminder_opt_in, practical_exam_status
+               FROM users
+              WHERE id = $1 AND role = 'student'
+              LIMIT 1`,
+            [String(job.student_id)],
+          ),
         );
         const stuLive = studentCheck.rows[0];
         const studentEmail = String(stuLive?.email ?? job.recipient_email ?? '')
           .trim()
           .toLowerCase();
+        const liveTrainingStatus = String(
+          (stuLive as { training_status?: string | null } | undefined)?.training_status ?? 'active',
+        );
 
         if (
           !stuLive ||
           !stuLive.is_active ||
           stuLive.account_status !== 'active' ||
           stuLive.student_status !== 'active' ||
+          liveTrainingStatus !== 'active' ||
           stuLive.practical_exam_status === 'passed' ||
           stuLive.availability_reminder_opt_in === false ||
           !studentEmail

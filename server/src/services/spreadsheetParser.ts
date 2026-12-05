@@ -713,6 +713,7 @@ export function buildSampleStudentCsv(): string {
     'Std./Woche',
     'Max. Blockgröße',
     'Filiale',
+    'Status',
     'Notiz',
   ].join(';');
 
@@ -734,6 +735,7 @@ export function buildSampleStudentCsv(): string {
       '2',
       '2',
       '',
+      'aktiv',
       'Vormittags flexibel',
     ],
     [
@@ -753,6 +755,7 @@ export function buildSampleStudentCsv(): string {
       '2',
       '2',
       '',
+      'aktiv',
       'Schülerin ohne E-Mail (Nur Planung)',
     ],
   ];

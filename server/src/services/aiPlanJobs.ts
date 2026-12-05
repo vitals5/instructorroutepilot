@@ -16,6 +16,7 @@ import {
   type JobDebugSnapshot,
   recordServerAiDiagnostic,
 } from './aiDiagnostics.js';
+import { resolveFahrlgComplianceConfig } from './fahrlgCompliance.js';
 import { OpenRouterError, generateAiSchedulePlan } from './openrouter.js';
 import { ensureMissingCoordinatesForInstructor } from './routing.js';
 import {
@@ -356,6 +357,7 @@ async function runAiPlanJobAsync(
       externalStudentBusySlots,
       customInstruction: params.customInstruction,
       planningOptions: params.planningOptions,
+      fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
       abortSignal: signal,
       preTimings: { geocodingMs },
       onModelResolved: (info) => {

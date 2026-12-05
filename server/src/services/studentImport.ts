@@ -5,8 +5,11 @@ import type {
   BranchDto,
   CsvColumnMappingRule,
   CsvDuplicateStrategy,
+  CsvImportArchiveCandidateDto,
+  CsvImportArchiveDecisionDto,
   CsvImportBatchSummaryDto,
   CsvImportExecuteResultDto,
+  CsvImportMode,
   CsvImportNormalizedStudentPreview,
   CsvImportPreviewResponseDto,
   CsvImportPreviewRowDto,
@@ -16,14 +19,16 @@ import type {
   LicenseClass,
   MaxBlockUnits,
   SchoolInstructorSummaryDto,
+  TrainingStatus,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
 import { recordSecurityAuditEvent } from './audit.js';
+import { isValidIsoDate, todayBerlinIso } from './dateUtils.js';
 import { parseSingleLineAddress } from './distance.js';
 import { escapeCsvExportCellSafe, sanitizeImportCellText } from './spreadsheetParser.js';
 import { issueAndMaybeSendStudentInvite } from './studentInvites.js';
-import { ALL_LICENSE_CLASSES } from './trainingRules.js';
+import { ALL_LICENSE_CLASSES, isStudentArchivedOrPassed } from './trainingRules.js';
 import { resolveRequiredVehicle } from './vehicles.js';
 import {
   loadInstructorBranches,
@@ -54,6 +59,13 @@ interface ExistingSchoolStudentRow {
   default_branch_id: string | null;
   max_block_units: number | null;
   notes: string | null;
+  license_class?: LicenseClass | null;
+  student_status?: 'active' | 'completed' | null;
+  training_status?: TrainingStatus | null;
+  is_active?: boolean | null;
+  practical_exam_status?: string | null;
+  practical_exam_date?: Date | string | null;
+  created_via_quick_add?: boolean | null;
 }
 
 function normalizeCmp(value: string | null | undefined): string {
@@ -176,12 +188,94 @@ function parseMaxBlockUnits(
   return { value: num as MaxBlockUnits };
 }
 
+function normalizePhoneDigits(value: string | null | undefined): string {
+  const digits = (value ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0049')) return `0${digits.slice(4)}`;
+  if (digits.startsWith('49') && digits.length >= 10) return `0${digits.slice(2)}`;
+  return digits;
+}
+
+function deriveExistingTrainingStatus(stu: ExistingSchoolStudentRow): TrainingStatus {
+  if (
+    stu.training_status === 'active' ||
+    stu.training_status === 'paused' ||
+    stu.training_status === 'passed' ||
+    stu.training_status === 'archived'
+  ) {
+    return stu.training_status;
+  }
+  if (stu.practical_exam_status === 'passed') return 'passed';
+  if (stu.student_status === 'completed' || stu.is_active === false) return 'archived';
+  return 'active';
+}
+
+export function parseImportedTrainingStatus(raw: string): {
+  status: TrainingStatus | null;
+  warning?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) return { status: null };
+  const norm = trimmed
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/\s+/g, ' ');
+
+  if (/^(aktiv|active|laeuft|laufend|in ausbildung|angemeldet)$/.test(norm)) {
+    return { status: 'active' };
+  }
+  if (/^(pausiert|pause|paused|ruhend|unterbrochen)$/.test(norm)) {
+    return { status: 'paused' };
+  }
+  if (/^(bestanden|passed|abgeschlossen|fertig|pruefung bestanden)$/.test(norm)) {
+    return { status: 'passed' };
+  }
+  if (
+    /^(archiviert|archived|abgemeldet|inaktiv|inactive|ausgeschieden|geloescht|abgebrochen|beendet)$/.test(
+      norm,
+    )
+  ) {
+    return { status: 'archived' };
+  }
+  return {
+    status: null,
+    warning: `Unbekannter Ausbildungsstatus „${trimmed}“ – bisheriger Status bleibt unverändert`,
+  };
+}
+
+export function parseImportedPracticalExamDate(raw: string): {
+  isoDate: string | null;
+  warning?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) return { isoDate: null };
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const candidate = `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+    if (isValidIsoDate(candidate)) return { isoDate: candidate };
+  }
+  const deMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed);
+  if (deMatch) {
+    const candidate = `${deMatch[3]}-${deMatch[2].padStart(2, '0')}-${deMatch[1].padStart(2, '0')}`;
+    if (isValidIsoDate(candidate)) return { isoDate: candidate };
+  }
+  return {
+    isoDate: null,
+    warning: `Ungültiges Prüfungsdatum „${trimmed}“ (erwartet TT.MM.JJJJ oder JJJJ-MM-TT)`,
+  };
+}
+
 interface EvaluatedImportRow {
   rowNumber: number;
   rawCells: string[];
   status: 'ready' | 'duplicate' | 'error';
   duplicateReason: string | null;
   existingStudent: ExistingSchoolStudentRow | null;
+  matchedViaQuickAdd: boolean;
+  csvAction: 'create' | 'update' | 'archive_from_csv' | 'skip';
   errors: string[];
   warnings: string[];
   normalized: CsvImportNormalizedStudentPreview | null;
@@ -232,6 +326,7 @@ async function evaluateImportRows(params: {
   mappingConfig: CsvMappingConfig;
 }): Promise<{
   evaluated: EvaluatedImportRow[];
+  existingStudents: ExistingSchoolStudentRow[];
   mappedTargets: Set<string>;
   branches: BranchDto[];
   vehicles: VehicleDto[];
@@ -247,7 +342,10 @@ async function evaluateImportRows(params: {
       loadSchoolInstructors(params.schoolId),
       pool.query<ExistingSchoolStudentRow>(
         `SELECT id, full_name, email, phone, home_street, home_postal_code, home_city,
-                default_branch_id, max_block_units, notes
+                default_branch_id, max_block_units, notes,
+                license_class, student_status, is_active,
+                training_status, practical_exam_status, practical_exam_date,
+                created_via_quick_add
            FROM users
           WHERE (school_id = $1 OR instructor_id = $1)
             AND role = 'student'`,
@@ -451,6 +549,13 @@ async function evaluateImportRows(params: {
     const notesRaw = (b.notes ?? []).join(' · ').trim();
     const notes = notesRaw ? notesRaw.slice(0, 1200) : null;
 
+    const rawTrainingStatus = (b.training_status?.[0] ?? '').trim() || null;
+    const statusParse = parseImportedTrainingStatus(rawTrainingStatus ?? '');
+    if (statusParse.warning) warnings.push(statusParse.warning);
+
+    const examDateParse = parseImportedPracticalExamDate(b.practical_exam_date?.[0] ?? '');
+    if (examDateParse.warning) warnings.push(examDateParse.warning);
+
     // Duplicate & cross-school email checks
     let existingStudent: ExistingSchoolStudentRow | null = null;
     let duplicateReason: string | null = null;
@@ -465,6 +570,22 @@ async function evaluateImportRows(params: {
         errors.push(
           `E-Mail „${email}“ gehört bereits zu einem bestehenden Konto außerhalb dieser Schülerliste`,
         );
+      }
+    }
+
+    const phoneDigits = normalizePhoneDigits(phone);
+    if (!existingStudent && fullName && phoneDigits.length >= 6) {
+      const cmpName = normalizeCmp(fullName);
+      const phoneMatch = existingStudents.find(
+        (stu) =>
+          normalizeCmp(stu.full_name) === cmpName &&
+          normalizePhoneDigits(stu.phone) === phoneDigits,
+      );
+      if (phoneMatch) {
+        existingStudent = phoneMatch;
+        duplicateReason = phoneMatch.created_via_quick_add
+          ? `Schnell-Schüler per Name & Telefon verknüpft (${phoneMatch.full_name})`
+          : `Gleicher Name & Telefonnummer (${phoneMatch.full_name})`;
       }
     }
 
@@ -483,11 +604,26 @@ async function evaluateImportRows(params: {
       });
       if (match) {
         existingStudent = match;
-        duplicateReason = addrRes.postalCode
-          ? `Gleicher Name & Adresse/PLZ (${match.full_name}, ${addrRes.postalCode})`
-          : `Gleicher Schülername (${match.full_name})`;
+        duplicateReason = match.created_via_quick_add
+          ? `Schnell-Schüler verknüpft (${match.full_name})`
+          : addrRes.postalCode
+            ? `Gleicher Name & Adresse/PLZ (${match.full_name}, ${addrRes.postalCode})`
+            : `Gleicher Schülername (${match.full_name})`;
       }
     }
+
+    if (!existingStudent && fullName) {
+      const cmpName = normalizeCmp(fullName);
+      const quickMatches = existingStudents.filter(
+        (stu) => Boolean(stu.created_via_quick_add) && normalizeCmp(stu.full_name) === cmpName,
+      );
+      if (quickMatches.length === 1) {
+        existingStudent = quickMatches[0];
+        duplicateReason = `Schnell-Schüler per Name verknüpft (${quickMatches[0].full_name})`;
+      }
+    }
+
+    const matchedViaQuickAdd = Boolean(existingStudent?.created_via_quick_add);
 
     const resolvedVehicle = resolveRequiredVehicle({
       student: {
@@ -509,6 +645,14 @@ async function evaluateImportRows(params: {
 
     const status: EvaluatedImportRow['status'] =
       errors.length > 0 ? 'error' : existingStudent ? 'duplicate' : 'ready';
+    const csvAction: EvaluatedImportRow['csvAction'] =
+      status === 'error'
+        ? 'skip'
+        : !existingStudent
+          ? 'create'
+          : statusParse.status === 'passed' || statusParse.status === 'archived'
+            ? 'archive_from_csv'
+            : 'update';
 
     evaluated.push({
       rowNumber: item.rowNumber,
@@ -516,6 +660,8 @@ async function evaluateImportRows(params: {
       status,
       duplicateReason,
       existingStudent,
+      matchedViaQuickAdd,
+      csvAction,
       errors,
       warnings,
       normalized: {
@@ -538,6 +684,9 @@ async function evaluateImportRows(params: {
         desiredLessonsPerWeek: weeklyRes.value,
         maxBlockUnits: blockRes.value,
         notes,
+        trainingStatus: statusParse.status,
+        rawTrainingStatus,
+        practicalExamDate: examDateParse.isoDate,
         b197ManualActive,
         resolvedNextVehicleLabel: resolvedVehicle.secondaryVehicleCode
           ? `${resolvedVehicle.vehicleCode} + ${resolvedVehicle.secondaryVehicleCode}`
@@ -548,6 +697,7 @@ async function evaluateImportRows(params: {
 
   return {
     evaluated,
+    existingStudents,
     mappedTargets,
     branches,
     vehicles,
@@ -562,36 +712,184 @@ export async function previewStudentImport(params: {
   headers: string[];
   dataRows: string[][];
   mappingConfig: CsvMappingConfig;
+  importMode?: CsvImportMode;
+  suggestArchiveMissing?: boolean;
 }): Promise<CsvImportPreviewResponseDto> {
-  const { evaluated } = await evaluateImportRows(params);
+  const { evaluated, existingStudents } = await evaluateImportRows(params);
+  const importMode: CsvImportMode = params.importMode ?? 'partial_add';
+  const suggestArchiveMissing =
+    params.suggestArchiveMissing ?? (importMode === 'full_sync');
+
   let readyCount = 0;
   let duplicateCount = 0;
   let errorCount = 0;
+  let quickAddMatchedCount = 0;
+  const matchedExistingIds = new Set<string>();
+  const archiveMap = new Map<string, CsvImportArchiveCandidateDto>();
 
   const rows: CsvImportPreviewRowDto[] = evaluated.map((ev) => {
     if (ev.status === 'ready') readyCount += 1;
     else if (ev.status === 'duplicate') duplicateCount += 1;
     else errorCount += 1;
+
+    if (ev.status !== 'error' && ev.existingStudent) {
+      matchedExistingIds.add(ev.existingStudent.id);
+      if (ev.matchedViaQuickAdd) quickAddMatchedCount += 1;
+
+      const csvSt = ev.normalized?.trainingStatus;
+      if (csvSt === 'passed' || csvSt === 'archived') {
+        const curStatus = deriveExistingTrainingStatus(ev.existingStudent);
+        if (
+          !isStudentArchivedOrPassed({
+            isActive: ev.existingStudent.is_active ?? true,
+            studentStatus: ev.existingStudent.student_status ?? 'active',
+            trainingStatus: curStatus,
+            practicalExamStatus:
+              (ev.existingStudent.practical_exam_status as
+                | 'none'
+                | 'scheduled'
+                | 'passed'
+                | 'failed'
+                | undefined) ?? 'none',
+          })
+        ) {
+          archiveMap.set(ev.existingStudent.id, {
+            studentId: ev.existingStudent.id,
+            fullName: ev.existingStudent.full_name,
+            email: ev.existingStudent.email,
+            licenseClass: ev.existingStudent.license_class ?? 'B',
+            currentTrainingStatus: curStatus,
+            suggestedTrainingStatus: csvSt,
+            reason: 'csv_status',
+            reasonLabel:
+              csvSt === 'passed'
+                ? 'CSV-Status: Prüfung bestanden'
+                : 'CSV-Status: Abgemeldet / Archiviert',
+            rawCsvStatus: ev.normalized?.rawTrainingStatus ?? null,
+            createdViaQuickAdd: Boolean(ev.existingStudent.created_via_quick_add),
+            futureRidesCount: 0,
+            futureRideDates: [],
+            futureRideIds: [],
+            defaultSelected: true,
+          });
+        }
+      }
+    }
+
     return {
       rowNumber: ev.rowNumber,
       status: ev.status,
       duplicateReason: ev.duplicateReason,
       existingStudentId: ev.existingStudent?.id ?? null,
       existingStudentName: ev.existingStudent?.full_name ?? null,
+      ...(ev.matchedViaQuickAdd ? { matchedViaQuickAdd: true } : {}),
+      csvAction: ev.csvAction,
       errors: ev.errors,
       warnings: ev.warnings,
       normalized: ev.normalized,
     };
   });
 
+  if (importMode === 'full_sync' && suggestArchiveMissing) {
+    for (const stu of existingStudents) {
+      if (matchedExistingIds.has(stu.id) || archiveMap.has(stu.id)) continue;
+      const curStatus = deriveExistingTrainingStatus(stu);
+      if (
+        isStudentArchivedOrPassed({
+          isActive: stu.is_active ?? true,
+          studentStatus: stu.student_status ?? 'active',
+          trainingStatus: curStatus,
+          practicalExamStatus:
+            (stu.practical_exam_status as
+              | 'none'
+              | 'scheduled'
+              | 'passed'
+              | 'failed'
+              | undefined) ?? 'none',
+        })
+      ) {
+        continue;
+      }
+      archiveMap.set(stu.id, {
+        studentId: stu.id,
+        fullName: stu.full_name,
+        email: stu.email,
+        licenseClass: stu.license_class ?? 'B',
+        currentTrainingStatus: curStatus,
+        suggestedTrainingStatus: 'archived',
+        reason: 'missing_from_full_export',
+        reasonLabel: 'Nicht im vollständigen CSV-Export enthalten',
+        rawCsvStatus: null,
+        createdViaQuickAdd: Boolean(stu.created_via_quick_add),
+        futureRidesCount: 0,
+        futureRideDates: [],
+        futureRideIds: [],
+        defaultSelected: true,
+      });
+    }
+  }
+
+  const candidateIds = Array.from(archiveMap.keys());
+  if (candidateIds.length > 0) {
+    const todayIso = todayBerlinIso();
+    const futureRes = await getPool().query<{
+      id: string;
+      student_id: string;
+      date: string;
+    }>(
+      `SELECT id, student_id, date::text AS date
+         FROM planned_rides
+        WHERE school_id = $1
+          AND student_id = ANY($2::uuid[])
+          AND date >= $3
+          AND status IN ('draft', 'confirmed', 'locked')
+        ORDER BY date ASC, start_time ASC`,
+      [params.schoolId, candidateIds, todayIso],
+    );
+    for (const fr of futureRes.rows) {
+      const cand = archiveMap.get(fr.student_id);
+      if (!cand) continue;
+      cand.futureRidesCount += 1;
+      cand.futureRideIds.push(fr.id);
+      const dateStr = typeof fr.date === 'string' ? fr.date.slice(0, 10) : String(fr.date);
+      if (!cand.futureRideDates.includes(dateStr)) {
+        cand.futureRideDates.push(dateStr);
+      }
+    }
+  }
+
+  const archiveCandidates = Array.from(archiveMap.values()).sort((a, b) =>
+    a.fullName.localeCompare(b.fullName, 'de'),
+  );
+  const archiveWithFutureRidesCount = archiveCandidates.filter(
+    (c) => c.futureRidesCount > 0,
+  ).length;
+  const includeExtendedSummary =
+    params.importMode !== undefined ||
+    archiveCandidates.length > 0 ||
+    quickAddMatchedCount > 0;
+
   return {
-    summary: {
-      totalRows: rows.length,
-      readyCount,
-      duplicateCount,
-      errorCount,
-    },
+    importMode,
+    suggestArchiveMissing,
+    summary: includeExtendedSummary
+      ? {
+          totalRows: rows.length,
+          readyCount,
+          duplicateCount,
+          errorCount,
+          archiveCandidateCount: archiveCandidates.length,
+          archiveWithFutureRidesCount,
+          quickAddMatchedCount,
+        }
+      : {
+          totalRows: rows.length,
+          readyCount,
+          duplicateCount,
+          errorCount,
+        },
     rows,
+    archiveCandidates,
   };
 }
 
@@ -632,6 +930,8 @@ export async function executeStudentImport(params: {
   sendInviteEmails: boolean;
   addToFavorites: boolean;
   saveTemplateName?: string | null;
+  importMode?: CsvImportMode;
+  archiveDecisions?: CsvImportArchiveDecisionDto[];
   clientIp: string;
 }): Promise<CsvImportExecuteResultDto> {
   const { evaluated, mappedTargets } = await evaluateImportRows(params);
@@ -640,6 +940,8 @@ export async function executeStudentImport(params: {
   let createdCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
+  let archivedCount = 0;
+  let cancelledFutureRidesCount = 0;
   const errorRows: Array<{
     rowNumber: number;
     errorText: string;
@@ -743,6 +1045,37 @@ export async function executeStudentImport(params: {
             ],
           );
 
+          const shouldReactivateOrPause =
+            norm.trainingStatus === 'active' || norm.trainingStatus === 'paused';
+          if (shouldReactivateOrPause || norm.practicalExamDate) {
+            const spDelta = `sp_delta_${idx}`;
+            await client.query(`SAVEPOINT ${spDelta}`);
+            try {
+              await client.query(
+                `UPDATE users
+                    SET training_status = COALESCE($1, training_status),
+                        student_status = CASE WHEN $1 IN ('active', 'paused') THEN 'active' ELSE student_status END,
+                        archived_at = CASE WHEN $1 IN ('active', 'paused') THEN NULL ELSE archived_at END,
+                        practical_exam_date = COALESCE($2::timestamptz, practical_exam_date),
+                        practical_exam_status = CASE
+                          WHEN $2::timestamptz IS NOT NULL AND practical_exam_status = 'none' THEN 'scheduled'
+                          ELSE practical_exam_status
+                        END,
+                        updated_at = NOW()
+                  WHERE id = $3 AND (school_id = $4 OR instructor_id = $4)`,
+                [
+                  shouldReactivateOrPause ? norm.trainingStatus : null,
+                  norm.practicalExamDate ? `${norm.practicalExamDate}T12:00:00Z` : null,
+                  ex.id,
+                  params.schoolId,
+                ],
+              );
+              await client.query(`RELEASE SAVEPOINT ${spDelta}`);
+            } catch {
+              await client.query(`ROLLBACK TO SAVEPOINT ${spDelta}`);
+            }
+          }
+
           if (params.addToFavorites) {
             await client.query(
               `INSERT INTO instructor_student_favorites (instructor_id, student_id)
@@ -817,6 +1150,38 @@ export async function executeStudentImport(params: {
         );
 
         const createdId = ins.rows[0].id;
+        if (norm.trainingStatus || norm.practicalExamDate) {
+          const spNewDelta = `sp_new_delta_${idx}`;
+          await client.query(`SAVEPOINT ${spNewDelta}`);
+          try {
+            const newSt = norm.trainingStatus ?? 'active';
+            const isArch = newSt === 'passed' || newSt === 'archived';
+            await client.query(
+              `UPDATE users
+                  SET training_status = $1,
+                      student_status = $2,
+                      archived_at = CASE WHEN $3::boolean THEN NOW() ELSE NULL END,
+                      practical_exam_date = COALESCE($4::timestamptz, practical_exam_date),
+                      practical_exam_status = CASE
+                        WHEN $1 = 'passed' THEN 'passed'
+                        WHEN $4::timestamptz IS NOT NULL THEN 'scheduled'
+                        ELSE practical_exam_status
+                      END
+                WHERE id = $5`,
+              [
+                newSt,
+                isArch ? 'completed' : 'active',
+                isArch,
+                norm.practicalExamDate ? `${norm.practicalExamDate}T12:00:00Z` : null,
+                createdId,
+              ],
+            );
+            await client.query(`RELEASE SAVEPOINT ${spNewDelta}`);
+          } catch {
+            await client.query(`ROLLBACK TO SAVEPOINT ${spNewDelta}`);
+          }
+        }
+
         if (params.addToFavorites) {
           await client.query(
             `INSERT INTO instructor_student_favorites (instructor_id, student_id)
@@ -825,7 +1190,7 @@ export async function executeStudentImport(params: {
           );
         }
 
-        if (insertEmail) {
+        if (insertEmail && norm.trainingStatus !== 'passed' && norm.trainingStatus !== 'archived') {
           createdForInvite.push({
             studentId: createdId,
             instructorId: ownerInstructorId,
@@ -849,6 +1214,65 @@ export async function executeStudentImport(params: {
           email: norm.email ?? '',
           rawCells: row.rawCells,
         });
+      }
+    }
+
+    const todayIso = todayBerlinIso();
+    const seenDecisionStudentIds = new Set<string>();
+    for (let dIdx = 0; dIdx < (params.archiveDecisions ?? []).length; dIdx += 1) {
+      const decision = params.archiveDecisions![dIdx];
+      if (!decision || seenDecisionStudentIds.has(decision.studentId)) continue;
+      seenDecisionStudentIds.add(decision.studentId);
+
+      const spArch = `sp_archive_dec_${dIdx}`;
+      await client.query(`SAVEPOINT ${spArch}`);
+      try {
+        const upd = await client.query<{ id: string }>(
+          `UPDATE users
+              SET training_status = $1,
+                  student_status = 'completed',
+                  archived_at = COALESCE(archived_at, NOW()),
+                  practical_exam_status = CASE WHEN $1 = 'passed' THEN 'passed' ELSE practical_exam_status END,
+                  updated_at = NOW()
+            WHERE id = $2 AND (school_id = $3 OR instructor_id = $3) AND role = 'student'
+            RETURNING id`,
+          [decision.targetStatus, decision.studentId, params.schoolId],
+        );
+        if (upd.rows.length > 0) {
+          archivedCount += 1;
+          if (decision.cancelFutureRides) {
+            const cancelledRes = await client.query<{ id: string }>(
+              `UPDATE planned_rides
+                  SET status = 'cancelled',
+                      cancelled_at = NOW(),
+                      cancellation_reason = 'Schüler über CSV-Abgleich archiviert/abgeschlossen (Slot freigegeben)',
+                      updated_at = NOW()
+                WHERE student_id = $1
+                  AND school_id = $2
+                  AND date >= $3
+                  AND status IN ('draft', 'confirmed', 'locked')
+                RETURNING id`,
+              [decision.studentId, params.schoolId, todayIso],
+            );
+            const cancelledIds = cancelledRes.rows.map((r) => r.id);
+            cancelledFutureRidesCount += cancelledIds.length;
+            if (cancelledIds.length > 0) {
+              await client.query(
+                `UPDATE notification_jobs
+                    SET status = 'cancelled',
+                        last_error = 'Schüler über CSV-Abgleich archiviert',
+                        updated_at = NOW()
+                  WHERE student_id = $1
+                    AND status = 'pending'
+                    AND ride_id = ANY($2::uuid[])`,
+                [decision.studentId, cancelledIds],
+              );
+            }
+          }
+        }
+        await client.query(`RELEASE SAVEPOINT ${spArch}`);
+      } catch {
+        await client.query(`ROLLBACK TO SAVEPOINT ${spArch}`);
       }
     }
   });
@@ -885,14 +1309,32 @@ export async function executeStudentImport(params: {
     details: {
       schoolId: params.schoolId,
       importBatchId,
+      importMode: params.importMode ?? 'partial_add',
       createdCount,
       updatedCount,
       skippedCount,
+      archivedCount,
+      cancelledFutureRidesCount,
       errorCount: errorRows.length,
       sendInviteEmails: params.sendInviteEmails,
       invitesQueuedOrSent,
     },
   });
+
+  if (archivedCount > 0) {
+    await recordSecurityAuditEvent({
+      eventType: 'STUDENT_CSV_DELTA_ARCHIVED',
+      userId: params.actorUserId,
+      ip: params.clientIp,
+      details: {
+        schoolId: params.schoolId,
+        importBatchId,
+        importMode: params.importMode ?? 'partial_add',
+        archivedCount,
+        cancelledFutureRidesCount,
+      },
+    });
+  }
 
   const [students, favoriteStudentIds, schoolInstructors, batches] = await Promise.all([
     loadInstructorStudents(params.schoolId, undefined, undefined, undefined, {
@@ -912,6 +1354,9 @@ export async function executeStudentImport(params: {
       errorCount: errorRows.length,
       invitesQueuedOrSent,
       geocodingQueuedCount,
+      ...(archivedCount > 0 || (params.archiveDecisions?.length ?? 0) > 0
+        ? { archivedCount, cancelledFutureRidesCount }
+        : {}),
     },
     templateSaved,
     errorCsv: buildImportErrorCsv(params.headers, errorRows),

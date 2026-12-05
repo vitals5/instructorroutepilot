@@ -60,6 +60,11 @@ import {
   getVehicleBlockBadgeClass,
 } from '../../domain/vehicleBlockers';
 import { useAuth } from '../../store/AuthContext';
+import { ShieldAlert as FahrlgShieldIcon } from 'lucide-react';
+import {
+  evaluateInstructorDayFahrlg,
+  resolveFahrlgComplianceConfig,
+} from '../../domain/fahrlgCompliance';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -311,6 +316,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     workspace.workRules.federalState,
     workspace.blockedPeriods,
   );
+
+  const fahrlgConfig = resolveFahrlgComplianceConfig(workspace.school);
+  const allSchoolLessonsForCompliance = workspace.schoolLessons ?? workspace.lessons;
+  const activeDayFahrlg = evaluateInstructorDayFahrlg({
+    instructorId: workspace.instructorProfile.id,
+    date: selectedDate,
+    rides: allSchoolLessonsForCompliance,
+    config: fahrlgConfig,
+  });
 
   const stepDate = (dir: -1 | 1) => {
     if (viewMode === 'week') setSelectedDate(addDays(selectedDate, dir * 7));
@@ -660,8 +674,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {viewMode === 'day' && (
         <div className="space-y-3">
-          {(dayLessons.length > 0 || cancelledDayLessons.length > 0) && (() => {
-            const totalMinutes = dayLessons.reduce((acc, l) => acc + (l.durationMin || 0), 0);
+          {(dayLessons.length > 0 || cancelledDayLessons.length > 0 || activeDayFahrlg.practicalMinutes > 0) && (() => {
             const vehicleSwitches = dayLessons.reduce((acc, l, i) => {
               if (i === 0) return 0;
               const p = dayLessons[i - 1];
@@ -670,40 +683,75 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 (p.vehicleId && l.vehicleId && p.vehicleId !== l.vehicleId);
               return switched ? acc + 1 : acc;
             }, 0);
+            const limitUnits = (activeDayFahrlg.maxDailyPracticalMinutes / 45)
+              .toFixed(1)
+              .replace('.0', '');
             return (
-              <SummaryStrip
-                className="no-print"
-                items={[
-                  {
-                    label: 'Aktive Fahrten',
-                    value: dayLessons.length,
-                    hint: formatDateDe(selectedDate),
-                    icon: <CalendarDays className="h-4 w-4" />,
-                    tone: 'teal',
-                  },
-                  {
-                    label: 'Ausbildungszeit',
-                    value: `${totalMinutes} Min.`,
-                    hint: `${(totalMinutes / 45).toFixed(1).replace('.0', '')} Einheiten à 45 Min.`,
-                    icon: <Clock3 className="h-4 w-4" />,
-                    tone: 'emerald',
-                  },
-                  {
-                    label: 'Fahrzeugwechsel',
-                    value: vehicleSwitches,
-                    hint: vehicleSwitches > 0 ? 'Wechselpuffer beachten' : 'Ohne Fahrzeugwechsel',
-                    icon: <CarFront className="h-4 w-4" />,
-                    tone: vehicleSwitches > 0 ? 'amber' : 'sky',
-                  },
-                  {
-                    label: 'Absagen am Tag',
-                    value: cancelledDayLessons.length,
-                    hint: cancelledDayLessons.length > 0 ? 'Unten protokolliert' : 'Keine Absagen',
-                    icon: <Ban className="h-4 w-4" />,
-                    tone: cancelledDayLessons.length > 0 ? 'rose' : 'slate',
-                  },
-                ]}
-              />
+              <div className="no-print space-y-2">
+                <SummaryStrip
+                  items={[
+                    {
+                      label: 'Aktive Fahrten',
+                      value: dayLessons.length,
+                      hint: formatDateDe(selectedDate),
+                      icon: <CalendarDays className="h-4 w-4" />,
+                      tone: 'teal',
+                    },
+                    {
+                      label: '§ 28 FahrlG Tageskonto',
+                      value: `${activeDayFahrlg.practicalMinutes} / ${activeDayFahrlg.maxDailyPracticalMinutes} Min.`,
+                      hint: `${activeDayFahrlg.practicalUnits} / ${limitUnits} Std. · Noch ${activeDayFahrlg.remainingMinutes} Min. frei`,
+                      icon: <Clock3 className="h-4 w-4" />,
+                      tone: activeDayFahrlg.limitExceeded
+                        ? 'rose'
+                        : activeDayFahrlg.trafficLight === 'warning' || activeDayFahrlg.breakViolation
+                          ? 'amber'
+                          : 'emerald',
+                    },
+                    {
+                      label: 'Fahrzeugwechsel & Pausen',
+                      value: vehicleSwitches,
+                      hint: `Qualif. Pausen (≥15m): ${activeDayFahrlg.qualifyingBreakMinutes} Min.`,
+                      icon: <CarFront className="h-4 w-4" />,
+                      tone: activeDayFahrlg.breakViolation
+                        ? 'amber'
+                        : vehicleSwitches > 0
+                          ? 'amber'
+                          : 'sky',
+                    },
+                    {
+                      label: 'Absagen am Tag',
+                      value: cancelledDayLessons.length,
+                      hint: cancelledDayLessons.length > 0 ? 'Unten protokolliert' : 'Keine Absagen',
+                      icon: <Ban className="h-4 w-4" />,
+                      tone: cancelledDayLessons.length > 0 ? 'rose' : 'slate',
+                    },
+                  ]}
+                />
+                {fahrlgConfig.enforceFahrlgLimit &&
+                  (activeDayFahrlg.limitExceeded ||
+                    activeDayFahrlg.breakViolation ||
+                    activeDayFahrlg.trafficLight === 'warning') && (
+                    <div
+                      className={`flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium ${
+                        activeDayFahrlg.limitExceeded
+                          ? 'border-rose-300 bg-rose-50 text-rose-900'
+                          : 'border-amber-300 bg-amber-50 text-amber-950'
+                      }`}
+                    >
+                      <FahrlgShieldIcon
+                        className={`h-4 w-4 shrink-0 ${
+                          activeDayFahrlg.limitExceeded ? 'text-rose-700' : 'text-amber-700'
+                        }`}
+                      />
+                      <span>
+                        {activeDayFahrlg.warnings.length > 0
+                          ? activeDayFahrlg.warnings.join(' · ')
+                          : `Auslastungshinweis: ${activeDayFahrlg.practicalMinutes} von ${activeDayFahrlg.maxDailyPracticalMinutes} Min. verplant (Gelb-Bereich ab 405 Min.).`}
+                      </span>
+                    </div>
+                  )}
+              </div>
             );
           })()}
 
@@ -1764,9 +1812,30 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <span>
                     {formatWeekdayShortDe(d)} {formatDateShortDe(d)}
                   </span>
-                  <span className="text-[11px] font-normal text-slate-400">
-                    {items.length}
-                  </span>
+                  {(() => {
+                    const wkDayStatus = evaluateInstructorDayFahrlg({
+                      instructorId: workspace.instructorProfile.id,
+                      date: d,
+                      rides: allSchoolLessonsForCompliance,
+                      config: fahrlgConfig,
+                    });
+                    const pillCls = wkDayStatus.limitExceeded
+                      ? 'bg-rose-100 text-rose-800'
+                      : wkDayStatus.trafficLight === 'warning' || wkDayStatus.breakViolation
+                        ? 'bg-amber-100 text-amber-800'
+                        : wkDayStatus.practicalMinutes > 0
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'text-slate-400';
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${pillCls}`}
+                      >
+                        {wkDayStatus.practicalMinutes > 0
+                          ? `${wkDayStatus.practicalMinutes}m`
+                          : items.length}
+                      </span>
+                    );
+                  })()}
                 </button>
                 {blk.blocked && (
                   <div className="mb-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">

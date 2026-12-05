@@ -14,6 +14,7 @@ import type {
   ExamSessionDto,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
+  FahrlgEnforcementMode,
   GermanState,
   InstructorLiveStatus,
   InstructorProfileDto,
@@ -34,6 +35,7 @@ import type {
   StudentIntensivePeriodDto,
   StudentSavedLocationDto,
   StudentStatus,
+  TrainingStatus,
   TransmissionType,
   UserRole,
   VehicleBlockedPeriodDto,
@@ -120,6 +122,69 @@ export async function loadDrivingSchool(
     } catch {
       // Ignore if test mock or pre-023 schema omits avg_unit_revenue_eur
     }
+
+    let enforceFahrlgLimit = true;
+    let maxDailyPracticalMinutes = 495;
+    let fahrlgEnforcementMode: FahrlgEnforcementMode = 'strict_block';
+    let countPracticalExamsIn495Limit = true;
+    let mandatoryBreakAfterMinutes = 360;
+    let mandatoryBreakDurationMinutes = 30;
+    let mandatoryBreakLongAfterMinutes = 540;
+    let mandatoryBreakLongDurationMinutes = 45;
+
+    try {
+      const flRes = await db.query<{
+        enforce_fahrlg_limit?: boolean | null;
+        max_daily_practical_minutes?: number | null;
+        fahrlg_enforcement_mode?: string | null;
+        count_practical_exams_in_495_limit?: boolean | null;
+        mandatory_break_after_minutes?: number | null;
+        mandatory_break_duration_minutes?: number | null;
+        mandatory_break_long_after_minutes?: number | null;
+        mandatory_break_long_duration_minutes?: number | null;
+      }>(
+        `SELECT enforce_fahrlg_limit, max_daily_practical_minutes, fahrlg_enforcement_mode,
+                count_practical_exams_in_495_limit, mandatory_break_after_minutes,
+                mandatory_break_duration_minutes, mandatory_break_long_after_minutes,
+                mandatory_break_long_duration_minutes
+           FROM driving_schools
+          WHERE id = $1`,
+        [schoolId],
+      );
+      const fl = flRes.rows?.[0];
+      if (fl) {
+        if (typeof fl.enforce_fahrlg_limit === 'boolean') {
+          enforceFahrlgLimit = fl.enforce_fahrlg_limit;
+        }
+        if (fl.max_daily_practical_minutes != null && Number.isFinite(Number(fl.max_daily_practical_minutes))) {
+          maxDailyPracticalMinutes = Math.max(
+            60,
+            Math.min(enforceFahrlgLimit ? 495 : 720, Math.round(Number(fl.max_daily_practical_minutes))),
+          );
+        }
+        if (fl.fahrlg_enforcement_mode === 'warn_only' || fl.fahrlg_enforcement_mode === 'strict_block') {
+          fahrlgEnforcementMode = fl.fahrlg_enforcement_mode;
+        }
+        if (typeof fl.count_practical_exams_in_495_limit === 'boolean') {
+          countPracticalExamsIn495Limit = fl.count_practical_exams_in_495_limit;
+        }
+        if (fl.mandatory_break_after_minutes != null) {
+          mandatoryBreakAfterMinutes = Number(fl.mandatory_break_after_minutes);
+        }
+        if (fl.mandatory_break_duration_minutes != null) {
+          mandatoryBreakDurationMinutes = Number(fl.mandatory_break_duration_minutes);
+        }
+        if (fl.mandatory_break_long_after_minutes != null) {
+          mandatoryBreakLongAfterMinutes = Number(fl.mandatory_break_long_after_minutes);
+        }
+        if (fl.mandatory_break_long_duration_minutes != null) {
+          mandatoryBreakLongDurationMinutes = Number(fl.mandatory_break_long_duration_minutes);
+        }
+      }
+    } catch {
+      // Ignore if test mock or pre-026 schema omits FahrlG compliance columns
+    }
+
     return {
       id: row.id,
       name: row.name,
@@ -131,6 +196,14 @@ export async function loadDrivingSchool(
       createdAt:
         row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
       avgUnitRevenueEur,
+      enforceFahrlgLimit,
+      maxDailyPracticalMinutes,
+      fahrlgEnforcementMode,
+      countPracticalExamsIn495Limit,
+      mandatoryBreakAfterMinutes,
+      mandatoryBreakDurationMinutes,
+      mandatoryBreakLongAfterMinutes,
+      mandatoryBreakLongDurationMinutes,
     };
   } catch {
     return null;
@@ -519,6 +592,9 @@ export async function loadInstructorStudents(
     open_for_short_notice?: boolean | null;
     availability_reminder_opt_in?: boolean | null;
     last_availability_reminder_week?: string | null;
+    training_status?: TrainingStatus | null;
+    archived_at?: Date | string | null;
+    created_via_quick_add?: boolean | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -712,6 +788,17 @@ export async function loadInstructorStudents(
       desiredLessonsPerWeek: r.desired_lessons_per_week,
       lessonDurationMin: r.lesson_duration_min,
       studentStatus: r.student_status,
+      trainingStatus:
+        r.training_status ??
+        (r.practical_exam_status === 'passed'
+          ? 'passed'
+          : !r.is_active || r.student_status === 'completed'
+            ? 'archived'
+            : r.student_status === 'paused'
+              ? 'paused'
+              : 'active'),
+      archivedAt: r.archived_at ? new Date(r.archived_at).toISOString() : null,
+      createdViaQuickAdd: Boolean(r.created_via_quick_add),
       accountStatus:
         r.account_status ??
         (!r.is_active ? 'disabled' : r.password_hash ? 'active' : 'pending_activation'),

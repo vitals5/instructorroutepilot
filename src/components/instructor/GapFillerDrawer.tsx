@@ -22,6 +22,8 @@ import {
 import {
   formatDateDe,
   formatWeekdayShortDe,
+  minutesToTime,
+  timeToMinutes,
 } from '../../domain/dateUtils';
 import { formatExamCountdownLabel } from '../../domain/examCountdown';
 import { getDefaultLessonTopicForCategory } from '../../domain/lessonTopics';
@@ -290,6 +292,24 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
     }
   };
 
+  const fahrlgStatus = result?.fahrlgStatus ?? null;
+  const fahrlgHardBlocked = Boolean(
+    fahrlgStatus?.exceedsDailyLimit && fahrlgStatus.enforcementMode === 'strict_block',
+  );
+  const canShortenForFahrlg =
+    fahrlgHardBlocked &&
+    Boolean(fahrlgStatus && fahrlgStatus.remainingMinutesBeforeSlot >= 45 && startTime);
+  const handleShortenSlotToFahrlgLimit = () => {
+    if (!fahrlgStatus || !startTime) return;
+    const avail = Math.max(45, Math.floor(fahrlgStatus.remainingMinutesBeforeSlot / 15) * 15);
+    const nextEnd = minutesToTime(Math.min(23 * 60 + 55, timeToMinutes(startTime) + avail));
+    setEndTime(nextEnd);
+    pushToast(
+      'info',
+      `Slot-Ende auf ${nextEnd} Uhr verkürzt (${avail} Min. innerhalb FahrlG-Limit).`,
+    );
+  };
+
   const renderCandidateCard = (c: GapFillerCandidateDto, isFarther = false) => {
     const chosenCat = getCandidateCategory(c);
     const chosenTopic = getCandidateTopic(c);
@@ -484,13 +504,15 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
           </button>
           <button
             type="button"
-            disabled={!canSendMail || isSendingMail || Boolean(result?.slot.slotAlreadyOccupied)}
+            disabled={!canSendMail || isSendingMail || Boolean(result?.slot.slotAlreadyOccupied) || fahrlgHardBlocked}
             title={
-              !c.email?.trim()
-                ? 'Keine E-Mail-Adresse hinterlegt'
-                : c.accountStatus !== 'active'
-                  ? 'Schülerkonto noch nicht aktiviert – bitte WhatsApp/Messenger verwenden'
-                  : 'Spontan-Anfrage per E-Mail über Warteschlange senden'
+              fahrlgHardBlocked
+                ? 'Tageslimit (§ 28 FahrlG) erreicht – bitte zuerst Slot verkürzen oder strict_block prüfen'
+                : !c.email?.trim()
+                  ? 'Keine E-Mail-Adresse hinterlegt'
+                  : c.accountStatus !== 'active'
+                    ? 'Schülerkonto noch nicht aktiviert – bitte WhatsApp/Messenger verwenden'
+                    : 'Spontan-Anfrage per E-Mail über Warteschlange senden'
             }
             onClick={() => void handleSendOfferEmail(c)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
@@ -506,7 +528,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
           </button>
           <button
             type="button"
-            disabled={isBooking || Boolean(result?.slot.slotAlreadyOccupied)}
+            disabled={isBooking || Boolean(result?.slot.slotAlreadyOccupied) || fahrlgHardBlocked}
+            title={
+              fahrlgHardBlocked
+                ? 'Tageslimit (§ 28 FahrlG) erreicht – Einbuchung gesperrt'
+                : undefined
+            }
             onClick={() => void handleBookCandidate(c)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -710,6 +737,48 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   </span>
                 )}
               </div>
+
+              {fahrlgStatus && (
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    fahrlgStatus.exceedsDailyLimit
+                      ? 'border-rose-300 bg-rose-50 text-rose-900'
+                      : fahrlgStatus.breakWarning || fahrlgStatus.breakViolationAfterSlot
+                        ? 'border-amber-300 bg-amber-50 text-amber-950'
+                        : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  }`}
+                >
+                  <div>
+                    <span className="font-semibold">
+                      {fahrlgStatus.exceedsDailyLimit
+                        ? 'Tageslimit erreicht (§ 28 FahrlG): '
+                        : '§ 28 FahrlG Tagesbilanz: '}
+                    </span>
+                    <span>
+                      {fahrlgStatus.label} (Aktuell {fahrlgStatus.currentPracticalMinutes} Min. →{' '}
+                      <strong>
+                        {fahrlgStatus.projectedPracticalMinutes} /{' '}
+                        {fahrlgStatus.maxDailyPracticalMinutes} Min.
+                      </strong>
+                      )
+                    </span>
+                    {fahrlgStatus.breakWarning && (
+                      <span className="mt-0.5 block text-[11px] text-amber-900">
+                        {fahrlgStatus.breakWarning}
+                      </span>
+                    )}
+                  </div>
+                  {canShortenForFahrlg && (
+                    <button
+                      type="button"
+                      onClick={handleShortenSlotToFahrlgLimit}
+                      className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                    >
+                      Auf verbleibende {fahrlgStatus.remainingMinutesBeforeSlot} Min. verkürzen
+                    </button>
+                  )}
+                </div>
+              )}
 
               {result.slot.slotAlreadyOccupied && (
                 <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
