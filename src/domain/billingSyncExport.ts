@@ -5,6 +5,7 @@ import type {
   RideCategory,
 } from '../types/api';
 import { formatDateDe } from './dateUtils';
+import { printHtmlDocument } from './printHtmlDocument';
 import { isSafeSignatureImageSrc } from './trainingProofExport';
 import { RIDE_CATEGORY_LABELS } from './trainingRules';
 
@@ -352,12 +353,6 @@ export function buildStudentTrainingProofHtml(params: {
     <div class="sig-box">Ort, Datum · Unterschrift Fahrschüler / Erziehungsberechtigter</div>
     <div class="sig-box">Ort, Datum · Unterschrift Fahrlehrer / Fahrschule</div>
   </div>
-
-  <script>
-    window.addEventListener('load', () => {
-      setTimeout(() => { window.print(); }, 150);
-    });
-  </script>
 </body>
 </html>`;
 }
@@ -368,10 +363,5 @@ export function openStudentTrainingProofPrintView(params: {
   periodLabel?: string;
 }): boolean {
   const html = buildStudentTrainingProofHtml(params);
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  return printHtmlDocument(html);
 }

@@ -1,6 +1,7 @@
 import type { RideCategory, SignatureStatus, StudentTrainingProofDto } from '../types/api';
 import { formatDateDe } from './dateUtils';
 import { BILLING_CATEGORY_SHORT_CODES } from './billingSyncExport';
+import { downloadHtmlDocument, printHtmlDocument } from './printHtmlDocument';
 import { LICENSE_CLASS_LABELS, RIDE_CATEGORY_LABELS } from './trainingRules';
 
 function escapeHtml(value: string | number | null | undefined): string {
@@ -315,22 +316,32 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
     <div class="sig-box">Ort, Datum · Unterschrift Fahrschüler / Erziehungsberechtigter</div>
     <div class="sig-box">Ort, Datum · Unterschrift Fahrlehrer / Fahrschulleitung</div>
   </div>
-
-  <script>
-    window.addEventListener('load', () => {
-      setTimeout(() => { window.print(); }, 150);
-    });
-  </script>
 </body>
 </html>`;
 }
 
+function buildSafeFilenameSlug(name: string): string {
+  const ascii = name
+    .replace(/ä/gi, 'ae')
+    .replace(/ö/gi, 'oe')
+    .replace(/ü/gi, 'ue')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return ascii || 'fahrschueler';
+}
+
 export function openComprehensiveTrainingProofPrintView(proof: StudentTrainingProofDto): boolean {
   const html = buildComprehensiveTrainingProofHtml(proof);
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  return printHtmlDocument(html);
+}
+
+export function downloadComprehensiveTrainingProofHtml(proof: StudentTrainingProofDto): boolean {
+  const html = buildComprehensiveTrainingProofHtml(proof);
+  const slug = buildSafeFilenameSlug(proof.student.fullName);
+  const datePart = proof.generatedAt.slice(0, 10) || 'export';
+  return downloadHtmlDocument(html, `ausbildungsnachweis-${slug}-${datePart}.html`);
 }

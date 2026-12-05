@@ -3,6 +3,7 @@ import type {
   EfficiencyReportResponseDto,
 } from '../types/api';
 import { formatDateDe } from './dateUtils';
+import { printHtmlDocument } from './printHtmlDocument';
 import { RIDE_CATEGORY_LABELS, VEHICLE_TYPE_LABELS } from './trainingRules';
 
 function formatHoursFromMin(min: number): string {
@@ -511,22 +512,11 @@ export function buildEfficiencyReportPrintHtml(report: EfficiencyReportResponseD
       <span class="pill">Prüfungen in 8 Wo.: ${escapeHtml(fc.urgentExamStudentsCount)} Schüler (${escapeHtml(fc.urgentOpenSpecialUnits)} SF / ${escapeHtml(fc.urgentOpenB197ManualUnits)} B197 offen)</span>
     </div>
   </div>
-
-  <script>
-    window.addEventListener('load', () => {
-      setTimeout(() => { window.print(); }, 150);
-    });
-  </script>
 </body>
 </html>`;
 }
 
 export function openEfficiencyReportPrintView(report: EfficiencyReportResponseDto): boolean {
   const html = buildEfficiencyReportPrintHtml(report);
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  return printHtmlDocument(html);
 }

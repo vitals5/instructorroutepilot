@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, FileCheck2, Loader2, Printer } from 'lucide-react';
+import { CheckCircle2, Download, FileCheck2, Loader2, Printer } from 'lucide-react';
 import { formatDateDe } from '../../domain/dateUtils';
-import { openComprehensiveTrainingProofPrintView } from '../../domain/trainingProofExport';
+import {
+  downloadComprehensiveTrainingProofHtml,
+  openComprehensiveTrainingProofPrintView,
+} from '../../domain/trainingProofExport';
 import { apiGetStudentTrainingProof } from '../../services/apiClient';
 import { useToast } from '../../store/ToastContext';
 import type { LicenseClass, StudentTrainingProofDto } from '../../types/api';
@@ -72,8 +75,16 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
     if (!ok) {
       pushToast(
         'warning',
-        'Druckfenster wurde vom Browser blockiert. Bitte Pop-ups für diese Seite zulassen.',
+        'Direktdruck wird von diesem Browser nicht unterstützt. Bitte nutze „HTML speichern“.',
       );
+    }
+  };
+
+  const handleDownloadHtml = () => {
+    if (!proof) return;
+    const ok = downloadComprehensiveTrainingProofHtml(proof);
+    if (ok) {
+      pushToast('success', 'Ausbildungsnachweis als HTML-Datei heruntergeladen.');
     }
   };
 
@@ -212,6 +223,15 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
           >
             Schließen
+          </button>
+          <button
+            type="button"
+            disabled={loading || !proof}
+            onClick={handleDownloadHtml}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            <span>HTML speichern</span>
           </button>
           <button
             type="button"
