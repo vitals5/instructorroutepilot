@@ -5,6 +5,7 @@ import type {
   RideCategory,
 } from '../types/api';
 import { formatDateDe } from './dateUtils';
+import { isSafeSignatureImageSrc } from './trainingProofExport';
 import { RIDE_CATEGORY_LABELS } from './trainingRules';
 
 export const BILLING_CATEGORY_SHORT_CODES: Record<RideCategory, string> = {
@@ -165,6 +166,14 @@ export function buildStudentTrainingProofHtml(params: {
         r.status === 'cancelled_billable'
           ? `Kostenpflichtige Absage${r.cancellationReason ? `: ${r.cancellationReason}` : ''}`
           : r.lessonTopic || '—';
+      const sigCell =
+        isSafeSignatureImageSrc(r.studentSignatureData) && r.studentSignatureData
+          ? `<img src="${r.studentSignatureData.trim()}" alt="Signatur" style="max-width:74px;max-height:28px;display:block;object-fit:contain;" />`
+          : r.signatureStatus === 'confirmed_via_portal'
+            ? '<span style="font-size:9px;color:#1e40af;font-weight:700;">Portal ✓</span>'
+            : r.signatureStatus === 'signed_in_car'
+              ? '<span style="font-size:9px;color:#065f46;font-weight:700;">Quittiert ✓</span>'
+              : '';
       return `
         <tr>
           <td class="num">${idx + 1}</td>
@@ -175,7 +184,7 @@ export function buildStudentTrainingProofHtml(params: {
           <td>${escapeHtml(topicOrReason)}</td>
           <td>${escapeHtml(veh)}</td>
           <td>${escapeHtml(r.instructorName)}</td>
-          <td></td>
+          <td>${sigCell}</td>
         </tr>`;
     })
     .join('');

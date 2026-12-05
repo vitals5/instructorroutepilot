@@ -18,10 +18,11 @@ import { registerReportRoutes } from './routes/reports.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
+import { registerTrainingProofRoutes } from './routes/trainingProof.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.7.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -196,6 +197,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAvailabilityReminderRoutes(app);
   await registerIntensivePeriodRoutes(app);
   await registerReportRoutes(app);
+  await registerTrainingProofRoutes(app);
 
   return app;
 }

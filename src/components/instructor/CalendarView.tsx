@@ -18,6 +18,7 @@ import {
   Map as MapIcon,
   MapPin,
   Pencil,
+  PenTool,
   Plus,
   Radar,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  WifiOff,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -83,9 +85,13 @@ interface CalendarViewProps {
     lesson: PlannedRideDto | null,
     prefill?: { date: string; startTime: string },
   ) => void;
+  onOpenSignatureModal?: (lesson: PlannedRideDto) => void;
 }
 
-export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal }) => {
+export const CalendarView: React.FC<CalendarViewProps> = ({
+  onOpenLessonModal,
+  onOpenSignatureModal,
+}) => {
   const { user } = useAuth();
   const {
     workspace,
@@ -95,6 +101,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     setSelectedDate,
     pendingGapFillerTarget,
     clearPendingGapFillerTarget,
+    pendingOfflineSignatures,
     patchLessonDetails,
     updateLessonStatus,
     deleteLesson,
@@ -206,10 +213,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
     if (savingDetails) return;
     setSavingDetails(true);
     try {
-      await patchLessonDetails(lessonId, {
-        lessonTopic: quickTopic.trim() || null,
-        internalNotes: quickInternalNotes.trim() || null,
-      });
+      const targetLesson = (workspace?.schoolLessons ?? workspace?.lessons ?? []).find(
+        (l) => l.id === lessonId,
+      );
+      const isLockedBySignature =
+        targetLesson?.signatureStatus === 'signed_in_car' ||
+        targetLesson?.signatureStatus === 'confirmed_via_portal';
+      await patchLessonDetails(
+        lessonId,
+        isLockedBySignature
+          ? { internalNotes: quickInternalNotes.trim() || null }
+          : {
+              lessonTopic: quickTopic.trim() || null,
+              internalNotes: quickInternalNotes.trim() || null,
+            },
+      );
       pushToast('success', 'Thema & interne Notiz gespeichert.');
       setEditingDetailsId(null);
     } catch (err) {
@@ -688,6 +706,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                   (prev.transmission !== lesson.transmission ||
                     (prev.vehicleId && lesson.vehicleId && prev.vehicleId !== lesson.vehicleId));
                 const isBusy = busyLessonId === lesson.id;
+                const isLessonSigned =
+                  lesson.signatureStatus === 'signed_in_car' ||
+                  lesson.signatureStatus === 'confirmed_via_portal';
+                const isOfflineBuffered = pendingOfflineSignatures.some(
+                  (p) => p.rideId === lesson.id,
+                );
                 const lessonVeh = lesson.vehicleId
                   ? workspace.vehicles.find((v) => v.id === lesson.vehicleId)
                   : undefined;
@@ -839,6 +863,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                                   : 'Bestätigt'}
                           </span>
                           <CategoryBadge category={lesson.category ?? 'regular'} />
+                          {lesson.signatureStatus === 'signed_in_car' && (
+                            <span
+                              title="Direkt im Fahrzeug vom Schüler unterschrieben"
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Quittiert ✓
+                            </span>
+                          )}
+                          {lesson.signatureStatus === 'confirmed_via_portal' && (
+                            <span
+                              title="Über das Schüler-Portal bestätigt"
+                              className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Portal-Quittung ✓
+                            </span>
+                          )}
+                          {!isLessonSigned && isOfflineBuffered && (
+                            <span
+                              title="Unterschrift im Browser offline gepuffert"
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+                            >
+                              <WifiOff className="h-3 w-3" />
+                              Offline gepuffert
+                            </span>
+                          )}
                         </div>
 
                         <VehicleBadge
@@ -875,7 +926,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                             <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-700" />
                             <span>Thema: {lesson.lessonTopic.trim()}</span>
                           </span>
-                        ) : lesson.category !== 'regular' ? (
+                        ) : lesson.category !== 'regular' && !isLessonSigned ? (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -909,6 +960,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         onClick={(e) => e.stopPropagation()}
                         className="no-print mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5"
                       >
+                        {isOwnTargetLesson && onOpenSignatureModal && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onOpenSignatureModal(lesson)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                              isLessonSigned
+                                ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                : 'bg-emerald-700 text-white shadow-2xs hover:bg-emerald-800'
+                            }`}
+                          >
+                            <PenTool className="h-3.5 w-3.5" />
+                            <span>
+                              {isLessonSigned
+                                ? 'Quittung ansehen'
+                                : lesson.status === 'completed'
+                                  ? 'Quittieren'
+                                  : 'Stunde abschließen & quittieren'}
+                            </span>
+                          </button>
+                        )}
+
                         {lesson.status === 'draft' && (
                           <button
                             type="button"
@@ -928,7 +1001,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                         {lesson.status !== 'draft' && (
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={isBusy || isLessonSigned}
                             onClick={() =>
                               void handleStatusChange(
                                 lesson,
@@ -936,9 +1009,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                               )
                             }
                             title={
-                              lesson.status === 'completed'
-                                ? 'Als nicht absolviert zurücksetzen (Zähler wird angepasst)'
-                                : 'Fahrt als wahrgenommen/absolviert markieren (inkrementiert Schüler-Zähler)'
+                              isLessonSigned
+                                ? 'Bereits quittiert – bitte Unterschrift über „Quittung ansehen“ zurücksetzen'
+                                : lesson.status === 'completed'
+                                  ? 'Als nicht absolviert zurücksetzen (Zähler wird angepasst)'
+                                  : 'Fahrt als wahrgenommen/absolviert markieren (inkrementiert Schüler-Zähler)'
                             }
                             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                               lesson.status === 'completed'
@@ -1040,12 +1115,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
                         <button
                           type="button"
-                          disabled={isBusy}
+                          disabled={isBusy || isLessonSigned}
                           onClick={() => {
                             setCancelWeatherReason(false);
                             setCancelTarget(lesson);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          title={
+                            isLessonSigned
+                              ? 'Quittierte Stunden können nicht direkt abgesagt werden'
+                              : 'Fahrstunde absagen'
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-45"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           <span>Termin absagen</span>
@@ -1053,10 +1133,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
 
                         <button
                           type="button"
-                          disabled={isBusy}
+                          disabled={isBusy || isLessonSigned}
                           onClick={() => setDeleteTarget(lesson)}
-                          title="Termin endgültig löschen"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                          title={
+                            isLessonSigned
+                              ? 'Quittierte Stunden sind geschützt (zuerst Unterschrift zurücksetzen)'
+                              : 'Termin endgültig löschen'
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-45"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Löschen</span>
@@ -1068,20 +1152,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenLessonModal })
                           onClick={(e) => e.stopPropagation()}
                           className="no-print mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-slate-50/90 p-3"
                         >
-                          <LessonTopicPicker
-                            compact
-                            value={quickTopic}
-                            onChange={setQuickTopic}
-                            category={lesson.category ?? 'regular'}
-                            licenseClass={student?.licenseClass}
-                            customTemplates={workspace.topicTemplates ?? []}
-                            canSaveAsTemplate={canSaveAsTemplate}
-                            onSaveAsTemplate={async (title, cat) => {
-                              await createTopicTemplate({ category: cat, title });
-                              pushToast('success', 'Themen-Vorlage gespeichert.');
-                            }}
-                            showGdprHint={false}
-                          />
+                          {isLessonSigned ? (
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-900">
+                              <div className="flex items-center gap-1.5 font-semibold">
+                                <Lock className="h-3.5 w-3.5 text-emerald-700" />
+                                <span>Thema durch Schüler-Quittung gesperrt:</span>
+                              </div>
+                              <div className="mt-0.5 text-slate-700">
+                                {lesson.lessonTopic?.trim() || 'Kein Thema hinterlegt'} (Interne
+                                Notizen bleiben weiterhin bearbeitbar).
+                              </div>
+                            </div>
+                          ) : (
+                            <LessonTopicPicker
+                              compact
+                              value={quickTopic}
+                              onChange={setQuickTopic}
+                              category={lesson.category ?? 'regular'}
+                              licenseClass={student?.licenseClass}
+                              customTemplates={workspace.topicTemplates ?? []}
+                              canSaveAsTemplate={canSaveAsTemplate}
+                              onSaveAsTemplate={async (title, cat) => {
+                                await createTopicTemplate({ category: cat, title });
+                                pushToast('success', 'Themen-Vorlage gespeichert.');
+                              }}
+                              showGdprHint={false}
+                            />
+                          )}
 
                           <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-2.5">
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">

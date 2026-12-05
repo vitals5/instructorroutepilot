@@ -15,6 +15,7 @@ import {
   LogOut,
   MapPin,
   Moon,
+  PenTool,
   Plane,
   Plus,
   Radar,
@@ -39,6 +40,7 @@ import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
+  apiConfirmStudentLessonProof,
   apiCreateStudentIntensivePeriod,
   apiCreateStudentLocation,
   apiDeleteStudentAccount,
@@ -54,6 +56,7 @@ import {
   apiUpdateStudentLocation,
   apiUpdateStudentPreferences,
 } from '../../services/apiClient';
+import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import { exportTextToFile } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
 import { HelpProvider, useHelp } from '../../store/HelpContext';
@@ -73,6 +76,7 @@ import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
+import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
 import {
   MiniProgressBar,
   SectionCard,
@@ -174,6 +178,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<StudentPortalLesson | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [proofConfirmTarget, setProofConfirmTarget] = useState<StudentPortalLesson | null>(null);
+  const [portalSignatureData, setPortalSignatureData] = useState<string | null>(null);
+  const [confirmingProof, setConfirmingProof] = useState(false);
   const [savingReminderPref, setSavingReminderPref] = useState(false);
   const [savingShortNoticePref, setSavingShortNoticePref] = useState(false);
   const [savingWeeklyAvailReminderPref, setSavingWeeklyAvailReminderPref] = useState(false);
@@ -425,12 +432,44 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
   const today = todayIso();
   const upcomingLessons = lessons.filter(
-    (l) => l.date >= today && isRideActiveStatus(l.status),
+    (l) => l.date >= today && isRideActiveStatus(l.status) && l.status !== 'completed',
   );
   const cancelledUpcomingLessons = lessons.filter(
     (l) => l.date >= today && !isRideActiveStatus(l.status),
   );
-  const pastLessons = lessons.filter((l) => l.date < today).reverse();
+  const completedLessons = lessons
+    .filter((l) => l.status === 'completed')
+    .slice()
+    .sort((a, b) => `${b.date}_${b.startTime}`.localeCompare(`${a.date}_${a.startTime}`));
+  const unsignedCompletedCount = completedLessons.filter(
+    (l) => !l.signatureStatus || l.signatureStatus === 'unsigned',
+  ).length;
+  const otherPastLessons = lessons
+    .filter((l) => l.date < today && l.status !== 'completed')
+    .slice()
+    .reverse();
+
+  const handleConfirmLessonProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!proofConfirmTarget || confirmingProof) return;
+    setConfirmingProof(true);
+    try {
+      const res = await apiConfirmStudentLessonProof(proofConfirmTarget.id, {
+        signatureData: portalSignatureData,
+      });
+      setLessons(res.lessons);
+      setProofConfirmTarget(null);
+      setPortalSignatureData(null);
+      pushToast('success', 'Fahrstunde erfolgreich bestätigt.');
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Bestätigung konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setConfirmingProof(false);
+    }
+  };
 
   return (
     <div className="min-h-screen irp-shell-bg">
@@ -903,13 +942,114 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               </div>
             )}
 
-            {pastLessons.length > 0 && (
+            {completedLessons.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
+                    Meine absolvierten Fahrten &amp; Quittungen ({completedLessons.length})
+                  </h2>
+                  {unsignedCompletedCount > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                      <Clock3 className="h-3 w-3" />
+                      {unsignedCompletedCount} offen zur Bestätigung
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Alle Fahrten bestätigt
+                    </span>
+                  )}
+                </div>
+
+                <div className="divide-y divide-slate-100 text-xs">
+                  {completedLessons.slice(0, 40).map((l) => {
+                    const sigStatus = l.signatureStatus ?? 'unsigned';
+                    const isSigned =
+                      sigStatus === 'signed_in_car' || sigStatus === 'confirmed_via_portal';
+                    return (
+                      <div
+                        key={l.id}
+                        className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-slate-900">
+                              {formatDateDe(l.date)} · {l.startTime}–{l.endTime} ({l.durationMin}{' '}
+                              Min.)
+                              {l.instructorName ? ` · ${l.instructorName}` : ''}
+                            </span>
+                            <CategoryBadge category={l.category ?? 'regular'} compact />
+                            {sigStatus === 'signed_in_car' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Im Fahrzeug unterschrieben
+                              </span>
+                            ) : sigStatus === 'confirmed_via_portal' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 ring-1 ring-sky-200">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Über Portal bestätigt
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                                <Clock3 className="h-3 w-3" />
+                                Noch nicht bestätigt
+                              </span>
+                            )}
+                          </div>
+                          {l.lessonTopic?.trim() && (
+                            <div className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-800">
+                              <BookOpen className="h-3 w-3 shrink-0 text-teal-700" />
+                              <span>Thema: {l.lessonTopic.trim()}</span>
+                            </div>
+                          )}
+                          {isSigned && l.signedAt && (
+                            <div className="text-[11px] text-slate-500">
+                              {formatSignatureStatusLabel(sigStatus)} am{' '}
+                              {new Date(l.signedAt).toLocaleString('de-DE', {
+                                dateStyle: 'short',
+                                timeStyle: 'short',
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <VehicleBadge
+                            code={l.vehicleCode}
+                            vehicleType={l.vehicleType}
+                            secondaryCode={l.secondaryVehicleCode}
+                            secondaryVehicleType={l.secondaryVehicleType}
+                            transmission={l.transmission}
+                            compact
+                          />
+                          {!isSigned && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPortalSignatureData(null);
+                                setProofConfirmTarget(l);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                            >
+                              <PenTool className="h-3.5 w-3.5" />
+                              <span>Bestätigen / Unterschreiben</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {otherPastLessons.length > 0 && (
               <div className="rounded-2xl border border-slate-200 bg-white p-4">
                 <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                  Vergangene Termine ({pastLessons.length})
+                  Weitere vergangene Termine ({otherPastLessons.length})
                 </h2>
                 <div className="mt-2 divide-y divide-slate-100 text-xs">
-                  {pastLessons.slice(0, 25).map((l) => (
+                  {otherPastLessons.slice(0, 25).map((l) => (
                     <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1506,6 +1646,86 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               />
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(proofConfirmTarget)}
+        title="Absolvierte Fahrstunde bestätigen"
+        subtitle={
+          proofConfirmTarget
+            ? `${formatDateDe(proofConfirmTarget.date)} · ${proofConfirmTarget.startTime}–${proofConfirmTarget.endTime} Uhr (${proofConfirmTarget.durationMin} Min.)`
+            : undefined
+        }
+        onClose={() => {
+          setProofConfirmTarget(null);
+          setPortalSignatureData(null);
+        }}
+        maxWidthClass="max-w-lg"
+      >
+        {proofConfirmTarget && (
+          <form onSubmit={(e) => void handleConfirmLessonProof(e)} className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CategoryBadge category={proofConfirmTarget.category ?? 'regular'} />
+                <VehicleBadge
+                  code={proofConfirmTarget.vehicleCode}
+                  vehicleType={proofConfirmTarget.vehicleType}
+                  secondaryCode={proofConfirmTarget.secondaryVehicleCode}
+                  secondaryVehicleType={proofConfirmTarget.secondaryVehicleType}
+                  transmission={proofConfirmTarget.transmission}
+                  compact
+                />
+              </div>
+              {proofConfirmTarget.instructorName && (
+                <div className="text-slate-700">
+                  Fahrlehrer: <strong>{proofConfirmTarget.instructorName}</strong>
+                </div>
+              )}
+              <div className="text-slate-700">
+                Thema: <strong>{proofConfirmTarget.lessonTopic?.trim() || '—'}</strong>
+              </div>
+            </div>
+
+            <SignaturePadCanvas
+              value={portalSignatureData}
+              onChange={setPortalSignatureData}
+              disabled={confirmingProof}
+              heightClass="h-36"
+              label="Optionale Finger-Unterschrift (oder direkt per Klick bestätigen)"
+            />
+
+            <p className="text-[11px] leading-snug text-slate-500">
+              Mit deiner Bestätigung über dein persönliches Schüler-Portal gilt diese
+              Ausbildungsfahrt für den digitalen Ausbildungsnachweis als quittiert.
+            </p>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                disabled={confirmingProof}
+                onClick={() => {
+                  setProofConfirmTarget(null);
+                  setPortalSignatureData(null);
+                }}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={confirmingProof}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {confirmingProof ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                <span>Jetzt verbindlich bestätigen</span>
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
     </div>

@@ -21,6 +21,7 @@ import {
   Navigation,
   Pencil,
   Plus,
+  Printer,
   Radar,
   Search,
   Send,
@@ -101,6 +102,7 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { LessonTopicPicker } from './LessonTopicPicker';
 import { StudentImportModal } from './StudentImportModal';
+import { TrainingProofPrintModal } from './TrainingProofPrintModal';
 
 type StudentModalTabId = 'basic' | 'training' | 'portal';
 
@@ -143,6 +145,7 @@ export const StudentsView: React.FC = () => {
     user?.role === 'school_admin' || user?.role === 'instructor';
 
   const [historyStudent, setHistoryStudent] = useState<StudentDto | null>(null);
+  const [proofStudent, setProofStudent] = useState<StudentDto | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [historyEditRideId, setHistoryEditRideId] = useState<string | null>(null);
   const [historyTopic, setHistoryTopic] = useState('');
@@ -1329,6 +1332,15 @@ export const StudentsView: React.FC = () => {
                   >
                     <History className="h-3.5 w-3.5" />
                     <span>Historie</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProofStudent(stu)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                    title="Unterschriftsreifen Sammel-Ausbildungsnachweis (A4 / PDF) drucken"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>Ausbildungsnachweis</span>
                   </button>
                   <button
                     type="button"
@@ -2771,14 +2783,22 @@ export const StudentsView: React.FC = () => {
             setHistoryNotes(ride.internalNotes ?? '');
           };
 
-          const saveHistoryEdit = async (rideId: string) => {
+          const saveHistoryEdit = async (ride: PlannedRideDto) => {
             if (savingHistoryRide) return;
             setSavingHistoryRide(true);
             try {
-              await patchLessonDetails(rideId, {
-                lessonTopic: historyTopic.trim() || null,
-                internalNotes: historyNotes.trim() || null,
-              });
+              const isSigned =
+                ride.signatureStatus === 'signed_in_car' ||
+                ride.signatureStatus === 'confirmed_via_portal';
+              await patchLessonDetails(
+                ride.id,
+                isSigned
+                  ? { internalNotes: historyNotes.trim() || null }
+                  : {
+                      lessonTopic: historyTopic.trim() || null,
+                      internalNotes: historyNotes.trim() || null,
+                    },
+              );
               pushToast('success', 'Thema & interne Notiz gespeichert.');
               setHistoryEditRideId(null);
             } catch (err) {
@@ -2793,16 +2813,26 @@ export const StudentsView: React.FC = () => {
 
           return (
             <div className="space-y-4">
-              <div className="flex flex-wrap gap-2 text-xs">
-                <span className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-900">
-                  Absolviert: {completedRides.length}
-                </span>
-                <span className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-900">
-                  Geplant: {scheduledRides.length}
-                </span>
-                <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-900">
-                  Sonderfahrten: {specialRidesCount}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  <span className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-900">
+                    Absolviert: {completedRides.length}
+                  </span>
+                  <span className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-900">
+                    Geplant: {scheduledRides.length}
+                  </span>
+                  <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-900">
+                    Sonderfahrten: {specialRidesCount}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProofStudent(historyStudent)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>Ausbildungsnachweis drucken / PDF</span>
+                </button>
               </div>
 
               {allStudentRides.length === 0 ? (
@@ -2849,6 +2879,24 @@ export const StudentsView: React.FC = () => {
                               {ride.instructorName}
                             </span>
                           )}
+                          {ride.signatureStatus === 'signed_in_car' && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Quittiert (Fzg.)
+                            </span>
+                          )}
+                          {ride.signatureStatus === 'confirmed_via_portal' && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 ring-1 ring-sky-200">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Portal-Quittung
+                            </span>
+                          )}
+                          {ride.status === 'completed' &&
+                            (!ride.signatureStatus || ride.signatureStatus === 'unsigned') && (
+                              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                                Quittung offen
+                              </span>
+                            )}
                         </div>
                         <button
                           type="button"
@@ -2882,60 +2930,72 @@ export const StudentsView: React.FC = () => {
                         </div>
                       )}
 
-                      {historyEditRideId === ride.id && (
-                        <div className="mt-2.5 space-y-2 rounded-xl border border-teal-200 bg-slate-50/80 p-2.5">
-                          <LessonTopicPicker
-                            compact
-                            value={historyTopic}
-                            onChange={setHistoryTopic}
-                            category={ride.category ?? 'regular'}
-                            licenseClass={historyStudent.licenseClass}
-                            customTemplates={workspace.topicTemplates ?? []}
-                            canSaveAsTemplate={canSaveAsTemplate}
-                            onSaveAsTemplate={async (title, cat) => {
-                              await createTopicTemplate({ category: cat, title });
-                              pushToast('success', 'Themen-Vorlage gespeichert.');
-                            }}
-                            showGdprHint={false}
-                          />
-                          <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-2.5">
-                            <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                              <Lock className="h-3.5 w-3.5 text-amber-700" />
-                              <span>Interne Notiz (nur für Fahrschule)</span>
-                            </label>
-                            <textarea
-                              rows={2}
-                              maxLength={1500}
-                              value={historyNotes}
-                              onChange={(e) => setHistoryNotes(e.target.value)}
-                              className="w-full rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
-                            />
-                            <p className="mt-1 flex items-start gap-1 text-[11px] text-slate-500">
-                              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                              <span>{GDPR_ART9_NOTE_HINT}</span>
-                            </p>
+                      {historyEditRideId === ride.id && (() => {
+                        const isRideLocked =
+                          ride.signatureStatus === 'signed_in_car' ||
+                          ride.signatureStatus === 'confirmed_via_portal';
+                        return (
+                          <div className="mt-2.5 space-y-2 rounded-xl border border-teal-200 bg-slate-50/80 p-2.5">
+                            {isRideLocked ? (
+                              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-2 text-xs text-emerald-900">
+                                <strong>Thema durch Schüler-Quittung gesperrt:</strong>{' '}
+                                {ride.lessonTopic?.trim() || 'Kein Thema hinterlegt'}
+                              </div>
+                            ) : (
+                              <LessonTopicPicker
+                                compact
+                                value={historyTopic}
+                                onChange={setHistoryTopic}
+                                category={ride.category ?? 'regular'}
+                                licenseClass={historyStudent.licenseClass}
+                                customTemplates={workspace.topicTemplates ?? []}
+                                canSaveAsTemplate={canSaveAsTemplate}
+                                onSaveAsTemplate={async (title, cat) => {
+                                  await createTopicTemplate({ category: cat, title });
+                                  pushToast('success', 'Themen-Vorlage gespeichert.');
+                                }}
+                                showGdprHint={false}
+                              />
+                            )}
+                            <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-2.5">
+                              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                                <Lock className="h-3.5 w-3.5 text-amber-700" />
+                                <span>Interne Notiz (nur für Fahrschule)</span>
+                              </label>
+                              <textarea
+                                rows={2}
+                                maxLength={1500}
+                                value={historyNotes}
+                                onChange={(e) => setHistoryNotes(e.target.value)}
+                                className="w-full rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+                              />
+                              <p className="mt-1 flex items-start gap-1 text-[11px] text-slate-500">
+                                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                <span>{GDPR_ART9_NOTE_HINT}</span>
+                              </p>
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={savingHistoryRide}
+                                onClick={() => setHistoryEditRideId(null)}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
+                              >
+                                Abbrechen
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingHistoryRide}
+                                onClick={() => void saveHistoryEdit(ride)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                              >
+                                {savingHistoryRide && <Loader2 className="h-3 w-3 animate-spin" />}
+                                <span>Speichern</span>
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              disabled={savingHistoryRide}
-                              onClick={() => setHistoryEditRideId(null)}
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
-                            >
-                              Abbrechen
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingHistoryRide}
-                              onClick={() => void saveHistoryEdit(ride.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-                            >
-                              {savingHistoryRide && <Loader2 className="h-3 w-3 animate-spin" />}
-                              <span>Speichern</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>
@@ -2948,6 +3008,12 @@ export const StudentsView: React.FC = () => {
       <StudentImportModal
         isOpen={importModalOpen}
         onClose={() => setImportModalOpen(false)}
+      />
+
+      <TrainingProofPrintModal
+        isOpen={Boolean(proofStudent)}
+        student={proofStudent}
+        onClose={() => setProofStudent(null)}
       />
     </div>
   );

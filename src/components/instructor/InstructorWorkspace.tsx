@@ -1,5 +1,5 @@
 import React, { Suspense, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, WifiOff } from 'lucide-react';
 import { HelpProvider } from '../../store/HelpContext';
 import { InstructorProvider, useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -35,6 +35,9 @@ const HelpManualView = lazyComponent(() =>
   import('../help/HelpManualView').then((m) => m.HelpManualView),
 );
 const LessonModal = lazyComponent(() => import('./LessonModal').then((m) => m.LessonModal));
+const LessonSignatureModal = lazyComponent(() =>
+  import('./LessonSignatureModal').then((m) => m.LessonSignatureModal),
+);
 const HelpQuickDrawer = lazyComponent(() =>
   import('../help/HelpQuickDrawer').then((m) => m.HelpQuickDrawer),
 );
@@ -53,9 +56,13 @@ const InstructorShell: React.FC = () => {
     activeTab,
     setActiveTab,
     selectedDate,
+    pendingOfflineSignatures,
+    syncOfflineSignatures,
   } = useInstructor();
   const { pushToast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [signatureModalRideId, setSignatureModalRideId] = useState<string | null>(null);
+  const [syncingOffline, setSyncingOffline] = useState(false);
   const [lessonModalState, setLessonModalState] = useState<{
     isOpen: boolean;
     lesson: PlannedRideDto | null;
@@ -136,9 +143,38 @@ const InstructorShell: React.FC = () => {
 
           <main className="print-overflow-visible flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="mx-auto max-w-7xl">
+              {pendingOfflineSignatures.length > 0 && (
+                <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 shadow-2xs">
+                  <div className="flex items-center gap-2">
+                    <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />
+                    <span>
+                      <strong>
+                        {pendingOfflineSignatures.length} digital quittierte Fahrstunde
+                        {pendingOfflineSignatures.length === 1 ? '' : 'n'}
+                      </strong>{' '}
+                      offline im Browser gepuffert und wartet auf Synchronisation.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={syncingOffline}
+                    onClick={() => {
+                      setSyncingOffline(true);
+                      void syncOfflineSignatures(false).finally(() => setSyncingOffline(false));
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
+                    <span>Jetzt synchronisieren</span>
+                  </button>
+                </div>
+              )}
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'calendar' && (
-                  <CalendarView onOpenLessonModal={openLessonModal} />
+                  <CalendarView
+                    onOpenLessonModal={openLessonModal}
+                    onOpenSignatureModal={(lesson) => setSignatureModalRideId(lesson.id)}
+                  />
                 )}
                 {activeTab === 'planner' && <AiPlannerView />}
                 {activeTab === 'billing' && <BillingSyncView />}
@@ -150,7 +186,10 @@ const InstructorShell: React.FC = () => {
                   (canManageSchool ? (
                     <SchoolTeamView />
                   ) : (
-                    <CalendarView onOpenLessonModal={openLessonModal} />
+                    <CalendarView
+                      onOpenLessonModal={openLessonModal}
+                      onOpenSignatureModal={(lesson) => setSignatureModalRideId(lesson.id)}
+                    />
                   ))}
                 {activeTab === 'settings' && <SettingsView />}
                 {activeTab === 'help' && <HelpManualView />}
@@ -169,9 +208,27 @@ const InstructorShell: React.FC = () => {
               initialLesson={lessonModalState.lesson}
               prefillDate={lessonModalState.prefillDate}
               prefillStartTime={lessonModalState.prefillStartTime}
+              onOpenSignatureModal={(lesson) => {
+                setLessonModalState((prev) => ({ ...prev, isOpen: false }));
+                setSignatureModalRideId(lesson.id);
+              }}
               onClose={() =>
                 setLessonModalState((prev) => ({ ...prev, isOpen: false }))
               }
+            />
+          </Suspense>
+        )}
+
+        {signatureModalRideId && (
+          <Suspense fallback={null}>
+            <LessonSignatureModal
+              isOpen={Boolean(signatureModalRideId)}
+              lesson={
+                (workspace?.schoolLessons ?? workspace?.lessons ?? []).find(
+                  (l) => l.id === signatureModalRideId,
+                ) ?? null
+              }
+              onClose={() => setSignatureModalRideId(null)}
             />
           </Suspense>
         )}

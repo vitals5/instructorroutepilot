@@ -468,6 +468,8 @@ export interface LessonTopicTemplateDto {
   createdAt?: string;
 }
 
+export type SignatureStatus = 'unsigned' | 'signed_in_car' | 'confirmed_via_portal';
+
 export interface PlannedRideDto {
   id: string;
   schoolId?: string;
@@ -519,6 +521,9 @@ export interface PlannedRideDto {
   aiNote: string | null;
   source: 'manual' | 'ai';
   filledCancelledRideId?: string | null;
+  signatureStatus?: SignatureStatus;
+  signedAt?: string | null;
+  hasSignatureData?: boolean;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -600,6 +605,10 @@ export interface BillingSyncRideDto {
   billingSyncedByUserId: string | null;
   billingSyncedByName: string | null;
   aiNote: string | null;
+  transmission?: RideTransmissionType;
+  signatureStatus?: SignatureStatus;
+  signedAt?: string | null;
+  studentSignatureData?: string | null;
 }
 
 export interface BillingSyncCategoryBreakdownDto {
@@ -625,6 +634,8 @@ export interface BillingSyncStudentGroupDto {
   openUnitsCount: number;
   breakdown: BillingSyncCategoryBreakdownDto;
   rides: BillingSyncRideDto[];
+  signedRidesCount?: number;
+  unsignedCompletedRidesCount?: number;
 }
 
 export interface BillingSyncResponseDto {
@@ -1634,4 +1645,79 @@ export interface EfficiencyReportResponseDto {
   instructors: EfficiencyReportInstructorRowDto[];
   vehicles: EfficiencyReportVehicleRowDto[];
   capacityForecast8Weeks: EfficiencyReportCapacityForecastDto;
+}
+
+export interface StudentTrainingProofRideDto {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  unitsCount: number;
+  category: RideCategory;
+  transmission: RideTransmissionType;
+  vehicleCode: string;
+  vehicleLabel: string;
+  secondaryVehicleCode: string | null;
+  instructorName: string;
+  lessonTopic: string | null;
+  signatureStatus: SignatureStatus;
+  signedAt: string | null;
+  studentSignatureData: string | null;
+}
+
+export interface StudentTrainingProofCategorySummaryDto {
+  ridesCount: number;
+  completedUnits: number;
+  requiredUnits: number | null;
+  openUnits: number | null;
+}
+
+export interface StudentTrainingProofB197Dto {
+  applicable: boolean;
+  requiredUnits: number;
+  completedManualUnits: number;
+  signedManualUnits: number;
+  openManualUnits: number;
+  fulfilled: boolean;
+}
+
+export interface StudentTrainingProofDto {
+  school: {
+    id: string;
+    name: string;
+    address: string;
+  };
+  student: {
+    id: string;
+    fullName: string;
+    shortCode: string | null;
+    birthDate?: string | null;
+    licenseClass: LicenseClass;
+    primaryInstructorName: string | null;
+    defaultBranchName: string | null;
+  };
+  filters: {
+    startDate: string | null;
+    endDate: string | null;
+    onlySpecialRides: boolean;
+  };
+  generatedAt: string;
+  summary: {
+    totalRides: number;
+    totalUnits: number;
+    totalMinutes: number;
+    signedRidesCount: number;
+    unsignedRidesCount: number;
+    categories: {
+      regular: StudentTrainingProofCategorySummaryDto;
+      overland: StudentTrainingProofCategorySummaryDto;
+      highway: StudentTrainingProofCategorySummaryDto;
+      night: StudentTrainingProofCategorySummaryDto;
+      specialClass: StudentTrainingProofCategorySummaryDto;
+      practicalExam: StudentTrainingProofCategorySummaryDto;
+    };
+  };
+  b197ManualProof: StudentTrainingProofB197Dto;
+  rides: StudentTrainingProofRideDto[];
 }

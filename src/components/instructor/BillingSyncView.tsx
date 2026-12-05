@@ -4,9 +4,11 @@ import {
   BookOpen,
   Check,
   CheckCheck,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Clock3,
   Download,
   FileSpreadsheet,
   Filter,
@@ -21,7 +23,6 @@ import {
   downloadBillingSyncCsv,
   getBillingRideCategoryLabel,
   getBillingRideShortCode,
-  openStudentTrainingProofPrintView,
 } from '../../domain/billingSyncExport';
 import { addDays, formatDateDe, todayIso } from '../../domain/dateUtils';
 import { apiGetBillingSync, apiMarkBillingSyncStatus } from '../../services/apiClient';
@@ -31,10 +32,12 @@ import type {
   BillingSyncResponseDto,
   BillingSyncStatus,
   BillingSyncStudentGroupDto,
+  LicenseClass,
 } from '../../types/api';
 import { EmptyState } from '../common/EmptyState';
 import { SectionCard, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { TrainingProofPrintModal } from './TrainingProofPrintModal';
 
 type FilterStatus = 'open' | 'pending' | 'exported' | 'synced' | 'ignored' | 'all';
 
@@ -56,6 +59,11 @@ export const BillingSyncView: React.FC = () => {
   const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [expandedStudentIds, setExpandedStudentIds] = useState<Record<string, boolean>>({});
+  const [proofStudentTarget, setProofStudentTarget] = useState<{
+    id: string;
+    fullName: string;
+    licenseClass: LicenseClass;
+  } | null>(null);
 
   const loadBillingData = useCallback(async () => {
     setLoading(true);
@@ -217,25 +225,11 @@ export const BillingSyncView: React.FC = () => {
   };
 
   const handlePrintStudentProof = (group: BillingSyncStudentGroupDto) => {
-    const periodParts = [
-      startDate ? formatDateDe(startDate) : '',
-      endDate ? formatDateDe(endDate) : '',
-    ].filter(Boolean);
-    const periodLabel =
-      periodParts.length === 2
-        ? `${periodParts[0]} – ${periodParts[1]}`
-        : periodParts[0] || 'Alle Zeiträume';
-    const ok = openStudentTrainingProofPrintView({
-      schoolName: workspace?.school?.name || 'Fahrschulen RoutePilot',
-      studentGroup: group,
-      periodLabel,
+    setProofStudentTarget({
+      id: group.studentId,
+      fullName: group.studentName,
+      licenseClass: group.licenseClass,
     });
-    if (!ok) {
-      pushToast(
-        'warning',
-        'Druckfenster wurde vom Browser blockiert. Bitte Pop-ups für diese Seite zulassen.',
-      );
-    }
   };
 
   const canFilterByInstructor =
@@ -563,6 +557,12 @@ export const BillingSyncView: React.FC = () => {
                             Ausfall (kostenpfl.): {b.cancelledBillable.units}
                           </span>
                         )}
+                        {(group.signedRidesCount ?? 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Quittiert: {group.signedRidesCount}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -649,6 +649,33 @@ export const BillingSyncView: React.FC = () => {
                               >
                                 {BILLING_SYNC_STATUS_LABELS[r.billingSyncStatus]}
                               </span>
+                              {r.status === 'completed' && (
+                                r.signatureStatus === 'signed_in_car' ? (
+                                  <span
+                                    title="Direkt im Fahrzeug vom Schüler unterschrieben"
+                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Unterschrieben
+                                  </span>
+                                ) : r.signatureStatus === 'confirmed_via_portal' ? (
+                                  <span
+                                    title="Vom Fahrschüler über Portal bestätigt"
+                                    className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 ring-1 ring-sky-200"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Portal-Quittung
+                                  </span>
+                                ) : (
+                                  <span
+                                    title="Noch keine Schüler-Quittung vorhanden"
+                                    className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-200"
+                                  >
+                                    <Clock3 className="h-3 w-3" />
+                                    Quittung offen
+                                  </span>
+                                )
+                              )}
                               <span className="text-xs text-slate-600">
                                 Fahrlehrer: <strong>{r.instructorName}</strong>
                               </span>
@@ -744,6 +771,14 @@ export const BillingSyncView: React.FC = () => {
           })}
         </div>
       )}
+
+      <TrainingProofPrintModal
+        isOpen={Boolean(proofStudentTarget)}
+        student={proofStudentTarget}
+        initialStartDate={startDate}
+        initialEndDate={endDate}
+        onClose={() => setProofStudentTarget(null)}
+      />
     </div>
   );
 };

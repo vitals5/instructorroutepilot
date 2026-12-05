@@ -18,6 +18,7 @@ import type {
   InstructorProfileDto,
   InstructorWorkspaceDto,
   InviteDeliveryStatus,
+  LessonStatus,
   LessonTopicTemplateDto,
   LicenseClass,
   PlannedRideDto,
@@ -26,6 +27,7 @@ import type {
   RideTransmissionType,
   RoutingSettings,
   SchoolInstructorSummaryDto,
+  SignatureStatus,
   SpecialLocationDto,
   StudentDto,
   StudentIntensivePeriodDto,
@@ -810,6 +812,9 @@ interface RawRideRow {
   ai_note: string | null;
   source: 'manual' | 'ai';
   filled_cancelled_ride_id?: string | null;
+  signature_status?: SignatureStatus | null;
+  signed_at?: Date | string | null;
+  student_signature_data?: string | null;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -867,6 +872,9 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       aiNote: sanitizeLegacyCustomNote(r.ai_note, r.pickup_address, r.dropoff_address),
       source: r.source,
       filledCancelledRideId: r.filled_cancelled_ride_id ?? null,
+      signatureStatus: r.signature_status ?? 'unsigned',
+      signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
+      hasSignatureData: Boolean(r.student_signature_data),
     };
   });
 }
@@ -1327,4 +1335,132 @@ export async function loadInstructorWorkspace(
     openBillingSyncCount,
     ...(aiLimits ? { aiLimits } : {}),
   };
+}
+
+export async function loadHydratedSchoolStudents(
+  schoolId: string,
+  instructorId: string,
+  preloadedSchoolLessons?: PlannedRideDto[],
+  db: pg.Pool | pg.PoolClient = getPool(),
+) {
+  const [branches, vehicles, workRules, blockedPeriods, schoolLessons] = await Promise.all([
+    loadInstructorBranches(schoolId, db),
+    loadInstructorVehicles(schoolId, db),
+    loadInstructorWorkRules(instructorId, db),
+    loadInstructorBlockedPeriods(instructorId, db),
+    preloadedSchoolLessons
+      ? Promise.resolve(preloadedSchoolLessons)
+      : loadSchoolLessons(schoolId, undefined, db),
+  ]);
+  const rawStudents = await loadInstructorStudents(schoolId, vehicles, workRules, db, {
+    targetInstructorId: instructorId,
+  });
+  return {
+    branches,
+    vehicles,
+    workRules,
+    blockedPeriods,
+    schoolLessons,
+    students: attachExamCountdownsToStudents(
+      rawStudents,
+      schoolLessons,
+      workRules,
+      blockedPeriods,
+      branches,
+    ),
+  };
+}
+
+export async function loadStudentLessonsForPortal(
+  studentId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+) {
+  const res = await db.query<{
+    id: string;
+    lesson_date: string;
+    start_time: string;
+    end_time: string;
+    duration_min: number;
+    category: RideCategory | null;
+    lesson_topic?: string | null;
+    transmission: RideTransmissionType;
+    vehicle_code: string | null;
+    vehicle_label: string | null;
+    vehicle_type: VehicleType | null;
+    secondary_vehicle_code: string | null;
+    secondary_vehicle_type: VehicleType | null;
+    branch_name: string | null;
+    instructor_id: string | null;
+    instructor_name: string | null;
+    pickup_label: string;
+    pickup_address: string;
+    dropoff_label: string;
+    dropoff_address: string;
+    status: LessonStatus;
+    cancellation_reason?: string | null;
+    cancelled_at?: Date | string | null;
+    signature_status?: SignatureStatus | null;
+    signed_at?: Date | string | null;
+    student_signature_data?: string | null;
+  }>(
+    `SELECT
+       pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
+       pr.category, pr.lesson_topic, pr.transmission,
+       v.code AS vehicle_code, v.label AS vehicle_label, v.vehicle_type AS vehicle_type,
+       sv.code AS secondary_vehicle_code, sv.vehicle_type AS secondary_vehicle_type,
+       b.name AS branch_name,
+       pr.instructor_id,
+       inst.full_name AS instructor_name,
+       pr.pickup_label, pr.pickup_address,
+       pr.dropoff_label, pr.dropoff_address,
+       pr.status, pr.cancellation_reason, pr.cancelled_at,
+       pr.signature_status, pr.signed_at, pr.student_signature_data
+     FROM planned_rides pr
+     LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+     LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
+     LEFT JOIN branches b ON b.id = pr.branch_id
+     LEFT JOIN users inst ON inst.id = pr.instructor_id
+     WHERE pr.student_id = $1
+     ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+    [studentId],
+  );
+
+  return res.rows.map((r) => {
+    const fallbackLabel =
+      r.transmission === 'automatic'
+        ? 'Automatik'
+        : r.transmission === 'none'
+          ? 'Fahrzeug'
+          : r.transmission === 'mixed'
+            ? 'Kombination'
+            : 'Schalter';
+    return {
+      id: r.id,
+      date: String(r.lesson_date).slice(0, 10),
+      startTime: normalizePgTime(r.start_time),
+      endTime: normalizePgTime(r.end_time),
+      durationMin: r.duration_min,
+      category: r.category ?? 'regular',
+      lessonTopic: r.lesson_topic ?? null,
+      transmission: r.transmission,
+      vehicleCode: r.vehicle_code ?? fallbackLabel,
+      vehicleLabel: r.vehicle_label ?? fallbackLabel,
+      vehicleType: r.vehicle_type ?? null,
+      secondaryVehicleCode: r.secondary_vehicle_code ?? null,
+      secondaryVehicleType: r.secondary_vehicle_type ?? null,
+      branchName: r.branch_name,
+      instructorId: r.instructor_id ?? null,
+      instructorName: r.instructor_name ?? null,
+      pickupLabel: sanitizeLegacyCustomLabel(r.pickup_label, r.pickup_address),
+      pickupAddress: r.pickup_address,
+      dropoffLabel: sanitizeLegacyCustomLabel(r.dropoff_label, r.dropoff_address),
+      dropoffAddress: r.dropoff_address,
+      status: r.status,
+      cancellationReason: r.cancellation_reason ?? null,
+      cancelledAt: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
+      signatureStatus: r.signature_status ?? 'unsigned',
+      signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
+      studentSignatureData: r.student_signature_data ?? null,
+    };
+  });
 }

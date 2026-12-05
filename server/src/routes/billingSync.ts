@@ -14,6 +14,8 @@ import type {
   BillingSyncStudentGroupDto,
   LicenseClass,
   RideCategory,
+  RideTransmissionType,
+  SignatureStatus,
   VehicleType,
 } from '../types.js';
 
@@ -156,6 +158,10 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
         billing_synced_by_name: string | null;
         ai_note: string | null;
         default_unit_duration: number | null;
+        transmission?: RideTransmissionType | null;
+        signature_status?: SignatureStatus | null;
+        signed_at?: Date | string | null;
+        student_signature_data?: string | null;
       }>(
         `SELECT pr.id,
                 pr.school_id,
@@ -178,6 +184,7 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
                 sv.label AS secondary_vehicle_label,
                 sv.vehicle_type AS secondary_vehicle_type,
                 pr.category,
+                pr.transmission,
                 to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
                 pr.start_time,
                 pr.end_time,
@@ -191,7 +198,10 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
                 pr.billing_synced_by_user_id,
                 sync_u.full_name AS billing_synced_by_name,
                 pr.ai_note,
-                wr.default_lesson_duration_min AS default_unit_duration
+                wr.default_lesson_duration_min AS default_unit_duration,
+                COALESCE(pr.signature_status, 'unsigned') AS signature_status,
+                pr.signed_at,
+                pr.student_signature_data
            FROM planned_rides pr
            JOIN users stu ON stu.id = pr.student_id
            LEFT JOIN users inst ON inst.id = pr.instructor_id
@@ -271,6 +281,7 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
         r.default_unit_duration ?? 45,
       );
       const syncStatus: BillingSyncStatus = r.billing_sync_status ?? 'pending';
+      const sigStatus: SignatureStatus = r.signature_status ?? 'unsigned';
       const effectiveBranchId = r.branch_id ?? r.student_default_branch_id ?? null;
 
       const rideDto: BillingSyncRideDto = {
@@ -293,6 +304,7 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
         secondaryVehicleLabel: r.secondary_vehicle_label ?? null,
         secondaryVehicleType: r.secondary_vehicle_type ?? null,
         category,
+        transmission: r.transmission ?? 'manual',
         date: String(r.lesson_date).slice(0, 10),
         startTime: normalizePgTime(r.start_time),
         endTime: normalizePgTime(r.end_time),
@@ -307,6 +319,9 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
         billingSyncedByUserId: r.billing_synced_by_user_id ?? null,
         billingSyncedByName: r.billing_synced_by_name ?? null,
         aiNote: r.ai_note ?? null,
+        signatureStatus: sigStatus,
+        signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
+        studentSignatureData: r.student_signature_data ?? null,
       };
 
       let group = groupMap.get(r.student_id);
@@ -322,6 +337,8 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
           totalUnits: 0,
           openRidesCount: 0,
           openUnitsCount: 0,
+          signedRidesCount: 0,
+          unsignedCompletedRidesCount: 0,
           breakdown: createEmptyBreakdown(),
           rides: [],
         };
@@ -330,6 +347,13 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
 
       group.totalRides += 1;
       group.totalUnits += unitsCount;
+      if (r.status === 'completed') {
+        if (sigStatus !== 'unsigned') {
+          group.signedRidesCount = (group.signedRidesCount ?? 0) + 1;
+        } else {
+          group.unsignedCompletedRidesCount = (group.unsignedCompletedRidesCount ?? 0) + 1;
+        }
+      }
       const isOpen = syncStatus === 'pending' || syncStatus === 'exported';
       if (isOpen) {
         group.openRidesCount += 1;

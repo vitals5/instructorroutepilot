@@ -1,0 +1,229 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, FileCheck2, Loader2, Printer } from 'lucide-react';
+import { formatDateDe } from '../../domain/dateUtils';
+import { openComprehensiveTrainingProofPrintView } from '../../domain/trainingProofExport';
+import { apiGetStudentTrainingProof } from '../../services/apiClient';
+import { useToast } from '../../store/ToastContext';
+import type { LicenseClass, StudentTrainingProofDto } from '../../types/api';
+import { Modal } from '../common/Modal';
+
+interface TrainingProofPrintModalProps {
+  isOpen: boolean;
+  student: { id: string; fullName: string; licenseClass: LicenseClass } | null;
+  initialStartDate?: string;
+  initialEndDate?: string;
+  onClose: () => void;
+}
+
+export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = ({
+  isOpen,
+  student,
+  initialStartDate = '',
+  initialEndDate = '',
+  onClose,
+}) => {
+  const { pushToast } = useToast();
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [endDate, setEndDate] = useState(initialEndDate);
+  const [onlySpecialRides, setOnlySpecialRides] = useState(false);
+  const [proof, setProof] = useState<StudentTrainingProofDto | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStartDate(initialStartDate);
+    setEndDate(initialEndDate);
+    setOnlySpecialRides(false);
+  }, [isOpen, initialStartDate, initialEndDate]);
+
+  const loadProof = useCallback(async () => {
+    if (!isOpen || !student) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiGetStudentTrainingProof(student.id, {
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        onlySpecialRides,
+      });
+      setProof(res);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Ausbildungsnachweis konnte nicht geladen werden.',
+      );
+      setProof(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [isOpen, student, startDate, endDate, onlySpecialRides]);
+
+  useEffect(() => {
+    void loadProof();
+  }, [loadProof]);
+
+  if (!student) return null;
+
+  const handlePrint = () => {
+    if (!proof) return;
+    const ok = openComprehensiveTrainingProofPrintView(proof);
+    if (!ok) {
+      pushToast(
+        'warning',
+        'Druckfenster wurde vom Browser blockiert. Bitte Pop-ups für diese Seite zulassen.',
+      );
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      title={`Ausbildungsnachweis (A4 / PDF): ${student.fullName}`}
+      subtitle={`Klasse ${student.licenseClass} · Unterschriftsreifer Sammel-Nachweis für Prüfungsakte & Verwaltung`}
+      onClose={onClose}
+      maxWidthClass="max-w-xl"
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Zeitraum von</label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Zeitraum bis</label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            />
+          </div>
+          <label className="sm:col-span-2 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              checked={onlySpecialRides}
+              onChange={(e) => setOnlySpecialRides(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+            />
+            <span>Nur Pflicht-Sonderfahrten anzeigen (Überland, Autobahn, Nacht, Klassen-SF)</span>
+          </label>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+            <span>Berechne Sammel-Ausbildungsnachweis…</span>
+          </div>
+        ) : error ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            {error}
+          </div>
+        ) : proof ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+                <div className="text-[10.5px] font-semibold uppercase text-slate-500">
+                  Absolviert
+                </div>
+                <div className="mt-0.5 text-base font-extrabold text-slate-900">
+                  {proof.summary.totalUnits} Einh.
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {proof.summary.totalRides} Fahrten ({proof.summary.totalMinutes} Min.)
+                </div>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
+                <div className="text-[10.5px] font-semibold uppercase text-emerald-800">
+                  Digital quittiert
+                </div>
+                <div className="mt-0.5 text-base font-extrabold text-emerald-900">
+                  {proof.summary.signedRidesCount}
+                </div>
+                <div className="text-[11px] text-emerald-700">inkl. Unterschrift/Portal</div>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
+                <div className="text-[10.5px] font-semibold uppercase text-amber-800">
+                  Noch offen
+                </div>
+                <div className="mt-0.5 text-base font-extrabold text-amber-900">
+                  {proof.summary.unsignedRidesCount}
+                </div>
+                <div className="text-[11px] text-amber-700">ohne Quittung</div>
+              </div>
+            </div>
+
+            {proof.b197ManualProof.applicable && (
+              <div
+                className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+                  proof.b197ManualProof.fulfilled
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <FileCheck2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    <strong>B197-Schaltwagen-Zähler:</strong>{' '}
+                    {proof.b197ManualProof.completedManualUnits} /{' '}
+                    {proof.b197ManualProof.requiredUnits} Einheiten (davon{' '}
+                    {proof.b197ManualProof.signedManualUnits} quittiert)
+                  </span>
+                </div>
+                {proof.b197ManualProof.fulfilled && (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                )}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-[11px] text-slate-600">
+              Sonderfahrten Ist / Soll: ÜL{' '}
+              <strong>
+                {proof.summary.categories.overland.completedUnits}/
+                {proof.summary.categories.overland.requiredUnits ?? '—'}
+              </strong>{' '}
+              · AB{' '}
+              <strong>
+                {proof.summary.categories.highway.completedUnits}/
+                {proof.summary.categories.highway.requiredUnits ?? '—'}
+              </strong>{' '}
+              · NF{' '}
+              <strong>
+                {proof.summary.categories.night.completedUnits}/
+                {proof.summary.categories.night.requiredUnits ?? '—'}
+              </strong>
+              {startDate || endDate
+                ? ` · Zeitraum ${startDate ? formatDateDe(startDate) : 'Beginn'} – ${endDate ? formatDateDe(endDate) : 'Heute'}`
+                : ''}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+          >
+            Schließen
+          </button>
+          <button
+            type="button"
+            disabled={loading || !proof}
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+          >
+            <Printer className="h-4 w-4" />
+            <span>Ausbildungsnachweis drucken / als PDF speichern</span>
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+};

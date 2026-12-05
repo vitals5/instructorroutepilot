@@ -38,10 +38,12 @@ import {
   apiPollAiPlanJob,
   apiReorderTopicTemplates,
   apiRequestStudentAvailability,
+  apiResetRideSignature,
   apiSearchGapFillers,
   apiSendShortNoticeOfferEmail,
   apiSetStudentFavorite,
   apiSetVehicleElectricProfile,
+  apiSignRideInCar,
   apiStartAiPlanJob,
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
@@ -66,6 +68,14 @@ import {
   type UpsertStudentSavedLocationPayload,
   type VehicleBlockerUpsertPayload,
 } from '../services/apiClient';
+import {
+  enqueuePendingSignature,
+  flushPendingSignatures,
+  isLikelyNetworkError,
+  loadPendingSignatures,
+  removePendingSignature,
+  type PendingOfflineSignatureItem,
+} from '../services/offlineSignatureQueue';
 import type {
   ActiveInstructorTab,
   AiPlanJobPhase,
@@ -238,6 +248,21 @@ interface InstructorContextValue {
     status: LessonStatus,
     note?: string | null,
   ) => Promise<void>;
+  signLessonInCar: (
+    rideId: string,
+    payload: {
+      signatureData: string;
+      lessonTopic?: string | null;
+      studentId?: string;
+      instructorId?: string;
+    },
+  ) => Promise<{ queuedOffline: boolean }>;
+  resetLessonSignature: (rideId: string, reason: string) => Promise<void>;
+  syncOfflineSignatures: (silent?: boolean) => Promise<{
+    syncedCount: number;
+    failedCount: number;
+  }>;
+  pendingOfflineSignatures: PendingOfflineSignatureItem[];
   deleteLesson: (id: string) => Promise<void>;
   createTopicTemplate: (payload: {
     category: RideCategory;
@@ -311,8 +336,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
   const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
   const [aiJobState, setAiJobState] = useState<AiJobUiState | null>(null);
+  const [pendingOfflineSignatures, setPendingOfflineSignatures] = useState<
+    PendingOfflineSignatureItem[]
+  >(() => loadPendingSignatures());
   const pollRunIdRef = useRef(0);
   const activeJobIdRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -996,31 +1025,168 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const applyRideMutationToWorkspace = useCallback(
+    (
+      prev: InstructorWorkspaceDto | null,
+      res: {
+        lessons: PlannedRideDto[];
+        schoolLessons?: PlannedRideDto[];
+        students?: StudentDto[];
+      },
+    ): InstructorWorkspaceDto | null => {
+      if (!prev) return prev;
+      const scopeRides =
+        prev.currentUserRole === 'instructor'
+          ? res.lessons
+          : res.schoolLessons ?? res.lessons;
+      const openBillingSyncCount = scopeRides.filter(
+        (r) =>
+          (r.status === 'completed' || r.status === 'cancelled_billable') &&
+          (r.billingSyncStatus ?? 'pending') !== 'synced' &&
+          (r.billingSyncStatus ?? 'pending') !== 'ignored',
+      ).length;
+      return {
+        ...prev,
+        lessons: res.lessons,
+        schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+        students: res.students ?? prev.students,
+        openBillingSyncCount,
+      };
+    },
+    [],
+  );
+
   const updateLessonStatus = useCallback(
     async (id: string, status: LessonStatus, note?: string | null) => {
       const res = await apiUpdateLessonStatus(id, status, note);
-      setWorkspace((prev) => {
-        if (!prev) return prev;
-        const scopeRides =
-          prev.currentUserRole === 'instructor'
-            ? res.lessons
-            : res.schoolLessons ?? res.lessons;
-        const openBillingSyncCount = scopeRides.filter(
-          (r) =>
-            (r.status === 'completed' || r.status === 'cancelled_billable') &&
-            (r.billingSyncStatus ?? 'pending') !== 'synced' &&
-            (r.billingSyncStatus ?? 'pending') !== 'ignored',
-        ).length;
-        return {
-          ...prev,
-          lessons: res.lessons,
-          schoolLessons: res.schoolLessons ?? prev.schoolLessons,
-          students: res.students ?? prev.students,
-          openBillingSyncCount,
-        };
-      });
+      setWorkspace((prev) => applyRideMutationToWorkspace(prev, res));
     },
-    [],
+    [applyRideMutationToWorkspace],
+  );
+
+  const syncOfflineSignatures = useCallback(
+    async (silent = false): Promise<{ syncedCount: number; failedCount: number }> => {
+      if (syncInFlightRef.current) {
+        return { syncedCount: 0, failedCount: 0 };
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!silent) {
+          pushToast('warning', 'Aktuell keine Internetverbindung – gepufferte Unterschriften bleiben gespeichert.');
+        }
+        return { syncedCount: 0, failedCount: loadPendingSignatures().length };
+      }
+      if (loadPendingSignatures().length === 0) {
+        setPendingOfflineSignatures([]);
+        return { syncedCount: 0, failedCount: 0 };
+      }
+
+      syncInFlightRef.current = true;
+      try {
+        const result = await flushPendingSignatures((item) =>
+          apiSignRideInCar(item.rideId, {
+            signatureData: item.signatureData,
+            lessonTopic: item.lessonTopic,
+            signedAt: item.signedAt,
+          }),
+        );
+        setPendingOfflineSignatures(result.remaining);
+        if (result.syncedCount > 0 || result.droppedCount > 0) {
+          await reloadWorkspace();
+        }
+        if (result.syncedCount > 0) {
+          pushToast(
+            'success',
+            `${result.syncedCount} offline gepufferte Quittung${result.syncedCount === 1 ? '' : 'en'} erfolgreich synchronisiert.`,
+          );
+        } else if (!silent && result.failedCount > 0) {
+          pushToast(
+            'warning',
+            `${result.failedCount} gepufferte Unterschrift${result.failedCount === 1 ? '' : 'en'} konnte(n) noch nicht übertragen werden.`,
+          );
+        }
+        return { syncedCount: result.syncedCount, failedCount: result.failedCount };
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [pushToast, reloadWorkspace],
+  );
+
+  useEffect(() => {
+    if (!user || !isSchoolStaffRole(user.role)) return;
+    if (loadPendingSignatures().length > 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
+      void syncOfflineSignatures(true);
+    }
+    const handleOnline = () => {
+      if (loadPendingSignatures().length > 0) {
+        void syncOfflineSignatures(false);
+      }
+    };
+    const handleVisible = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        loadPendingSignatures().length > 0 &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void syncOfflineSignatures(true);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisible);
+    };
+  }, [user, syncOfflineSignatures]);
+
+  const signLessonInCar = useCallback(
+    async (
+      rideId: string,
+      payload: {
+        signatureData: string;
+        lessonTopic?: string | null;
+        studentId?: string;
+        instructorId?: string;
+      },
+    ): Promise<{ queuedOffline: boolean }> => {
+      const signedAt = new Date().toISOString();
+      try {
+        const res = await apiSignRideInCar(rideId, {
+          signatureData: payload.signatureData,
+          lessonTopic: payload.lessonTopic,
+          signedAt,
+        });
+        const remaining = removePendingSignature(rideId);
+        setPendingOfflineSignatures(remaining);
+        setWorkspace((prev) => applyRideMutationToWorkspace(prev, res));
+        return { queuedOffline: false };
+      } catch (err) {
+        if (isLikelyNetworkError(err)) {
+          const updated = enqueuePendingSignature({
+            rideId,
+            studentId: payload.studentId,
+            instructorId: payload.instructorId,
+            signatureData: payload.signatureData,
+            lessonTopic: payload.lessonTopic,
+            signedAt,
+          });
+          setPendingOfflineSignatures(updated);
+          return { queuedOffline: true };
+        }
+        throw err;
+      }
+    },
+    [applyRideMutationToWorkspace],
+  );
+
+  const resetLessonSignature = useCallback(
+    async (rideId: string, reason: string): Promise<void> => {
+      const res = await apiResetRideSignature(rideId, reason);
+      const remaining = removePendingSignature(rideId);
+      setPendingOfflineSignatures(remaining);
+      setWorkspace((prev) => applyRideMutationToWorkspace(prev, res));
+    },
+    [applyRideMutationToWorkspace],
   );
 
   const deleteLesson = useCallback(async (id: string) => {
@@ -1395,6 +1561,10 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateLesson,
         patchLessonDetails,
         updateLessonStatus,
+        signLessonInCar,
+        resetLessonSignature,
+        syncOfflineSignatures,
+        pendingOfflineSignatures,
         deleteLesson,
         createTopicTemplate,
         updateTopicTemplate,

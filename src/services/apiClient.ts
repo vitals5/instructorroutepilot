@@ -75,6 +75,7 @@ import type {
   StudentPortalLesson,
   StudentPortalProfile,
   StudentSavedLocationDto,
+  StudentTrainingProofDto,
   SystemPromptDiffStatsDto,
   SystemPromptExportBundleDto,
   SystemPromptImportResultDto,
@@ -184,6 +185,9 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     'Das tägliche KI-Planungslimit für diesen Fahrlehrer ist heute erreicht.',
   AI_LIMIT_MONTHLY_BUDGET:
     'Das monatliche Token-Budget dieser Fahrschule ist ausgeschöpft.',
+  SIGNATURE_LOCKED:
+    'Diese Fahrstunde ist durch eine Schüler-Unterschrift geschützt. Bitte setzen Sie die Unterschrift bei Bedarf zuerst zurück.',
+  ALREADY_SIGNED: 'Diese Fahrstunde wurde bereits vom Fahrschüler quittiert.',
 };
 
 let onUnauthorizedCallback: (() => void) | null = null;
@@ -2450,5 +2454,60 @@ export const apiGetEfficiencyReport = (filters: EfficiencyReportFilterParams = {
   const suffix = qs.toString();
   return apiRequest<EfficiencyReportResponseDto>(
     `/api/reports/efficiency${suffix ? `?${suffix}` : ''}`,
+  );
+};
+
+// --- Digitaler Ausbildungsnachweis & Schüler-Quittung ---
+export const apiSignRideInCar = (
+  rideId: string,
+  payload: { signatureData: string; lessonTopic?: string | null; signedAt?: string },
+) =>
+  apiRequest<{
+    ok: boolean;
+    alreadySynced?: boolean;
+    ride: PlannedRideDto | null;
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+  }>(`/api/rides/${encodeURIComponent(rideId)}/sign-in-car`, {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiResetRideSignature = (rideId: string, reason: string) =>
+  apiRequest<{
+    ok: boolean;
+    ride: PlannedRideDto | null;
+    lessons: PlannedRideDto[];
+    schoolLessons?: PlannedRideDto[];
+    students?: StudentDto[];
+  }>(`/api/rides/${encodeURIComponent(rideId)}/reset-signature`, {
+    method: 'POST',
+    body: { reason },
+  });
+
+export const apiConfirmStudentLessonProof = (
+  lessonId: string,
+  payload: { signatureData?: string | null } = {},
+) =>
+  apiRequest<{ ok: boolean; lessons: StudentPortalLesson[] }>(
+    `/api/student/lessons/${encodeURIComponent(lessonId)}/confirm-proof`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiGetStudentTrainingProof = (
+  studentId: string,
+  params: { startDate?: string; endDate?: string; onlySpecialRides?: boolean } = {},
+) => {
+  const qs = new URLSearchParams();
+  if (params.startDate) qs.set('startDate', params.startDate);
+  if (params.endDate) qs.set('endDate', params.endDate);
+  if (params.onlySpecialRides) qs.set('onlySpecialRides', 'true');
+  const suffix = qs.toString();
+  return apiRequest<StudentTrainingProofDto>(
+    `/api/students/${encodeURIComponent(studentId)}/training-proof${suffix ? `?${suffix}` : ''}`,
   );
 };

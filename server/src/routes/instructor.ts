@@ -73,6 +73,11 @@ import {
   resolveVehicleDayAnchorLocation,
 } from '../services/distance.js';
 import {
+  SignatureLockedError,
+  hasProtectedSignedFieldChanged,
+  isRideSigned,
+} from '../services/trainingProof.js';
+import {
   ALL_CALENDAR_RIDE_CATEGORIES,
   ALL_LICENSE_CLASSES,
   ALL_RIDE_CATEGORIES,
@@ -84,8 +89,8 @@ import {
 import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
 import { loadSchoolVehicleBlockedPeriods } from '../services/vehicleBlockers.js';
 import {
-  attachExamCountdownsToStudents,
   loadExternalBusySlots,
+  loadHydratedSchoolStudents,
   loadInstructorBlockedPeriods,
   loadInstructorBranches,
   loadInstructorFavoriteIds,
@@ -101,10 +106,13 @@ import {
 } from '../services/workspace.js';
 import type {
   AiPlanningOptions,
+  LessonStatus,
   LicenseClass,
   PlannedRideDto,
   PracticalExamStatus,
   RideCategory,
+  RideTransmissionType,
+  SignatureStatus,
   VehicleType,
 } from '../types.js';
 import { validateAiPlanRequestLimits } from '../services/aiUsage.js';
@@ -1305,6 +1313,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
   // --- Shared Student Pool (School-wide; primary_instructor_id optional) ---
 
   const sendConflictIfAny = (err: unknown, reply: import('fastify').FastifyReply): boolean => {
+    if (err instanceof SignatureLockedError) {
+      void reply.code(409).send({ error: err.message, code: err.code });
+      return true;
+    }
     if (err instanceof ScheduleConflictError) {
       void reply.code(409).send({ error: err.message, code: err.code });
       return true;
@@ -1386,36 +1398,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
   };
 
-  const loadHydratedStudents = async (
+  const loadHydratedStudents = (
     schoolId: string,
     instructorId: string,
     preloadedSchoolLessons?: PlannedRideDto[],
-  ) => {
-    const [branches, vehicles, workRules, blockedPeriods, schoolLessons] = await Promise.all([
-      loadInstructorBranches(schoolId),
-      loadInstructorVehicles(schoolId),
-      loadInstructorWorkRules(instructorId),
-      loadInstructorBlockedPeriods(instructorId),
-      preloadedSchoolLessons ? Promise.resolve(preloadedSchoolLessons) : loadSchoolLessons(schoolId),
-    ]);
-    const rawStudents = await loadInstructorStudents(schoolId, vehicles, workRules, undefined, {
-      targetInstructorId: instructorId,
-    });
-    return {
-      branches,
-      vehicles,
-      workRules,
-      blockedPeriods,
-      schoolLessons,
-      students: attachExamCountdownsToStudents(
-        rawStudents,
-        schoolLessons,
-        workRules,
-        blockedPeriods,
-        branches,
-      ),
-    };
-  };
+  ) => loadHydratedSchoolStudents(schoolId, instructorId, preloadedSchoolLessons);
 
   const syncExamCalendarBlockTx = async (
     client: import('pg').PoolClient,
@@ -3182,8 +3169,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           instructor_id: string;
           counted_units: number;
           counted_category: string | null;
+          lesson_date?: string;
+          start_time?: string;
+          end_time?: string;
+          duration_min?: number;
+          category?: string | null;
+          transmission?: RideTransmissionType;
+          lesson_topic?: string | null;
+          status?: LessonStatus;
+          signature_status?: SignatureStatus | null;
         }>(
-          `SELECT student_id, instructor_id, counted_units, counted_category
+          `SELECT student_id, instructor_id, counted_units, counted_category,
+                  to_char(lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  start_time, end_time, duration_min, category, transmission,
+                  lesson_topic, status,
+                  COALESCE(signature_status, 'unsigned') AS signature_status
            FROM planned_rides
            WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
            FOR UPDATE`,
@@ -3191,6 +3191,35 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         );
         if (curRes.rowCount === 0) return false;
         const cur = curRes.rows[0];
+        if (
+          isRideSigned(cur.signature_status) &&
+          hasProtectedSignedFieldChanged(
+            {
+              studentId: cur.student_id,
+              date: String(cur.lesson_date ?? d.date).slice(0, 10),
+              startTime: cur.start_time ? normalizePgTime(cur.start_time) : d.startTime,
+              endTime: cur.end_time ? normalizePgTime(cur.end_time) : d.endTime,
+              durationMin: Number(cur.duration_min ?? h.durationMin),
+              category: normalizeRideCategory(cur.category ?? h.category),
+              transmission: cur.transmission ?? h.transmission,
+              lessonTopic: cur.lesson_topic ?? null,
+              status: cur.status ?? 'completed',
+            },
+            {
+              studentId: d.studentId,
+              date: d.date,
+              startTime: d.startTime,
+              endTime: d.endTime,
+              durationMin: h.durationMin,
+              category: h.category,
+              transmission: h.transmission,
+              lessonTopic: d.lessonTopic?.trim() || null,
+              status: d.status,
+            },
+          )
+        ) {
+          throw new SignatureLockedError();
+        }
 
         await checkRideConflictsTx(client, {
           schoolId: ctx.schoolId,
@@ -3343,10 +3372,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               updated_at = NOW()
         WHERE id = $5
           AND (school_id = $6 OR instructor_id = $6)
+          AND (NOT $1::boolean OR COALESCE(signature_status, 'unsigned') = 'unsigned')
         RETURNING id`,
       [hasTopic, cleanTopic, hasNotes, cleanNotes, id, ctx.schoolId],
     );
     if (upd.rowCount === 0) {
+      if (hasTopic) {
+        const sigCheck = await getPool()
+          .query<{ signature_status: SignatureStatus | null }>(
+            `SELECT COALESCE(signature_status, 'unsigned') AS signature_status
+               FROM planned_rides
+              WHERE id = $1 AND (school_id = $2 OR instructor_id = $2)`,
+            [id, ctx.schoolId],
+          )
+          .catch(() => ({ rowCount: 0, rows: [] as Array<{ signature_status: SignatureStatus | null }> }));
+        if ((sigCheck.rowCount ?? 0) > 0 && isRideSigned(sigCheck.rows[0]?.signature_status)) {
+          return reply.code(409).send({
+            code: 'SIGNATURE_LOCKED',
+            error:
+              'Unterschriebene Fahrstunden können nicht nachträglich im Thema geändert werden. Bitte setzen Sie bei Bedarf zuerst die Unterschrift zurück.',
+          });
+        }
+      }
       return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     }
 
@@ -3540,10 +3587,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           category: string | null;
           counted_units: number;
           counted_category: string | null;
+          signature_status?: SignatureStatus | null;
         }>(
           `SELECT student_id, instructor_id, vehicle_id, secondary_vehicle_id,
                   to_char(lesson_date, 'YYYY-MM-DD') AS lesson_date,
-                  start_time, end_time, duration_min, category, counted_units, counted_category
+                  start_time, end_time, duration_min, category, counted_units, counted_category,
+                  COALESCE(signature_status, 'unsigned') AS signature_status
            FROM planned_rides
            WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
            FOR UPDATE`,
@@ -3551,6 +3600,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         );
         if (curRes.rowCount === 0) return false;
         const cur = curRes.rows[0];
+        if (isRideSigned(cur.signature_status) && parsed.data.status !== 'completed') {
+          throw new SignatureLockedError(
+            'Quittierte Fahrstunden können nicht auf einen anderen Status zurückgesetzt werden, solange eine Schüler-Unterschrift vorliegt.',
+          );
+        }
 
         await checkRideConflictsTx(client, {
           schoolId: ctx.schoolId,
@@ -3630,20 +3684,25 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(400).send({ error: 'Ungültige Fahrt-ID.' });
     }
-    const deleted = await withTransaction(async (client) => {
+    const deleteResult = await withTransaction(async (client): Promise<'deleted' | 'not_found' | 'locked'> => {
       const curRes = await client.query<{
         student_id: string;
         counted_units: number;
         counted_category: string | null;
+        signature_status?: SignatureStatus | null;
       }>(
-        `SELECT student_id, counted_units, counted_category
+        `SELECT student_id, counted_units, counted_category,
+                COALESCE(signature_status, 'unsigned') AS signature_status
          FROM planned_rides
          WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
          FOR UPDATE`,
         [id, instructorId, ctx.schoolId],
       );
-      if (curRes.rowCount === 0) return false;
+      if (curRes.rowCount === 0) return 'not_found';
       const cur = curRes.rows[0];
+      if (isRideSigned(cur.signature_status)) {
+        return 'locked';
+      }
       if ((cur.counted_units ?? 0) > 0 && cur.counted_category) {
         const prevCat = normalizeRideCategory(cur.counted_category);
         await syncRideCompletionCounters(client, {
@@ -3662,9 +3721,15 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         'DELETE FROM planned_rides WHERE id = $1 AND instructor_id = $2',
         [id, instructorId],
       );
-      return true;
+      return 'deleted';
     });
-    if (!deleted) return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
+    if (deleteResult === 'locked') {
+      return reply.code(409).send({
+        code: 'SIGNATURE_LOCKED',
+        error: 'Quittierte Fahrstunden können nicht gelöscht werden. Bitte setzen Sie zuerst die Unterschrift zurück.',
+      });
+    }
+    if (deleteResult === 'not_found') return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     const [lessons, hydrated] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
       loadHydratedStudents(ctx.schoolId, instructorId),
@@ -3898,7 +3963,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return reply.code(404).send({ error: 'Benutzerkonto nicht gefunden.' });
     }
 
-    const [workspace, consentStatus] = await Promise.all([
+    const [workspace, consentStatus, sigRes] = await Promise.all([
       loadInstructorWorkspace(instructorId, {
         schoolId: ctx.schoolId,
         currentUserRole: ctx.authUser.role,
@@ -3911,6 +3976,32 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         pool,
         ctx.schoolId,
       ),
+      pool
+        .query<{
+          id: string;
+          student_id: string;
+          lesson_date: string;
+          signature_status: SignatureStatus;
+          signed_at: Date | string | null;
+          student_signature_data: string | null;
+        }>(
+          `SELECT id, student_id, to_char(lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  signature_status, signed_at, student_signature_data
+             FROM planned_rides
+            WHERE (school_id = $1 OR instructor_id = $1)
+              AND COALESCE(signature_status, 'unsigned') <> 'unsigned'`,
+          [ctx.schoolId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            id: string;
+            student_id: string;
+            lesson_date: string;
+            signature_status: SignatureStatus;
+            signed_at: Date | string | null;
+            student_signature_data: string | null;
+          }>,
+        })),
     ]);
 
     await recordSecurityAuditEvent({
@@ -3950,6 +4041,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       consents: consentStatus.consents,
       currentLegalVersions: consentStatus.currentVersions,
       workspace,
+      trainingProofSignatures: sigRes.rows.map((s) => ({
+        rideId: s.id,
+        studentId: s.student_id,
+        date: String(s.lesson_date).slice(0, 10),
+        signatureStatus: s.signature_status,
+        signedAt: s.signed_at ? new Date(s.signed_at).toISOString() : null,
+        studentSignatureData: s.student_signature_data ?? null,
+      })),
     });
   });
 
@@ -4013,6 +4112,10 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   dropoff_lng = CASE WHEN dropoff_type = 'branch' THEN dropoff_lng ELSE NULL END,
                   ai_note = NULL,
                   internal_notes = NULL,
+                  signature_status = 'unsigned',
+                  student_signature_data = NULL,
+                  signed_at = NULL,
+                  signed_by_ip_hash = NULL,
                   updated_at = NOW()
             WHERE student_id = $1 AND (school_id = $2 OR instructor_id = $2)`,
           [id, ctx.schoolId],
