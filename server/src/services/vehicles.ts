@@ -141,7 +141,7 @@ function sortVehiclesForInstructor(
   });
 }
 
-function combineTransmissions(
+export function combineTransmissions(
   primaryTx: TransmissionType | RideTransmissionType,
   secondaryTx?: TransmissionType | null,
 ): RideTransmissionType {

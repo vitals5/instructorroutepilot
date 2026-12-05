@@ -136,7 +136,12 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
         parsed.data.selectedStudentIds ?? parsed.data.selected_students;
       const activeStudentMap = new Map(
         ws.students
-          .filter((s) => s.isActive && s.studentStatus === 'active')
+          .filter(
+            (s) =>
+              s.isActive &&
+              s.studentStatus === 'active' &&
+              s.practicalExamStatus !== 'passed',
+          )
           .map((s) => [s.id, s]),
       );
 

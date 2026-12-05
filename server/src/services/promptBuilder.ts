@@ -81,6 +81,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
    - Plane Fahrstunden ausschließlich innerhalb der erlaubten Wochentage und täglichen Arbeitszeiten (\`work_rules.active_days\`, \`work_rules.start_time\` bis \`work_rules.end_time\` sowie ggf. \`work_rules.day_schedules\`).
    - An Tagen in \`blocked_periods\` (Urlaub, Feiertage, sonstige Sperrtage) dürfen KEINE Fahrstunden geplant werden.
    - Bereits fixierte bzw. absolvierte Termine (\`existing_locked_rides\`) sind unveränderlich, werden NICHT erneut in \`planned_rides\` ausgegeben und dürfen zeitlich nicht überschnitten werden. Abgesagte (\`cancelled\`) oder unentschuldigt ausgefallene (\`no_show\`) Termine blockieren nichts und sind hier nicht enthalten.
+   - **TÜV/DEKRA-Prüfungstag-Blöcke (\`is_exam_block: true\`, \`category: "practical_exam"\` bzw. \`is_warm_up: true\`):** Der in \`dropoff_location\` (z. B. Sonderort \`X1\`) angegebene Prüfungsstandort ist der exakte geografische Ankerknoten in \`travel_time_matrix\`; plane Anschlussfahrten am Nachmittag nahtlos ab diesem Standort weiter, statt zuerst zur Filiale zurückzufahren.
 2. **Pufferzeit (zwischen verschiedenen Schülern):**
    - Zwischen zwei aufeinanderfolgenden Fahrstunden **unterschiedlicher** Fahrschüler muss mindestens \`work_rules.buffer_minutes\` ({{buffer_minutes}} Min.) Pause/Übergangszeit liegen (plus notwendige Transferzeit).
    - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Mehrere direkt aufeinanderfolgende Einheiten desselben Schülers (oder direkt vor/nach einem \`existing_locked_ride\` desselben Schülers mit selbem Fahrzeug/Gespann und gleicher Kategorie) gelten als **zusammenhängender Verbundblock ohne Pufferunterbrechung**, sofern Zeitfenster und Fahrzeug-/Getrieberegel dies zulassen.
@@ -546,6 +547,8 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       duration_min: l.durationMin,
       units_count: getRideUnitsCount(l, student, input.workRules.defaultLessonDurationMin),
       category: l.category ?? 'regular',
+      is_warm_up: Boolean(l.isWarmUp),
+      is_exam_block: Boolean(l.examSessionId || l.category === 'practical_exam'),
       status: l.status,
       branch_id: bAnon,
       vehicle_id: vEntry?.anonId ?? null,
@@ -621,6 +624,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     (s) =>
       s.isActive &&
       s.studentStatus === 'active' &&
+      s.practicalExamStatus !== 'passed' &&
       (!input.selectedStudentIds || input.selectedStudentIds.includes(s.id)),
   );
 

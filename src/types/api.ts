@@ -546,6 +546,9 @@ export interface PlannedRideDto {
   signatureStatus?: SignatureStatus;
   signedAt?: string | null;
   hasSignatureData?: boolean;
+  examSessionId?: string | null;
+  isWarmUp?: boolean;
+  billableExamFee?: boolean;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -631,6 +634,9 @@ export interface BillingSyncRideDto {
   signatureStatus?: SignatureStatus;
   signedAt?: string | null;
   studentSignatureData?: string | null;
+  examSessionId?: string | null;
+  isWarmUp?: boolean;
+  billableExamFee?: boolean;
 }
 
 export interface BillingSyncCategoryBreakdownDto {
@@ -774,7 +780,151 @@ export interface InstructorWorkspaceDto {
   specialLocations?: SpecialLocationDto[];
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
   openBillingSyncCount?: number;
+  examSessions?: ExamSessionDto[];
   aiLimits?: AiPlanningLimitsDto;
+}
+
+export type ExamVehicleWarningCode =
+  | 'B_ON_AUTOMATIC'
+  | 'B197_MANUAL_UNITS_INSUFFICIENT'
+  | 'BE_TRAILER_MISSING'
+  | 'MOTORCYCLE_MISSING'
+  | 'RETAKE_COOLDOWN_VIOLATION';
+
+export interface ExamVehicleWarningDto {
+  studentId: string;
+  studentName: string;
+  code: ExamVehicleWarningCode;
+  severity: 'warning' | 'error';
+  message: string;
+}
+
+export type WarmUpPickupType =
+  | 'home'
+  | 'student_location'
+  | 'branch'
+  | 'special_location'
+  | 'exam_location'
+  | 'custom';
+
+export type PostExamDropoffType = 'exam_location' | 'branch' | 'home' | 'custom';
+
+export interface ExamSessionSlotRideDto {
+  examRideId: string;
+  warmUpRideId: string | null;
+  studentId: string;
+  studentName: string;
+  licenseClass: LicenseClass;
+  practicalExamStatus: PracticalExamStatus;
+  practicalExamFailedAt: string | null;
+  examStartTime: string;
+  examEndTime: string;
+  examDurationMin: number;
+  examStatus: LessonStatus;
+  billableExamFee: boolean;
+  postExamDropoffLabel: string;
+  postExamDropoffAddress: string;
+  warmUpStartTime: string | null;
+  warmUpEndTime: string | null;
+  warmUpDurationMin: number | null;
+  warmUpPickupLabel: string | null;
+  warmUpPickupAddress: string | null;
+  warmUpStatus: LessonStatus | null;
+}
+
+export interface ExamSessionDto {
+  id: string;
+  schoolId: string;
+  instructorId: string;
+  instructorName: string | null;
+  vehicleId: string;
+  vehicleCode: string;
+  vehicleLabel: string;
+  vehicleType: VehicleType | null;
+  vehicleTransmission: TransmissionType;
+  secondaryVehicleId: string | null;
+  secondaryVehicleCode: string | null;
+  secondaryVehicleLabel: string | null;
+  secondaryVehicleType: VehicleType | null;
+  examDate: string;
+  examLocationLabel: string;
+  examLocationAddress: string;
+  examLocationLat: number | null;
+  examLocationLng: number | null;
+  notes: string | null;
+  createdAt: string;
+  slots: ExamSessionSlotRideDto[];
+}
+
+export interface CreateExamSessionSlotInput {
+  studentId: string;
+  examStartTime: string;
+  examEndTime?: string;
+  examDurationMin?: number;
+  billableExamFee?: boolean;
+  includeWarmUp: boolean;
+  warmUpStartTime?: string;
+  warmUpDurationMin?: 30 | 45 | 60 | number;
+  warmUpBufferMin?: number;
+  warmUpPickupType?: WarmUpPickupType;
+  warmUpPickupLocationId?: string | null;
+  warmUpPickupLabel?: string;
+  warmUpPickupAddress?: string;
+  warmUpPickupLat?: number | null;
+  warmUpPickupLng?: number | null;
+  postExamDropoffType?: PostExamDropoffType;
+  postExamDropoffLocationId?: string | null;
+  postExamDropoffLabel?: string;
+  postExamDropoffAddress?: string;
+  postExamDropoffLat?: number | null;
+  postExamDropoffLng?: number | null;
+}
+
+export interface CreateExamSessionPayload {
+  instructorId?: string;
+  vehicleId: string;
+  secondaryVehicleId?: string | null;
+  examDate: string;
+  examLocationSpecialId?: string | null;
+  examLocationLabel: string;
+  examLocationAddress: string;
+  examLocationLat?: number | null;
+  examLocationLng?: number | null;
+  notes?: string | null;
+  sendExamReminders?: boolean;
+  slots: CreateExamSessionSlotInput[];
+}
+
+export interface CreateExamSessionResponse {
+  session: ExamSessionDto;
+  rides: PlannedRideDto[];
+  warnings: ExamVehicleWarningDto[];
+  remindersQueued: number;
+}
+
+export interface RecordExamResultPayload {
+  outcome: 'passed' | 'failed';
+  notes?: string | null;
+}
+
+export interface RecordExamResultFutureRideWarningDto {
+  rideId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  category: RideCategory;
+  status: LessonStatus;
+}
+
+export interface RecordExamResultResponse {
+  outcome: 'passed' | 'failed';
+  studentId: string;
+  studentName: string;
+  rideId: string;
+  examDate: string;
+  retakeEarliestDateIso: string | null;
+  cooldownDays: number | null;
+  futureRidesWarning: RecordExamResultFutureRideWarningDto[];
 }
 
 export type AiUsageFeature = 'schedule_plan' | 'csv_import_mapping' | 'admin_test';
@@ -997,6 +1147,7 @@ export interface StudentPortalLesson {
   signatureStatus?: SignatureStatus;
   signedAt?: string | null;
   studentSignatureData?: string | null;
+  isWarmUp?: boolean;
 }
 
 export type BackupTrigger = 'manual' | 'scheduled' | 'pre_restore' | 'upload' | 'cli';

@@ -16,6 +16,7 @@ import {
   apiCheckVehicleBlockerConflicts,
   apiCreateBlockedPeriod,
   apiCreateBranch,
+  apiCreateExamSession,
   apiCreateInstructorStudentLocation,
   apiCreateLesson,
   apiCreateSpecialLocation,
@@ -25,6 +26,7 @@ import {
   apiCreateVehicleBlocker,
   apiDeleteBlockedPeriod,
   apiDeleteBranch,
+  apiDeleteExamSession,
   apiDeleteInstructorStudentLocation,
   apiDeleteLesson,
   apiDeleteSpecialLocation,
@@ -36,6 +38,7 @@ import {
   apiGetInstructorWorkspace,
   apiPatchRideDetails,
   apiPollAiPlanJob,
+  apiRecordExamResult,
   apiReorderTopicTemplates,
   apiRequestStudentAvailability,
   apiResetRideSignature,
@@ -85,6 +88,8 @@ import type {
   AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
+  CreateExamSessionPayload,
+  CreateExamSessionResponse,
   ElectricSeasonProfile,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
@@ -92,6 +97,8 @@ import type {
   LessonStatus,
   LessonTopicTemplateDto,
   PlannedRideDto,
+  RecordExamResultPayload,
+  RecordExamResultResponse,
   RideCategory,
   SpecialLocationDto,
   StudentDto,
@@ -264,6 +271,13 @@ interface InstructorContextValue {
   }>;
   pendingOfflineSignatures: PendingOfflineSignatureItem[];
   deleteLesson: (id: string) => Promise<void>;
+  createExamSession: (payload: CreateExamSessionPayload) => Promise<CreateExamSessionResponse>;
+  deleteExamSession: (sessionId: string) => Promise<void>;
+  recordExamResult: (
+    rideId: string,
+    payload: RecordExamResultPayload,
+    sessionId?: string | null,
+  ) => Promise<RecordExamResultResponse>;
   createTopicTemplate: (payload: {
     category: RideCategory;
     title: string;
@@ -1203,6 +1217,36 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
+  const createExamSession = useCallback(
+    async (payload: CreateExamSessionPayload): Promise<CreateExamSessionResponse> => {
+      const res = await apiCreateExamSession(payload);
+      await reloadWorkspace();
+      return res;
+    },
+    [reloadWorkspace],
+  );
+
+  const deleteExamSession = useCallback(
+    async (sessionId: string): Promise<void> => {
+      await apiDeleteExamSession(sessionId);
+      await reloadWorkspace();
+    },
+    [reloadWorkspace],
+  );
+
+  const recordExamResult = useCallback(
+    async (
+      rideId: string,
+      payload: RecordExamResultPayload,
+      sessionId?: string | null,
+    ): Promise<RecordExamResultResponse> => {
+      const res = await apiRecordExamResult(rideId, payload, sessionId);
+      await reloadWorkspace();
+      return res;
+    },
+    [reloadWorkspace],
+  );
+
   const clearAiJobState = useCallback(() => {
     pollRunIdRef.current += 1;
     activeJobIdRef.current = null;
@@ -1566,6 +1610,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         syncOfflineSignatures,
         pendingOfflineSignatures,
         deleteLesson,
+        createExamSession,
+        deleteExamSession,
+        recordExamResult,
         createTopicTemplate,
         updateTopicTemplate,
         reorderTopicTemplates,

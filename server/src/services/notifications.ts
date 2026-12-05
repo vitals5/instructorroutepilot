@@ -3,6 +3,7 @@ import type { LessonStatus, RideCategory } from '../types.js';
 import { recordSecurityAuditEvent } from './audit.js';
 import { signReminderUnsubscribeToken } from './crypto.js';
 import {
+  addDays,
   berlinLocalToUtcDate,
   formatWeekdayDateDe,
   minutesToTime,
@@ -12,6 +13,7 @@ import {
 import { getBerlinTodayIso } from './lessonStatus.js';
 import {
   describeSmtpError,
+  sendPracticalExamReminderEmail,
   sendRideCreatedEmail,
   sendRideReminderEmail,
   sendShortNoticeOfferEmail,
@@ -106,10 +108,153 @@ export async function cancelPendingRemindersForStudent(
             last_error = $2,
             updated_at = NOW()
       WHERE student_id = $1
-        AND job_type = 'ride_reminder'
+        AND job_type IN ('ride_reminder', 'practical_exam_reminder')
         AND status = 'pending'`,
     [studentId, reason],
   );
+}
+
+export async function cancelPracticalExamReminderJobs(
+  params: { lessonId?: string; lessonIds?: string[]; studentId?: string },
+  reason = 'Prüfungstermin geändert oder abgeschlossen',
+  db?: QueryRunner,
+): Promise<void> {
+  const runner = getDb(db);
+  if (params.lessonId) {
+    await runner.query(
+      `UPDATE notification_jobs
+          SET status = 'cancelled',
+              last_error = $2,
+              updated_at = NOW()
+        WHERE lesson_id = $1
+          AND job_type = 'practical_exam_reminder'
+          AND status = 'pending'`,
+      [params.lessonId, reason],
+    );
+  }
+  if (params.lessonIds && params.lessonIds.length > 0) {
+    await runner.query(
+      `UPDATE notification_jobs
+          SET status = 'cancelled',
+              last_error = $2,
+              updated_at = NOW()
+        WHERE lesson_id = ANY($1::uuid[])
+          AND job_type = 'practical_exam_reminder'
+          AND status = 'pending'`,
+      [params.lessonIds, reason],
+    );
+  }
+  if (params.studentId) {
+    await runner.query(
+      `UPDATE notification_jobs
+          SET status = 'cancelled',
+              last_error = $2,
+              updated_at = NOW()
+        WHERE student_id = $1
+          AND job_type IN ('practical_exam_reminder', 'weekly_availability_reminder')
+          AND status = 'pending'`,
+      [params.studentId, reason],
+    );
+  }
+}
+
+export async function enqueuePracticalExamReminderJob(
+  params: {
+    instructorId: string;
+    studentId: string;
+    examRideId: string;
+    studentName: string;
+    studentEmail: string | null;
+    studentIsActive: boolean;
+    studentAccountStatus?: string | null;
+    studentReminderEmailsEnabled?: boolean | null;
+    instructorName: string;
+    instructorRemindersEnabled?: boolean | null;
+    schoolName?: string | null;
+    examDate: string;
+    examStartTime: string;
+    examEndTime: string;
+    examLocationLabel: string;
+    examLocationAddress: string;
+    vehicleLabel: string;
+    licenseClass?: string | null;
+    warmUpStartTime?: string | null;
+    warmUpEndTime?: string | null;
+    warmUpPickupLabel?: string | null;
+    warmUpPickupAddress?: string | null;
+    now?: Date;
+  },
+  db?: QueryRunner,
+): Promise<{ action: 'scheduled' | 'skipped'; reason?: string; scheduledFor?: string }> {
+  const runner = getDb(db);
+  const now = params.now ?? new Date();
+  const cleanEmail = String(params.studentEmail ?? '').trim().toLowerCase();
+  if (
+    !cleanEmail ||
+    !params.studentIsActive ||
+    params.studentAccountStatus === 'disabled' ||
+    params.studentReminderEmailsEnabled === false ||
+    params.instructorRemindersEnabled === false
+  ) {
+    return { action: 'skipped', reason: 'disabled_or_no_email' };
+  }
+
+  const examStartUtc = berlinLocalToUtcDate(params.examDate, params.examStartTime);
+  if (!examStartUtc || examStartUtc.getTime() - now.getTime() < SHORT_NOTICE_REMINDER_MIN_MINUTES * 60 * 1000) {
+    return { action: 'skipped', reason: 'short_notice' };
+  }
+
+  const prevDay = addDays(params.examDate, -1);
+  const prevDayEveUtc = berlinLocalToUtcDate(prevDay, '17:00');
+  const effectiveScheduledAt =
+    prevDayEveUtc && prevDayEveUtc.getTime() > now.getTime() ? prevDayEveUtc : now;
+
+  const idempotencyKey = `practical_exam_reminder:${params.examRideId}:${params.examDate}:${params.examStartTime}:${cleanEmail}`;
+  const payload = {
+    lessonId: params.examRideId,
+    studentName: params.studentName,
+    instructorName: params.instructorName,
+    schoolName: params.schoolName ?? null,
+    examDate: params.examDate,
+    dateLabel: formatWeekdayDateDe(params.examDate),
+    examStartTime: params.examStartTime,
+    examEndTime: params.examEndTime,
+    examLocationLabel: params.examLocationLabel,
+    examLocationAddress: params.examLocationAddress,
+    vehicleLabel: params.vehicleLabel,
+    licenseClass: params.licenseClass ?? null,
+    warmUpStartTime: params.warmUpStartTime ?? null,
+    warmUpEndTime: params.warmUpEndTime ?? null,
+    warmUpPickupLabel: params.warmUpPickupLabel ?? null,
+    warmUpPickupAddress: params.warmUpPickupAddress ?? null,
+  };
+
+  await runner.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('practical_exam_reminder', $1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $7)
+     ON CONFLICT (idempotency_key) DO UPDATE
+       SET status = 'pending',
+           payload = EXCLUDED.payload,
+           scheduled_for = EXCLUDED.scheduled_for,
+           next_attempt_at = EXCLUDED.next_attempt_at,
+           last_error = NULL,
+           updated_at = NOW()
+     WHERE notification_jobs.status = 'cancelled'`,
+    [
+      idempotencyKey,
+      params.instructorId,
+      params.studentId,
+      params.examRideId,
+      cleanEmail,
+      JSON.stringify(payload),
+      effectiveScheduledAt.toISOString(),
+    ],
+  );
+
+  return { action: 'scheduled', scheduledFor: effectiveScheduledAt.toISOString() };
 }
 
 export async function syncRideReminderJob(
@@ -1227,7 +1372,8 @@ export async function processDueNotificationJobs(options?: {
         summary.sent += 1;
       } else if (jobType === 'weekly_availability_reminder') {
         const studentCheck = await db.query(
-          `SELECT email, is_active, account_status, student_status, availability_reminder_opt_in
+          `SELECT email, is_active, account_status, student_status,
+                  availability_reminder_opt_in, practical_exam_status
              FROM users
             WHERE id = $1 AND role = 'student'
             LIMIT 1`,
@@ -1243,13 +1389,14 @@ export async function processDueNotificationJobs(options?: {
           !stuLive.is_active ||
           stuLive.account_status !== 'active' ||
           stuLive.student_status !== 'active' ||
+          stuLive.practical_exam_status === 'passed' ||
           stuLive.availability_reminder_opt_in === false ||
           !studentEmail
         ) {
           await db.query(
             `UPDATE notification_jobs
                 SET status = 'cancelled',
-                    last_error = 'Schüler inaktiv, abgemeldet oder ohne gültige E-Mail',
+                    last_error = 'Schüler inaktiv, abgemeldet, bestanden oder ohne gültige E-Mail',
                     updated_at = NOW()
               WHERE id = $1`,
             [jobId],
@@ -1297,6 +1444,114 @@ export async function processDueNotificationJobs(options?: {
             weekKey: String(payload.targetWeekKey ?? ''),
             mode: String(payload.mode ?? 'auto'),
           },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'practical_exam_reminder') {
+        const lessonId = String(job.lesson_id ?? payload.lessonId ?? '');
+        const check = await db.query(
+          `SELECT r.status AS lesson_status,
+                  to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  r.start_time,
+                  s.email AS student_email,
+                  s.is_active AS student_is_active,
+                  s.account_status AS student_account_status,
+                  s.practical_exam_status,
+                  s.reminder_emails_enabled,
+                  i.reminders_master_enabled
+             FROM planned_rides r
+             JOIN users s ON s.id = r.student_id
+             JOIN users i ON i.id = r.instructor_id
+            WHERE r.id = $1
+            LIMIT 1`,
+          [lessonId],
+        );
+
+        const live = check.rows[0];
+        if (!live) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Prüfungstermin gelöscht', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+        const studentEmail = String(live.student_email ?? '').trim().toLowerCase();
+        if (
+          !isRideActiveStatus(live.lesson_status as LessonStatus) ||
+          live.lesson_status === 'completed' ||
+          live.practical_exam_status === 'passed' ||
+          !live.student_is_active ||
+          live.student_account_status === 'disabled' ||
+          !live.reminder_emails_enabled ||
+          !live.reminders_master_enabled ||
+          !studentEmail
+        ) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Prüfung abgeschlossen, abgesagt oder Erinnerungen deaktiviert', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const examStartUtc = berlinLocalToUtcDate(
+          String(live.lesson_date),
+          normalizePgTime(String(live.start_time)),
+        );
+        if (
+          !examStartUtc ||
+          examStartUtc.getTime() - now.getTime() < SHORT_NOTICE_REMINDER_MIN_MINUTES * 60 * 1000
+        ) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Weniger als 60 Minuten bis Prüfungsbeginn', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const examDate = String(payload.examDate ?? live.lesson_date ?? '');
+        await sendPracticalExamReminderEmail({
+          to: studentEmail,
+          studentId: String(job.student_id),
+          lessonId,
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          schoolName: payload.schoolName ? String(payload.schoolName) : null,
+          examDate,
+          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(examDate)),
+          examStartTime: String(payload.examStartTime ?? normalizePgTime(String(live.start_time))),
+          examEndTime: String(payload.examEndTime ?? ''),
+          examLocationLabel: String(payload.examLocationLabel ?? 'Prüfungszentrum'),
+          examLocationAddress: String(payload.examLocationAddress ?? ''),
+          vehicleLabel: String(payload.vehicleLabel ?? 'Prüfungsfahrzeug'),
+          licenseClass: payload.licenseClass ? String(payload.licenseClass) : null,
+          warmUpStartTime: payload.warmUpStartTime ? String(payload.warmUpStartTime) : null,
+          warmUpEndTime: payload.warmUpEndTime ? String(payload.warmUpEndTime) : null,
+          warmUpPickupLabel: payload.warmUpPickupLabel ? String(payload.warmUpPickupLabel) : null,
+          warmUpPickupAddress: payload.warmUpPickupAddress
+            ? String(payload.warmUpPickupAddress)
+            : null,
+          unsubscribeToken,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'PRACTICAL_EXAM_REMINDER_SENT',
+          userId: String(job.student_id),
+          email: studentEmail,
+          details: { lessonId, examDate, instructorId: String(job.instructor_id) },
         });
         summary.sent += 1;
       }

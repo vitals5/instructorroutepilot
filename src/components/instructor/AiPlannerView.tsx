@@ -230,7 +230,7 @@ export const AiPlannerView: React.FC = () => {
   const schoolInstructors = workspace.schoolInstructors ?? [];
   const schoolLessons = workspace.schoolLessons ?? workspace.lessons;
   const activeStudents = workspace.students
-    .filter((s) => s.isActive && s.studentStatus === 'active')
+    .filter((s) => s.isActive && s.studentStatus === 'active' && s.practicalExamStatus !== 'passed')
     .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
   const favoriteStudents = activeStudents.filter((s) => Boolean(s.isFavorite));
   const intensiveInRangeCount = activeStudents.filter((s) =>

@@ -305,6 +305,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     (s) =>
       s.isActive &&
       s.studentStatus === 'active' &&
+      s.practicalExamStatus !== 'passed' &&
       (!input.selectedStudentIds || input.selectedStudentIds.includes(s.id)),
   );
 

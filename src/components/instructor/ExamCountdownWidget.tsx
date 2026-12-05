@@ -22,6 +22,7 @@ interface ExamCountdownWidgetProps {
   compact?: boolean;
   onJumpToDate?: (isoDate: string) => void;
   onEditStudent?: (student: StudentDto) => void;
+  onOpenExamSessionWizard?: (prefill?: { date?: string; studentId?: string }) => void;
   onRequestAvailability: (student: StudentDto) => Promise<void> | void;
   requestingStudentId?: string | null;
 }
@@ -37,6 +38,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
   compact = false,
   onJumpToDate,
   onEditStudent,
+  onOpenExamSessionWizard,
   onRequestAvailability,
   requestingStudentId = null,
 }) => {
@@ -109,6 +111,16 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-800">
               <span className="h-2 w-2 rounded-full bg-emerald-500" /> {greenCount} Im Plan
             </span>
+          )}
+          {onOpenExamSessionWizard && (
+            <button
+              type="button"
+              onClick={() => onOpenExamSessionWizard({ date: candidates[0]?.examCountdown?.examDateIso ?? undefined })}
+              className="ml-1 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-100"
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>Prüfungstag bündeln</span>
+            </button>
           )}
           {(compact || candidates.length > 6) && (
             <button
@@ -281,6 +293,21 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     Kalender
+                  </button>
+                )}
+                {onOpenExamSessionWizard && cd.examStatus === 'scheduled' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenExamSessionWizard({
+                        date: cd.examDateIso ?? undefined,
+                        studentId: stu.id,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" />
+                    <span>Prüfungsblock</span>
                   </button>
                 )}
                 {onEditStudent && (

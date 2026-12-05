@@ -72,7 +72,11 @@ export type SecurityAuditEventType =
   | 'INTENSIVE_PERIOD_DELETED'
   | 'RIDE_SIGNED_IN_CAR'
   | 'RIDE_CONFIRMED_VIA_PORTAL'
-  | 'RIDE_SIGNATURE_RESET';
+  | 'RIDE_SIGNATURE_RESET'
+  | 'EXAM_SESSION_CREATED'
+  | 'EXAM_SESSION_DELETED'
+  | 'EXAM_RESULT_RECORDED'
+  | 'PRACTICAL_EXAM_REMINDER_SENT';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

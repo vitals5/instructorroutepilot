@@ -9,6 +9,7 @@ import { registerAiPlanningRoutes } from './routes/aiPlanning.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAvailabilityReminderRoutes } from './routes/availabilityReminders.js';
 import { registerBillingSyncRoutes } from './routes/billingSync.js';
+import { registerExamSessionRoutes } from './routes/examSessions.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerIntensivePeriodRoutes } from './routes/intensivePeriods.js';
 import { registerLegalRoutes } from './routes/legal.js';
@@ -22,7 +23,7 @@ import { registerTrainingProofRoutes } from './routes/trainingProof.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.7.0';
+export const APP_VERSION = '2.8.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -192,6 +193,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerStudentImportRoutes(app);
   await registerAiPlanningRoutes(app);
   await registerBillingSyncRoutes(app);
+  await registerExamSessionRoutes(app);
   await registerVehicleBlockerRoutes(app);
   await registerPushRoutes(app);
   await registerAvailabilityReminderRoutes(app);

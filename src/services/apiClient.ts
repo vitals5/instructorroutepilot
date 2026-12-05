@@ -28,6 +28,8 @@ import type {
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
+  CreateExamSessionPayload,
+  CreateExamSessionResponse,
   CsvDuplicateStrategy,
   CsvGeocodingStatusDto,
   CsvImportBatchSummaryDto,
@@ -41,6 +43,7 @@ import type {
   DrivingSchoolDto,
   EfficiencyReportResponseDto,
   ElectricSeasonProfile,
+  ExamSessionDto,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   HandoffAffectedStudentDto,
@@ -60,6 +63,8 @@ import type {
   PushOverviewDto,
   PushSubscriptionDto,
   PushTestResultDto,
+  RecordExamResultPayload,
+  RecordExamResultResponse,
   RegisterInstructorResponseDto,
   RideCategory,
   SchoolInstructorSummaryDto,
@@ -2511,3 +2516,50 @@ export const apiGetStudentTrainingProof = (
     `/api/students/${encodeURIComponent(studentId)}/training-proof${suffix ? `?${suffix}` : ''}`,
   );
 };
+
+// --- TÜV/DEKRA-Prüfungstag-Bündelung & Aufwärm-Fahrstunde ---
+export const apiListExamSessions = (
+  filters: { examDate?: string; from?: string; to?: string; instructorId?: string } = {},
+) => {
+  const qs = new URLSearchParams();
+  if (filters.examDate) qs.set('examDate', filters.examDate);
+  if (filters.from) qs.set('from', filters.from);
+  if (filters.to) qs.set('to', filters.to);
+  if (filters.instructorId) qs.set('instructorId', filters.instructorId);
+  const suffix = qs.toString();
+  return apiRequest<{ sessions: ExamSessionDto[] }>(
+    `/api/exam-sessions${suffix ? `?${suffix}` : ''}`,
+  );
+};
+
+export const apiGetExamSession = (sessionId: string) =>
+  apiRequest<{ session: ExamSessionDto }>(
+    `/api/exam-sessions/${encodeURIComponent(sessionId)}`,
+  );
+
+export const apiCreateExamSession = (payload: CreateExamSessionPayload) =>
+  apiRequest<CreateExamSessionResponse>('/api/exam-sessions', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiDeleteExamSession = (sessionId: string) =>
+  apiRequest<{ ok: boolean; deletedSessionId: string; removedRideCount: number }>(
+    `/api/exam-sessions/${encodeURIComponent(sessionId)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiRecordExamResult = (
+  rideId: string,
+  payload: RecordExamResultPayload,
+  sessionId?: string | null,
+) =>
+  apiRequest<RecordExamResultResponse>(
+    sessionId
+      ? `/api/exam-sessions/${encodeURIComponent(sessionId)}/slots/${encodeURIComponent(rideId)}/result`
+      : `/api/rides/${encodeURIComponent(rideId)}/exam-result`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );

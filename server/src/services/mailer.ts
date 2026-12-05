@@ -20,7 +20,8 @@ export type OutgoingEmailKind =
   | 'admin_ai_diagnostic'
   | 'student_availability_request'
   | 'weekly_availability_reminder'
-  | 'short_notice_offer';
+  | 'short_notice_offer'
+  | 'practical_exam_reminder';
 
 export interface OutgoingEmailAttachment {
   filename: string;
@@ -1297,6 +1298,139 @@ export async function sendWeeklyAvailabilityReminderEmail(params: {
       html,
       kind: 'weekly_availability_reminder',
       meta: { studentId: params.studentId },
+    },
+    cfg,
+  );
+}
+
+export async function sendPracticalExamReminderEmail(params: {
+  to: string;
+  studentId: string;
+  lessonId: string;
+  studentName: string;
+  instructorName: string;
+  schoolName?: string | null;
+  examDate: string;
+  dateLabel: string;
+  examStartTime: string;
+  examEndTime: string;
+  examLocationLabel: string;
+  examLocationAddress: string;
+  vehicleLabel: string;
+  licenseClass?: string | null;
+  warmUpStartTime?: string | null;
+  warmUpEndTime?: string | null;
+  warmUpPickupLabel?: string | null;
+  warmUpPickupAddress?: string | null;
+  unsubscribeToken: string;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const portalUrl = `${getFrontendOrigin()}/#/student`;
+  const unsubscribeUrl = `${getFrontendOrigin()}/#/reminder-unsubscribe?token=${encodeURIComponent(
+    params.unsubscribeToken,
+  )}`;
+  const schoolLabel = params.schoolName?.trim() || params.instructorName;
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+
+  const subject = `Erinnerung: Praktische Fahrprüfung am ${params.dateLabel} · ${schoolLabel}`;
+  const hasWarmUp = Boolean(params.warmUpStartTime && params.warmUpEndTime);
+
+  const warmUpTextLines = hasWarmUp
+    ? [
+        '',
+        'Aufwärm-Fahrstunde vorab:',
+        `- Uhrzeit: ${params.warmUpStartTime} – ${params.warmUpEndTime} Uhr`,
+        `- Treffpunkt / Abholung: ${params.warmUpPickupLabel || 'Prüfungszentrum'}${
+          params.warmUpPickupAddress ? ` (${params.warmUpPickupAddress})` : ''
+        }`,
+      ]
+    : [];
+
+  const text = [
+    `Hallo ${firstName},`,
+    '',
+    `morgen steht deine praktische Fahrprüfung bei ${params.instructorName} (${schoolLabel}) an. Hier sind alle Eckdaten:`,
+    `- Prüfungsdatum: ${params.dateLabel}`,
+    `- Prüfungszeit: ${params.examStartTime} – ${params.examEndTime} Uhr`,
+    `- Prüfungsort / Treffpunkt: ${params.examLocationLabel}${
+      params.examLocationAddress ? ` (${params.examLocationAddress})` : ''
+    }`,
+    `- Prüfungsfahrzeug: ${params.vehicleLabel}`,
+    ...warmUpTextLines,
+    '',
+    'Wichtige Checkliste für die Prüfung:',
+    '- Gültigen Personalausweis oder Reisepass mitbringen (Pflicht!)',
+    '- Falls im Führerscheinantrag eingetragen: Brille bzw. Kontaktlinsen (Sehhilfe)',
+    '- Geeignetes, festes Schuhwerk (keine Flip-Flops oder offenen Sandalen)',
+    '- Bei Zweiradklassen (A/A2/A1/AM): Vollständige Schutzkleidung inkl. Helm, Handschuhen und festen Stiefeln',
+    '',
+    `Alle Details im Schüler-Portal: ${portalUrl}`,
+    'Wir drücken dir die Daumen – viel Erfolg!',
+    '',
+    '---',
+    'Erinnerungs-E-Mails abbestellen:',
+    unsubscribeUrl,
+  ].join('\n');
+
+  const warmUpHtml = hasWarmUp
+    ? `<div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px; color: #115e59;">
+         <div style="font-weight: 700; margin-bottom: 4px;">Aufwärm-Fahrstunde direkt vor der Prüfung</div>
+         <div><strong>Uhrzeit:</strong> ${escapeHtml(params.warmUpStartTime ?? '')} – ${escapeHtml(params.warmUpEndTime ?? '')} Uhr</div>
+         <div><strong>Abholung / Treffpunkt:</strong> ${escapeHtml(params.warmUpPickupLabel || 'Prüfungszentrum')}${
+           params.warmUpPickupAddress ? ` (${escapeHtml(params.warmUpPickupAddress)})` : ''
+         }</div>
+       </div>`
+    : '';
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Erinnerung an deine praktische Prüfung</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        morgen ist dein großer Tag! <strong>${escapeHtml(params.instructorName)}</strong> (${escapeHtml(schoolLabel)}) hat deine praktische Prüfung fest für dich eingeplant:
+      </p>
+      <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
+        <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
+        <div><strong>Prüfungszeit:</strong> ${escapeHtml(params.examStartTime)} – ${escapeHtml(params.examEndTime)} Uhr</div>
+        <div><strong>Prüfungsort:</strong> ${escapeHtml(params.examLocationLabel)}${
+          params.examLocationAddress ? ` (${escapeHtml(params.examLocationAddress)})` : ''
+        }</div>
+        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+      </div>
+      ${warmUpHtml}
+      <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px;">
+        <div style="font-weight: 700; color: #92400e; margin-bottom: 6px;">Checkliste für morgen:</div>
+        <ul style="margin: 0; padding-left: 18px; line-height: 1.6; color: #78350f;">
+          <li><strong>Personalausweis oder Reisepass</strong> (unbedingt im Original!)</li>
+          <li><strong>Sehhilfe (Brille / Kontaktlinsen)</strong>, sofern eingetragen</li>
+          <li><strong>Geeignetes, festes Schuhwerk</strong> (guter Pedalhalt)</li>
+          <li>Bei Motorrad-Klassen: vollständige Schutzkleidung &amp; ECE-Helm</li>
+        </ul>
+      </div>
+      <p style="margin: 18px 0;">
+        <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Schüler-Portal öffnen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+        Erinnerungen abbestellen: <a href="${escapeHtml(unsubscribeUrl)}" style="color: #0f766e;">1-Klick-Abmeldung</a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'practical_exam_reminder',
+      meta: {
+        lessonId: params.lessonId,
+        studentId: params.studentId,
+        unsubscribeUrl,
+      },
     },
     cfg,
   );

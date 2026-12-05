@@ -162,6 +162,9 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
         signature_status?: SignatureStatus | null;
         signed_at?: Date | string | null;
         student_signature_data?: string | null;
+        exam_session_id?: string | null;
+        is_warm_up?: boolean;
+        billable_exam_fee?: boolean;
       }>(
         `SELECT pr.id,
                 pr.school_id,
@@ -201,7 +204,10 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
                 wr.default_lesson_duration_min AS default_unit_duration,
                 COALESCE(pr.signature_status, 'unsigned') AS signature_status,
                 pr.signed_at,
-                pr.student_signature_data
+                pr.student_signature_data,
+                pr.exam_session_id,
+                COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
+                COALESCE(pr.billable_exam_fee, FALSE) AS billable_exam_fee
            FROM planned_rides pr
            JOIN users stu ON stu.id = pr.student_id
            LEFT JOIN users inst ON inst.id = pr.instructor_id
@@ -213,6 +219,7 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
            LEFT JOIN work_rules wr ON wr.instructor_id = pr.instructor_id
           WHERE (pr.school_id = $1 OR (pr.school_id IS NULL AND pr.instructor_id = $1))
             AND pr.status IN ('completed', 'cancelled_billable')
+            AND (pr.category <> 'practical_exam' OR COALESCE(pr.billable_exam_fee, FALSE) = TRUE)
             AND ($2::uuid IS NULL OR pr.instructor_id = $2::uuid)
             AND ($3::date IS NULL OR pr.lesson_date >= $3::date)
             AND ($4::date IS NULL OR pr.lesson_date <= $4::date)
@@ -275,11 +282,16 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
 
     for (const r of ridesRes.rows) {
       const category = normalizeRideCategory(r.category);
-      const unitsCount = getRideUnitsCount(
-        { durationMin: r.duration_min },
-        r.student_lesson_duration_min ? { lessonDurationMin: r.student_lesson_duration_min } : undefined,
-        r.default_unit_duration ?? 45,
-      );
+      const unitsCount =
+        category === 'practical_exam'
+          ? 1
+          : getRideUnitsCount(
+              { durationMin: r.duration_min },
+              r.student_lesson_duration_min
+                ? { lessonDurationMin: r.student_lesson_duration_min }
+                : undefined,
+              r.default_unit_duration ?? 45,
+            );
       const syncStatus: BillingSyncStatus = r.billing_sync_status ?? 'pending';
       const sigStatus: SignatureStatus = r.signature_status ?? 'unsigned';
       const effectiveBranchId = r.branch_id ?? r.student_default_branch_id ?? null;
@@ -322,6 +334,9 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
         signatureStatus: sigStatus,
         signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
         studentSignatureData: r.student_signature_data ?? null,
+        examSessionId: r.exam_session_id ?? null,
+        isWarmUp: Boolean(r.is_warm_up),
+        billableExamFee: Boolean(r.billable_exam_fee),
       };
 
       let group = groupMap.get(r.student_id);
@@ -425,6 +440,7 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
             AND (school_id = $4 OR (school_id IS NULL AND instructor_id = $4))
             AND ($5::boolean = FALSE OR instructor_id = $2::uuid)
             AND status IN ('completed', 'cancelled_billable')
+            AND (category <> 'practical_exam' OR COALESCE(billable_exam_fee, FALSE) = TRUE)
           RETURNING id`,
         [status, ctx.authUser.id, rideIds, ctx.schoolId, isInstructorOnly],
       );
@@ -435,12 +451,14 @@ export async function registerBillingSyncRoutes(app: FastifyInstance): Promise<v
                FROM planned_rides
               WHERE instructor_id = $1
                 AND status IN ('completed', 'cancelled_billable')
-                AND billing_sync_status IN ('pending', 'exported')`
+                AND billing_sync_status IN ('pending', 'exported')
+                AND (category <> 'practical_exam' OR COALESCE(billable_exam_fee, FALSE) = TRUE)`
           : `SELECT COUNT(*)::text AS cnt
                FROM planned_rides
               WHERE (school_id = $1 OR (school_id IS NULL AND instructor_id = $1))
                 AND status IN ('completed', 'cancelled_billable')
-                AND billing_sync_status IN ('pending', 'exported')`,
+                AND billing_sync_status IN ('pending', 'exported')
+                AND (category <> 'practical_exam' OR COALESCE(billable_exam_fee, FALSE) = TRUE)`,
         [isInstructorOnly ? ctx.authUser.id : ctx.schoolId],
       );
 

@@ -386,6 +386,42 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
     },
   },
 
+  {
+    id: 'calendar-exam-session-bundling',
+    title: 'TÜV/DEKRA-Prüfungstag bündeln & Aufwärm-Fahrstunden einplanen',
+    roles: ['instructor'],
+    category: 'calendar',
+    keywords: [
+      'TÜV',
+      'DEKRA',
+      'Prüfungstag',
+      'Prüfungsblock',
+      'Aufwärmfahrt',
+      'Aufwärm-Fahrstunde',
+      'Laufzettel',
+      'Bestanden',
+      'Nicht bestanden',
+      'Sperrfrist',
+      'B197',
+      'B78',
+    ],
+    summary:
+      'Bündeln Sie mehrere aufeinanderfolgende praktische Prüfungen pro Prüfungszentrum, Fahrlehrer und Fahrzeug inklusive automatischer Aufwärm-Fahrstunden, Regelprüfung, Laufzettel und KI-Standortanker.',
+    steps: [
+      'Klicken Sie im Kalender oben auf „Prüfungstag (TÜV/DEKRA)“ oder im Prüfungs-Countdown-Widget auf „Prüfungstag bündeln“.',
+      'Wählen Sie Datum, Fahrlehrer, Prüfungsfahrzeug (inkl. Anhänger/Zweitfahrzeug für BE/Zweirad) sowie das Prüfungszentrum aus Ihren Sonder-Treffpunkten (oder per freier Adresse).',
+      'Fügen Sie 1 bis n Prüflinge hintereinander hinzu. Das System prüft automatisch Automatik-/B78-Fallen, offene B197-Schaltstunden (< 10 Einh.), BE-Anhänger sowie die 14-Tage-Sperrfrist und ordnet bei direkten Folgeterminen die Aufwärmfahrten per „Konfliktfrei anordnen“ überschneidungsfrei an.',
+      'Alle Termine werden fixiert gespeichert: Die Aufwärmfahrt zählt als reguläre Übungsstunde im Ausbildungsnachweis, der Prüfungsslot blockiert Fahrzeug/Fahrlehrer ohne Verfälschung der Übungszähler (optional mit Prüfungsgebühr im Abrechnungs-Abgleich) und dient dem KI-Planer als exakter Routen-Ankerpunkt.',
+      'Nach dem Prüfungstag verbuchen Sie pro Kandidat mit einem Klick „Bestanden“ (schließt den Schüler für künftige KI-Planungen ab und warnt vor offenen Restterminen) oder „Nicht bestanden“ (aktiviert den 14-Tage-Sperrfrist-Hinweis und öffnet direkt die Anschlussplanung). Den Tages-Laufzettel können Sie jederzeit auf dem Smartphone öffnen oder als A4-PDF drucken.',
+    ],
+    tip: 'Hinterlegen Sie häufig angefahrene TÜV-/DEKRA-Stellen einmalig unter „Standorte & Treffpunkte“ als Kategorie „Prüfungszentrum“ – so stehen GPS-Koordinaten sofort für den Prüfungstag und die KI-Distanzmatrix bereit.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Zum Kalender',
+    },
+  },
+
   // =========================================================================
   // 3. KI-Planung
   // =========================================================================

@@ -11,6 +11,7 @@ import type {
   DaySchedule,
   DrivingSchoolDto,
   ElectricSeasonProfile,
+  ExamSessionDto,
   ExternalStudentBusySlot,
   ExternalVehicleBusySlot,
   GermanState,
@@ -42,6 +43,7 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
+import { loadSchoolExamSessions } from './examSessions.js';
 import {
   sanitizeLegacyCustomLabel,
   sanitizeLegacyCustomNote,
@@ -815,6 +817,9 @@ interface RawRideRow {
   signature_status?: SignatureStatus | null;
   signed_at?: Date | string | null;
   student_signature_data?: string | null;
+  exam_session_id?: string | null;
+  is_warm_up?: boolean;
+  billable_exam_fee?: boolean;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -875,6 +880,9 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       signatureStatus: r.signature_status ?? 'unsigned',
       signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
       hasSignatureData: Boolean(r.student_signature_data),
+      examSessionId: r.exam_session_id ?? null,
+      isWarmUp: Boolean(r.is_warm_up),
+      billableExamFee: Boolean(r.billable_exam_fee),
     };
   });
 }
@@ -1268,6 +1276,7 @@ export async function loadInstructorWorkspace(
     specialLocations,
     vehicleBlockedPeriods,
     openBillingSyncCount,
+    examSessions,
     aiLimits,
   ] = await Promise.all([
     loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
@@ -1290,16 +1299,21 @@ export async function loadInstructorWorkspace(
                  FROM planned_rides
                 WHERE instructor_id = $1
                   AND status IN ('completed', 'cancelled_billable')
-                  AND billing_sync_status IN ('pending', 'exported')`
+                  AND billing_sync_status IN ('pending', 'exported')
+                  AND (category <> 'practical_exam' OR COALESCE(billable_exam_fee, FALSE) = TRUE)`
           : `SELECT COUNT(*)::text AS cnt
                  FROM planned_rides
                 WHERE (school_id = $1 OR (school_id IS NULL AND instructor_id = $1))
                   AND status IN ('completed', 'cancelled_billable')
-                  AND billing_sync_status IN ('pending', 'exported')`,
+                  AND billing_sync_status IN ('pending', 'exported')
+                  AND (category <> 'practical_exam' OR COALESCE(billable_exam_fee, FALSE) = TRUE)`,
         [effectiveRole === 'instructor' ? targetInstructorId : schoolOrLookupId],
       )
       .then((res) => Number(res.rows[0]?.cnt ?? 0))
       .catch(() => 0),
+    loadSchoolExamSessions(schoolOrLookupId, db, {
+      instructorId: effectiveRole === 'instructor' ? targetInstructorId : null,
+    }).catch(() => [] as ExamSessionDto[]),
     getAiPlanningLimitsSnapshot({
       instructorId: targetInstructorId,
       schoolId: schoolOrLookupId,
@@ -1333,6 +1347,7 @@ export async function loadInstructorWorkspace(
     specialLocations,
     vehicleBlockedPeriods,
     openBillingSyncCount,
+    examSessions,
     ...(aiLimits ? { aiLimits } : {}),
   };
 }
@@ -1402,6 +1417,7 @@ export async function loadStudentLessonsForPortal(
     signature_status?: SignatureStatus | null;
     signed_at?: Date | string | null;
     student_signature_data?: string | null;
+    is_warm_up?: boolean;
   }>(
     `SELECT
        pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
@@ -1414,7 +1430,8 @@ export async function loadStudentLessonsForPortal(
        pr.pickup_label, pr.pickup_address,
        pr.dropoff_label, pr.dropoff_address,
        pr.status, pr.cancellation_reason, pr.cancelled_at,
-       pr.signature_status, pr.signed_at, pr.student_signature_data
+       pr.signature_status, pr.signed_at, pr.student_signature_data,
+       COALESCE(pr.is_warm_up, FALSE) AS is_warm_up
      FROM planned_rides pr
      LEFT JOIN vehicles v ON v.id = pr.vehicle_id
      LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
@@ -1461,6 +1478,7 @@ export async function loadStudentLessonsForPortal(
       signatureStatus: r.signature_status ?? 'unsigned',
       signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
       studentSignatureData: r.student_signature_data ?? null,
+      isWarmUp: Boolean(r.is_warm_up),
     };
   });
 }

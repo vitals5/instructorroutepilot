@@ -68,6 +68,7 @@ const InstructorShell: React.FC = () => {
     lesson: PlannedRideDto | null;
     prefillDate?: string;
     prefillStartTime?: string;
+    prefillStudentId?: string;
   }>({
     isOpen: false,
     lesson: null,
@@ -75,7 +76,7 @@ const InstructorShell: React.FC = () => {
 
   const openLessonModal = (
     lesson: PlannedRideDto | null,
-    prefill?: { date: string; startTime: string },
+    prefill?: { date: string; startTime: string; studentId?: string },
   ) => {
     if (!lesson && (!workspace || workspace.students.length === 0)) {
       pushToast('warning', 'Bitte legen Sie zuerst mindestens einen Fahrschüler an.');
@@ -86,6 +87,7 @@ const InstructorShell: React.FC = () => {
       lesson,
       prefillDate: prefill?.date ?? selectedDate,
       prefillStartTime: prefill?.startTime ?? '09:00',
+      prefillStudentId: prefill?.studentId,
     });
   };
 
@@ -208,6 +210,7 @@ const InstructorShell: React.FC = () => {
               initialLesson={lessonModalState.lesson}
               prefillDate={lessonModalState.prefillDate}
               prefillStartTime={lessonModalState.prefillStartTime}
+              prefillStudentId={lessonModalState.prefillStudentId}
               onOpenSignatureModal={(lesson) => {
                 setLessonModalState((prev) => ({ ...prev, isOpen: false }));
                 setSignatureModalRideId(lesson.id);

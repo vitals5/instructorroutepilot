@@ -35,10 +35,13 @@ export function getBillingRideShortCode(
 }
 
 export function getBillingRideCategoryLabel(
-  ride: Pick<BillingSyncRideDto, 'status' | 'category'>,
+  ride: Pick<BillingSyncRideDto, 'status' | 'category' | 'billableExamFee'>,
 ): string {
   if (ride.status === 'cancelled_billable') {
     return 'Kostenpflichtige Ausfallstunde';
+  }
+  if (ride.category === 'practical_exam' && ride.billableExamFee) {
+    return 'Vorstellung zur praktischen Prüfung';
   }
   return RIDE_CATEGORY_LABELS[ride.category] ?? ride.category;
 }

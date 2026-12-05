@@ -635,15 +635,27 @@ export const BillingSyncView: React.FC = () => {
                               <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800">
                                 {r.unitsCount} Einh. ({r.durationMin} Min.)
                               </span>
-                              <span
+                                <span
                                 className={`rounded px-2 py-0.5 text-[11px] font-bold ${
                                   isBillableCancel
                                     ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-teal-50 text-teal-900 ring-1 ring-teal-200'
+                                    : r.category === 'practical_exam'
+                                      ? 'bg-rose-50 text-rose-900 ring-1 ring-rose-200'
+                                      : 'bg-teal-50 text-teal-900 ring-1 ring-teal-200'
                                 }`}
                               >
                                 {shortCode} · {catLabel}
                               </span>
+                              {r.isWarmUp && (
+                                <span className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-900">
+                                  Aufwärmfahrt
+                                </span>
+                              )}
+                              {r.category === 'practical_exam' && r.billableExamFee && (
+                                <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
+                                  Prüfungsgebühr
+                                </span>
+                              )}
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${syncBadgeClass}`}
                               >

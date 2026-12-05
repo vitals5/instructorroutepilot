@@ -58,6 +58,7 @@ interface LessonModalProps {
   initialLesson: PlannedRideDto | null;
   prefillDate?: string;
   prefillStartTime?: string;
+  prefillStudentId?: string;
   onOpenSignatureModal?: (lesson: PlannedRideDto) => void;
   onClose: () => void;
 }
@@ -67,6 +68,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   initialLesson,
   prefillDate,
   prefillStartTime,
+  prefillStudentId,
   onOpenSignatureModal,
   onClose,
 }) => {
@@ -151,7 +153,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       const sorted = workspace.students
         .slice()
         .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
-      const firstStu = sorted[0];
+      const firstStu =
+        (prefillStudentId ? workspace.students.find((s) => s.id === prefillStudentId) : undefined) ??
+        sorted[0];
       const dur = firstStu?.lessonDurationMin ?? workspace.workRules.defaultLessonDurationMin ?? 45;
       const start = prefillStartTime ?? '09:00';
       setStudentId(firstStu?.id ?? '');
@@ -184,7 +188,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setAiNote('');
       setSendCreationEmail(Boolean(workspace.instructorProfile.notifyStudentOnLessonCreated));
     }
-  }, [isOpen, initialLesson, prefillDate, prefillStartTime, workspace]);
+  }, [isOpen, initialLesson, prefillDate, prefillStartTime, prefillStudentId, workspace]);
 
   const sortedStudents = useMemo(
     () =>
