@@ -45,19 +45,19 @@ export const PARALLEL_COMPARISON: {
     points: [
       'Gebaut für Abrechnungen, Rechnungen, Theorie-Lernstände und behördliche Ausbildungsnachweise.',
       'Der Kalender bleibt meist ein passiver Terminzettel: Jede einzelne Fahrstunde muss manuell zusammengeklickt werden.',
-      'Zeitfenster von Fahrschülern werden aufwendig per Chat-Nachricht und Telefon abgeglichen.',
-      'Leerfahrten, B197-Umschaltungen, frühe Dunkelheit und Fahrzeug-Standorte müssen Fahrlehrer im Kopf puzzeln.',
+      'Gesetzliche 495-Min.-Tageslimits (§ 28 FahrlG), ArbZG-Pausen, Prüfungsblöcke mit Aufwärmstunden und Leerfahrten fallen im Alltag kaum rechtzeitig auf.',
+      'Zeitfenster von Fahrschülern, Unterschriften auf Papierzetteln und Re-Importe abgegangener Schüler kosten jede Woche unnötig Bürozeit.',
     ],
   },
   routepilot: {
-    title: 'Fahrschulen RoutePilot',
-    subtitle: 'Spezialist für KI-Touren- & Terminoptimierung',
+    title: 'Fahrschulen RoutePilot (v2.9.0)',
+    subtitle: 'Spezialist für KI-Tourenplanung, Nachweis & FahrlG-Schutz',
     points: [
-      'Berechnet im Live-Stream optimierte Anschlussketten dank zeitfenster-gebundener Abhol- und Zielorte (Schule, Arbeitsplatz, Bahnhof) – inklusive Teil-Rettung konfliktfreier Fahrten.',
-      'Prüfungs-Countdown (Wochen-Tempo & Engpass-Ampel), Web-Push bei Stornos und das Spontan-Nachrücker-Radar füllen kurzfristige Absagen per Ranking & Einmal-Buchungslink.',
-      'Ausbildungs- & Fuhrpark-Logik: B197-Wechsel, Motorrad+PKW-Verbund, BE mit 5 Pflicht-Sonderfahrten, Werkstatt- & E-Auto-Ladeblocker sowie Ferien-/Intensivkurs-Modus.',
-      'Schnellstart im Parallelbetrieb: CSV-/Excel-Import mit KI-Spaltenmapping & Rollback, revisionssichere Abrechnungs-Abgleichliste, Modus „Nur Planung“ sowie .ics-, CSV- & JSON-Exporte.',
-      'Fahrschüler pflegen ihre Zeitfenster und Abholorte am Handy selbst, erhalten automatische Wochen-Reminder sowie .ics-Terminerinnerungen und sehen geplante Themen.',
+      'Live-KI-Tourenplanung auf der Karte mit flexiblen Abhol-/Zielorten (Schule, Arbeit, Bahnhof), Prüfungs-Countdown, Teil-Rettung und Spontan-Nachrücker-Radar (Web-Push & 1-Klick-Link).',
+      'Gesetzlicher § 28 FahrlG-Tageslimit-Wächter (495 Min. / 11 EH) & ArbZG-Pausenprüfung in Echtzeit plus monatliches Behörden-Tagesprotokoll (CSV & A4-Druck).',
+      'Digitaler Ausbildungsnachweis direkt per Touch-Unterschrift im Fahrzeug (inkl. Offline-Puffer, B197-Getriebe & Popup-freiem A4-Sammeldruck auf dem Handy) sowie TÜV/DEKRA-Prüfungstag-Bündelung mit Aufwärmstunde.',
+      'Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report (ROI im Vorperioden-Vergleich), B197, Motorrad+PKW-Verbund, BE, Werkstatt- & E-Auto-Ladeblocker sowie Ferien-/Intensivkurs-Modus.',
+      'Schnellstart im Parallelbetrieb: CSV-/Excel-Import mit Delta-Abgleich (Teil- oder Gesamt-Bestandsabgleich mit Archivierungs-Vorschlägen), 30-Sek.-Schnell-Schüler, Abrechnungs-Abgleichliste, „Nur Planung“ & offene .ics-/CSV-/JSON-Exporte.',
     ],
   },
 };
@@ -74,47 +74,47 @@ export const PARALLEL_ARGUMENTS: ReadonlyArray<ParallelArgumentItem> = [
   {
     id: 'sunday-tetris',
     badge: 'Zeit- & Kostenersparnis',
-    title: 'Schluss mit „Termin-Tetris“, Leerfahrten & Ausfällen',
+    title: 'Schluss mit Leerfahrten – messbar im Wirtschaftlichkeits-Report',
     description:
-      'Schüler hinterlegen Zeitfenster inklusive individueller Abhol- und Zielorte. Die Live-KI verkettet Fahrten ohne Leerfahrten inklusive Ferien-/Intensivkurs-Modus; bei Absagen meldet ein Web-Push sofort freie Slots ans Spontan-Nachrücker-Radar.',
+      'Schüler hinterlegen Zeitfenster inklusive individueller Abhol- und Zielorte. Die Live-KI verkettet Fahrten ohne Leerfahrten; bei Absagen füllt das Spontan-Nachrücker-Radar Lücken per Web-Push. Der Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report zeigt eingesparte Leerfahrtminuten und Fahrzeugauslastung sofort im Periodenvergleich.',
     highlight:
-      'Weniger Leerfahrten durch KI-Kettenlogik und sofortige Lückenfüllung per Web-Push, Ranking & Einmal-Link.',
+      'Messbarer ROI: Produktivstunden vs. unbezahlte Leerfahrten, Fahrzeugauslastung und Ausfallquote pro Fahrlehrer & Filiale.',
   },
   {
     id: 'training-fleet-logic',
-    badge: 'Weniger Planungsfehler',
-    title: 'Ausbildungs-, Prüfungs-, Werkstatt- & Lade-Logik integriert',
+    badge: 'FahrlG-Schutz & Prüfungen',
+    title: '§ 28 FahrlG (495 Min.), TÜV/DEKRA-Prüfungstage & Fuhrpark-Logik',
     description:
-      'Der Prüfungs-Countdown errechnet das nötige Wochen-Tempo und warnt bei Engpässen. Dazu kennt RoutePilot B197, Motorrad+PKW-Verbund, BE (5 Pflicht-Sonderfahrten), Dunkelheit sowie Werkstatt-/HU- und E-Auto-Ladeblocker.',
+      'Der FahrlG-Tageslimit-Wächter schützt in Echtzeit vor Überschreitungen von 495 Min./Tag (11 EH) und fehlenden ArbZG-Pausen. Dazu bündelt der Prüfungs-Assistent komplette TÜV/DEKRA-Blöcke inklusive Aufwärm-Fahrstunden, prüft B197, Motorrad+PKW, BE sowie Werkstatt-/E-Auto-Ladeblocker.',
     highlight:
-      'Verhindert Dispositionsfehler, Doppelbelegungen und vergessene E-Auto-Ladefenster bereits vor der Terminzusage.',
+      'Inklusive wählbarem „Strikt blockieren“-Modus und fertigem Behörden-Tagesprotokoll (CSV & A4) per 1-Klick.',
   },
   {
     id: 'dispatcher-handoff',
-    badge: 'Team & Vertretung',
-    title: 'Zentrale Disposition für Bürokräfte & Urlaubsvertretungen',
+    badge: 'Team, Büro & Protokolle',
+    title: 'Zentrale Disposition, Vertretungen & lückenlose Kontrollen',
     description:
-      'Bürokräfte und Zuteiler planen über ihren eigenen Zugang für das gesamte Team mit atomarem Schutz gegen Doppelbuchungen (HTTP 409). Fällt ein Fahrlehrer aus, übergibt die Vertretungs-Funktion betroffene Schüler nahtlos an Kollegen.',
+      'Bürokräfte und Zuteiler planen über ihren eigenen Zugang für das gesamte Team mit atomarem Schutz gegen Doppelbuchungen (HTTP 409), überwachen das tägliche FahrlG-Budget jedes Fahrlehrers und übergeben bei Krankheit oder Urlaub betroffene Schüler nahtlos per Vertretungs-Funktion.',
     highlight:
-      'Inklusive fahrschulweitem Fahrzeugsharing, geteilten Themenvorlagen und teamweiter Belegungsprüfung.',
+      'Inklusive fahrschulweitem Fahrzeugsharing, geteilten Themenvorlagen und teamweitem Behörden- & Fuhrpark-Überblick.',
   },
   {
     id: 'no-lock-in',
-    badge: 'Herstellerunabhängig',
-    title: 'CSV-/Excel-Import & Abrechnungs-Abgleichliste ohne Systemwechsel',
+    badge: 'Parallelbetrieb & Delta-Sync',
+    title: 'CSV-Re-Import-Delta-Abgleich, 30-Sek.-Schnell-Schüler & Abgleichliste',
     description:
-      'Fahrschulen RoutePilot bleibt unabhängig von Verlagen oder Verwaltungs-Suiten. Bestehende Schülerlisten starten per CSV/XLSX-Upload (inkl. Rollback); absolvierte Stunden überträgt die revisionssichere Abrechnungs-Abgleichliste sauber ins Hauptsystem.',
+      'RoutePilot bleibt herstellerunabhängig. Bestehende Schülerlisten starten per CSV/XLSX-Upload (inkl. Rollback); spätere Re-Imports gleichen nur Deltas ab, schlagen bestandene Schüler zur Archivierung vor und bewahren lokale Abholorte. Im Auto erfasst der 30-Sek.-Schnell-Schüler Neuzugänge sofort.',
     highlight:
-      'Keine Wechselhürde: über CSV-/Excel-Import, Abrechnungs-Abgleichliste sowie .ics-, CSV- & JSON-Exporte ab Tag 1 parallel nutzbar.',
+      'Dazu überträgt die Abrechnungs-Abgleichliste absolvierte Fahrstunden sauber ins Hauptsystem – inklusive .ics-, CSV- & JSON-Exporten.',
   },
   {
     id: 'mobile-focus',
-    badge: 'Alltagstauglich',
-    title: 'Smartphone-PWA, automatische Wochen-Reminder & „Nur Planung“',
+    badge: 'Unterwegs im Fahrschulwagen',
+    title: 'Touch-Ausbildungsnachweis im Auto, A4-Druck & Wochen-Reminder',
     description:
-      'Im Fahrschulwagen bleiben Ausbildungsthemen strikt von internen Fahrlehrer-Notizen getrennt, während der wöchentliche Zeitfenster-Reminder automatisch an fehlende Schüler-Verfügbarkeiten erinnert.',
+      'Direkt am Fahrtende quittiert der Schüler Stunde, Thema und B197-Getriebe per Touch-Unterschrift am Handy (auch offline mit Sync-Puffer). Der Sammel-Ausbildungsnachweis druckt Popup-frei auf Android & iOS in A4, während automatische Wochen-Reminder Zeitfenster aktuell halten.',
     highlight:
-      'Auch für Schüler ohne E-Mail im Modus „Nur Planung“ nutzbar – inklusive Web-Push und 1-Klick-Nachrücker-Link.',
+      'Auch ohne Schüler-E-Mail im Modus „Nur Planung“ nutzbar – inklusive Web-Push, .ics-Erinnerungen und 1-Klick-Nachrücker-Link.',
   },
 ];
 
@@ -173,27 +173,27 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
   {
     id: 'calendar-map',
     tabLabel: 'Terminkalender & Karte (Map)',
-    headline: 'Tages- & Wochenplanung mit Karte, Prüfungsblock & Nachrücker-Radar',
+    headline: 'Tagesplanung mit Karte, 495-Min.-Wächter, Prüfungsblock & Quittung',
     description:
-      'Sehen Sie Abholorte, Filial-Depots, Prüfungsblöcke und Fahrzeugketten auf einen Blick auf der Karte. Abgesagte Termine starten direkt das Spontan-Nachrücker-Radar; Fahrten lassen sich auf der Karte einzeln durchklicken.',
+      'Sehen Sie Abholorte, Filial-Depots, TÜV/DEKRA-Prüfungsblöcke, FahrlG-Tagesbudget (max. 495 Min.) und Fahrzeugketten auf einen Blick auf der Karte. Abgesagte Termine starten das Nachrücker-Radar; abgeschlossene Fahrten werden direkt quittiert.',
     layout: 'desktop-single',
     highlights: [
-      'Eigene Fahrzeugtyp-Symbole (Schalter, Automatik, Motorrad, Anhänger, Begleitfahrzeug) inkl. Verbund-Anzeige',
-      'Spontan-Nachrücker-Radar direkt bei abgesagten Fahrten inklusive Messenger- & Einmal-Link',
-      'Tages-Simulation Stopp für Stopp sowie Umschaltung zwischen Mein Plan und Team & Fuhrpark',
+      'FahrlG-Tageslimit-Ampel (495 Min. / 11 EH & ArbZG-Pausen) und TÜV/DEKRA-Prüfungsblock inkl. Aufwärm-Fahrstunde',
+      '1-Klick-Touch-Unterschrift für den digitalen Ausbildungsnachweis & Spontan-Nachrücker-Radar bei Absagen',
+      'Eigene Fahrzeugtyp-Symbole, Tages-Simulation Stopp für Stopp sowie Team- & Fuhrpark-Umschaltung',
     ],
     items: [HERO_DESKTOP_SCREENSHOT],
   },
   {
     id: 'ai-planner',
     tabLabel: 'KI-Planungs-Panel',
-    headline: 'Live-KI-Planung: Prüfungs-Priorität, Reasoning-Stream & Teil-Rettung',
+    headline: 'Live-KI-Planung: § 28 FahrlG-Check, Reasoning-Stream & Teil-Rettung',
     description:
-      'Asynchrone KI-Planung zeigt jeden Rechenschritt live inklusive pseudonymisiertem Gedankengang, priorisiert Prüfungskandidaten mit engem Countdown und rettet konfliktfreie Fahrten automatisch.',
+      'Asynchrone KI-Planung zeigt jeden Rechenschritt live inklusive pseudonymisiertem Gedankengang, hält automatisch 495 Min./Tag (§ 28 FahrlG) sowie ArbZG-Pausen ein, dockt an TÜV/DEKRA-Prüfungsorte an und rettet konfliktfreie Fahrten.',
     layout: 'desktop-single',
     highlights: [
       'Live-Phasenstatus & aufklappbarer Reasoning-Stream (ausschließlich pseudonymisiert mit S#, F#, V#, H1)',
-      'Automatische Priorisierung knapper Prüfungstermine, B197-Wechsel & saisonaler Dunkelheitsfenster',
+      'Automatische Einhaltung von § 28 FahrlG (495 Min.), ArbZG-Pausen, Prüfungscountdown & TÜV-Ankerpunkten',
       'Wählbare Blockgröße (1–4 Std.) und automatische Teil-Rettung bei vereinzelten Regelkonflikten',
     ],
     items: [
@@ -215,14 +215,14 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
   {
     id: 'fleet-counters',
     tabLabel: 'Fuhrpark, Klassen & Zähler',
-    headline: 'Prüfungs-Countdown, CSV-/Excel-Import & geteilter Fahrzeugpool',
+    headline: 'CSV-Delta-Abgleich, Schnell-Schüler, ROI-Report & Fuhrparkpool',
     description:
-      'Verfolgen Sie Prüfungs-Countdown und benötigtes Wochen-Tempo, übernehmen Sie Schülerlisten per CSV-/Excel-Import und steuern Sie PKW, Motorrad+PKW-Verbund sowie BE (flexibler Zug-PKW & 5 Pflicht-Sonderfahrten).',
+      'Übernehmen Sie Bestände per CSV-Delta-Abgleich, legen Sie Spontan-Kandidaten in 30 Sekunden an, prüfen Sie Leerfahrten & Auslastung im Report und steuern Sie PKW, Motorrad+PKW sowie BE (5 Pflicht-Sonderfahrten) im geteilten Fuhrpark.',
     layout: 'desktop-switchable',
     highlights: [
-      'Prüfungs-Countdown mit Engpass-Warnung plus CSV-/Excel-Import mit KI-Spaltenmapping & Rollback',
-      'Motorrad immer im Verbund mit freiem Begleit-PKW; BE mit flexiblem Zug-PKW & 5 Sonderfahrten mit Anhänger',
-      'Geteilter Fuhrpark ohne Doppelbelegungen inklusive B197-Fortschritt und Wohnort-/Depotregeln',
+      'CSV-/Excel-Import mit Delta-Abgleich & Archivierungs-Vorschlägen plus 30-Sek.-Schnell-Schüler',
+      'Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report sowie Behörden-Tagesprotokoll (CSV & A4)',
+      'Motorrad+PKW-Verbund, BE mit Anhänger, B197-Wechsel & Werkstatt-/E-Auto-Ladeblocker ohne Doppelbuchung',
     ],
     items: [
       {
@@ -256,14 +256,14 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
   {
     id: 'mobile',
     tabLabel: 'Smartphone (Fahrlehrer & Schüler)',
-    headline: 'Im Fahrschulwagen & beim Fahrschüler immer synchron dabei',
+    headline: 'Im Fahrschulwagen quittieren, A4 drucken & im Schüler-Portal abstimmen',
     description:
-      'Fahrlehrer sehen unterwegs Tagesliste, Einzelrouten auf der Karte und Ausbildungsthemen (getrennt von internen Notizen); Fahrschüler pflegen Zeitfenster, sehen Themen und nehmen spontane Nachrücker-Angebote direkt per Link an.',
+      'Fahrlehrer erfassen im Wagen direkt Touch-Unterschriften für den digitalen Ausbildungsnachweis (offlinefähig, A4-Sammeldruck Popup-frei) und sehen Routen sowie Themen; Schüler pflegen Zeitfenster und nehmen Nachrücker-Termine an.',
     layout: 'mobile-dual',
     highlights: [
-      'Installierbar als Web-App (PWA) auf Android & iPhone ohne App-Store-Zwang',
-      'Sichtbare Fahrstundenthemen, Selbstpflege der Zeitfenster & 1-Klick-Annahme spontaner Nachrücker-Termine',
-      'Automatische Terminerinnerungen per E-Mail inklusive Kalenderdatei (.ics)',
+      'Touch-Unterschrift im Fahrzeug (mit Offline-Warteschlange) & Popup-freier A4-Sammeldruck auf Android & iOS',
+      'Installierbar als Web-App (PWA), sichtbare Fahrstundenthemen & 1-Klick-Annahme spontaner Nachrücker-Termine',
+      'Automatische Terminerinnerungen per E-Mail inklusive Kalenderdatei (.ics) und optionaler Portal-Quittung',
     ],
     items: [
       HERO_MOBILE_SCREENSHOT,

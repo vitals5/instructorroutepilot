@@ -1,6 +1,6 @@
 export const SITE_ORIGIN = 'https://instructorroutepilot.vs-net.uk';
 export const GOOGLE_SITE_VERIFICATION = '7bgMAYrYwgulIiAGJxW05F6QnE191X5HbfjDtxeF7io';
-export const SEO_LASTMOD = '2026-12-04';
+export const SEO_LASTMOD = '2026-12-05';
 export const CONTACT_EMAIL = 'instructorroutepilot@vs-net.de';
 export const TECH_API_ORIGIN = 'https://instructorroutepilot-api.vs-net.uk';
 
@@ -15,13 +15,13 @@ export const LANDING_FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
     id: 'faq-existing-system',
     question: 'Müssen wir unsere bestehende Fahrschulverwaltung oder Theorie-App ersetzen?',
     answer:
-      'Nein. Fahrschulen RoutePilot ist genau dafür konzipiert, als spezialisierter KI-Dispositions- und Tourenplaner neben Ihrer bestehenden Verwaltungs- und Theorie-Software zu laufen – vollkommen unabhängig vom eingesetzten Lernmittel- oder Verwaltungsanbieter. Rechnungen, Prüfungsanmeldungen und Theorie-Bögen bleiben in Ihrem gewohnten System; RoutePilot optimiert gezielt Ihre täglichen Routen, Schüler-Zeitfenster, Sonderfahrten und den geteilten Fuhrpark und stellt neben der Abrechnungs-Abgleichliste offene .ics-, CSV- und JSON-Exporte bereit.',
+      'Nein. Fahrschulen RoutePilot ist genau dafür konzipiert, als spezialisierter KI-Dispositions- und Tourenplaner neben Ihrer bestehenden Verwaltungs- und Theorie-Software zu laufen – vollkommen unabhängig vom eingesetzten Lernmittel- oder Verwaltungsanbieter. Rechnungen, Prüfungsanmeldungen und Theorie-Bögen bleiben in Ihrem gewohnten System; RoutePilot optimiert gezielt Ihre täglichen Routen, Schüler-Zeitfenster, Sonderfahrten, den § 28 FahrlG-Tageslimit-Wächter sowie den Fuhrpark und stellt neben digitalem Ausbildungsnachweis, Leerfahrten-/Wirtschaftlichkeits-Report und der Abrechnungs-Abgleichliste offene .ics-, CSV- und JSON-Exporte bereit.',
   },
   {
     id: 'faq-cost',
     question: 'Entstehen uns in der Testphase wirklich keinerlei Kosten?',
     answer:
-      'Ja. Während der aktuellen offenen Pilot- und Testphase nutzen Sie Fahrschulen RoutePilot vollständig für 0,00 € – inklusive KI-Tourenoptimierung, E-Mail-Erinnerungen, Web-Push und Teamfunktionen. Sie hinterlegen keine Zahlungsdaten und es findet keine automatische Umwandlung in ein kostenpflichtiges Abo statt.',
+      'Ja. Während der aktuellen offenen Pilot- und Testphase nutzen Sie Fahrschulen RoutePilot vollständig für 0,00 € – inklusive KI-Tourenoptimierung, E-Mail-Erinnerungen, Web-Push, digitalem Ausbildungsnachweis, TÜV/DEKRA-Prüfungsbündelung und Teamfunktionen. Sie hinterlegen keine Zahlungsdaten und es findet keine automatische Umwandlung in ein kostenpflichtiges Abo statt.',
   },
   {
     id: 'faq-install',
@@ -51,15 +51,15 @@ export const LANDING_FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
   },
   {
     id: 'faq-import',
-    question: 'Wie schnell können wir unseren bestehenden Schülerstamm übernehmen?',
+    question: 'Wie schnell übernehmen wir unseren Schülerstamm und halten ihn aktuell?',
     answer:
-      'In wenigen Minuten über den integrierten CSV-/Excel-Import (.csv und .xlsx). Passende Spalten werden lokal oder per DSGVO-pseudonymisiertem KI-Mapping zugeordnet und als Vorlage gespeichert; fehlende Adress-Koordinaten ergänzt der Server im Hintergrund. Auf Wunsch lässt sich jeder Import-Durchgang per 1-Klick-Rollback sauber rückgängig machen.',
+      'Über den CSV-/Excel-Import (.csv und .xlsx) mit DSGVO-pseudonymisiertem KI-Spaltenmapping, Vorlagen und Rollback starten Sie in Minuten – neue Spontan-Kandidaten erfassen Sie zusätzlich per 30-Sekunden-Schnell-Schüler direkt im Kalender oder Schülerbereich. Bei späteren Re-Imports erkennt der intelligente Delta-Abgleich (Teil-Nachimport oder Gesamt-Bestandsabgleich), welche Schüler im Hauptsystem bereits bestanden haben oder abgemeldet wurden, schlägt deren Archivierung vor und bewahrt lokale RoutePilot-Daten wie Abholorte und Zeitfenster.',
   },
   {
     id: 'faq-cancellations-exams',
     question: 'Wie hilft RoutePilot bei kurzfristigen Absagen und nahenden Prüfungsterminen?',
     answer:
-      'Hinterlegen Sie pro Schüler das praktische Prüfungsdatum, berechnet RoutePilot automatisch die verbleibenden Wochenstunden und warnt bei Engpässen per Ampel. Sagt ein Schüler kurzfristig ab, informiert eine optionale Web-Push-Benachrichtigung sofort und das Spontan-Nachrücker-Radar rankt passende Ersatzkandidaten nach Prüfungsdringlichkeit, Routenumweg und Fahrzeug-Kompatibilität – inklusive atomarer 1-Klick-Annahme per Einmal-Link.',
+      'Hinterlegen Sie pro Schüler das praktische Prüfungsdatum, berechnet RoutePilot automatisch die verbleibenden Wochenstunden und warnt bei Engpässen per Ampel. Sagt ein Schüler kurzfristig ab, informiert eine optionale Web-Push-Benachrichtigung sofort und das Spontan-Nachrücker-Radar rankt passende Ersatzkandidaten nach Prüfungsdringlichkeit, Routenumweg, FahrlG-Restbudget und Fahrzeug-Kompatibilität – inklusive atomarer 1-Klick-Annahme per Einmal-Link.',
   },
   {
     id: 'faq-billing-fleet',
@@ -74,6 +74,18 @@ export const LANDING_FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
       'Können Schüler unterschiedliche Abhol- und Zielorte sowie Ferien-Intensivkurse nutzen?',
     answer:
       'Ja. Direkt an jedem Zeitfenster hinterlegt der Schüler oder Fahrlehrer beliebige Start- und Zielorte wie Berufsschule, Arbeitsplatz, Bahnhof oder Wohnort, damit die KI nahtlose Anschlussketten ohne Leerfahrten bildet. Ein wöchentlicher Zeitfenster-Reminder erinnert säumige Schüler automatisch, während der Ferien- und Intensivkurs-Modus ganztägig verfügbare Schüler in kompakten Mehrtages-Blöcken bündelt.',
+  },
+  {
+    id: 'faq-fahrlg-protocol',
+    question: 'Wie schützt RoutePilot vor Verstößen gegen das 495-Min.-FahrlG-Limit und Pausenregeln?',
+    answer:
+      'Der gesetzliche FahrlG-Tageslimit-Wächter prüft in Echtzeit im Kalender, im Nachrücker-Radar, bei Prüfungsblöcken sowie in der KI-Planung die tägliche Höchstdauer praktischer Fahrstunden gemäß § 28 FahrlG (maximal 495 Minuten bzw. 11 Einheiten à 45 Min.) und die Ruhepausen nach ArbZG (30 Min. ab 360 Min. sowie 45 Min. ab 540 Min.). Je nach Schuleinstellung („Strikt blockieren“ oder „Warnen mit Bestätigung“) verhindert das System Überschreitungen und erstellt das monatliche Behörden-Tagesprotokoll per 1-Klick als CSV oder A4-Druck.',
+  },
+  {
+    id: 'faq-digital-proof-exams-roi',
+    question: 'Wie funktionieren digitaler Ausbildungsnachweis, TÜV/DEKRA-Prüfungstage und der Wirtschaftlichkeits-Report?',
+    answer:
+      'Direkt am Ende der Fahrt quittiert der Schüler Dauer, Kategorie, Stunde/Getriebe (Automatik vs. Schalter bei B197) und Thema per Touch-Unterschrift am Smartphone des Fahrlehrers (auch offline mit automatischem Sync) oder im Schüler-Portal; den Sammel-Ausbildungsnachweis drucken Sie Popup-frei auf jedem Handy oder PC im A4-Format. Komplette TÜV/DEKRA-Prüfungstage lassen sich im 55-/60-Min.-Takt inklusive vorgelagerter Aufwärm-Fahrstunde und Laufzettel bündeln, während der Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report produktive Stunden, Leerfahrten, Fahrzeugauslastung und ROI pro Fahrlehrer, Fahrzeug und Filiale messbar macht.',
   },
 ];
 
@@ -148,7 +160,7 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
         bullets: [
           'Klare Fahrzeugtyp-Symbole für Schalter, Automatik, Motorrad, Anhänger und Begleitfahrzeug',
-          'Automatische Berücksichtigung von Prüfungsterminen, Blockgrößen (1–4 Std.) und Filial-Depots',
+          'Automatische Einhaltung von § 28 FahrlG (max. 495 Min./Tag), ArbZG-Pausen, TÜV/DEKRA-Prüfungsblöcken & Blockgrößen (1–4 Std.)',
           'Strikte Trennung zwischen für Schüler sichtbaren Ausbildungsthemen und internen Fahrlehrer-Notizen',
         ],
       },
@@ -178,6 +190,7 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
       },
     ],
     relatedSlugs: [
+      'fahrlg-ausbildungsnachweis-pruefungstag',
       'spontan-nachruecker-radar',
       'fuhrpark-fahrlehrer-planung',
       'parallelbetrieb-fahrschulverwaltung',
@@ -262,11 +275,11 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     slug: 'parallelbetrieb-fahrschulverwaltung',
     navTitle: 'Parallelbetrieb',
     badge: 'Ohne Systemwechsel',
-    title: 'Parallelbetrieb zur Fahrschulverwaltung & Abgleichliste',
+    title: 'Parallelbetrieb, CSV-Delta-Abgleich & ROI-Report',
     description:
-      'KI-Tourenplanung neben bestehender Fahrschulverwaltung: CSV-/Excel-Import mit KI-Mapping, Abrechnungs-Abgleichliste, Modus „Nur Planung“ & offene Exporte.',
-    h1: 'Sofortstart im Parallelbetrieb – ohne Ihre Fahrschulverwaltung zu wechseln',
-    lead: 'Rechnungen, Theorie-Lernstände und behördliche Ausbildungsnachweise bleiben in Ihrem gewohnten Verwaltungsprogramm. Fahrschulen RoutePilot übernimmt die spezialisierte KI-Disposition und schlägt über Abgleichlisten und Importe die Brücke ins Hauptsystem.',
+      'Parallelbetrieb zur Fahrschulverwaltung: CSV-Re-Import-Delta-Abgleich, 30-Sek.-Schnell-Schüler, digitaler Nachweis, Abgleichliste & ROI-Report.',
+    h1: 'Sofortstart im Parallelbetrieb – inklusive CSV-Delta-Abgleich & Wirtschaftlichkeits-Report',
+    lead: 'Rechnungen, Prüfungsanmeldungen und Theorie-Lernstände bleiben in Ihrem gewohnten Verwaltungsprogramm. Fahrschulen RoutePilot ergänzt spezialisierte KI-Disposition, digitalen Touch-Ausbildungsnachweis, CSV-Delta-Abgleich und den Leerfahrten-/Wirtschaftlichkeits-Report.',
     screenshot: {
       webp: 'students-counters-desktop.webp',
       png: 'students-counters-desktop.png',
@@ -279,27 +292,27 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     },
     sections: [
       {
-        heading: 'CSV-/Excel-Import mit KI-Spaltenmapping und 1-Klick-Rollback',
+        heading: 'CSV-/Excel-Import mit Delta-Abgleich, 30-Sek.-Schnell-Schüler & Rollback',
         paragraphs: [
-          'Kein Fahrschulbetrieb möchte Stammdaten für dutzende aktive Schüler mühsam abtippen. Laden Sie einfach Ihren vorhandenen Export als .csv oder .xlsx in Fahrschulen RoutePilot hoch.',
-          'Die Import-Pipeline ordnet Spaltennamen lokal oder per pseudonymisiertem KI-Mapping automatisch den passenden Feldern zu, merkt sich Ihr Format als wiederverwendbare Vorlage und ergänzt fehlende Adress-Koordinaten im Hintergrund. Jeder Import kann bei Bedarf mit einem Klick sauber rückgängig gemacht werden.',
+          'Kein Fahrschulbetrieb möchte Stammdaten für dutzende aktive Schüler mühsam abtippen. Laden Sie Ihren Export als .csv oder .xlsx hoch: Die Pipeline ordnet Spalten lokal oder per pseudonymisiertem KI-Mapping zu, merkt sich Ihr Format als Vorlage und ergänzt Adress-Koordinaten im Hintergrund.',
+          'Beim erneuten Re-Import aus dem Hauptprogramm schützt der intelligente Delta-Abgleich vor doppelten Einträgen, erkennt bestandene oder ausgeschiedene Schüler automatisch als Archivierungs-Vorschlag und bewahrt alle in RoutePilot gepflegten Abholorte, Zeitfenster und Zähler. Für spontane Neuzugänge im Auto genügt zudem der 30-Sekunden-Schnell-Schüler.',
         ],
         bullets: [
-          'Unterstützt gängige CSV- und Excel-Dateien (.csv, .xlsx) aus bestehenden Verwaltungssuiten',
-          'Speicherbare Mapping-Vorlagen für wiederkehrende Nachimporte neuer Fahrschüler',
-          'Revisionssicherer 1-Klick-Rollback für jeden Importvorgang',
+          'Zwei Sync-Modi: „Teil-Nachimport“ (nur anlegen/aktualisieren) und „Gesamt-Bestandsabgleich“ mit Archivierungs-Vorschlägen',
+          'Speicherbare Mapping-Vorlagen, 30-Sek.-Schnell-Schüler & revisionssicherer 1-Klick-Rollback',
+          'Automatische Archivierung bei bestandener Prüfung inklusive sicherer Handhabung noch offener Fahrten',
         ],
       },
       {
-        heading: 'Abrechnungs-Abgleichliste: Keine Fahrstunde vergessen oder doppelt erfassen',
+        heading: 'Abrechnungs-Abgleichliste, digitaler Nachweis & Leerfahrten-/Wirtschaftlichkeits-Report',
         paragraphs: [
-          'Damit im bestehenden Verwaltungsprogramm keine durchgeführte oder kostenpflichtig kurzfristig abgesagte Fahrstunde untergeht, führt Fahrschulen RoutePilot eine dedizierte Abrechnungs-Abgleichliste.',
-          'Jede abgeschlossene oder kostenpflichtig stornierte Stunde startet im Status „Offen“ (pending), wechselt beim CSV-/Protokoll-Download auf „Exportiert“ (exported) und wird nach dem Übertrag ins Hauptsystem als „Übertragen“ (synced) abgehakt – filterbar nach Zeitraum, Fahrlehrer und Filiale.',
+          'Über die Abrechnungs-Abgleichliste verfolgt Ihr Büro jede absolvierte oder kostenpflichtig abgesagte Fahrstunde vom Status „Offen“ bis „Übertragen“. Per Touch unterschriebene Ausbildungsnachweise liefern dabei rechtssichere Belege (inkl. Automatik/Schalter bei B197 und A4-Sammel-PDF).',
+          'Der Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report verdichtet zusätzlich produktive Ausbildungszeit, unbezahlte Leerfahrten, Fahrzeugauslastung, Ausfallquoten und den Vorperioden-Trend (ROI) je Fahrlehrer, Fahrzeug und Filiale.',
         ],
         bullets: [
           'Dreistufiger Status-Workflow: Offen → Exportiert → Übertragen ins Hauptsystem',
-          'Saubere Übergabe inklusive Fahrstundentyp, Dauer, Fahrzeug und Datum',
-          'Ideal für das wöchentliche oder monatliche Abrechnungs-Controlling im Büro',
+          'Wirtschaftlichkeits-Report mit Zeitraumvergleich (z. B. −18 % Leerfahrtzeit) & CSV-Export',
+          'Direkte Verknüpfung zu digital bestätigten Sonderfahrten und dem monatlichen Behörden-Tagesprotokoll',
         ],
       },
       {
@@ -328,6 +341,7 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
       },
     ],
     relatedSlugs: [
+      'fahrlg-ausbildungsnachweis-pruefungstag',
       'ki-tourenplanung-fahrschule',
       'dsgvo-datenschutz-fahrschulsoftware',
       'spontan-nachruecker-radar',
@@ -480,6 +494,86 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     relatedSlugs: [
       'parallelbetrieb-fahrschulverwaltung',
       'ki-tourenplanung-fahrschule',
+      'fuhrpark-fahrlehrer-planung',
+    ],
+  },
+  {
+    slug: 'fahrlg-ausbildungsnachweis-pruefungstag',
+    navTitle: 'FahrlG & Nachweis',
+    badge: 'Rechtssicherheit & Praxis',
+    title: 'FahrlG 495 Min., Digitaler Nachweis & TÜV-Prüfungstag',
+    description:
+      '§ 28 FahrlG-Tageslimit-Wächter (495 Min. & ArbZG-Pausen), digitaler Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstage & Leerfahrten-Report.',
+    h1: 'Rechtssicherheit & Wirtschaftlichkeit: § 28 FahrlG, Digitaler Nachweis & TÜV-Prüfungstage',
+    lead: 'Schützen Sie Ihre Fahrschule vor Bußgeldern durch automatische Überwachung des gesetzlichen 495-Min.-Limits (§ 28 FahrlG) und ArbZG-Pausen, quittieren Sie Fahrstunden direkt per Touch im Auto, bündeln Sie komplette TÜV/DEKRA-Prüfungstage und messen Sie Ihren ROI im Wirtschaftlichkeits-Report.',
+    screenshot: {
+      webp: 'calendar-map-desktop.webp',
+      png: 'calendar-map-desktop.png',
+      width: 1440,
+      height: 900,
+      alt: 'Fahrschulen RoutePilot Desktop-Ansicht mit Terminkalender, FahrlG-Tageslimit und Kartenroute',
+      caption:
+        'Live-Auslastungsbalken bis 495 Min. (§ 28 FahrlG), TÜV/DEKRA-Prüfungsblöcke, Unterschrifts-Quittung und Kartenroute in einer Oberfläche.',
+      device: 'desktop',
+    },
+    sections: [
+      {
+        heading: 'Gesetzlicher FahrlG-Tageslimit-Wächter (§ 28 FahrlG: 495 Min. & ArbZG) + Behörden-Protokoll',
+        paragraphs: [
+          'Gemäß § 28 FahrlG darf der tägliche praktische Fahrunterricht eines Fahrlehrers 495 Minuten (11 Einheiten à 45 Min.) nicht überschreiten – hinzu kommen gesetzliche Ruhepausen nach Arbeitszeitgesetz (mindestens 30 Min. bei über 360 Min. sowie 45 Min. bei über 540 Min.).',
+          'Fahrschulen RoutePilot überwacht diese Grenzen in Echtzeit über den gesamten Kalender – bei manuellen Terminen, im KI-Planer, im Spontan-Nachrücker-Radar und bei Prüfungsblöcken. Im Reporting-Bereich exportieren Sie jederzeit das revisionssichere Behörden-Tagesprotokoll pro Fahrlehrer und Monat als CSV oder A4-Druck.',
+        ],
+        bullets: [
+          'Harte Obergrenze von 495 Min./Tag (11 EH) inklusive wählbarer Einrechnung praktischer Prüfungsfahrten',
+          'Zwei Compliance-Modi pro Fahrschule: „Strikt blockieren“ (empfohlen) oder „Warnen & Bestätigen“ mit Audit-Protokoll',
+          'Ampel-Auslastungsbalken direkt an jedem Tag und fertiges Monats-Tagesprotokoll für Behördenkontrollen',
+        ],
+      },
+      {
+        heading: 'Digitaler Ausbildungsnachweis & Touch-Quittung direkt im Fahrzeug',
+        paragraphs: [
+          'Am Ende der Fahrstunde bestätigt der Fahrschüler Dauer, Kategorie (inkl. Pflicht-Sonderfahrten), Stunde/Thema und eingesetztes Getriebe (Automatik vs. Schalter als Nachweis für B197) per Touch-Unterschrift am Smartphone des Fahrlehrers oder nachträglich im eigenen Schüler-Portal.',
+          'Auch bei Funklöchern auf Überland- oder Waldstücken geht keine Signatur verloren: Der Offline-Puffer speichert Unterschriften lokal und synchronisiert automatisch. Für die Prüfungsakte erzeugen Sie auf Knopfdruck einen Popup-freien A4-Sammel-Ausbildungsnachweis – zuverlässig auf Android, iPhone, Tablet und Desktop.',
+        ],
+        bullets: [
+          'Manipulationssichere Erfassung von Datum, Zeit, Dauer, Getriebeart (B197), Thema und Zeitstempel',
+          'Offline-Signatur-Warteschlange und optionale Quittierung im Schüler-Portal',
+          'Popup-freier A4-Sammel-Ausbildungsnachweis (Sonderfahrten + Grundausbildung + Unterschriften)',
+        ],
+      },
+      {
+        heading: 'TÜV/DEKRA-Prüfungstag-Bündelung & Leerfahrten-/Wirtschaftlichkeits-Report',
+        paragraphs: [
+          'Zusammenhängende Vormittags- oder Nachmittagsblöcke beim TÜV oder der DEKRA legen Sie per Assistent in einem Schritt als komplette Kette (z. B. 55- oder 60-Min.-Takt) an – inklusive optionaler, nahtlos vorgelagerter Aufwärm-Fahrstunde vor jedem Prüfling, Compliance-Prüfung und druckfertigem Prüfungstag-Laufzettel.',
+          'Der Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report zeigt zudem im Periodenvergleich genau auf, wie viele produktive Unterrichtsstunden gefahren und wie viel unbezahlte Leerfahrtszeit und Kraftstoff eingespart wurden.',
+        ],
+        bullets: [
+          'TÜV/DEKRA-Standort als fester Ankerpunkt für die umliegende KI-Tourenplanung vor und nach dem Prüfungsblock',
+          'Automatische Fahrzeug- & Getriebe-Compliance (Schalter/Automatik bei B197, Gespann bei BE, Begleit-PKW bei Klasse A)',
+          'Wirtschaftlichkeits-Report nach Zeitraum, Fahrlehrer, Fahrzeug und Filiale mit Vorperioden-Trend',
+        ],
+      },
+    ],
+    faqs: [
+      {
+        question: 'Wie werden Pausen nach ArbZG und das 495-Min.-Limit im Alltag geprüft?',
+        answer:
+          'Eine echte Ruhepause zählt nur ab mindestens 15 Minuten am Stück zwischen zwei Fahrstunden oder Blöcken. Überschreitet die tägliche Gesamtdauer 360 bzw. 540 Minuten ohne insgesamt 30 bzw. 45 Minuten Pause oder erreicht 495 Minuten Unterricht, warnt oder blockiert der Wächter sofort vor dem Speichern.',
+      },
+      {
+        question: 'Klappt der A4-Druck des Ausbildungsnachweises auch auf dem Smartphone ohne Popups?',
+        answer:
+          'Ja. RoutePilot druckt über ein direkt im Dokument eingebettetes Druck-Stylesheet bzw. sauberen HTML-Download vollständig ohne Popup-Fenster, sodass kein Android- oder iOS-Popup-Blocker mehr eine leere Seite verursacht.',
+      },
+      {
+        question: 'Zählen praktische Prüfungen beim TÜV/DEKRA automatisch in das 495-Min.-Tageslimit?',
+        answer:
+          'Standardmäßig ja – in den Schuleinstellungen („Arbeitsregeln & Compliance“) legt die Fahrschulleitung zentral fest, ob praktische Prüfungsblöcke in das Tageslimit einfließen.',
+      },
+    ],
+    relatedSlugs: [
+      'ki-tourenplanung-fahrschule',
+      'parallelbetrieb-fahrschulverwaltung',
       'fuhrpark-fahrlehrer-planung',
     ],
   },
@@ -1255,7 +1349,7 @@ export function renderLandingPrerenderHtml(): string {
     <section>
       <p class="text-xs font-semibold text-teal-800">Aktuell 0 € in der offenen Testphase – keine Zahlungsdaten erforderlich</p>
       <h1 class="mt-2 text-3xl font-extrabold text-[#1E3A5F]">Weniger Leerfahrten. Mehr Fahrstunden. KI-gestützte Tourenplanung für moderne Fahrschulen.</h1>
-      <p class="mt-3 text-base text-slate-600">Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI unter Berücksichtigung von flexiblen Abhol- und Zielorten, Filialen, Prüfungs-Countdown, Sonderfahrten, B197, Motorrad+PKW-Verbund, BE, E-Auto-Ladeblockern und Abrechnungs-Abgleichliste.</p>
+      <p class="mt-3 text-base text-slate-600">Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI unter Berücksichtigung von flexiblen Abhol- und Zielorten, Filialen, Prüfungs-Countdown, § 28 FahrlG (495 Min.) &amp; ArbZG-Pausen, digitalem Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstagen, Leerfahrten-/Wirtschaftlichkeits-Report, CSV-Delta-Abgleich und Abrechnungs-Abgleichliste.</p>
       <div class="mt-5 flex flex-wrap gap-3">
         <a href="./index.html#register" class="rounded-xl bg-[#1E3A5F] px-5 py-3 text-sm font-bold text-white">Jetzt kostenloses Fahrschul-Konto erstellen</a>
         <a href="./index.html#login" class="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800">Anmelden</a>
@@ -1269,7 +1363,7 @@ export function renderLandingPrerenderHtml(): string {
     </section>
     <section id="vorteile">
       <h2 class="text-2xl font-extrabold text-[#1E3A5F]">Kern-Vorteile &amp; Parallelbetrieb</h2>
-      <p class="mt-2 text-sm text-slate-600">Optimiert für tägliche Routenketten, Prüfungs-Countdown, Spontan-Nachrücker-Radar mit Web-Push bei Stornos, CSV-/Excel-Import, wöchentlichen Zeitfenster-Reminder und Ferien-/Intensivkurs-Modus – parallel zu Ihrer bestehenden Fahrschulverwaltung.</p>
+      <p class="mt-2 text-sm text-slate-600">Optimiert für tägliche Routenketten, § 28 FahrlG-Tageslimit (495 Min.) &amp; Behörden-Protokoll, digitalen Touch-Ausbildungsnachweis (inkl. A4-Druck), TÜV/DEKRA-Prüfungstage mit Aufwärm-Fahrstunde, Leerfahrten-/Wirtschaftlichkeits-Report, Spontan-Nachrücker-Radar mit Web-Push, CSV-Delta-Abgleich, 30-Sek.-Schnell-Schüler sowie Ferien-/Intensivkurs-Modus – parallel zu Ihrer bestehenden Fahrschulverwaltung.</p>
     </section>
     <section id="ratgeber">
       <h2 class="text-2xl font-extrabold text-[#1E3A5F]">Funktionen &amp; Praxis-Ratgeber im Detail</h2>
@@ -1301,7 +1395,7 @@ export function renderAppPrerenderHtml(): string {
   ).join('');
   return `<main class="mx-auto max-w-3xl px-6 py-12 text-slate-900">
   <h1 class="text-2xl font-extrabold text-[#1E3A5F]">Fahrschulen RoutePilot – Web-App &amp; Login</h1>
-  <p class="mt-3 text-sm text-slate-600">KI-gestützte Tourenplanung, gemeinsamer Fuhrpark, Prüfungs-Countdown, Spontan-Nachrücker-Radar und Fahrschüler-Portal für Fahrschulen.</p>
+  <p class="mt-3 text-sm text-slate-600">KI-gestützte Tourenplanung, § 28 FahrlG-Tageslimit (495 Min.) &amp; ArbZG-Pausen, digitaler Ausbildungsnachweis, TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report, gemeinsamer Fuhrpark, Spontan-Nachrücker-Radar und Fahrschüler-Portal für Fahrschulen.</p>
   <nav aria-label="Produktinfos und Rechtliches" class="mt-6 space-y-2 text-sm">
     <p><a href="./landing.html">Produktübersicht &amp; Funktionen ansehen</a> · <a href="./impressum/">Impressum</a> · <a href="./datenschutz/">Datenschutz</a></p>
     <ul>${links}</ul>

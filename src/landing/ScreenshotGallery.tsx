@@ -69,7 +69,7 @@ export const DesktopFrame: React.FC<DeviceFrameProps> = ({
       </div>
       <div className="mx-3 flex max-w-xs flex-1 items-center justify-center gap-1.5 rounded-md bg-white/90 px-2.5 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200/70 dark:bg-slate-900/90 dark:text-slate-300 dark:ring-slate-700">
         <Lock className="h-2.5 w-2.5 text-emerald-600 dark:text-[#40E0D0]" />
-        <span className="truncate">fahrschulen-routepilot.vs-net.uk</span>
+        <span className="truncate">instructorroutepilot.vs-net.uk</span>
       </div>
       <span className="hidden rounded-full bg-[#1E3A5F]/10 px-2 py-0.5 text-[10px] font-semibold text-[#1E3A5F] sm:inline-block dark:bg-[#40E0D0]/15 dark:text-[#40E0D0]">
         {item.badge}

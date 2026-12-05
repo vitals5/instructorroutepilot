@@ -178,5 +178,11 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     expect(landingText).toContain('Verwaltungs-');
     expect(landingText).toContain('Prüfungs-Countdown');
     expect(landingText).toContain('Spontan-Nachrücker-Radar');
+    expect(landingText).toContain('495');
+    expect(landingText).toContain('FahrlG');
+    expect(landingText).toContain('Ausbildungsnachweis');
+    expect(landingText).toContain('Prüfungstag');
+    expect(landingText).toContain('Wirtschaftlichkeits-Report');
+    expect(landingText).toContain('Delta-Abgleich');
   });
 });

@@ -23,16 +23,19 @@ function extractJsonLdScripts(html: string): unknown[] {
 }
 
 describe('Fahrschulen RoutePilot deep SEO topic pages, trust pages, JSON-LD & WebP assets', () => {
-  it('defines 5 topic hub pages & 2 trust pages with unique slugs, SEO bounds, and zero private leaks', () => {
-    expect(SEO_TOPIC_PAGES).toHaveLength(5);
+  it('defines 6 topic hub pages & 2 trust pages with unique slugs, SEO bounds, and zero private leaks', () => {
+    expect(SEO_TOPIC_PAGES).toHaveLength(6);
     expect(SEO_TRUST_PAGES).toHaveLength(2);
-    expect(LANDING_FAQ_ITEMS).toHaveLength(10);
+    expect(LANDING_FAQ_ITEMS).toHaveLength(12);
+    expect(
+      SEO_TOPIC_PAGES.some((page) => page.slug === 'fahrlg-ausbildungsnachweis-pruefungstag'),
+    ).toBe(true);
 
     const allSlugs = [
       ...SEO_TOPIC_PAGES.map((p) => p.slug),
       ...SEO_TRUST_PAGES.map((p) => p.slug),
     ];
-    expect(new Set(allSlugs).size).toBe(7);
+    expect(new Set(allSlugs).size).toBe(8);
 
     for (const page of SEO_TOPIC_PAGES) {
       expect(page.title.length).toBeGreaterThan(20);
@@ -146,7 +149,7 @@ describe('Fahrschulen RoutePilot deep SEO topic pages, trust pages, JSON-LD & We
     const sitemapDisk = readFileSync(resolve(process.cwd(), 'public', 'sitemap.xml'), 'utf8');
     expect(sitemapDisk).toBe(renderSitemapXml());
     const locCount = (sitemapDisk.match(/<loc>/g) ?? []).length;
-    expect(locCount).toBe(9);
+    expect(locCount).toBe(10);
     for (const page of SEO_TOPIC_PAGES) {
       expect(sitemapDisk).toContain(`<loc>${SITE_ORIGIN}/${page.slug}/</loc>`);
     }
@@ -158,7 +161,7 @@ describe('Fahrschulen RoutePilot deep SEO topic pages, trust pages, JSON-LD & We
       '@graph': Array<{ '@type': string; mainEntity?: unknown[] }>;
     };
     expect(landingGraph['@graph'].map((g) => g['@type'])).toEqual(['WebSite', 'FAQPage']);
-    expect(landingGraph['@graph'][1].mainEntity).toHaveLength(10);
+    expect(landingGraph['@graph'][1].mainEntity).toHaveLength(12);
 
     const landingPrerender = renderLandingPrerenderHtml();
     expect(landingPrerender).toContain('<h1');

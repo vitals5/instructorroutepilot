@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
+  BarChart3,
   BookOpen,
   Calculator,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
   DatabaseBackup,
   Download,
   ExternalLink,
@@ -16,8 +18,10 @@ import {
   LockKeyhole,
   Menu,
   Moon,
+  PenTool,
   Radar,
   Route,
+  Scale,
   Server,
   ShieldCheck,
   Smartphone,
@@ -232,10 +236,11 @@ export const LandingPage: React.FC = () => {
                 </h1>
 
                 <p className="text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-                  Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI unter Berücksichtigung
-                  von Wohnorten, Filialen, Prüfungs-Countdown, Sonderfahrten und Fuhrpark –
-                  inklusive Spontan-Nachrücker-Radar bei Absagen und CSV-/Excel-Import, nahtlos auf
-                  PC und Smartphone.
+                  Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI inklusive
+                  § 28 FahrlG-Tageslimit-Wächter (495 Min. &amp; ArbZG-Pausen), digitalem
+                  Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstagen,
+                  Leerfahrten-/Wirtschaftlichkeits-Report, Nachrücker-Radar und CSV-Delta-Abgleich –
+                  nahtlos auf PC und Smartphone.
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -261,16 +266,16 @@ export const LandingPage: React.FC = () => {
                     Offene Pilot- &amp; Testphase (0 €)
                   </span>
                   <span className="inline-flex items-center gap-1.5">
+                    <Scale className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
+                    § 28 FahrlG (495 Min.) &amp; Behörden-Protokoll
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <PenTool className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
+                    Digitaler Nachweis &amp; TÜV-Prüfungstag
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
-                    Serverstandort Deutschland &amp; AVV
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Radar className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
-                    Prüfungs-Countdown &amp; Nachrücker-Radar
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600 dark:text-[#40E0D0]" />
-                    Parallelbetrieb &amp; CSV-/Excel-Import
+                    Parallelbetrieb, Delta-CSV &amp; Server in DE (AVV)
                   </span>
                 </div>
               </div>
@@ -308,11 +313,12 @@ export const LandingPage: React.FC = () => {
                   Entwickelt für den Fahrschul-Alltag
                 </span>
                 <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E3A5F] sm:text-3xl dark:text-white">
-                  Sechs Stärken, die täglich Zeit, Nerven und Kilometer sparen
+                  Neun Stärken für Tourenplanung, Rechtssicherheit und Wirtschaftlichkeit
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
-                  Von der Live-KI-Tageskette über Prüfungs-Countdown und Spontan-Nachrücker-Radar
-                  bis hin zum CSV-/Excel-Import, geteilten Fuhrpark und Fahrschüler-Portal.
+                  Von der Live-KI-Tageskette über § 28 FahrlG-Wächter, digitalen
+                  Ausbildungsnachweis im Auto und TÜV/DEKRA-Prüfungstage bis hin zu
+                  Wirtschaftlichkeits-Report, CSV-Delta-Abgleich und Fahrschüler-Portal.
                 </p>
               </div>
 
@@ -326,13 +332,81 @@ export const LandingPage: React.FC = () => {
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Berechnet asynchron mit Live-Fortschritt optimierte Tagesketten, dockt nahtlos
-                    an fixierte Termine an (Blockgröße 1–4 Std.) und rettet konfliktfreie Fahrten
-                    automatisch bei vereinzelten Konflikten.
+                    Berechnet asynchron mit Live-Fortschritt optimierte Tagesketten inklusive
+                    Abhol-/Zielorten (Blockgröße 1–4 Std.) und rettet konfliktfreie Fahrten
+                    automatisch bei vereinzelten Regelkonflikten.
                   </p>
                 </article>
 
                 {/* Card 2 */}
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:bg-[#40E0D0]/15 dark:text-[#40E0D0]">
+                      <Scale className="h-7 w-7" />
+                    </div>
+                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
+                      § 28 FahrlG-Wächter &amp; ArbZG-Pausen
+                    </h3>
+                  </div>
+                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Überwacht maximal 495 Min./Tag (11 Einheiten) und gesetzliche Ruhepausen (30 / 45
+                    Min.) in Echtzeit im Kalender, in der KI sowie bei Nachrückern und liefert das
+                    monatliche Behörden-Tagesprotokoll als CSV &amp; A4.
+                  </p>
+                </article>
+
+                {/* Card 3 */}
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-teal-500/10 text-teal-700 dark:bg-[#40E0D0]/15 dark:text-[#40E0D0]">
+                      <PenTool className="h-7 w-7" />
+                    </div>
+                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
+                      Digitaler Ausbildungsnachweis im Auto
+                    </h3>
+                  </div>
+                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Schüler quittieren Dauer, Sonderfahrten-Kategorie, Thema und Getriebe (B197)
+                    per Touch-Unterschrift direkt im Fahrzeug (inkl. Offline-Puffer &amp;
+                    Portal-Sync) – mit Popup-freiem A4-Sammeldruck auf Handy &amp; PC.
+                  </p>
+                </article>
+
+                {/* Card 4 */}
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+                      <ClipboardCheck className="h-7 w-7" />
+                    </div>
+                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
+                      TÜV/DEKRA-Prüfungstag &amp; Aufwärmstunde
+                    </h3>
+                  </div>
+                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Bündelt ganze Vormittags-/Nachmittagsblöcke am Prüfungszentrum im 55-/60-Min.-
+                    Takt inklusive vorgelagerter Aufwärm-Fahrstunden, Fahrzeug-Compliance, Laufzettel
+                    und KI-Standortanker.
+                  </p>
+                </article>
+
+                {/* Card 5 */}
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                      <BarChart3 className="h-7 w-7" />
+                    </div>
+                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
+                      Leerfahrten-, Auslastungs- &amp; ROI-Report
+                    </h3>
+                  </div>
+                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    Macht bezahlte Unterrichtsminuten, unbezahlte Leerfahrtzeiten, Ausfallquoten und
+                    Fahrzeugauslastung pro Fahrlehrer, Fahrzeug und Filiale im direkten
+                    Vorperioden-Vergleich sichtbar.
+                  </p>
+                </article>
+
+                {/* Card 6 */}
                 <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#1E3A5F]/10 text-[#1E3A5F] dark:bg-[#40E0D0]/15 dark:text-[#40E0D0]">
@@ -344,75 +418,58 @@ export const LandingPage: React.FC = () => {
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     Warnt per Wochen-Tempo vor engen Prüfungsterminen. Bei kurzfristigen Absagen
-                    rankt das Spontan-Nachrücker-Radar sofort nahe Ersatzkandidaten inklusive
-                    Einmal-Buchungslink und Messenger-Text.
+                    meldet ein Web-Push sofort freie Lücken ans Nachrücker-Radar mit Ranking,
+                    FahrlG-Budgetcheck und 1-Klick-Einmal-Link.
                   </p>
                 </article>
 
-                {/* Card 3 */}
-                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
-                  <div className="flex items-center gap-3.5">
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-teal-500/10 text-teal-700 dark:bg-[#40E0D0]/15 dark:text-[#40E0D0]">
-                      <GraduationCap className="h-7 w-7" />
-                    </div>
-                    <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Ausbildungs- &amp; Verbundlogik integriert
-                    </h3>
-                  </div>
-                  <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Kennt B197-Wechsel ab Termin 5, Motorrad im Verbund mit flexiblem Begleit-PKW,
-                    BE mit flexiblem Zug-PKW &amp; 5 Pflicht-Sonderfahrten, saisonale Dunkelheit
-                    sowie sichtbare Themen getrennt von internen Notizen.
-                  </p>
-                </article>
-
-                {/* Card 4 */}
+                {/* Card 7 */}
                 <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
                   <div className="flex items-center gap-3.5">
                     <BrandBenefitBadge variant="fahrzeugsharing" className="h-14 w-14 shrink-0" />
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Team- &amp; Fuhrpark-Sharing
+                      Ausbildungs-, Fuhrpark- &amp; E-Auto-Logik
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Mehrere Fahrlehrer, gemeinsamer Pool mit eigenen Fahrzeugtyp-Symbolen ohne
-                    Doppelbelegungen, Schüler-Favoriten für Urlaubsvertretungen sowie ein eigener
-                    Zuteiler-Zugang speziell für die Bürokraft.
+                    Kennt B197-Wechsel, Motorrad+PKW-Verbund, BE-Pflicht-Sonderfahrten,
+                    Dunkelheitsfenster, Werkstatt-/E-Auto-Ladeblocker, Team-Sharing ohne
+                    Doppelbelegungen (HTTP 409) und Zuteiler-Rolle.
                   </p>
                 </article>
 
-                {/* Card 5 */}
+                {/* Card 8 */}
                 <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-700 dark:bg-sky-400/15 dark:text-sky-300">
                       <Upload className="h-7 w-7" />
                     </div>
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      CSV-/Excel-Import &amp; Parallelbetrieb
+                      CSV-Delta-Abgleich, Schnell-Schüler &amp; Abrechnung
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Bestehende Schülerlisten per CSV/XLSX mit anonymisiertem KI-Spaltenmapping,
-                    Vorlagen und Rollback in Minuten übernehmen – dazu offene .ics-, CSV- &amp;
-                    JSON-Exporte sowie Windows-Client &amp; PWA.
+                    CSV-/Excel-Import mit Delta-Sync &amp; Archivierungs-Vorschlag, 30-Sek.-Schnell-
+                    Schüler im Auto, revisionssichere Abrechnungs-Abgleichliste, Rollback sowie
+                    offene .ics-, CSV- &amp; JSON-Exporte.
                   </p>
                 </article>
 
-                {/* Card 6 */}
-                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md dark:border-slate-800 dark:bg-[#0d1f36]">
+                {/* Card 9 */}
+                <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-400/70 hover:shadow-md md:col-span-2 lg:col-span-1 dark:border-slate-800 dark:bg-[#0d1f36]">
                   <div className="flex items-center gap-3.5">
                     <BrandBenefitBadge
                       variant="fahrlehrer-entlastung"
                       className="h-14 w-14 shrink-0"
                     />
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Fahrschüler-Portal &amp; „Nur Planung“
+                      Schüler-Portal, Reminder &amp; „Nur Planung“
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Schüler pflegen Zeitfenster, sehen Ausbildungsthemen, bestätigen spontane
-                    Nachrücker-Termine per Link und erhalten Erinnerungsmails inklusive{' '}
-                    <code>.ics</code>-Anhang – oder starten ohne E-Mail im Modus „Nur Planung“.
+                    Schüler pflegen Zeitfenster, sehen Ausbildungsthemen, bestätigen Nachrücker
+                    sowie Ausbildungsnachweise und erhalten Wochen-Reminder plus <code>.ics</code> –
+                    oder starten ohne E-Mail in „Nur Planung“.
                   </p>
                 </article>
               </div>
@@ -534,10 +591,10 @@ export const LandingPage: React.FC = () => {
                 <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
                   <blockquote className="max-w-3xl border-l-4 border-[#40E0D0] pl-4 text-sm leading-relaxed text-slate-100 sm:text-base">
                     „Behalten Sie Ihr bestehendes Verwaltungs- und Theorie-System für Rechnungen,
-                    Prüfungsanmeldungen und Theorie-Bögen. Fahrschulen RoutePilot übernimmt genau
-                    den Teil, der jede Woche Stunden kostet und Kraftstoff verbrennt: die
-                    automatische Touren- und Terminplanung auf der Karte – inklusive
-                    Schüler-Zeitfenstern, B197-Wechsel und Fuhrpark-Sharing.“
+                    Prüfungsanmeldungen und Theorie-Bögen. Fahrschulen RoutePilot ergänzt genau
+                    den Teil, der jede Woche Stunden kostet: automatische Tourenplanung, § 28
+                    FahrlG-Schutz (495 Min.), digitaler Ausbildungsnachweis im Auto,
+                    TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report und CSV-Delta-Abgleich.“
                   </blockquote>
                   <a
                     href={APP_REGISTER_URL}
@@ -587,8 +644,9 @@ export const LandingPage: React.FC = () => {
                   Jedes Fachthema verständlich auf einer eigenen Detailseite
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
-                  Erfahren Sie im Detail, wie Fahrschulen RoutePilot Leerfahrten reduziert,
-                  Absagen per Web-Push schließt und den Fuhrpark rechtssicher koordiniert.
+                  Erfahren Sie im Detail, wie Fahrschulen RoutePilot Leerfahrten reduziert, § 28
+                  FahrlG &amp; ArbZG einhält, Fahrten digital quittiert, TÜV/DEKRA-Prüfungstage
+                  bündelt und Absagen per Web-Push schließt.
                 </p>
               </div>
 
