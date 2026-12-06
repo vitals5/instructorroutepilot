@@ -693,6 +693,18 @@ export function validateLessonAgainstRules(
               extVeh.instructorName
             }“ (${extVeh.lastKnownLocationLabel}) gesperrt.`,
           );
+        } else if (extVeh.availabilityRuleId) {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'VEHICLE_NOT_ASSIGNED_CONFLICT',
+            `Fahrzeug nicht zugewiesen am ${formatDateDe(lesson.date)}: ${
+              lesson.vehicleCode || extVeh.vehicleId
+            } ist um ${extVeh.startTime}–${extVeh.endTime} ${
+              extVeh.assignedInstructorName
+                ? `an ${extVeh.assignedInstructorName} zugewiesen`
+                : 'nicht für diesen Fahrlehrer freigegeben'
+            }.`,
+          );
         } else {
           pushIssue(
             'error',
@@ -707,7 +719,12 @@ export function validateLessonAgainstRules(
         continue;
       }
 
-      if (exEnd <= startMin) {
+      if (
+        exEnd <= startMin &&
+        (!extVeh.availabilityRuleId ||
+          extVeh.dropoffBranchId != null ||
+          extVeh.dropoffLat != null)
+      ) {
         const gap = startMin - exEnd;
         const neededTransfer = estimateHandoverTravelMinutes({
           slot: extVeh,
@@ -731,7 +748,12 @@ export function validateLessonAgainstRules(
             } (benötigter Transfer ca. ${neededTransfer} Min.).`,
           );
         }
-      } else if (endMin <= exStart) {
+      } else if (
+        endMin <= exStart &&
+        (!extVeh.availabilityRuleId ||
+          extVeh.pickupBranchId != null ||
+          extVeh.pickupLat != null)
+      ) {
         const gap = exStart - endMin;
         const neededTransfer = estimateHandoverTravelMinutes({
           slot: extVeh,

@@ -16,6 +16,7 @@ import type {
   ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
+  VehicleAvailabilityRuleDto,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
@@ -41,6 +42,11 @@ import {
   studentHomeToLocation,
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
+import {
+  checkVehicleSlotAvailability,
+  findNextAvailableDateForVehicle,
+  getEffectiveVehicleAllowedWindowsForDate,
+} from './vehicleAvailability.js';
 import {
   findActiveIntensivePeriodForDate,
   getEffectiveMaxBlockUnitsForDate,
@@ -101,6 +107,7 @@ export interface LocalPlannerInput {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   lockedLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -756,6 +763,23 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               }
             }
 
+            if (input.vehicleAvailabilityRules) {
+              for (const v of input.vehicles) {
+                if (!v.isActive || v.availabilityMode !== 'scheduled_windows') continue;
+                const avail = checkVehicleSlotAvailability({
+                  vehicle: v,
+                  rules: input.vehicleAvailabilityRules,
+                  instructorId: targetInstrId,
+                  dateIso: date,
+                  startTime: startStr,
+                  endTime: endStr,
+                });
+                if (!avail.available) {
+                  busyVehIdsForWindow.add(v.id);
+                }
+              }
+            }
+
             let preferredEscortVehicleId: string | null = null;
             if (isMotorcycleLicenseClass(s.licenseClass)) {
               const adjRide = [...dayLessons]
@@ -936,6 +960,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                       (sl) =>
                         sl.date === date &&
                         !sl.blockId &&
+                        !sl.availabilityRuleId &&
                         (sl.vehicleId === ev.id || sl.secondaryVehicleId === ev.id) &&
                         timeToMinutes(sl.endTime) <= startMin,
                     )
@@ -1229,15 +1254,72 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     }
     if (stillMissing > 0) {
       const scheduled = Math.max(0, totalRequested - stillMissing);
+      const effInstrId = input.targetInstructorId ?? input.instructorId;
+      const manualFrom = Math.max(
+        1,
+        s.b197SwitchAtLesson ?? input.workRules.b197ManualFromLesson ?? 5,
+      );
+      const manualCount = input.workRules.b197ManualLessonCount;
+      const nextRegNum = (s.completedRegularUnits ?? s.completedLessonsCount) + scheduled + 1;
+      const needsManualPkw =
+        s.licenseClass === 'B' ||
+        (s.licenseClass === 'B197' &&
+          nextRegNum >= manualFrom &&
+          (manualCount === null || nextRegNum < manualFrom + manualCount));
+
+      let reason =
+        enabledCategories.includes('night') && !enabledCategories.includes('regular')
+          ? 'Kein passendes Dunkelfenster / Zeitfenster innerhalb der Arbeitszeit.'
+          : 'Nicht alle gewünschten Fahrten passten konfliktfrei in Zeitfenster, Fahrzeugblöcke und Arbeitszeitkorridor.';
+
+      if (needsManualPkw && input.vehicleAvailabilityRules) {
+        const eligibleManualPkws = input.vehicles.filter(
+          (v) =>
+            v.isActive &&
+            isPkwVehicleType(v.vehicleType) &&
+            v.transmission === 'manual' &&
+            (!v.usedPrivately ||
+              v.defaultInstructorId === effInstrId ||
+              v.instructorId === effInstrId),
+        );
+        const rangeDates = getDatesInRange(input.rangeStart, input.rangeEnd);
+        const anyManualAvailInRange = eligibleManualPkws.some((v) => {
+          if (v.availabilityMode !== 'scheduled_windows') return true;
+          return rangeDates.some(
+            (d) =>
+              getEffectiveVehicleAllowedWindowsForDate({
+                vehicle: v,
+                rules: input.vehicleAvailabilityRules!,
+                instructorId: effInstrId,
+                dateIso: d,
+              }).length > 0,
+          );
+        });
+        if (eligibleManualPkws.length > 0 && !anyManualAvailInRange) {
+          let earliestNext: { date: string; isoWeek: number } | null = null;
+          for (const mv of eligibleManualPkws) {
+            const nxt = findNextAvailableDateForVehicle({
+              vehicle: mv,
+              rules: input.vehicleAvailabilityRules,
+              instructorId: effInstrId,
+              afterDateIso: input.rangeEnd,
+            });
+            if (nxt && (!earliestNext || nxt.date < earliestNext.date)) {
+              earliestNext = { date: nxt.date, isoWeek: nxt.isoWeek };
+            }
+          }
+          reason = earliestNext
+            ? `Kein Schaltwagen im Planungszeitraum zugewiesen (nächste Verfügbarkeit: ab KW ${earliestNext.isoWeek}, ${formatDateDe(earliestNext.date)}).`
+            : 'Kein Schaltwagen im Planungszeitraum für diesen Fahrlehrer zugewiesen.';
+        }
+      }
+
       unscheduled.push({
         studentId: s.id,
         studentName: s.fullName,
         requestedLessons: totalRequested,
         scheduledLessons: scheduled,
-        reason:
-          enabledCategories.includes('night') && !enabledCategories.includes('regular')
-            ? 'Kein passendes Dunkelfenster / Zeitfenster innerhalb der Arbeitszeit.'
-            : 'Nicht alle gewünschten Fahrten passten konfliktfrei in Zeitfenster, Fahrzeugblöcke und Arbeitszeitkorridor.',
+        reason,
       });
     }
   }

@@ -15,6 +15,7 @@ import type {
   SpecialLocationDto,
   StudentDto,
   TransmissionType,
+  VehicleAvailabilityRuleDto,
   VehicleBlockedPeriodDto,
   VehicleDto,
   VehicleType,
@@ -56,6 +57,7 @@ import {
   doesScheduleTimeBlockApplyToInstructor,
 } from './scheduleTimeBlocks.js';
 import { getRequiredSpecialUnits, isRideActiveStatus, isStudentTrainingActive } from './trainingRules.js';
+import { checkVehicleSlotAvailability } from './vehicleAvailability.js';
 import {
   getRideUnitsCount,
   isBeTrailerMandatoryCategory,
@@ -571,6 +573,7 @@ export interface ComputeGapFillersInput {
   favoriteStudentIds: string[];
   cancelledRide?: PlannedRideDto | null;
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   fahrlgConfig?: FahrlgComplianceConfig | null;
   todayIso?: string;
@@ -593,6 +596,7 @@ export function computeGapFillerCandidates(
     favoriteStudentIds,
     cancelledRide,
     vehicleBlockedPeriods = [],
+    vehicleAvailabilityRules = [],
     scheduleTimeBlocks = [],
   } = input;
 
@@ -718,6 +722,25 @@ export function computeGapFillerCandidates(
       const bEnd = new Date(blk.endAt).getTime();
       if (slotStartMs < bEnd && bStart < slotEndMs) {
         busyVehicleIds.add(blk.vehicleId);
+      }
+    }
+  }
+  if (
+    vehicleAvailabilityRules.length > 0 ||
+    vehicles.some((v) => v.availabilityMode === 'scheduled_windows')
+  ) {
+    for (const v of vehicles) {
+      if (v.availabilityMode !== 'scheduled_windows') continue;
+      const avail = checkVehicleSlotAvailability({
+        vehicle: v,
+        rules: vehicleAvailabilityRules,
+        instructorId,
+        dateIso: date,
+        startTime: request.startTime,
+        endTime: request.endTime,
+      });
+      if (!avail.available) {
+        busyVehicleIds.add(v.id);
       }
     }
   }

@@ -15,6 +15,7 @@ import {
   Loader2,
   Mail,
   Plus,
+  Repeat,
   RotateCcw,
   Route,
   Send,
@@ -85,6 +86,12 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
 import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
+import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
+import {
+  findNextAvailableDateForVehicle,
+  getEffectiveVehicleAllowedWindowsForDate,
+} from '../../domain/vehicleAvailability';
+import type { VehicleDto } from '../../types/api';
 
 const PLANNER_PROGRESS_STEPS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'geocoding', label: 'GPS' },
@@ -167,6 +174,7 @@ export const AiPlannerView: React.FC = () => {
     () => getRemainingCurrentWeekRange(todayIso(), workspace?.workRules.activeDays).end,
   );
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [availabilityModalVehicle, setAvailabilityModalVehicle] = useState<VehicleDto | null>(null);
   const [studentPoolFilter, setStudentPoolFilter] = useState<'all' | 'favorites' | 'colleagues'>(
     'all',
   );
@@ -1300,6 +1308,148 @@ export const AiPlannerView: React.FC = () => {
                 })}
               </div>
             )}
+
+            {(() => {
+              const effInstrId = workspace.instructorProfile.id;
+              const availRules = workspace.vehicleAvailabilityRules ?? [];
+              const sharedVehicles = workspace.vehicles.filter(
+                (v) => v.isActive && v.availabilityMode === 'scheduled_windows',
+              );
+              if (sharedVehicles.length === 0) return null;
+
+              const rangeDates: string[] = [];
+              if (rangeStart && rangeEnd && rangeEnd >= rangeStart) {
+                let cur = rangeStart;
+                let guard = 0;
+                while (cur <= rangeEnd && guard < 35) {
+                  rangeDates.push(cur);
+                  cur = addDaysIsoLocal(cur, 1);
+                  guard += 1;
+                }
+              }
+
+              const manualPkws = workspace.vehicles.filter(
+                (v) =>
+                  v.isActive &&
+                  v.vehicleType === 'car_manual' &&
+                  (!v.usedPrivately ||
+                    v.defaultInstructorId === effInstrId ||
+                    v.instructorId === effInstrId),
+              );
+              const allManualRestricted =
+                manualPkws.length > 0 &&
+                manualPkws.every((v) => v.availabilityMode === 'scheduled_windows');
+              const anyManualAvailInRange =
+                rangeDates.length > 0 &&
+                manualPkws.some((v) =>
+                  v.availabilityMode !== 'scheduled_windows'
+                    ? true
+                    : rangeDates.some(
+                        (d) =>
+                          getEffectiveVehicleAllowedWindowsForDate({
+                            vehicle: v,
+                            rules: availRules,
+                            instructorId: effInstrId,
+                            dateIso: d,
+                          }).length > 0,
+                      ),
+                );
+
+              const targetPool =
+                selectedStudentIds.length > 0
+                  ? activeStudents.filter((s) => selectedStudentIds.includes(s.id))
+                  : favoriteStudents.length > 0
+                    ? favoriteStudents
+                    : activeStudents;
+              const b197From = workspace.workRules.b197ManualFromLesson ?? 5;
+              const b197Count = workspace.workRules.b197ManualLessonCount;
+              const needingManualCount = targetPool.filter((s) => {
+                if (s.licenseClass === 'B') return true;
+                if (s.licenseClass !== 'B197') return false;
+                const nextNum = (s.completedRegularUnits ?? s.completedLessonsCount) + 1;
+                const sw = Math.max(1, s.b197SwitchAtLesson ?? b197From);
+                return nextNum >= sw && (b197Count === null || nextNum < sw + b197Count);
+              }).length;
+
+              let earliestNextManual: { vehicle: VehicleDto; date: string; isoWeek: number } | null =
+                null;
+              if (allManualRestricted && !anyManualAvailInRange && rangeEnd) {
+                for (const mv of manualPkws) {
+                  const nxt = findNextAvailableDateForVehicle({
+                    vehicle: mv,
+                    rules: availRules,
+                    instructorId: effInstrId,
+                    afterDateIso: rangeEnd,
+                  });
+                  if (nxt && (!earliestNextManual || nxt.date < earliestNextManual.date)) {
+                    earliestNextManual = { vehicle: mv, date: nxt.date, isoWeek: nxt.isoWeek };
+                  }
+                }
+              }
+
+              return (
+                <div className="mt-3 space-y-2">
+                  {allManualRestricted && !anyManualAvailInRange && needingManualCount > 0 && (
+                    <div className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50/90 p-3 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-start gap-2">
+                        <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        <div>
+                          <div className="font-semibold">
+                            Schaltwagen-Hinweis: Im gewählten Zeitraum ist kein Schaltwagen für
+                            Sie zugewiesen
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-amber-900">
+                            {needingManualCount} Schüler der Klasse B / B197 (Schaltphase) in der
+                            Auswahl{' '}
+                            {earliestNextManual
+                              ? `· Nächste Schaltwagen-Zuweisung (${earliestNextManual.vehicle.code}): ab KW ${earliestNextManual.isoWeek} (${formatDateDe(earliestNextManual.date)})`
+                              : '· Keine Schaltwagen-Freigabe in den nächsten 8 Wochen hinterlegt'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAvailabilityModalVehicle(manualPkws[0])}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+                      >
+                        <Repeat className="h-3.5 w-3.5" />
+                        <span>Zeiten / Tausch prüfen</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-[11px] text-slate-700">
+                    <Repeat className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                    <span className="font-semibold">Geteilte Pool-Fahrzeuge:</span>
+                    {sharedVehicles.map((sv) => {
+                      const daysAssigned = rangeDates.filter(
+                        (d) =>
+                          getEffectiveVehicleAllowedWindowsForDate({
+                            vehicle: sv,
+                            rules: availRules,
+                            instructorId: effInstrId,
+                            dateIso: d,
+                          }).length > 0,
+                      ).length;
+                      return (
+                        <button
+                          key={sv.id}
+                          type="button"
+                          onClick={() => setAvailabilityModalVehicle(sv)}
+                          className={`rounded-md border px-2 py-0.5 font-semibold transition-colors ${
+                            daysAssigned > 0
+                              ? 'border-teal-200 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                              : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {sv.code}: {daysAssigned}/{rangeDates.length} Tage zugewiesen
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="rounded-xl border border-teal-200/75 bg-teal-50/35 p-4">
@@ -2598,6 +2748,12 @@ export const AiPlannerView: React.FC = () => {
         onClose={() =>
           setRollbackModalState({ isOpen: false, initialMode: 'history', batchId: null })
         }
+      />
+
+      <VehicleAvailabilityModal
+        isOpen={Boolean(availabilityModalVehicle)}
+        vehicle={availabilityModalVehicle}
+        onClose={() => setAvailabilityModalVehicle(null)}
       />
     </div>
   );

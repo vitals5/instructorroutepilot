@@ -25,6 +25,7 @@ import {
   PenTool,
   Plus,
   Radar,
+  Repeat,
   RotateCcw,
   Route,
   ShieldAlert,
@@ -74,6 +75,7 @@ import {
   formatBlockerRangeLabel,
   getVehicleBlockBadgeClass,
 } from '../../domain/vehicleBlockers';
+import { computeVehicleUnavailableWindowsForDate } from '../../domain/vehicleAvailability';
 import { useAuth } from '../../store/AuthContext';
 import { ShieldAlert as FahrlgShieldIcon } from 'lucide-react';
 import {
@@ -92,6 +94,7 @@ import type {
   StudentDto,
   VehicleBlockedPeriodDto,
   VehicleBlockType,
+  VehicleDto,
 } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
@@ -107,6 +110,7 @@ import { GapFillerDrawer } from './GapFillerDrawer';
 import { LessonTopicPicker } from './LessonTopicPicker';
 import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
+import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 
 interface CalendarViewProps {
@@ -180,6 +184,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     initialBlock: ScheduleTimeBlockDto | null;
     prefill?: ScheduleTimeBlockPrefill;
   }>({ isOpen: false, initialBlock: null });
+  const [availabilityModalVehicle, setAvailabilityModalVehicle] = useState<VehicleDto | null>(null);
   const [rollbackModalState, setRollbackModalState] = useState<{
     isOpen: boolean;
     initialMode: 'preview' | 'history';
@@ -442,6 +447,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     .sort((a, b) => timeToMinutes(a.window.startTime) - timeToMinutes(b.window.startTime));
 
   const weekDates = getWeekDates(selectedDate);
+  const dayVehicleUnassignedWindows =
+    calendarScope === 'school'
+      ? []
+      : workspace.vehicles
+          .filter((v) => v.isActive && v.availabilityMode === 'scheduled_windows')
+          .flatMap((v) =>
+            computeVehicleUnavailableWindowsForDate({
+              vehicle: v,
+              rules: workspace.vehicleAvailabilityRules ?? [],
+              instructorId: workspace.instructorProfile.id,
+              dateIso: selectedDate,
+            }).map((win) => ({ vehicle: v, window: win })),
+          );
   const parsedSel = parseIsoDate(selectedDate);
   const monthGrid = getMonthGridDates(parsedSel.getFullYear(), parsedSel.getMonth());
 
@@ -1156,6 +1174,44 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {dayVehicleUnassignedWindows.length > 0 && (
+            <div className="space-y-1.5">
+              {dayVehicleUnassignedWindows.map(({ vehicle: uv, window: uw }, idx) => {
+                const isAllDay = uw.startTime === '00:00' && uw.endTime === '23:59';
+                return (
+                  <div
+                    key={`${uv.id}-${uw.startTime}-${uw.endTime}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 bg-[repeating-linear-gradient(45deg,#f8fafc,#f8fafc_6px,#e2e8f0_6px,#e2e8f0_12px)] px-3.5 py-2 text-xs text-slate-700"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Repeat className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                      <span className="rounded bg-white/90 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                        {isAllDay ? 'Ganztägig' : `${uw.startTime}–${uw.endTime}`}
+                      </span>
+                      <VehicleBadge
+                        code={uv.code}
+                        vehicleType={uv.vehicleType}
+                        transmission={uv.transmission}
+                        compact
+                      />
+                      <span className="font-semibold text-slate-800">
+                        Fahrzeug nicht zugewiesen
+                        {uw.assignedInstructorName ? ` (bei ${uw.assignedInstructorName})` : ''}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAvailabilityModalVehicle(uv)}
+                      className="no-print rounded-lg border border-slate-300 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
+                    >
+                      Zeiten / Tausch
+                    </button>
                   </div>
                 );
               })}
@@ -2171,6 +2227,36 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
                     </button>
                   ))}
+                {calendarScope !== 'school' &&
+                  workspace.vehicles
+                    .filter((v) => v.isActive && v.availabilityMode === 'scheduled_windows')
+                    .flatMap((v) =>
+                      computeVehicleUnavailableWindowsForDate({
+                        vehicle: v,
+                        rules: workspace.vehicleAvailabilityRules ?? [],
+                        instructorId: workspace.instructorProfile.id,
+                        dateIso: d,
+                      }).map((win) => ({ vehicle: v, window: win })),
+                    )
+                    .map(({ vehicle: uv, window: uw }, idx) => (
+                      <button
+                        key={`avail-${uv.id}-${d}-${idx}`}
+                        type="button"
+                        onClick={() => setAvailabilityModalVehicle(uv)}
+                        className="mb-1 flex w-full items-center gap-1 truncate rounded border border-dashed border-slate-300 bg-[repeating-linear-gradient(45deg,#f8fafc,#f8fafc_5px,#e2e8f0_5px,#e2e8f0_10px)] px-1.5 py-0.5 text-left text-[10px] font-semibold text-slate-700"
+                        title={`${uv.code} · Fahrzeug nicht zugewiesen${
+                          uw.assignedInstructorName ? ` (bei ${uw.assignedInstructorName})` : ''
+                        } (${uw.startTime === '00:00' && uw.endTime === '23:59' ? 'Ganztägig' : `${uw.startTime}–${uw.endTime}`})`}
+                      >
+                        <Repeat className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                        <span className="truncate">
+                          {uv.code} ·{' '}
+                          {uw.assignedInstructorName
+                            ? `bei ${uw.assignedInstructorName}`
+                            : 'nicht zugewiesen'}
+                        </span>
+                      </button>
+                    ))}
                 <div className="space-y-1.5">
                   {items.map((l) => {
                     const stu = workspace.students.find((s) => s.id === l.studentId);
@@ -2469,6 +2555,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         prefillDate={blockerModalState.prefillDate}
         prefillBlockType={blockerModalState.prefillBlockType}
         onClose={() => setBlockerModalState({ isOpen: false, blocker: null })}
+      />
+
+      <VehicleAvailabilityModal
+        isOpen={Boolean(availabilityModalVehicle)}
+        vehicle={availabilityModalVehicle}
+        onClose={() => setAvailabilityModalVehicle(null)}
       />
 
       <ExamSessionModal

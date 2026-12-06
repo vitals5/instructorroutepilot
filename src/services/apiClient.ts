@@ -19,6 +19,7 @@ import type {
   AiPlanningBatchDto,
   AiPlanningOptions,
   AiUsageFeature,
+  AlternatingVehicleWizardPayload,
   ReportAiDiagnosticPayload,
   ReportAiDiagnosticResponseDto,
   AuthUser,
@@ -37,6 +38,7 @@ import type {
   CreateExamSessionPayload,
   CreateExamSessionResponse,
   CreateScheduleTimeBlockPayload,
+  CreateVehicleAvailabilityRulePayload,
   CsvDuplicateStrategy,
   CsvGeocodingStatusDto,
   CsvImportArchiveDecisionDto,
@@ -110,7 +112,11 @@ import type {
   SystemPromptValidationResult,
   SystemPromptVersionDto,
   UpdateAdminSmtpPayload,
+  UpdateVehicleAvailabilityRulePayload,
   UserRole,
+  VehicleAvailabilityConflictRideDto,
+  VehicleAvailabilityMode,
+  VehicleAvailabilityRuleDto,
   VehicleBlockType,
   VehicleBlockedPeriodDto,
   VehicleBlockerConflictRideDto,
@@ -2789,3 +2795,103 @@ export const apiExecuteAiPlanRollback = (
       body: payload ?? {},
     },
   );
+
+export interface CheckVehicleAvailabilityConflictsPayload {
+  vehicleId: string;
+  mode?: VehicleAvailabilityMode;
+  candidateRule?: Omit<CreateVehicleAvailabilityRulePayload, 'vehicleId'>;
+  replaceRuleId?: string;
+  deleteRuleId?: string;
+  wizard?: Omit<AlternatingVehicleWizardPayload, 'vehicleId'>;
+}
+
+export const apiListVehicleAvailability = (params?: {
+  vehicleId?: string;
+  instructorId?: string;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.vehicleId) qs.set('vehicleId', params.vehicleId);
+  if (params?.instructorId) qs.set('instructorId', params.instructorId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest<{ rules: VehicleAvailabilityRuleDto[] }>(
+    `/api/vehicle-availability${suffix}`,
+  );
+};
+
+export const apiSetVehicleAvailabilityMode = (
+  vehicleId: string,
+  availabilityMode: VehicleAvailabilityMode,
+) =>
+  apiRequest<{
+    ok: true;
+    vehicleId: string;
+    availabilityMode: VehicleAvailabilityMode;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>(`/api/vehicles/${encodeURIComponent(vehicleId)}/availability-mode`, {
+    method: 'PATCH',
+    body: { availabilityMode },
+  });
+
+export const apiCheckVehicleAvailabilityConflicts = (
+  payload: CheckVehicleAvailabilityConflictsPayload,
+) =>
+  apiRequest<{ conflictingRides: VehicleAvailabilityConflictRideDto[] }>(
+    '/api/vehicle-availability/check-conflicts',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiCreateVehicleAvailabilityRule = (
+  payload: CreateVehicleAvailabilityRulePayload,
+) =>
+  apiRequest<{
+    ok: true;
+    rule: VehicleAvailabilityRuleDto | null;
+    availabilityMode: VehicleAvailabilityMode;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>('/api/vehicle-availability', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiApplyAlternatingVehicleWizard = (
+  payload: AlternatingVehicleWizardPayload,
+) =>
+  apiRequest<{
+    ok: true;
+    availabilityMode: VehicleAvailabilityMode;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+    previewWeeksA: number[];
+    previewWeeksB: number[];
+  }>('/api/vehicle-availability/alternating-wizard', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateVehicleAvailabilityRule = (
+  id: string,
+  payload: UpdateVehicleAvailabilityRulePayload,
+) =>
+  apiRequest<{
+    ok: true;
+    rule: VehicleAvailabilityRuleDto | null;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>(`/api/vehicle-availability/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiDeleteVehicleAvailabilityRule = (id: string) =>
+  apiRequest<{
+    ok: true;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>(`/api/vehicle-availability/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });

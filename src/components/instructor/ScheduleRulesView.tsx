@@ -17,6 +17,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Repeat,
   Save,
   Snowflake,
   Sun,
@@ -50,6 +51,7 @@ import {
   getInspectionDueStatus,
   getVehicleBlockBadgeClass,
 } from '../../domain/vehicleBlockers';
+import { summarizeVehicleAvailabilityForInstructor } from '../../domain/vehicleAvailability';
 import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -69,6 +71,7 @@ import type {
   LicenseClass,
   RideCategory,
   TransmissionType,
+  VehicleAvailabilityMode,
   VehicleBlockedPeriodDto,
   VehicleBlockType,
   VehicleDto,
@@ -80,6 +83,7 @@ import { Modal } from '../common/Modal';
 import { SectionCard, SegmentedTabs, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge, VehicleTypeIcon } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 
 type RulesTabId = 'fleet' | 'vehicle_blockers' | 'hours_b197' | 'blocked' | 'topics';
@@ -190,6 +194,9 @@ export const ScheduleRulesView: React.FC = () => {
   const [vehElectricSeasonProfile, setVehElectricSeasonProfile] =
     useState<ElectricSeasonProfile>('summer');
   const [vehNextInspectionDueDate, setVehNextInspectionDueDate] = useState<string>('');
+  const [vehAvailabilityMode, setVehAvailabilityMode] =
+    useState<VehicleAvailabilityMode>('unrestricted');
+  const [availabilityModalVehicle, setAvailabilityModalVehicle] = useState<VehicleDto | null>(null);
 
   // Vehicle Blocker modal & filters
   const [vehBlockerModalState, setVehBlockerModalState] = useState<{
@@ -342,6 +349,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehPreferredChargingLocation('');
     setVehElectricSeasonProfile('summer');
     setVehNextInspectionDueDate('');
+    setVehAvailabilityMode('unrestricted');
     setVehModalOpen(true);
   };
 
@@ -371,6 +379,7 @@ export const ScheduleRulesView: React.FC = () => {
     setVehPreferredChargingLocation(v.preferredChargingLocation ?? '');
     setVehElectricSeasonProfile(v.electricSeasonProfile ?? 'summer');
     setVehNextInspectionDueDate(v.nextInspectionDueDate ?? '');
+    setVehAvailabilityMode(v.availabilityMode ?? 'unrestricted');
     setVehModalOpen(true);
   };
 
@@ -429,6 +438,7 @@ export const ScheduleRulesView: React.FC = () => {
           : null,
         electricSeasonProfile: vehIsElectric ? vehElectricSeasonProfile : 'summer',
         nextInspectionDueDate: vehNextInspectionDueDate.trim() || null,
+        availabilityMode: vehAvailabilityMode,
       };
       if (editingVeh) {
         await updateVehicle(editingVeh.id, payload);
@@ -957,7 +967,41 @@ export const ScheduleRulesView: React.FC = () => {
                               </div>
                             )}
 
+                            {(() => {
+                              const availSummary = summarizeVehicleAvailabilityForInstructor(
+                                v,
+                                workspace.vehicleAvailabilityRules ?? [],
+                                workspace.instructorProfile.id,
+                                todayDateIso,
+                              );
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
+                                      availSummary.tone === 'teal'
+                                        ? 'bg-teal-50 text-teal-900 ring-teal-200'
+                                        : availSummary.tone === 'amber'
+                                          ? 'bg-amber-50 text-amber-900 ring-amber-200'
+                                          : 'bg-slate-100 text-slate-600 ring-slate-200'
+                                    }`}
+                                    title={availSummary.detail}
+                                  >
+                                    <Repeat className="h-2.5 w-2.5" />
+                                    <span>{availSummary.badgeLabel}</span>
+                                  </span>
+                                </div>
+                              );
+                            })()}
+
                             <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setAvailabilityModalVehicle(v)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Repeat className="h-3 w-3 text-teal-700" />
+                                <span>Verfügbarkeit / Teilen</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2209,6 +2253,26 @@ export const ScheduleRulesView: React.FC = () => {
           )}
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Fahrzeug-Verfügbarkeit / Teilen zwischen Kollegen
+            </label>
+            <select
+              value={vehAvailabilityMode}
+              onChange={(e) => setVehAvailabilityMode(e.target.value as VehicleAvailabilityMode)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+            >
+              <option value="unrestricted">Uneingeschränkt (ganzer Fahrschul-Pool)</option>
+              <option value="scheduled_windows">
+                Feste Zeitfenster / Rhythmus-Teilung (z. B. 2-Wochen-Wechsel)
+              </option>
+            </select>
+            <p className="mt-1 text-[10.5px] text-slate-500">
+              Detaillierte Wochenmuster, 2-Wochen-Assistent &amp; Tagesausnahmen lassen sich direkt
+              über „Verfügbarkeit / Teilen“ an der Fahrzeugkarte pflegen.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <label className="flex cursor-pointer items-start gap-2 text-xs font-medium text-slate-800">
               <input
                 type="checkbox"
@@ -2596,6 +2660,11 @@ export const ScheduleRulesView: React.FC = () => {
         prefillVehicleId={vehBlockerModalState.prefillVehicleId}
         prefillBlockType={vehBlockerModalState.prefillBlockType}
         onClose={() => setVehBlockerModalState({ isOpen: false, blocker: null })}
+      />
+      <VehicleAvailabilityModal
+        isOpen={Boolean(availabilityModalVehicle)}
+        vehicle={availabilityModalVehicle}
+        onClose={() => setAvailabilityModalVehicle(null)}
       />
     </div>
   );

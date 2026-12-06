@@ -2304,4 +2304,37 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zum KI-Planer',
     },
   },
+  {
+    id: 'vehicle-availability-sharing',
+    title: 'Fahrzeug-Verfügbarkeitsfenster & 2-Wochen-Wechsel zwischen Kollegen',
+    roles: ['instructor', 'admin'],
+    category: 'vehicles-classes',
+    keywords: [
+      'Fahrzeug',
+      'Teilen',
+      'Sharing',
+      'Wechsel',
+      '2-Wochen-Rhythmus',
+      'KW',
+      'Verfügbarkeit',
+      'Schaltwagen',
+      'B197',
+      'Tausch',
+      'Übergabeort',
+    ],
+    summary:
+      'Teilt Einsatzfahrzeuge (z. B. den gemeinsamen Schaltwagen) sauber im wiederkehrenden Wochenrhythmus oder per Tagesausnahme zwischen Kollegen – mit direkter Übernahme in KI-Planer, Lückenfüller und Kalender.',
+    steps: [
+      'Öffnen Sie „Fahrzeuge & Regeln“ und klicken Sie an der gewünschten Fahrzeugkarte auf „Verfügbarkeit / Teilen“.',
+      'Nutzen Sie den „2-Wochen-Wechsel Assistenten“, wählen Sie Fahrlehrer A (Startwoche), Fahrlehrer B (Folgewoche), Wochentage, Uhrzeiten und optional einen Übergabeort, und aktivieren Sie den Rhythmus mit einem Klick.',
+      'Für spontane Änderungen (z. B. Prüfung vormittags bei Kollege B) legen Sie eine einmalige Sperre oder Freigabe an — mit der Option „Direkt mit Kollege tauschen“ wird die Gegenbuchung automatisch in einem Schritt erstellt.',
+      'Im Kalender werden nicht zugewiesene Zeiten neutral grau schraffiert („Fahrzeug nicht zugewiesen“) dargestellt — getrennt von roten/orangen Werkstatt-Blockern. Im KI-Planer erscheint automatisch ein Hinweis auf die nächste zugewiesene KW für Klasse B/B197.',
+    ],
+    tip: 'Vor dem Speichern eines neuen Rhythmus oder einer Ausnahme zeigt Ihnen „Konflikte prüfen“ sofort alle bereits gebuchten aktiven Fahrstunden in betroffenen Zeitfenstern.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'rules',
+      label: 'Fuhrpark & Verfügbarkeitsfenster öffnen',
+    },
+  },
 ];

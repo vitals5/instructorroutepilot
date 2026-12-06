@@ -34,6 +34,7 @@ import {
   berlinDateTimeToIso,
   formatBlockerRangeLabel,
 } from '../../domain/vehicleBlockers';
+import { checkVehicleSlotAvailability } from '../../domain/vehicleAvailability';
 import {
   GDPR_ART9_NOTE_HINT,
   getDefaultLessonTopicForCategory,
@@ -273,6 +274,36 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             }“ (${formatBlockerRangeLabel(blk)}) gesperrt.`,
           );
         }
+      }
+    }
+
+    const activeInstrId = workspace.instructorProfile.id;
+    const availRules = workspace.vehicleAvailabilityRules ?? [];
+    for (const [labelPrefix, vid] of [
+      ['Fahrzeug', effVehId],
+      ['Zweitfahrzeug', effSecId],
+    ] as const) {
+      if (!vid) continue;
+      const vehObj = workspace.vehicles.find((v) => v.id === vid);
+      if (!vehObj || vehObj.availabilityMode !== 'scheduled_windows') continue;
+      const avail = checkVehicleSlotAvailability({
+        vehicle: vehObj,
+        rules: availRules,
+        instructorId: activeInstrId,
+        dateIso: date,
+        startTime,
+        endTime,
+      });
+      if (!avail.available) {
+        const who = avail.assignedInstructorName
+          ? `an ${avail.assignedInstructorName} zugewiesen`
+          : 'nicht für diesen Fahrlehrer zugewiesen';
+        const nextHint = avail.nextAvailableIsoWeek
+          ? ` · Nächste Zuweisung: ab KW ${avail.nextAvailableIsoWeek}`
+          : '';
+        msgs.push(
+          `${labelPrefix} ${vehObj.code} (${startTime}–${endTime}): im gewählten Zeitfenster ${who}${nextHint}.`,
+        );
       }
     }
     return msgs;

@@ -102,6 +102,10 @@ import {
   isStudentTrainingActive,
 } from '../services/trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
+import {
+  checkVehicleSlotAvailability,
+  loadSchoolVehicleAvailabilityRules,
+} from '../services/vehicleAvailability.js';
 import { loadSchoolVehicleBlockedPeriods } from '../services/vehicleBlockers.js';
 import {
   loadExternalBusySlots,
@@ -129,6 +133,8 @@ import type {
   RideTransmissionType,
   SignatureStatus,
   TrainingStatus,
+  VehicleAvailabilityMode,
+  VehicleAvailabilityRuleDto,
   VehicleType,
 } from '../types.js';
 import { validateAiPlanRequestLimits } from '../services/aiUsage.js';
@@ -180,6 +186,7 @@ const vehicleSchema = z.object({
   nextInspectionDueDate: z
     .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(''), z.null()])
     .optional(),
+  availabilityMode: z.enum(['unrestricted', 'scheduled_windows']).optional(),
 });
 
 const instructorProfileSchema = z.object({
@@ -257,6 +264,105 @@ function normalizeVehicleInput(d: z.infer<typeof vehicleSchema>): {
     electricSeasonProfile: isElectric && d.electricSeasonProfile === 'winter' ? 'winter' : 'summer',
     nextInspectionDueDate: d.nextInspectionDueDate?.trim() || null,
   };
+}
+
+async function buildVehicleAvailabilityBookingWarnings(
+  client: import('pg').PoolClient,
+  params: {
+    schoolId: string;
+    instructorId: string;
+    candidates: Array<{
+      instructorId?: string;
+      vehicleId: string | null;
+      secondaryVehicleId: string | null;
+      date: string;
+      startTime: string;
+      endTime: string;
+      status: LessonStatus;
+    }>;
+  },
+): Promise<string[]> {
+  const activeCandidates = params.candidates.filter((c) => isRideActiveStatus(c.status));
+  if (activeCandidates.length === 0) return [];
+  const vehIds = [
+    ...new Set(
+      activeCandidates.flatMap((c) =>
+        [c.vehicleId, c.secondaryVehicleId].filter((id): id is string => Boolean(id)),
+      ),
+    ),
+  ];
+  if (vehIds.length === 0) return [];
+
+  const vehRes = await client
+    .query<{
+      id: string;
+      code: string;
+      availability_mode?: VehicleAvailabilityMode | null;
+    }>(
+      `SELECT id, code, availability_mode
+         FROM vehicles
+        WHERE id = ANY($1::uuid[])
+          AND (school_id = $2 OR instructor_id = $2)`,
+      [vehIds, params.schoolId],
+    )
+    .catch(() => ({
+      rows: [] as Array<{
+        id: string;
+        code: string;
+        availability_mode?: VehicleAvailabilityMode | null;
+      }>,
+    }));
+
+  const restrictedById = new Map(
+    vehRes.rows
+      .filter((v) => v.availability_mode === 'scheduled_windows')
+      .map((v) => [
+        v.id,
+        {
+          id: v.id,
+          code: v.code,
+          availabilityMode: 'scheduled_windows' as const,
+        },
+      ]),
+  );
+  if (restrictedById.size === 0) return [];
+
+  const rules = await loadSchoolVehicleAvailabilityRules(params.schoolId, {
+    db: client,
+  }).catch(() => [] as VehicleAvailabilityRuleDto[]);
+
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+  for (const cand of activeCandidates) {
+    const candInstrId = cand.instructorId || params.instructorId;
+    for (const vid of [cand.vehicleId, cand.secondaryVehicleId]) {
+      if (!vid) continue;
+      const veh = restrictedById.get(vid);
+      if (!veh) continue;
+      const check = checkVehicleSlotAvailability({
+        vehicle: veh,
+        rules,
+        instructorId: candInstrId,
+        dateIso: cand.date,
+        startTime: cand.startTime,
+        endTime: cand.endTime,
+      });
+      if (!check.available) {
+        const nextHint = check.nextAvailableIsoWeek
+          ? ` (nächste Zuweisung: ab KW ${check.nextAvailableIsoWeek})`
+          : '';
+        const whoHint = check.assignedInstructorName
+          ? `an ${check.assignedInstructorName} zugewiesen`
+          : 'nicht für diesen Fahrlehrer zugewiesen';
+        const msg = `Hinweis Fahrzeug-Verfügbarkeit (${veh.code} am ${formatDateDe(cand.date)} ${cand.startTime}–${cand.endTime}): Fahrzeug ist in diesem Zeitfenster ${whoHint}${nextHint}.`;
+        if (!seen.has(msg)) {
+          seen.add(msg);
+          warnings.push(msg);
+        }
+      }
+    }
+  }
+  return warnings;
 }
 
 const dayScheduleSchema = z.object({
@@ -885,6 +991,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           norm.nextInspectionDueDate,
         ],
       );
+      if (d.availabilityMode === 'scheduled_windows') {
+        await client
+          .query(
+            `UPDATE vehicles
+                SET availability_mode = $1
+              WHERE (school_id = $2 OR instructor_id = $2)
+                AND code = $3`,
+            [d.availabilityMode, ctx.schoolId, d.code.trim()],
+          )
+          .catch(() => undefined);
+      }
     });
     return reply.code(201).send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
   });
@@ -948,6 +1065,17 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           norm.nextInspectionDueDate,
         ],
       );
+      if ((res.rowCount ?? 0) > 0 && d.availabilityMode !== undefined) {
+        await client
+          .query(
+            `UPDATE vehicles
+                SET availability_mode = $1
+              WHERE id = $2
+                AND (school_id = $3 OR instructor_id = $3)`,
+            [d.availabilityMode, id, ctx.schoolId],
+          )
+          .catch(() => undefined);
+      }
       return (res.rowCount ?? 0) > 0;
     });
     if (!ok) return reply.code(404).send({ error: 'Fahrzeug nicht gefunden.' });
@@ -3434,7 +3562,24 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             },
           ],
         });
-        complianceWarnings = fahrlgCheck.warnings;
+        complianceWarnings = [
+          ...fahrlgCheck.warnings,
+          ...(await buildVehicleAvailabilityBookingWarnings(client, {
+            schoolId: ctx.schoolId,
+            instructorId,
+            candidates: [
+              {
+                instructorId,
+                vehicleId: hydrated.vehicleId,
+                secondaryVehicleId: hydrated.secondaryVehicleId,
+                date: d.date,
+                startTime: d.startTime,
+                endTime: d.endTime,
+                status: d.status,
+              },
+            ],
+          })),
+        ];
         fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
         fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
 
@@ -3588,7 +3733,22 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             status: parsed.data.status ?? item.status,
           })),
         });
-        complianceWarnings = fahrlgCheck.warnings;
+        complianceWarnings = [
+          ...fahrlgCheck.warnings,
+          ...(await buildVehicleAvailabilityBookingWarnings(client, {
+            schoolId: ctx.schoolId,
+            instructorId,
+            candidates: prepared.map(({ item, h }) => ({
+              instructorId,
+              vehicleId: h.vehicleId,
+              secondaryVehicleId: h.secondaryVehicleId,
+              date: item.date,
+              startTime: item.startTime,
+              endTime: item.endTime,
+              status: parsed.data.status ?? item.status,
+            })),
+          })),
+        ];
         fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
         fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
 
@@ -3840,7 +4000,24 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             },
           ],
         });
-        complianceWarnings = fahrlgCheck.warnings;
+        complianceWarnings = [
+          ...fahrlgCheck.warnings,
+          ...(await buildVehicleAvailabilityBookingWarnings(client, {
+            schoolId: ctx.schoolId,
+            instructorId,
+            candidates: [
+              {
+                instructorId,
+                vehicleId: h.vehicleId,
+                secondaryVehicleId: h.secondaryVehicleId,
+                date: d.date,
+                startTime: d.startTime,
+                endTime: d.endTime,
+                status: d.status,
+              },
+            ],
+          })),
+        ];
         fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
         fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
 
@@ -4138,7 +4315,24 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             },
           ],
         });
-        complianceWarnings = fahrlgCheck.warnings;
+        complianceWarnings = [
+          ...fahrlgCheck.warnings,
+          ...(await buildVehicleAvailabilityBookingWarnings(client, {
+            schoolId: ctx.schoolId,
+            instructorId: cur.instructor_id,
+            candidates: [
+              {
+                instructorId: cur.instructor_id,
+                vehicleId: cur.vehicle_id,
+                secondaryVehicleId: cur.secondary_vehicle_id,
+                date: nextDate,
+                startTime: nextStart,
+                endTime: nextEnd,
+                status: nextStatus,
+              },
+            ],
+          })),
+        ];
 
         await client.query(
           `UPDATE planned_rides
@@ -4760,6 +4954,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         branches: ws.branches,
         students: ws.students,
         workRules: ws.workRules,
+        vehicles: ws.vehicles,
+        specialLocations: ws.specialLocations,
       });
 
     const proposal = await generateAiSchedulePlan({
@@ -4782,6 +4978,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           b.blockDate <= parsed.data.rangeEnd &&
           doesScheduleTimeBlockApplyToInstructor(b, targetInstructorId),
       ),
+      vehicleAvailabilityRules: ws.vehicleAvailabilityRules,
       existingLessons: ws.lessons,
       externalVehicleBusySlots,
       externalStudentBusySlots,
@@ -5286,17 +5483,19 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             loadInstructorFavoriteIds(effectiveInstructorId),
           ]);
 
-    const [vehicleBlockedPeriods, scheduleTimeBlocks, fahrlgConfig] = await Promise.all([
-      loadSchoolVehicleBlockedPeriods(ctx.schoolId, {
-        fromIso: d.date,
-        toIso: d.date,
-      }).catch(() => []),
-      loadSchoolScheduleTimeBlocks(ctx.schoolId, {
-        fromDate: d.date,
-        toDate: d.date,
-      }).catch(() => []),
-      loadSchoolFahrlgConfig(ctx.schoolId),
-    ]);
+    const [vehicleBlockedPeriods, scheduleTimeBlocks, fahrlgConfig, vehicleAvailabilityRules] =
+      await Promise.all([
+        loadSchoolVehicleBlockedPeriods(ctx.schoolId, {
+          fromIso: d.date,
+          toIso: d.date,
+        }).catch(() => []),
+        loadSchoolScheduleTimeBlocks(ctx.schoolId, {
+          fromDate: d.date,
+          toDate: d.date,
+        }).catch(() => []),
+        loadSchoolFahrlgConfig(ctx.schoolId),
+        loadSchoolVehicleAvailabilityRules(ctx.schoolId).catch(() => []),
+      ]);
 
     const result = computeGapFillerCandidates({
       request: d,
@@ -5311,6 +5510,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       favoriteStudentIds,
       cancelledRide,
       vehicleBlockedPeriods,
+      vehicleAvailabilityRules,
       scheduleTimeBlocks,
       fahrlgConfig,
     });

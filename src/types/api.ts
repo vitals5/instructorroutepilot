@@ -321,6 +321,7 @@ export interface VehicleDto {
   preferredChargingLocation?: string | null;
   electricSeasonProfile?: ElectricSeasonProfile;
   nextInspectionDueDate?: string | null;
+  availabilityMode?: VehicleAvailabilityMode;
 }
 
 export interface InstructorProfileDto {
@@ -893,6 +894,7 @@ export interface InstructorWorkspaceDto {
   topicTemplates?: LessonTopicTemplateDto[];
   specialLocations?: SpecialLocationDto[];
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   openBillingSyncCount?: number;
   examSessions?: ExamSessionDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
@@ -2767,4 +2769,95 @@ export interface AiPlanRollbackResponseDto {
   lessons: PlannedRideDto[];
   schoolLessons?: PlannedRideDto[];
   students?: StudentDto[];
+}
+
+export type VehicleAvailabilityMode = 'unrestricted' | 'scheduled_windows';
+
+export type VehicleAvailabilityRuleKind =
+  | 'recurring_pattern'
+  | 'date_override_allow'
+  | 'date_override_deny';
+
+export interface VehicleAvailabilityRuleDto {
+  id: string;
+  schoolId: string;
+  vehicleId: string;
+  vehicleCode?: string;
+  vehicleLabel?: string;
+  vehicleType?: VehicleType;
+  vehicleColor?: string;
+  instructorId: string | null;
+  instructorName?: string | null;
+  ruleKind: VehicleAvailabilityRuleKind;
+  recurrenceIntervalWeeks: number;
+  anchorDate: string | null;
+  weekdays: number[];
+  specificDate: string | null;
+  startTime: string;
+  endTime: string;
+  handoverBranchId: string | null;
+  handoverBranchName?: string | null;
+  handoverSpecialLocationId: string | null;
+  handoverSpecialLocationName?: string | null;
+  handoverLocationLabel: string | null;
+  notes: string | null;
+  createdByUserId: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VehicleAvailabilityConflictRideDto {
+  rideId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  status: LessonStatus;
+  category: RideCategory;
+  instructorId: string;
+  instructorName: string;
+  studentId: string;
+  studentName: string;
+  licenseClass: LicenseClass;
+  vehicleId: string | null;
+  secondaryVehicleId: string | null;
+  conflictReason: 'unassigned_window' | 'explicit_deny' | 'assigned_to_colleague';
+}
+
+export interface CreateVehicleAvailabilityRulePayload {
+  vehicleId: string;
+  instructorId?: string | null;
+  ruleKind: VehicleAvailabilityRuleKind;
+  recurrenceIntervalWeeks?: number;
+  anchorDate?: string | null;
+  weekdays?: number[];
+  specificDate?: string | null;
+  startTime: string;
+  endTime: string;
+  handoverBranchId?: string | null;
+  handoverSpecialLocationId?: string | null;
+  handoverLocationLabel?: string | null;
+  notes?: string | null;
+  swapWithInstructorId?: string | null;
+}
+
+export type UpdateVehicleAvailabilityRulePayload = Partial<
+  Omit<CreateVehicleAvailabilityRulePayload, 'vehicleId' | 'swapWithInstructorId'>
+>;
+
+export interface AlternatingVehicleWizardPayload {
+  vehicleId: string;
+  instructorAId: string;
+  instructorBId: string;
+  anchorDate: string;
+  weekdays?: number[];
+  startTime?: string;
+  endTime?: string;
+  intervalWeeks?: number;
+  handoverBranchId?: string | null;
+  handoverSpecialLocationId?: string | null;
+  handoverLocationLabel?: string | null;
+  notes?: string | null;
+  replaceExistingRecurring?: boolean;
 }

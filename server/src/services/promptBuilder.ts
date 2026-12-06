@@ -12,6 +12,7 @@ import type {
   SpecialLocationDto,
   StudentDto,
   ValidationIssue,
+  VehicleAvailabilityRuleDto,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
@@ -67,6 +68,7 @@ import {
   computeEffectiveBlockWindow,
   doesScheduleTimeBlockApplyToInstructor,
 } from './scheduleTimeBlocks.js';
+import { getVehicleAllowedWindowsForRange } from './vehicleAvailability.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export const AI_SYSTEM_PROMPT_MAX_LENGTH = 30_000;
@@ -279,6 +281,7 @@ export interface PromptBuildInput {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   lockedLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -666,8 +669,12 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         date: s.date,
         start_time: s.startTime,
         end_time: s.endTime,
-        source: s.blockId ? 'vehicle_blocker' : 'colleague_ride',
-        reason: s.blockType ?? 'colleague_ride',
+        source: s.blockId
+          ? 'vehicle_blocker'
+          : s.availabilityRuleId
+            ? 'vehicle_availability'
+            : 'colleague_ride',
+        reason: s.blockType ?? s.reason ?? 'colleague_ride',
         pickup_location_before: pBranch
           ? `Filiale ${pBranch.anonId}`
           : startCustom
@@ -677,9 +684,44 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
           ? `Filiale ${dBranch.anonId}`
           : endCustom
             ? `Sonderort ${endCustom.anonId}`
-            : 'Übergabeort',
+            : s.availabilityRuleId
+              ? 'nicht zugewiesen'
+              : 'Übergabeort',
       };
     });
+
+  const vehicleAllowedWindowsPayload = getVehicleAllowedWindowsForRange({
+    vehicles: input.vehicles,
+    rules: input.vehicleAvailabilityRules ?? [],
+    instructorId: input.targetInstructorId ?? '',
+    rangeStart: input.rangeStart,
+    rangeEnd: input.rangeEnd,
+  }).map((w) => {
+    const vEntry = session.vehicleByRealId[w.vehicleId];
+    const hBranch = w.handoverBranchId ? session.branchByRealId[w.handoverBranchId] : undefined;
+    const hSpecial = w.handoverSpecialLocationId
+      ? session.specialLocationByRealId[w.handoverSpecialLocationId]
+      : undefined;
+    const safeLabel = w.handoverLocationLabel
+      ? sanitizeFreeTextForAi(
+          w.handoverLocationLabel,
+          session,
+          input.students,
+          input.branches,
+          input.vehicles,
+          input.instructorProfile,
+        )
+      : null;
+    return {
+      vehicle_id: vEntry?.anonId ?? w.vehicleId,
+      date: w.date,
+      start_time: w.startTime,
+      end_time: w.endTime,
+      ...(hBranch ? { handover_branch_id: hBranch.anonId } : {}),
+      ...(hSpecial ? { handover_special_location_id: hSpecial.anonId } : {}),
+      ...(safeLabel ? { handover_location_label: safeLabel } : {}),
+    };
+  });
 
   const studentBusySlotsPayload = (input.externalStudentBusySlots ?? [])
     .filter((s) => s.date >= input.rangeStart && s.date <= input.rangeEnd && session.studentByRealId[s.studentId])
@@ -1008,6 +1050,11 @@ ${
       ? `\n- **Werkstatt- & Fahrzeug-Blocker:** Alle Einträge in \`vehicle_busy_slots\` mit \`source: "vehicle_blocker"\` (\`maintenance\`, \`inspection\`, \`repair\`, \`tire_change\`, \`charging\`) sperren das Fahrzeug hart über alle Fahrlehrer — beachte \`last_known_location\` als Rückgabeort nach Blocker-Ende.`
       : ''
   }${
+    vehicleAllowedWindowsPayload.length > 0 ||
+    vehicleBusySlotsPayload.some((sb) => sb.source === 'vehicle_availability')
+      ? `\n- **Fahrzeug-Zuweisungsfenster (\`vehicle_allowed_windows\` / \`source: "vehicle_availability"\`):** Fahrzeuge mit begrenzten Verfügbarkeitsfenstern dürfen AUSSCHLIESSLICH innerhalb ihrer \`vehicle_allowed_windows\` für diesen Fahrlehrer verplant werden (außerhalb gilt \`assigned_to_colleague\`). Beachte angegebene \`handover_branch_id\` / \`handover_special_location_id\` für nahtlose Übergaben.`
+      : ''
+  }${
     studentsPayload.some((st) => st.is_intensive_course)
       ? `\n- **Ferien- & Intensivkurs-Modus (\`is_intensive_course: true\`):** Wahre zuerst eine breite Grundabdeckung aller übrigen Schüler (kein Verdrängen auf 0 Stunden). Nutze bei Intensivschülern danach bevorzugt Vormittags-/Mittags-Slots sowie freie Restkapazitäten bis \`intensive_units_per_week\` für kompakte 2er- bis 4er-Blöcke (bis \`intensive_max_block_units\`), unter strikter Beachtung aller B197-, Fahrzeug- und E-Auto-Ladepausenregeln.`
       : ''
@@ -1059,7 +1106,11 @@ ${JSON.stringify(specialLocationsPayload, null, 2)}
 ${JSON.stringify(vehiclesPayload, null, 2)}
 
 ### BELEGTE ZEITFENSTER GETEILTER FAHRZEUGE DURCH KOLLEGEN (\`vehicle_busy_slots\`)
-${JSON.stringify(vehicleBusySlotsPayload, null, 2)}
+${JSON.stringify(vehicleBusySlotsPayload, null, 2)}${
+  vehicleAllowedWindowsPayload.length > 0
+    ? `\n\n### ZUGEWIESENE FAHRZEUG-VERFÜGBARKEITSFENSTER (\`vehicle_allowed_windows\`)\n${JSON.stringify(vehicleAllowedWindowsPayload, null, 2)}`
+    : ''
+}
 
 ### BEREITS FIXIERTE & ABSOLVIERTE TERMINE (\`existing_locked_rides\`)
 ${JSON.stringify(lockedRidesPayload, null, 2)}

@@ -72,9 +72,16 @@ import {
   apiUpdateStudent,
   apiUpdateTopicTemplate,
   apiUpdateVehicle,
+  apiUpdateVehicleAvailabilityRule,
   apiUpdateVehicleBlocker,
   apiUpdateWorkRules,
+  apiApplyAlternatingVehicleWizard,
+  apiCheckVehicleAvailabilityConflicts,
+  apiCreateVehicleAvailabilityRule,
+  apiDeleteVehicleAvailabilityRule,
+  apiSetVehicleAvailabilityMode,
   setTargetInstructorHeader,
+  type CheckVehicleAvailabilityConflictsPayload,
   type InstructorNotificationSettingsPayload,
   type SendShortNoticeOfferEmailPayload,
   type StudentInviteIssueResult,
@@ -104,6 +111,7 @@ import type {
   AiPlanRollbackResponseDto,
   AiPlanningBatchDto,
   AiPlanningOptions,
+  AlternatingVehicleWizardPayload,
   BlockedPeriodDto,
   BranchDto,
   CopyPrevWeekTimeBlocksPayload,
@@ -111,6 +119,7 @@ import type {
   CreateExamSessionPayload,
   CreateExamSessionResponse,
   CreateScheduleTimeBlockPayload,
+  CreateVehicleAvailabilityRulePayload,
   DrivingSchoolDto,
   ElectricSeasonProfile,
   FahrlgComplianceConfig,
@@ -129,6 +138,10 @@ import type {
   StudentDto,
   StudentSavedLocationDto,
   UpdateScheduleTimeBlockPayload,
+  UpdateVehicleAvailabilityRulePayload,
+  VehicleAvailabilityConflictRideDto,
+  VehicleAvailabilityMode,
+  VehicleAvailabilityRuleDto,
   VehicleBlockedPeriodDto,
   VehicleBlockerConflictRideDto,
   VehicleDto,
@@ -248,6 +261,48 @@ interface InstructorContextValue {
     conflicts: VehicleBlockerConflictRideDto[];
   }>;
   deleteVehicleBlocker: (id: string) => Promise<void>;
+  setVehicleAvailabilityMode: (
+    vehicleId: string,
+    availabilityMode: VehicleAvailabilityMode,
+  ) => Promise<{
+    availabilityMode: VehicleAvailabilityMode;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>;
+  checkVehicleAvailabilityConflicts: (
+    payload: CheckVehicleAvailabilityConflictsPayload,
+  ) => Promise<VehicleAvailabilityConflictRideDto[]>;
+  createVehicleAvailabilityRule: (
+    payload: CreateVehicleAvailabilityRulePayload,
+  ) => Promise<{
+    rule: VehicleAvailabilityRuleDto | null;
+    availabilityMode: VehicleAvailabilityMode;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>;
+  applyAlternatingVehicleWizard: (
+    payload: AlternatingVehicleWizardPayload,
+  ) => Promise<{
+    availabilityMode: VehicleAvailabilityMode;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+    previewWeeksA: number[];
+    previewWeeksB: number[];
+  }>;
+  updateVehicleAvailabilityRule: (
+    id: string,
+    payload: UpdateVehicleAvailabilityRulePayload,
+  ) => Promise<{
+    rule: VehicleAvailabilityRuleDto | null;
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>;
+  deleteVehicleAvailabilityRule: (
+    id: string,
+  ) => Promise<{
+    rules: VehicleAvailabilityRuleDto[];
+    conflictingRides: VehicleAvailabilityConflictRideDto[];
+  }>;
   setOpenBillingSyncCount: (count: number) => void;
   updateWorkRules: (payload: Omit<WorkRulesDto, 'instructorId'>) => Promise<void>;
   updateSchoolFahrlgCompliance: (
@@ -788,6 +843,112 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspace((prev) =>
       prev ? { ...prev, vehicleBlockedPeriods: res.blockers } : prev,
     );
+  }, []);
+
+  const setVehicleAvailabilityMode = useCallback(
+    async (vehicleId: string, availabilityMode: VehicleAvailabilityMode) => {
+      const res = await apiSetVehicleAvailabilityMode(vehicleId, availabilityMode);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              vehicleAvailabilityRules: res.rules,
+              vehicles: prev.vehicles.map((v) =>
+                v.id === vehicleId ? { ...v, availabilityMode: res.availabilityMode } : v,
+              ),
+            }
+          : prev,
+      );
+      return {
+        availabilityMode: res.availabilityMode,
+        rules: res.rules,
+        conflictingRides: res.conflictingRides,
+      };
+    },
+    [],
+  );
+
+  const checkVehicleAvailabilityConflicts = useCallback(
+    async (payload: CheckVehicleAvailabilityConflictsPayload) => {
+      const res = await apiCheckVehicleAvailabilityConflicts(payload);
+      return res.conflictingRides;
+    },
+    [],
+  );
+
+  const createVehicleAvailabilityRule = useCallback(
+    async (payload: CreateVehicleAvailabilityRulePayload) => {
+      const res = await apiCreateVehicleAvailabilityRule(payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              vehicleAvailabilityRules: res.rules,
+              vehicles: prev.vehicles.map((v) =>
+                v.id === payload.vehicleId ? { ...v, availabilityMode: res.availabilityMode } : v,
+              ),
+            }
+          : prev,
+      );
+      return {
+        rule: res.rule,
+        availabilityMode: res.availabilityMode,
+        rules: res.rules,
+        conflictingRides: res.conflictingRides,
+      };
+    },
+    [],
+  );
+
+  const applyAlternatingVehicleWizard = useCallback(
+    async (payload: AlternatingVehicleWizardPayload) => {
+      const res = await apiApplyAlternatingVehicleWizard(payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              vehicleAvailabilityRules: res.rules,
+              vehicles: prev.vehicles.map((v) =>
+                v.id === payload.vehicleId ? { ...v, availabilityMode: res.availabilityMode } : v,
+              ),
+            }
+          : prev,
+      );
+      return {
+        availabilityMode: res.availabilityMode,
+        rules: res.rules,
+        conflictingRides: res.conflictingRides,
+        previewWeeksA: res.previewWeeksA,
+        previewWeeksB: res.previewWeeksB,
+      };
+    },
+    [],
+  );
+
+  const updateVehicleAvailabilityRule = useCallback(
+    async (id: string, payload: UpdateVehicleAvailabilityRulePayload) => {
+      const res = await apiUpdateVehicleAvailabilityRule(id, payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, vehicleAvailabilityRules: res.rules } : prev,
+      );
+      return {
+        rule: res.rule,
+        rules: res.rules,
+        conflictingRides: res.conflictingRides,
+      };
+    },
+    [],
+  );
+
+  const deleteVehicleAvailabilityRule = useCallback(async (id: string) => {
+    const res = await apiDeleteVehicleAvailabilityRule(id);
+    setWorkspace((prev) =>
+      prev ? { ...prev, vehicleAvailabilityRules: res.rules } : prev,
+    );
+    return {
+      rules: res.rules,
+      conflictingRides: res.conflictingRides,
+    };
   }, []);
 
   const setOpenBillingSyncCount = useCallback((count: number) => {
@@ -1831,6 +1992,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         createVehicleBlocker,
         updateVehicleBlocker,
         deleteVehicleBlocker,
+        setVehicleAvailabilityMode,
+        checkVehicleAvailabilityConflicts,
+        createVehicleAvailabilityRule,
+        applyAlternatingVehicleWizard,
+        updateVehicleAvailabilityRule,
+        deleteVehicleAvailabilityRule,
         setOpenBillingSyncCount,
         updateWorkRules,
         updateSchoolFahrlgCompliance,

@@ -21,6 +21,7 @@ import type {
   SpecialLocationDto,
   StudentDto,
   ValidationIssue,
+  VehicleAvailabilityRuleDto,
   VehicleDto,
   WorkRulesDto,
 } from '../types.js';
@@ -2218,6 +2219,7 @@ export async function generateAiSchedulePlan(params: {
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   existingLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -2303,6 +2305,7 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       scheduleTimeBlocks: params.scheduleTimeBlocks,
+      vehicleAvailabilityRules: params.vehicleAvailabilityRules,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2381,6 +2384,7 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       scheduleTimeBlocks: params.scheduleTimeBlocks,
+      vehicleAvailabilityRules: params.vehicleAvailabilityRules,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2928,6 +2932,7 @@ export async function generateAiSchedulePlan(params: {
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
       scheduleTimeBlocks: params.scheduleTimeBlocks,
+      vehicleAvailabilityRules: params.vehicleAvailabilityRules,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,

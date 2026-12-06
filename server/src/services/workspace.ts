@@ -40,6 +40,8 @@ import type {
   TrainingStatus,
   TransmissionType,
   UserRole,
+  VehicleAvailabilityMode,
+  VehicleAvailabilityRuleDto,
   VehicleBlockedPeriodDto,
   VehicleDto,
   VehicleType,
@@ -62,6 +64,10 @@ import {
 } from './examCountdown.js';
 import { loadIntensivePeriodsByStudentIds } from './intensivePeriods.js';
 import { getBerlinTodayIso } from './lessonStatus.js';
+import {
+  loadSchoolVehicleAvailabilityRules,
+  vehicleAvailabilityToExternalBusySlots,
+} from './vehicleAvailability.js';
 import {
   loadSchoolVehicleBlockedPeriods,
   vehicleBlockersToExternalBusySlots,
@@ -401,6 +407,7 @@ export async function loadInstructorVehicles(
     preferred_charging_location?: string | null;
     electric_season_profile?: ElectricSeasonProfile | null;
     next_inspection_due_date?: string | Date | null;
+    availability_mode?: VehicleAvailabilityMode | null;
   }>(
     `SELECT v.*, def_inst.full_name AS default_instructor_name
        FROM vehicles v
@@ -451,6 +458,7 @@ export async function loadInstructorVehicles(
         ? formatIsoDate(r.next_inspection_due_date)
         : String(r.next_inspection_due_date).slice(0, 10)
       : null,
+    availabilityMode: r.availability_mode === 'scheduled_windows' ? 'scheduled_windows' : 'unrestricted',
   }));
 }
 
@@ -1035,6 +1043,8 @@ export async function loadExternalBusySlots(params: {
   branches: BranchDto[];
   students: StudentDto[];
   workRules: WorkRulesDto;
+  vehicles?: VehicleDto[];
+  specialLocations?: SpecialLocationDto[];
   db?: pg.Pool | pg.PoolClient;
 }): Promise<{
   externalVehicleBusySlots: ExternalVehicleBusySlot[];
@@ -1212,6 +1222,29 @@ export async function loadExternalBusySlots(params: {
     ),
   );
 
+  const [vehiclesForAvail, availabilityRules] = await Promise.all([
+    params.vehicles
+      ? Promise.resolve(params.vehicles)
+      : loadInstructorVehicles(params.schoolId, db).catch(() => [] as VehicleDto[]),
+    loadSchoolVehicleAvailabilityRules(params.schoolId, { db }).catch(
+      () => [] as VehicleAvailabilityRuleDto[],
+    ),
+  ]);
+
+  if (vehiclesForAvail.some((v) => v.availabilityMode === 'scheduled_windows')) {
+    externalVehicleBusySlots.push(
+      ...vehicleAvailabilityToExternalBusySlots({
+        vehicles: vehiclesForAvail,
+        rules: availabilityRules,
+        instructorId: params.targetInstructorId,
+        branches: params.branches,
+        specialLocations: params.specialLocations ?? [],
+        rangeStart: params.rangeStart,
+        rangeEnd: params.rangeEnd,
+      }),
+    );
+  }
+
   return { externalVehicleBusySlots, externalStudentBusySlots };
 }
 
@@ -1370,6 +1403,7 @@ export async function loadInstructorWorkspace(
     schoolLessons,
     specialLocations,
     vehicleBlockedPeriods,
+    vehicleAvailabilityRules,
     openBillingSyncCount,
     examSessions,
     scheduleTimeBlocks,
@@ -1389,6 +1423,11 @@ export async function loadInstructorWorkspace(
           db,
         }).catch(() => [] as VehicleBlockedPeriodDto[])
       : Promise.resolve([] as VehicleBlockedPeriodDto[]),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadSchoolVehicleAvailabilityRules(schoolOrLookupId, { db }).catch(
+          () => [] as VehicleAvailabilityRuleDto[],
+        )
+      : Promise.resolve([] as VehicleAvailabilityRuleDto[]),
     db
       .query<{ cnt: string }>(
         effectiveRole === 'instructor'
@@ -1456,6 +1495,7 @@ export async function loadInstructorWorkspace(
     topicTemplates,
     specialLocations,
     vehicleBlockedPeriods,
+    vehicleAvailabilityRules,
     openBillingSyncCount,
     examSessions,
     scheduleTimeBlocks,

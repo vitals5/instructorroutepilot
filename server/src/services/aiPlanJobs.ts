@@ -334,6 +334,8 @@ async function runAiPlanJobAsync(
         branches: ws.branches,
         students: ws.students,
         workRules: ws.workRules,
+        vehicles: ws.vehicles,
+        specialLocations: ws.specialLocations,
       });
       externalVehicleBusySlots = busy.externalVehicleBusySlots;
       externalStudentBusySlots = busy.externalStudentBusySlots;
@@ -359,6 +361,7 @@ async function runAiPlanJobAsync(
           b.blockDate <= params.rangeEnd &&
           doesScheduleTimeBlockApplyToInstructor(b, params.instructorId),
       ),
+      vehicleAvailabilityRules: ws.vehicleAvailabilityRules,
       existingLessons: ws.lessons,
       externalVehicleBusySlots,
       externalStudentBusySlots,
