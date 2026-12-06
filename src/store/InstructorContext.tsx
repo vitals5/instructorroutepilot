@@ -39,10 +39,13 @@ import {
   apiDeleteTopicTemplate,
   apiDeleteVehicle,
   apiDeleteVehicleBlocker,
+  apiExecuteAiPlanRollback,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
+  apiListAiPlanBatches,
   apiPatchRideDetails,
   apiPollAiPlanJob,
+  apiPreviewAiPlanRollback,
   apiQuickCreateStudent,
   apiRecordExamResult,
   apiReorderTopicTemplates,
@@ -96,6 +99,10 @@ import type {
   AiPlanJobStatus,
   AiPlanPhaseTimings,
   AiPlanProposal,
+  AiPlanRollbackPayload,
+  AiPlanRollbackPreviewDto,
+  AiPlanRollbackResponseDto,
+  AiPlanningBatchDto,
   AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
@@ -358,7 +365,15 @@ interface InstructorContextValue {
     mode: 'draft' | 'confirmed',
     lessonsSubset?: PlannedRideDto[],
     options?: { sendCreationEmail?: boolean },
-  ) => Promise<{ notificationsQueued: number }>;
+  ) => Promise<{ notificationsQueued: number; planBatch?: AiPlanningBatchDto | null }>;
+  lastAcceptedPlanBatch: AiPlanningBatchDto | null;
+  dismissLastAcceptedPlanBatch: () => void;
+  listAiPlanBatches: (days?: number) => Promise<AiPlanningBatchDto[]>;
+  previewAiPlanRollback: (batchId: string) => Promise<AiPlanRollbackPreviewDto>;
+  executeAiPlanRollback: (
+    batchId: string,
+    payload?: AiPlanRollbackPayload,
+  ) => Promise<AiPlanRollbackResponseDto>;
 }
 
 const InstructorContext = createContext<InstructorContextValue | null>(null);
@@ -398,6 +413,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
   const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
   const [aiJobState, setAiJobState] = useState<AiJobUiState | null>(null);
+  const [lastAcceptedPlanBatch, setLastAcceptedPlanBatch] =
+    useState<AiPlanningBatchDto | null>(null);
   const [pendingOfflineSignatures, setPendingOfflineSignatures] = useState<
     PendingOfflineSignatureItem[]
   >(() => loadPendingSignatures());
@@ -1661,7 +1678,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       mode: 'draft' | 'confirmed',
       lessonsSubset?: PlannedRideDto[],
       options?: { sendCreationEmail?: boolean },
-    ): Promise<{ notificationsQueued: number }> => {
+    ): Promise<{ notificationsQueued: number; planBatch?: AiPlanningBatchDto | null }> => {
       const sourceLessons = lessonsSubset ?? stagedProposal?.lessons ?? [];
       if (sourceLessons.length === 0) return { notificationsQueued: 0 };
 
@@ -1693,10 +1710,17 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         source: 'ai',
       }));
 
+      const dates = sourceLessons.map((l) => l.date).sort();
       const res = await apiBatchCreateLessons({
         lessons: batchPayload,
         status: mode,
         sendCreationEmail: mode === 'confirmed' ? options?.sendCreationEmail : false,
+        batchMeta: {
+          periodStart: stagedProposal?.periodStart ?? dates[0],
+          periodEnd: stagedProposal?.periodEnd ?? dates[dates.length - 1],
+          promptVersionNumber: stagedProposal?.promptVersionNumber ?? null,
+          usedModel: stagedProposal?.usedModel ?? null,
+        },
       });
       setWorkspace((prev) =>
         prev
@@ -1705,14 +1729,67 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
               lessons: res.lessons,
               schoolLessons: res.schoolLessons ?? prev.schoolLessons,
               students: res.students ?? prev.students,
+              recentPlanBatches: res.recentPlanBatches ?? prev.recentPlanBatches,
             }
           : prev,
       );
+      setLastAcceptedPlanBatch(res.planBatch ?? null);
       setStagedProposal(null);
       setActiveTab('calendar');
-      return { notificationsQueued: res.notificationsQueued ?? 0 };
+      return {
+        notificationsQueued: res.notificationsQueued ?? 0,
+        planBatch: res.planBatch ?? null,
+      };
     },
     [stagedProposal],
+  );
+
+  const dismissLastAcceptedPlanBatch = useCallback(() => {
+    setLastAcceptedPlanBatch(null);
+  }, []);
+
+  const listAiPlanBatches = useCallback(async (days = 7): Promise<AiPlanningBatchDto[]> => {
+    const res = await apiListAiPlanBatches({ days });
+    setWorkspace((prev) =>
+      prev ? { ...prev, recentPlanBatches: res.batches } : prev,
+    );
+    return res.batches;
+  }, []);
+
+  const previewAiPlanRollback = useCallback(
+    async (batchId: string): Promise<AiPlanRollbackPreviewDto> => {
+      return apiPreviewAiPlanRollback(batchId);
+    },
+    [],
+  );
+
+  const executeAiPlanRollback = useCallback(
+    async (
+      batchId: string,
+      payload?: AiPlanRollbackPayload,
+    ): Promise<AiPlanRollbackResponseDto> => {
+      const res = await apiExecuteAiPlanRollback(batchId, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+              recentPlanBatches: res.batches,
+            }
+          : prev,
+      );
+      setLastAcceptedPlanBatch((prev) => {
+        if (!prev || prev.id !== batchId) return prev;
+        if (!res.batch || res.batch.status === 'reverted' || res.batch.remainingRidesCount === 0) {
+          return null;
+        }
+        return res.batch;
+      });
+      return res;
+    },
+    [],
   );
 
   return (
@@ -1799,6 +1876,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         cancelAiPlanJob,
         clearAiJobState,
         acceptStagedProposal,
+        lastAcceptedPlanBatch,
+        dismissLastAcceptedPlanBatch,
+        listAiPlanBatches,
+        previewAiPlanRollback,
+        executeAiPlanRollback,
       }}
     >
       {children}

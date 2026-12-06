@@ -15,6 +15,7 @@ import {
   Copy,
   FileText,
   GraduationCap,
+  History,
   Loader2,
   Lock,
   LockOpen,
@@ -32,6 +33,7 @@ import {
   Users,
   WifiOff,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -52,6 +54,10 @@ import {
 import { isDateBlocked } from '../../domain/holidays';
 import { isOneWayRide } from '../../domain/locationHelpers';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
+import {
+  findLatestRevertibleBatch,
+  formatBatchPeriodLabel,
+} from '../../domain/aiPlanningBatches';
 import {
   SCHEDULE_TIME_BLOCK_BADGE_CLASSES,
   SCHEDULE_TIME_BLOCK_CATEGORY_SHORT,
@@ -99,6 +105,7 @@ import { ExamRunSheetModal } from './ExamRunSheetModal';
 import { ExamSessionModal } from './ExamSessionModal';
 import { GapFillerDrawer } from './GapFillerDrawer';
 import { LessonTopicPicker } from './LessonTopicPicker';
+import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 
@@ -133,6 +140,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     deleteScheduleTimeBlock,
     createTopicTemplate,
     requestStudentAvailability,
+    lastAcceptedPlanBatch,
+    dismissLastAcceptedPlanBatch,
   } = useInstructor();
   const { pushToast } = useToast();
   const [requestingAvailId, setRequestingAvailId] = useState<string | null>(null);
@@ -171,6 +180,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     initialBlock: ScheduleTimeBlockDto | null;
     prefill?: ScheduleTimeBlockPrefill;
   }>({ isOpen: false, initialBlock: null });
+  const [rollbackModalState, setRollbackModalState] = useState<{
+    isOpen: boolean;
+    initialMode: 'preview' | 'history';
+    batchId?: string | null;
+  }>({ isOpen: false, initialMode: 'history' });
 
   useEffect(() => {
     if (!pendingGapFillerTarget || !workspace) return;
@@ -495,6 +509,66 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {lastAcceptedPlanBatch &&
+        lastAcceptedPlanBatch.status !== 'reverted' &&
+        lastAcceptedPlanBatch.remainingRidesCount > 0 && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-300 bg-teal-50/90 px-4 py-3 text-xs text-teal-950 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700" />
+              <div>
+                <strong>KI-Plan übernommen:</strong> Zeitraum{' '}
+                {formatBatchPeriodLabel(
+                  lastAcceptedPlanBatch.periodStart,
+                  lastAcceptedPlanBatch.periodEnd,
+                )}{' '}
+                mit <strong>{lastAcceptedPlanBatch.remainingRidesCount} Termin(en)</strong> im
+                Kalender.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setRollbackModalState({
+                    isOpen: true,
+                    initialMode: 'preview',
+                    batchId: lastAcceptedPlanBatch.id,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-800 hover:bg-rose-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>
+                  Letzten KI-Plan rückgängig machen (
+                  {lastAcceptedPlanBatch.remainingRidesCount} Termine)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setRollbackModalState({
+                    isOpen: true,
+                    initialMode: 'history',
+                    batchId: lastAcceptedPlanBatch.id,
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-white px-2.5 py-1.5 font-semibold text-teal-900 hover:bg-teal-100"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>Historie</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissLastAcceptedPlanBatch}
+                className="rounded-lg p-1 text-teal-700 hover:bg-teal-100"
+                title="Hinweis ausblenden"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -601,6 +675,51 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <BookOpen className="h-3.5 w-3.5 text-violet-700" />
             <span>Zeitblock / Theorie</span>
           </button>
+          {(() => {
+            const latestBatch = findLatestRevertibleBatch(
+              workspace.recentPlanBatches,
+              workspace.instructorProfile.id,
+              canSwitchInstructor,
+            );
+            const hasAnyBatches = (workspace.recentPlanBatches?.length ?? 0) > 0;
+            if (!latestBatch && !hasAnyBatches) return null;
+            return (
+              <div className="no-print inline-flex items-center gap-1">
+                {latestBatch && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRollbackModalState({
+                        isOpen: true,
+                        initialMode: 'preview',
+                        batchId: latestBatch.id,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100"
+                    title="Zuletzt übernommenen KI-Plan selektiv rückgängig machen"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>KI-Plan rückgängig ({latestBatch.remainingRidesCount})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRollbackModalState({
+                      isOpen: true,
+                      initialMode: 'history',
+                      batchId: latestBatch?.id ?? null,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  title="Letzte KI-Planungsläufe (7 Tage)"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  <span>KI-Läufe</span>
+                </button>
+              </div>
+            );
+          })()}
           <ContextHelpLink category="calendar" />
           {hasTeamPool && (
             <div className="flex gap-1 rounded-xl bg-indigo-50 p-1 text-xs font-semibold">
@@ -2494,6 +2613,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         prefill={timeBlockModalState.prefill}
         onClose={() =>
           setTimeBlockModalState({ isOpen: false, initialBlock: null })
+        }
+      />
+
+      <AiPlanRollbackModal
+        isOpen={rollbackModalState.isOpen}
+        initialMode={rollbackModalState.initialMode}
+        initialBatchId={rollbackModalState.batchId}
+        onClose={() =>
+          setRollbackModalState({ isOpen: false, initialMode: 'history', batchId: null })
         }
       />
     </div>

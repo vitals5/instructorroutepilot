@@ -634,6 +634,8 @@ export interface PlannedRideDto {
   examSessionId?: string | null;
   isWarmUp?: boolean;
   billableExamFee?: boolean;
+  planBatchId?: string | null;
+  wasManuallyModified?: boolean;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -722,6 +724,8 @@ export interface BillingSyncRideDto {
   examSessionId?: string | null;
   isWarmUp?: boolean;
   billableExamFee?: boolean;
+  planBatchId?: string | null;
+  wasManuallyModified?: boolean;
 }
 
 export interface BillingSyncCategoryBreakdownDto {
@@ -894,6 +898,9 @@ export interface AiPlanProposal {
   planningOptions?: AiPlanningOptions;
   routingSource: 'osrm' | 'heuristic';
   routingWarning?: string;
+  promptVersionNumber?: number | null;
+  periodStart?: string;
+  periodEnd?: string;
 }
 
 export interface InstructorWorkspaceDto {
@@ -916,6 +923,7 @@ export interface InstructorWorkspaceDto {
   openBillingSyncCount?: number;
   examSessions?: ExamSessionDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
+  recentPlanBatches?: AiPlanningBatchDto[];
   aiLimits?: AiPlanningLimitsDto;
 }
 
@@ -2145,4 +2153,90 @@ export interface CopyPrevWeekTimeBlocksResponseDto {
   blocks?: ScheduleTimeBlockDto[];
   skippedDuplicates: number;
   conflictingRides: ScheduleTimeBlockConflictRideDto[];
+}
+
+export type AiPlanningBatchStatus = 'active' | 'partially_reverted' | 'reverted';
+
+export interface AiPlanningBatchDto {
+  id: string;
+  schoolId: string;
+  targetInstructorId: string;
+  targetInstructorName: string | null;
+  createdByUserId: string | null;
+  createdByName: string | null;
+  periodStart: string;
+  periodEnd: string;
+  generatedRidesCount: number;
+  revertedRidesCount: number;
+  remainingRidesCount: number;
+  removableDefaultCount: number;
+  protectedCount: number;
+  promptVersionNumber: number | null;
+  usedModel: string | null;
+  status: AiPlanningBatchStatus;
+  revertedAt: string | null;
+  revertedByUserId: string | null;
+  revertedByName: string | null;
+  createdAt: string;
+}
+
+export type AiPlanRollbackRideBucket =
+  | 'removable'
+  | 'modified_or_locked'
+  | 'hard_protected';
+
+export interface AiPlanRollbackRideItemDto {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  studentId: string;
+  studentName: string;
+  vehicleCode: string;
+  category: RideCategory;
+  status: LessonStatus;
+  wasManuallyModified: boolean;
+  signatureStatus: SignatureStatus;
+  bucket: AiPlanRollbackRideBucket;
+  protectionReasons: string[];
+  pendingNotificationsCount: number;
+  alreadyNotified: boolean;
+}
+
+export interface AiPlanRollbackPreviewDto {
+  batch: AiPlanningBatchDto;
+  todayIso: string;
+  counts: {
+    totalRemaining: number;
+    removableDefaultCount: number;
+    softProtectedCount: number;
+    hardProtectedCount: number;
+    totalProtectedDefaultCount: number;
+    pendingNotificationsDefaultCount: number;
+    pendingNotificationsWithOverrideCount: number;
+    alreadyNotifiedDefaultCount: number;
+    alreadyNotifiedWithOverrideCount: number;
+  };
+  removableDefaultRides: AiPlanRollbackRideItemDto[];
+  softProtectedRides: AiPlanRollbackRideItemDto[];
+  hardProtectedRides: AiPlanRollbackRideItemDto[];
+}
+
+export interface AiPlanRollbackPayload {
+  includeModifiedAndLocked?: boolean;
+  sendCancellationEmails?: boolean;
+}
+
+export interface AiPlanRollbackResponseDto {
+  ok: true;
+  batch: AiPlanningBatchDto;
+  batches: AiPlanningBatchDto[];
+  removedCount: number;
+  keptCount: number;
+  cancelledPendingNotifications: number;
+  cancellationEmailsQueued: number;
+  lessons: PlannedRideDto[];
+  schoolLessons?: PlannedRideDto[];
+  students?: StudentDto[];
 }

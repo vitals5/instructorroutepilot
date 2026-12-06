@@ -14,6 +14,7 @@ import { getBerlinTodayIso } from './lessonStatus.js';
 import {
   describeSmtpError,
   sendPracticalExamReminderEmail,
+  sendRideCancelledEmail,
   sendRideCreatedEmail,
   sendRideReminderEmail,
   sendShortNoticeOfferEmail,
@@ -447,6 +448,89 @@ export async function cancelPendingCreatedNoticeJobs(
         AND status = 'pending'`,
     [lessonId, reason],
   );
+}
+
+export async function cancelPendingNotificationJobsForLessons(
+  lessonIds: string[],
+  reason = 'KI-Plan rückgängig gemacht',
+  db?: QueryRunner,
+): Promise<number> {
+  if (lessonIds.length === 0) return 0;
+  const res = await getDb(db).query(
+    `UPDATE notification_jobs
+        SET status = 'cancelled',
+            last_error = $2,
+            updated_at = NOW()
+      WHERE lesson_id = ANY($1::uuid[])
+        AND status = 'pending'
+      RETURNING id`,
+    [lessonIds, reason],
+  );
+  return res.rows.length;
+}
+
+export async function enqueueRideCancelledNoticeFromSnapshot(
+  params: {
+    batchId: string;
+    lessonId: string;
+    instructorId: string;
+    studentId: string;
+    recipientEmail: string;
+    studentName: string;
+    instructorName: string;
+    lessonDate: string;
+    startTime: string;
+    endTime: string;
+    durationMin: number;
+    category: RideCategory;
+    vehicleLabel: string;
+    pickupLabel: string;
+    pickupAddress: string;
+    reason?: string | null;
+  },
+  db?: QueryRunner,
+  now = new Date(),
+): Promise<{ queued: boolean }> {
+  const cleanEmail = params.recipientEmail.trim().toLowerCase();
+  if (!cleanEmail) return { queued: false };
+  const idempotencyKey = `ride_cancelled_rollback:${params.batchId}:${params.lessonId}:${cleanEmail}`;
+  const categoryLabel = RIDE_CATEGORY_LABELS[params.category] ?? 'Fahrstunde';
+  const payload = {
+    batchId: params.batchId,
+    lessonId: params.lessonId,
+    lessonDate: params.lessonDate,
+    dateLabel: formatWeekdayDateDe(params.lessonDate),
+    startTime: params.startTime,
+    endTime: params.endTime,
+    durationMin: params.durationMin,
+    category: params.category,
+    categoryLabel,
+    vehicleLabel: params.vehicleLabel,
+    pickupLabel: params.pickupLabel,
+    pickupAddress: params.pickupAddress,
+    studentName: params.studentName,
+    instructorName: params.instructorName,
+    reason: params.reason ?? null,
+  };
+
+  // lesson_id is intentionally NULL so ON DELETE CASCADE on planned_rides does not remove this cancellation notice
+  await getDb(db).query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('ride_cancelled_notice', $1, $2, $3, NULL, $4, $5::jsonb, $6, 'pending', $6)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [
+      idempotencyKey,
+      params.instructorId,
+      params.studentId,
+      cleanEmail,
+      JSON.stringify(payload),
+      now.toISOString(),
+    ],
+  );
+  return { queued: true };
 }
 
 export async function enqueueRideCreatedNotice(
@@ -1181,6 +1265,52 @@ export async function processDueNotificationJobs(options?: {
           userId: String(job.student_id),
           email: studentEmail,
           details: { lessonId, instructorId: String(job.instructor_id) },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'ride_cancelled_notice') {
+        const studentEmail = String(job.recipient_email ?? '').trim().toLowerCase();
+        const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const cancelLessonId = String(payload.lessonId ?? job.lesson_id ?? '');
+        const cancelDate = String(payload.lessonDate ?? '');
+        await sendRideCancelledEmail({
+          to: studentEmail,
+          studentId: String(job.student_id),
+          lessonId: cancelLessonId,
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          lessonDate: cancelDate,
+          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(cancelDate)),
+          startTime: String(payload.startTime ?? ''),
+          endTime: String(payload.endTime ?? ''),
+          durationMin: Math.max(15, Number(payload.durationMin ?? 45)),
+          categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
+          pickupLabel: String(payload.pickupLabel ?? ''),
+          pickupAddress: String(payload.pickupAddress ?? ''),
+          reason: payload.reason ? String(payload.reason) : null,
+          unsubscribeToken,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'LESSON_CANCELLED_NOTICE_SENT',
+          userId: String(job.student_id),
+          email: studentEmail,
+          details: {
+            lessonId: cancelLessonId,
+            batchId: payload.batchId ? String(payload.batchId) : null,
+            instructorId: String(job.instructor_id),
+          },
         });
         summary.sent += 1;
       } else if (jobType === 'student_cancellation_alert') {

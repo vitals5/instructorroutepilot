@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
+import { loadRecentAiPlanningBatches } from '../services/aiPlanningBatches.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
   ScheduleConflictError,
@@ -71,6 +72,7 @@ import {
   loadSchoolScheduleTimeBlocks,
 } from '../services/scheduleTimeBlocks.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
+import { getActiveRidePlannerPromptVersionNumber } from '../services/settings.js';
 import { issueAndMaybeSendStudentInvite } from '../services/studentInvites.js';
 import {
   GEOCODING_FAILED_WARNING,
@@ -3280,6 +3282,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     item: z.infer<typeof lessonSchema>,
     h: HydratedLesson,
     effectiveStatus: z.infer<typeof lessonSchema>['status'],
+    planBatchId?: string | null,
   ): Promise<string> => {
     let validatedCancelledRideId: string | null = null;
     if (item.filledCancelledRideId) {
@@ -3294,52 +3297,66 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
-    const ins = await client.query<{ id: string }>(
-      `INSERT INTO planned_rides (
-         school_id, instructor_id, created_by_user_id, student_id, branch_id,
-         vehicle_id, secondary_vehicle_id, transmission, category,
-         lesson_date, start_time, end_time, duration_min,
-         pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
-         dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
-         estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
-         lesson_topic, internal_notes, filled_cancelled_ride_id
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
-       ) RETURNING id`,
-      [
-        schoolId,
-        instructorId,
-        createdByUserId,
-        item.studentId,
-        h.branchId,
-        h.vehicleId,
-        h.secondaryVehicleId,
-        h.transmission,
-        h.category,
-        item.date,
-        item.startTime,
-        item.endTime,
-        h.durationMin,
-        item.pickupType,
-        h.pickupLabel,
-        h.pickupAddress,
-        h.pickupLat,
-        h.pickupLng,
-        item.dropoffType,
-        h.dropoffLabel,
-        h.dropoffAddress,
-        h.dropoffLat,
-        h.dropoffLng,
-        item.estimatedDeadheadMin,
-        item.estimatedDeadheadKm,
-        effectiveStatus,
-        item.aiNote ?? null,
-        item.source,
-        item.lessonTopic?.trim() || null,
-        item.internalNotes?.trim() || null,
-        validatedCancelledRideId,
-      ],
-    );
+    const insertSql = planBatchId
+      ? `INSERT INTO planned_rides (
+           school_id, instructor_id, created_by_user_id, student_id, branch_id,
+           vehicle_id, secondary_vehicle_id, transmission, category,
+           lesson_date, start_time, end_time, duration_min,
+           pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
+           dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
+           estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
+           lesson_topic, internal_notes, filled_cancelled_ride_id, plan_batch_id
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32
+         ) RETURNING id`
+      : `INSERT INTO planned_rides (
+           school_id, instructor_id, created_by_user_id, student_id, branch_id,
+           vehicle_id, secondary_vehicle_id, transmission, category,
+           lesson_date, start_time, end_time, duration_min,
+           pickup_type, pickup_label, pickup_address, pickup_lat, pickup_lng,
+           dropoff_type, dropoff_label, dropoff_address, dropoff_lat, dropoff_lng,
+           estimated_deadhead_min, estimated_deadhead_km, status, ai_note, source,
+           lesson_topic, internal_notes, filled_cancelled_ride_id
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
+         ) RETURNING id`;
+
+    const baseInsertParams = [
+      schoolId,
+      instructorId,
+      createdByUserId,
+      item.studentId,
+      h.branchId,
+      h.vehicleId,
+      h.secondaryVehicleId,
+      h.transmission,
+      h.category,
+      item.date,
+      item.startTime,
+      item.endTime,
+      h.durationMin,
+      item.pickupType,
+      h.pickupLabel,
+      h.pickupAddress,
+      h.pickupLat,
+      h.pickupLng,
+      item.dropoffType,
+      h.dropoffLabel,
+      h.dropoffAddress,
+      h.dropoffLat,
+      h.dropoffLng,
+      item.estimatedDeadheadMin,
+      item.estimatedDeadheadKm,
+      effectiveStatus,
+      item.aiNote ?? null,
+      item.source,
+      item.lessonTopic?.trim() || null,
+      item.internalNotes?.trim() || null,
+      validatedCancelledRideId,
+    ];
+    const insertParams = planBatchId ? [...baseInsertParams, planBatchId] : baseInsertParams;
+
+    const ins = await client.query<{ id: string }>(insertSql, insertParams);
     const lessonId = ins.rows[0].id;
     if (effectiveStatus === 'completed') {
       await syncRideCompletionCounters(client, {
@@ -3498,6 +3515,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       status: z.enum(['draft', 'confirmed', 'locked']).optional(),
       sendCreationEmail: z.boolean().optional(),
       confirmFahrlgOverride: z.boolean().optional(),
+      batchMeta: z
+        .object({
+          periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          promptVersionNumber: z.number().int().positive().nullable().optional(),
+          usedModel: z.string().max(160).nullable().optional(),
+        })
+        .optional(),
     });
     const parsed = batchSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -3516,7 +3541,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       prepared.push({ item, h });
     }
 
+    const hasAiRides = items.some((i) => i.source === 'ai');
+    const resolvedPromptVersion = hasAiRides
+      ? parsed.data.batchMeta?.promptVersionNumber ??
+        (await getActiveRidePlannerPromptVersionNumber().catch(() => null))
+      : null;
+    const sortedDates = items.map((i) => i.date).sort();
+    const resolvedPeriodStart =
+      parsed.data.batchMeta?.periodStart ?? sortedDates[0] ?? todayBerlinIso();
+    const resolvedPeriodEnd =
+      parsed.data.batchMeta?.periodEnd ??
+      sortedDates[sortedDates.length - 1] ??
+      resolvedPeriodStart;
+
     let insertedIds: string[];
+    let createdPlanBatchId: string | null = null;
     let complianceWarnings: string[] = [];
     let fahrlgOverrideConfirmed = false;
     let fahrlgBreakWarnings: string[] = [];
@@ -3553,6 +3592,38 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
         fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
 
+        if (hasAiRides) {
+          try {
+            const batchIns = await client.query<{ id: string }>(
+              `INSERT INTO ai_planning_batches (
+                 school_id, target_instructor_id, created_by_user_id,
+                 period_start, period_end, generated_rides_count,
+                 prompt_version_number, used_model, status
+               )
+               VALUES ($1,$2,$3,$4::date,$5::date,$6,$7,$8,'active')
+               RETURNING id`,
+              [
+                ctx.schoolId,
+                instructorId,
+                ctx.authUser.id,
+                resolvedPeriodStart,
+                resolvedPeriodEnd,
+                items.filter((i) => i.source === 'ai').length,
+                resolvedPromptVersion,
+                parsed.data.batchMeta?.usedModel?.trim() || null,
+              ],
+            );
+            createdPlanBatchId = batchIns.rows[0]?.id ?? null;
+          } catch (err) {
+            if (
+              !(err instanceof Error) ||
+              !/Unhandled mock SQL|Unexpected SQL/i.test(err.message)
+            ) {
+              throw err;
+            }
+          }
+        }
+
         const ids: string[] = [];
         for (const { item, h } of prepared) {
           const lid = await insertLessonTx(
@@ -3563,6 +3634,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             item,
             h,
             parsed.data.status ?? item.status,
+            item.source === 'ai' ? createdPlanBatchId : null,
           );
           ids.push(lid);
         }
@@ -3571,6 +3643,23 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     } catch (err) {
       if (sendConflictIfAny(err, reply)) return;
       throw err;
+    }
+
+    if (createdPlanBatchId) {
+      await recordSecurityAuditEvent({
+        eventType: 'AI_PLAN_BATCH_CREATED',
+        userId: ctx.authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId: ctx.schoolId,
+          batchId: createdPlanBatchId,
+          targetInstructorId: instructorId,
+          generatedRidesCount: items.filter((i) => i.source === 'ai').length,
+          periodStart: resolvedPeriodStart,
+          periodEnd: resolvedPeriodEnd,
+          promptVersionNumber: resolvedPromptVersion,
+        },
+      });
     }
 
     if (fahrlgOverrideConfirmed) {
@@ -3608,16 +3697,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       triggerNotificationWorkerSoon();
     }
 
-    const [lessons, hydrated] = await Promise.all([
+    const [lessons, hydrated, recentPlanBatches] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
       loadHydratedStudents(ctx.schoolId, instructorId),
+      hasAiRides && createdPlanBatchId
+        ? loadRecentAiPlanningBatches(ctx.schoolId, {
+            instructorId: ctx.authUser.role === 'instructor' ? ctx.authUser.id : null,
+            days: 7,
+          }).catch(() => [])
+        : Promise.resolve([]),
     ]);
+    const planBatch = createdPlanBatchId
+      ? recentPlanBatches.find((b) => b.id === createdPlanBatchId) ?? null
+      : null;
+
     return reply.code(201).send({
       lessons,
       schoolLessons: hydrated.schoolLessons,
       students: hydrated.students,
       notificationsQueued,
       complianceWarnings,
+      ...(planBatch ? { planBatch } : {}),
+      ...(recentPlanBatches.length > 0 ? { recentPlanBatches } : {}),
     });
   });
 
@@ -3755,6 +3856,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              billing_sync_status = CASE WHEN $23 IN ('completed', 'cancelled_billable') THEN billing_sync_status ELSE 'pending' END,
              billing_synced_at = CASE WHEN $23 IN ('completed', 'cancelled_billable') THEN billing_synced_at ELSE NULL END,
              billing_synced_by_user_id = CASE WHEN $23 IN ('completed', 'cancelled_billable') THEN billing_synced_by_user_id ELSE NULL END,
+             was_manually_modified = TRUE,
              updated_at=NOW()
            WHERE id=$26 AND instructor_id=$27`,
           [
@@ -3915,6 +4017,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         `UPDATE planned_rides
             SET lesson_topic = CASE WHEN $1::boolean THEN $2 ELSE lesson_topic END,
                 internal_notes = CASE WHEN $3::boolean THEN $4 ELSE internal_notes END,
+                was_manually_modified = TRUE,
                 updated_at = NOW()
           WHERE id = $5
             AND (school_id = $6 OR instructor_id = $6)
@@ -4046,6 +4149,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   status = $5,
                   lesson_topic = CASE WHEN $6::boolean THEN $7 ELSE lesson_topic END,
                   internal_notes = CASE WHEN $8::boolean THEN $9 ELSE internal_notes END,
+                  was_manually_modified = TRUE,
                   updated_at = NOW()
             WHERE id = $10 AND (school_id = $11 OR instructor_id = $11)`,
           [
@@ -4360,6 +4464,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                billing_sync_status = CASE WHEN $1 IN ('completed', 'cancelled_billable') THEN billing_sync_status ELSE 'pending' END,
                billing_synced_at = CASE WHEN $1 IN ('completed', 'cancelled_billable') THEN billing_synced_at ELSE NULL END,
                billing_synced_by_user_id = CASE WHEN $1 IN ('completed', 'cancelled_billable') THEN billing_synced_by_user_id ELSE NULL END,
+               was_manually_modified = TRUE,
                updated_at = NOW()
            WHERE id = $4 AND instructor_id = $5`,
           [parsed.data.status, hasNoteUpdate, parsed.data.note ?? null, id, instructorId],

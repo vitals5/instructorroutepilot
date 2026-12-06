@@ -5,6 +5,7 @@ import type {
   AvailabilityDropoffLocationType,
   AvailabilityPickupLocationType,
   AvailabilitySlotDto,
+  AiPlanningBatchDto,
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
@@ -46,6 +47,7 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
+import { loadRecentAiPlanningBatches } from './aiPlanningBatches.js';
 import { loadSchoolScheduleTimeBlocks } from './scheduleTimeBlocks.js';
 import { loadSchoolExamSessions } from './examSessions.js';
 import {
@@ -909,6 +911,8 @@ interface RawRideRow {
   exam_session_id?: string | null;
   is_warm_up?: boolean;
   billable_exam_fee?: boolean;
+  plan_batch_id?: string | null;
+  was_manually_modified?: boolean | null;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -972,6 +976,8 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       examSessionId: r.exam_session_id ?? null,
       isWarmUp: Boolean(r.is_warm_up),
       billableExamFee: Boolean(r.billable_exam_fee),
+      planBatchId: r.plan_batch_id ?? null,
+      wasManuallyModified: Boolean(r.was_manually_modified),
     };
   });
 }
@@ -1367,6 +1373,7 @@ export async function loadInstructorWorkspace(
     openBillingSyncCount,
     examSessions,
     scheduleTimeBlocks,
+    recentPlanBatches,
     aiLimits,
   ] = await Promise.all([
     loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
@@ -1410,6 +1417,13 @@ export async function loadInstructorWorkspace(
           db,
         }).catch(() => [] as ScheduleTimeBlockDto[])
       : Promise.resolve([] as ScheduleTimeBlockDto[]),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadRecentAiPlanningBatches(schoolOrLookupId, {
+          instructorId: effectiveRole === 'instructor' ? targetInstructorId : null,
+          days: 7,
+          db,
+        }).catch(() => [] as AiPlanningBatchDto[])
+      : Promise.resolve([] as AiPlanningBatchDto[]),
     getAiPlanningLimitsSnapshot({
       instructorId: targetInstructorId,
       schoolId: schoolOrLookupId,
@@ -1445,6 +1459,7 @@ export async function loadInstructorWorkspace(
     openBillingSyncCount,
     examSessions,
     scheduleTimeBlocks,
+    recentPlanBatches,
     ...(aiLimits ? { aiLimits } : {}),
   };
 }

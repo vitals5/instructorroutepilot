@@ -2395,6 +2395,9 @@ export async function generateAiSchedulePlan(params: {
     });
     const totalMs = Date.now() - startedAt;
     phaseTimings.totalMs = totalMs;
+    fallback.promptVersionNumber = runtime.systemPromptVersionNumber ?? null;
+    fallback.periodStart = params.rangeStart;
+    fallback.periodEnd = params.rangeEnd;
     fallback.anonymizedPreview = anonymizedPreview;
     fallback.debugInfo = {
       rawResponse: 'Kein externer KI-Aufruf (kein OpenRouter API-Key hinterlegt).',
@@ -2596,6 +2599,9 @@ export async function generateAiSchedulePlan(params: {
         planningOptions,
         routingSource: routingResult.source,
         routingWarning: routingResult.warning,
+        promptVersionNumber: runtime.systemPromptVersionNumber ?? null,
+        periodStart: params.rangeStart,
+        periodEnd: params.rangeEnd,
       };
 
       await recordAiUsageLog({
@@ -2999,6 +3005,9 @@ export async function generateAiSchedulePlan(params: {
       userPromptExcerpt: userPrompt,
     });
 
+    fallback.promptVersionNumber = runtime.systemPromptVersionNumber ?? null;
+    fallback.periodStart = params.rangeStart;
+    fallback.periodEnd = params.rangeEnd;
     fallback.anonymizedPreview = anonymizedPreview;
     fallback.debugInfo = {
       rawResponse: rawResponseFormatted,

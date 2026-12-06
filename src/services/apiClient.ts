@@ -13,6 +13,10 @@ import type {
   AiPlanJobPollResponseDto,
   AiPlanJobStartResponseDto,
   AiPlanProposal,
+  AiPlanRollbackPayload,
+  AiPlanRollbackPreviewDto,
+  AiPlanRollbackResponseDto,
+  AiPlanningBatchDto,
   AiPlanningOptions,
   AiUsageFeature,
   ReportAiDiagnosticPayload,
@@ -1753,6 +1757,13 @@ export const apiBatchCreateLessons = (payload: {
   lessons: UpsertLessonPayload[];
   status?: 'draft' | 'confirmed' | 'locked';
   sendCreationEmail?: boolean;
+  confirmFahrlgOverride?: boolean;
+  batchMeta?: {
+    periodStart?: string;
+    periodEnd?: string;
+    promptVersionNumber?: number | null;
+    usedModel?: string | null;
+  };
 }) =>
   apiRequest<{
     lessons: PlannedRideDto[];
@@ -1760,6 +1771,8 @@ export const apiBatchCreateLessons = (payload: {
     students?: StudentDto[];
     notificationsQueued?: number;
     complianceWarnings?: string[];
+    planBatch?: AiPlanningBatchDto | null;
+    recentPlanBatches?: AiPlanningBatchDto[];
   }>('/api/instructor/lessons/batch', {
     method: 'POST',
     body: payload,
@@ -2744,5 +2757,35 @@ export const apiCopyPrevWeekScheduleTimeBlocks = (payload: CopyPrevWeekTimeBlock
     {
       method: 'POST',
       body: payload,
+    },
+  );
+
+export const apiListAiPlanBatches = (params?: {
+  days?: number;
+  limit?: number;
+  instructorId?: string | null;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.days !== undefined) qs.set('days', String(params.days));
+  if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+  if (params?.instructorId) qs.set('instructorId', params.instructorId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest<{ batches: AiPlanningBatchDto[] }>(`/api/plan/batches${suffix}`);
+};
+
+export const apiPreviewAiPlanRollback = (batchId: string) =>
+  apiRequest<AiPlanRollbackPreviewDto>(
+    `/api/plan/batches/${encodeURIComponent(batchId)}/preview-rollback`,
+  );
+
+export const apiExecuteAiPlanRollback = (
+  batchId: string,
+  payload?: AiPlanRollbackPayload,
+) =>
+  apiRequest<AiPlanRollbackResponseDto>(
+    `/api/plan/batches/${encodeURIComponent(batchId)}/rollback`,
+    {
+      method: 'POST',
+      body: payload ?? {},
     },
   );

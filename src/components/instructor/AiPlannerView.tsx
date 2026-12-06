@@ -11,9 +11,11 @@ import {
   Copy,
   Edit3,
   Flame,
+  History,
   Loader2,
   Mail,
   Plus,
+  RotateCcw,
   Route,
   Send,
   ShieldCheck,
@@ -36,6 +38,10 @@ import {
   isStudentIntensiveInRange,
 } from '../../domain/intensivePeriods';
 import { isOneWayRide } from '../../domain/locationHelpers';
+import {
+  findLatestRevertibleBatch,
+  formatBatchPeriodLabel,
+} from '../../domain/aiPlanningBatches';
 import {
   SCHEDULE_TIME_BLOCK_BADGE_CLASSES,
   SCHEDULE_TIME_BLOCK_CATEGORY_SHORT,
@@ -77,6 +83,7 @@ import { SectionCard } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
+import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
 
 const PLANNER_PROGRESS_STEPS: ReadonlyArray<{ id: string; label: string }> = [
@@ -140,6 +147,7 @@ export const AiPlannerView: React.FC = () => {
   const { user } = useAuth();
   const {
     workspace,
+    canSwitchInstructor,
     stagedProposal,
     setStagedProposal,
     generateAiPlan,
@@ -207,6 +215,11 @@ export const AiPlannerView: React.FC = () => {
   const [loadingPrevDrafts, setLoadingPrevDrafts] = useState(false);
   const [applyingPrevDrafts, setApplyingPrevDrafts] = useState(false);
   const [deletingTimeBlockId, setDeletingTimeBlockId] = useState<string | null>(null);
+  const [rollbackModalState, setRollbackModalState] = useState<{
+    isOpen: boolean;
+    initialMode: 'preview' | 'history';
+    batchId?: string | null;
+  }>({ isOpen: false, initialMode: 'history' });
   const liveReasoningPreRef = useRef<HTMLPreElement | null>(null);
 
   useEffect(() => {
@@ -270,6 +283,12 @@ export const AiPlannerView: React.FC = () => {
 
   const schoolInstructors = workspace.schoolInstructors ?? [];
   const schoolLessons = workspace.schoolLessons ?? workspace.lessons;
+  const latestRevertibleBatch = findLatestRevertibleBatch(
+    workspace.recentPlanBatches,
+    workspace.instructorProfile.id,
+    canSwitchInstructor,
+  );
+  const hasRecentPlanBatches = (workspace.recentPlanBatches?.length ?? 0) > 0;
   const canChooseSchoolTimeBlockScope =
     user?.role === 'school_admin' || user?.role === 'dispatcher';
   const rangeTimeBlocks = (workspace.scheduleTimeBlocks ?? [])
@@ -709,6 +728,67 @@ export const AiPlannerView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {(latestRevertibleBatch || hasRecentPlanBatches) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200/80 bg-linear-to-r from-rose-50/80 via-white to-indigo-50/70 px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-2.5 text-xs text-slate-700">
+            <RotateCcw className="h-4 w-4 shrink-0 text-rose-700" />
+            <div>
+              {latestRevertibleBatch ? (
+                <span>
+                  <strong>Letzter übernommener KI-Plan:</strong>{' '}
+                  {formatBatchPeriodLabel(
+                    latestRevertibleBatch.periodStart,
+                    latestRevertibleBatch.periodEnd,
+                  )}{' '}
+                  ({latestRevertibleBatch.remainingRidesCount} aktive Termin(e)
+                  {latestRevertibleBatch.protectedCount > 0
+                    ? `, davon ${latestRevertibleBatch.protectedCount} geschützt`
+                    : ''}
+                  ).
+                </span>
+              ) : (
+                <span>KI-Planungshistorie der letzten 7 Tage einsehen oder prüfen.</span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {latestRevertibleBatch && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRollbackModalState({
+                    isOpen: true,
+                    initialMode: 'preview',
+                    batchId: latestRevertibleBatch.id,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>
+                  Letzten KI-Plan rückgängig machen ({latestRevertibleBatch.remainingRidesCount}{' '}
+                  Termine)
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                setRollbackModalState({
+                  isOpen: true,
+                  initialMode: 'history',
+                  batchId: latestRevertibleBatch?.id ?? null,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>Letzte KI-Läufe (7 Tage)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <SectionCard
         tone="indigo"
         leadingVisual={
@@ -2508,6 +2588,15 @@ export const AiPlannerView: React.FC = () => {
         prefill={timeBlockModalState.prefill}
         onClose={() =>
           setTimeBlockModalState({ isOpen: false, initialBlock: null })
+        }
+      />
+
+      <AiPlanRollbackModal
+        isOpen={rollbackModalState.isOpen}
+        initialMode={rollbackModalState.initialMode}
+        initialBatchId={rollbackModalState.batchId}
+        onClose={() =>
+          setRollbackModalState({ isOpen: false, initialMode: 'history', batchId: null })
         }
       />
     </div>

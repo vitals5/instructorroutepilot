@@ -215,6 +215,7 @@ export interface AiRuntimeConfig {
   allowAutoRepair: boolean;
   usdToEurRate: number;
   systemPrompt: string;
+  systemPromptVersionNumber: number | null;
 }
 
 /**
@@ -368,15 +369,23 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     }
   }
 
+  let systemPromptVersionNumber: number | null = null;
   try {
-    const activePromptRes = await pool.query<{ prompt_text: string }>(
-      `SELECT prompt_text
+    const activePromptRes = await pool.query<{
+      prompt_text: string;
+      version_number: number | null;
+    }>(
+      `SELECT prompt_text, version_number
        FROM system_prompt_versions
        WHERE prompt_key = 'ride_planner_system' AND is_active = TRUE
        LIMIT 1`,
     );
     if (activePromptRes.rowCount && activePromptRes.rows[0]?.prompt_text) {
       systemPrompt = normalizeAiSystemPrompt(activePromptRes.rows[0].prompt_text);
+      const parsedVer = Number(activePromptRes.rows[0].version_number);
+      if (Number.isInteger(parsedVer) && parsedVer > 0) {
+        systemPromptVersionNumber = parsedVer;
+      }
     }
   } catch {
     // Fallback gracefully to system_settings / DEFAULT_AI_SYSTEM_PROMPT_TEMPLATE
@@ -395,7 +404,26 @@ export async function getAiRuntimeConfig(): Promise<AiRuntimeConfig> {
     allowAutoRepair,
     usdToEurRate,
     systemPrompt,
+    systemPromptVersionNumber,
   };
+}
+
+export async function getActiveRidePlannerPromptVersionNumber(
+  db?: import('pg').Pool | import('pg').PoolClient,
+): Promise<number | null> {
+  try {
+    const runner = db ?? getPool();
+    const res = await runner.query<{ version_number: number | null }>(
+      `SELECT version_number
+         FROM system_prompt_versions
+        WHERE prompt_key = 'ride_planner_system' AND is_active = TRUE
+        LIMIT 1`,
+    );
+    const parsed = Number(res.rows[0]?.version_number ?? 0);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getMetaPromptModelSetting(): Promise<string> {

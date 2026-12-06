@@ -2273,4 +2273,35 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zum KI-Planer',
     },
   },
+  {
+    id: 'ai-plan-rollback-undo',
+    title: 'KI-Planung rückgängig machen (Rollback & Historie)',
+    roles: ['instructor'],
+    category: 'ai-planner',
+    keywords: [
+      'Rückgängig',
+      'Undo',
+      'Rollback',
+      'Batch',
+      'KI-Plan',
+      'Historie',
+      'E-Mail',
+      'Geister-Erinnerung',
+      'Fixiert',
+    ],
+    summary:
+      'Macht einen zuvor übernommenen KI-Planungslauf mit einem Klick rückgängig — inklusive Vorschau aller geschützten (manuell verschobenen, fixierten oder abgeschlossenen) Termine sowie sauberer E-Mail-Warteschlangen-Bereinigung.',
+    steps: [
+      'Klicke direkt nach der KI-Übernahme im Kalender-Banner oder im KI-Planer auf „Letzten KI-Plan rückgängig machen (X Termine)“ oder wähle über „Letzte KI-Läufe (7 Tage)“ einen früheren Planungslauf.',
+      'Prüfe die Rollback-Vorschau: Unveränderte zukünftige KI-Termine werden entfernt; bereits manuell veredelte, fixierte oder vergangene Termine bleiben geschützt erhalten.',
+      'Nur falls gewünscht, lassen sich zukünftige manuell bearbeitete/fixierte Termine per Checkbox einschließen; bei bereits per E-Mail informierten Schülern kannst du optional eine Storno-Benachrichtigung anstoßen.',
+      'Alle noch nicht versendeten E-Mail-Erinnerungen werden automatisch storniert; Fahrzeuge, Fahrlehrer-Slots und § 28 FahrlG-Minuten sind sofort wieder frei.',
+    ],
+    tip: 'Zuteiler und Inhaber sehen in der 7-Tage-Historie alle KI-Läufe der gesamten Fahrschule und können gezielt einzelne Fahrlehrer-Pläne zurückrollen.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'planner',
+      label: 'Zum KI-Planer',
+    },
+  },
 ];
