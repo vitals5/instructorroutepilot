@@ -23,7 +23,7 @@ interface MemBranch {
 interface MemSpecialLoc {
   id: string;
   school_id: string;
-  name: string;
+  label: string;
   street: string;
   postal_code: string;
   city: string;
@@ -355,7 +355,7 @@ function runMockQuery(
     return { rows: rows.map((b) => ({ ...b })), rowCount: rows.length };
   }
 
-  if (sql.startsWith('SELECT name, street, postal_code, city FROM special_locations WHERE school_id = $1')) {
+  if (sql.startsWith('SELECT label, street, postal_code, city FROM special_locations WHERE school_id = $1')) {
     const rows = memDb.specialLocations.filter((sp) => sp.school_id === String(params[0]));
     return { rows: rows.map((sp) => ({ ...sp })), rowCount: rows.length };
   }
@@ -552,7 +552,7 @@ function seedFixture(): { today: string; tomorrow: string; inFiveDays: string; y
     {
       id: 'sp111111-1111-4111-8111-111111111111',
       school_id: SCHOOL_A,
-      name: 'S-Bahn Pasing',
+      label: 'S-Bahn Pasing',
       street: 'Kaflerstr. 1',
       postal_code: '81241',
       city: 'München',

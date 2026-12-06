@@ -1024,13 +1024,13 @@ async function loadStudentAllowlist(
         )
       : Promise.resolve({ rows: [] as Array<{ name: string; street: string; postal_code: string; city: string }> }),
     user.school_id
-      ? pool.query<{ name: string; street: string; postal_code: string; city: string }>(
-          `SELECT name, street, postal_code, city
+      ? pool.query<{ label: string; street: string; postal_code: string; city: string }>(
+          `SELECT label, street, postal_code, city
              FROM special_locations
             WHERE school_id = $1`,
           [user.school_id],
         )
-      : Promise.resolve({ rows: [] as Array<{ name: string; street: string; postal_code: string; city: string }> }),
+      : Promise.resolve({ rows: [] as Array<{ label: string; street: string; postal_code: string; city: string }> }),
     pool.query<{ label: string; street: string; postal_code: string; city: string }>(
       `SELECT label, street, postal_code, city
          FROM student_saved_locations
@@ -1045,7 +1045,7 @@ async function loadStudentAllowlist(
     if (addr) safeAddresses.add(normalizeLocationKey(addr));
   }
   for (const sp of specialRes.rows) {
-    if (sp.name?.trim()) safeLabels.add(normalizeLocationKey(sp.name));
+    if (sp.label?.trim()) safeLabels.add(normalizeLocationKey(sp.label));
     const addr = buildSingleLineAddress(sp.street, sp.postal_code, sp.city);
     if (addr) safeAddresses.add(normalizeLocationKey(addr));
   }
