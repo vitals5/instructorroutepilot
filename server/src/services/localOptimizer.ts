@@ -13,6 +13,7 @@ import type {
   PlannedRideDto,
   RideCategory,
   RideTransmissionType,
+  ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
   VehicleDto,
@@ -61,6 +62,10 @@ import {
   evaluateInstructorDayFahrlg,
 } from './fahrlgCompliance.js';
 import {
+  computeEffectiveBlockWindow,
+  doesScheduleTimeBlockApplyToInstructor,
+} from './scheduleTimeBlocks.js';
+import {
   DEFAULT_AI_PLANNING_OPTIONS,
   getRequiredSpecialUnits,
   isRideActiveStatus,
@@ -95,6 +100,7 @@ export interface LocalPlannerInput {
   selectedStudentIds?: string[];
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   lockedLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -400,6 +406,19 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     );
     const dayLessons: PlannedRideDto[] = [...existingDay];
 
+    const effInstrIdForBlocks = input.targetInstructorId ?? input.instructorId;
+    const dayTimeBlocks = (input.scheduleTimeBlocks ?? [])
+      .filter(
+        (tb) =>
+          tb.blockDate === date &&
+          doesScheduleTimeBlockApplyToInstructor(tb, effInstrIdForBlocks),
+      )
+      .map((tb) => ({
+        block: tb,
+        ...computeEffectiveBlockWindow(tb),
+      }))
+      .sort((a, b) => a.effStartMin - b.effStartMin);
+
     let guard = 0;
     while (guard < 25) {
       guard += 1;
@@ -491,10 +510,26 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               }
             }
           }
+          for (const tbWin of dayTimeBlocks) {
+            if (tbWin.effStartMin - duration >= dayStart) {
+              candidateStarts.add(tbWin.effStartMin - duration);
+            }
+            if (tbWin.effEndMin + duration <= dayEnd) {
+              candidateStarts.add(tbWin.effEndMin);
+            }
+          }
 
           for (const startMin of candidateStarts) {
             const endMin = startMin + duration;
             if (endMin > dayEnd) continue;
+
+            if (
+              dayTimeBlocks.some((tbWin) =>
+                rangesOverlap(startMin, endMin, tbWin.effStartMin, tbWin.effEndMin),
+              )
+            ) {
+              continue;
+            }
 
             const avail = isStudentAvailableForWindow(s, date, startMin, endMin);
             if (!avail.available) continue;
@@ -938,11 +973,24 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               evBreakInsertedFor !== null
                 ? resolveEvChargingLocation(evBreakInsertedFor.ev, input.branches).location
                 : null;
+            const prevTimeBlockAnchor = dayTimeBlocks
+              .filter(
+                (tbWin) =>
+                  tbWin.effEndMin <= startMin &&
+                  Boolean(tbWin.block.branchId) &&
+                  (!prevRide || timeToMinutes(prevRide.endTime) < tbWin.effEndMin),
+              )
+              .sort((a, b) => b.effEndMin - a.effEndMin)[0];
+            const prevTimeBlockBranch = prevTimeBlockAnchor?.block.branchId
+              ? input.branches.find((b) => b.id === prevTimeBlockAnchor.block.branchId)
+              : undefined;
             const prevEndLoc = evChargeLoc
               ? evChargeLoc
-              : prevRide
-                ? rideToEndLocation(prevRide, input.students, input.branches)
-                : dayStartAnchor.location;
+              : prevTimeBlockBranch
+                ? branchToLocation(prevTimeBlockBranch)
+                : prevRide
+                  ? rideToEndLocation(prevRide, input.students, input.branches)
+                  : dayStartAnchor.location;
             const deadheadEst = estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
 
             const isSwitchPrev =
@@ -978,6 +1026,25 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const gapAfterPrev = prevRide ? startMin - timeToMinutes(prevRide.endTime) : 0;
 
             let score = deadheadEst.minutes * 4 + deadheadEst.km;
+            const nextTimeBlockAnchor = dayTimeBlocks
+              .filter(
+                (tbWin) =>
+                  tbWin.effStartMin >= endMin &&
+                  Boolean(tbWin.block.branchId) &&
+                  (!nextRide || tbWin.effStartMin < timeToMinutes(nextRide.startTime)),
+              )
+              .sort((a, b) => a.effStartMin - b.effStartMin)[0];
+            const nextTimeBlockBranch = nextTimeBlockAnchor?.block.branchId
+              ? input.branches.find((b) => b.id === nextTimeBlockAnchor.block.branchId)
+              : undefined;
+            if (nextTimeBlockBranch) {
+              const toBlockEst = estimateLocationTravel(
+                dropoffLoc,
+                branchToLocation(nextTimeBlockBranch),
+                input.roadMatrix,
+              );
+              score += Math.round(toBlockEst.minutes * 1.5);
+            }
             if (!nextRide && endMin >= dayEnd - 180) {
               const dayEndAnchor = resolveVehicleDayAnchorLocation({
                 vehicle: primaryVehObj,
@@ -1181,9 +1248,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     students: input.students,
     workRules: input.workRules,
     blockedPeriods: input.blockedPeriods,
+    scheduleTimeBlocks: input.scheduleTimeBlocks,
     rangeStart: input.rangeStart,
     rangeEnd: input.rangeEnd,
     planningOptions,
+    fahrlgConfig: input.fahrlgConfig,
     darknessWindowsByDate: darknessByDate,
     targetInstructorId: input.targetInstructorId ?? input.instructorId,
     externalVehicleBusySlots: input.externalVehicleBusySlots,

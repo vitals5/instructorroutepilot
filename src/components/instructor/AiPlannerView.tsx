@@ -3,14 +3,17 @@ import {
   AlertTriangle,
   BookOpen,
   Bug,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Copy,
+  Edit3,
   Flame,
   Loader2,
   Mail,
+  Plus,
   Route,
   Send,
   ShieldCheck,
@@ -34,6 +37,15 @@ import {
 } from '../../domain/intensivePeriods';
 import { isOneWayRide } from '../../domain/locationHelpers';
 import {
+  SCHEDULE_TIME_BLOCK_BADGE_CLASSES,
+  SCHEDULE_TIME_BLOCK_CATEGORY_SHORT,
+  SCHEDULE_TIME_BLOCK_QUICK_PRESETS,
+  computeEffectiveBlockWindow,
+  doesScheduleTimeBlockApplyToInstructor,
+  findLocalRidesConflictingWithBlock,
+  type ScheduleTimeBlockPreset,
+} from '../../domain/scheduleTimeBlocks';
+import {
   ALL_RIDE_CATEGORIES,
   DEFAULT_AI_PLANNING_OPTIONS,
   isRideActiveStatus,
@@ -47,21 +59,25 @@ import {
   apiReportAiDiagnostic,
   apiSendMissingAvailabilityReminders,
 } from '../../services/apiClient';
+import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AiPlanJobPhase,
   AvailabilityReminderCoverageResponseDto,
+  CopyPrevWeekTimeBlocksDraftDto,
   MaxBlockUnits,
   PlannedRideDto,
   ReportAiDiagnosticResponseDto,
   RideCategory,
+  ScheduleTimeBlockDto,
 } from '../../types/api';
 import { BrandBenefitBadge } from '../common/BrandLogo';
 import { SectionCard } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { RouteMap } from '../map/RouteMap';
+import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
 
 const PLANNER_PROGRESS_STEPS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'geocoding', label: 'GPS' },
@@ -121,6 +137,7 @@ function addDaysIsoLocal(isoDate: string, deltaDays: number): string {
 }
 
 export const AiPlannerView: React.FC = () => {
+  const { user } = useAuth();
   const {
     workspace,
     stagedProposal,
@@ -130,6 +147,8 @@ export const AiPlannerView: React.FC = () => {
     cancelAiPlanJob,
     clearAiJobState,
     acceptStagedProposal,
+    deleteScheduleTimeBlock,
+    copyPrevWeekScheduleTimeBlocks,
   } = useInstructor();
   const { pushToast } = useToast();
 
@@ -173,7 +192,28 @@ export const AiPlannerView: React.FC = () => {
   const [reportNoteDraft, setReportNoteDraft] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
   const [reportResult, setReportResult] = useState<ReportAiDiagnosticResponseDto | null>(null);
+  const [timeBlockModalState, setTimeBlockModalState] = useState<{
+    isOpen: boolean;
+    initialBlock: ScheduleTimeBlockDto | null;
+    prefill?: ScheduleTimeBlockPrefill;
+  }>({ isOpen: false, initialBlock: null });
+  const [confirmedNoTimeBlocks, setConfirmedNoTimeBlocks] = useState(false);
+  const [prevWeekDrafts, setPrevWeekDrafts] = useState<{
+    sourceRangeStart: string;
+    sourceRangeEnd: string;
+    items: CopyPrevWeekTimeBlocksDraftDto[];
+  } | null>(null);
+  const [selectedPrevDraftIds, setSelectedPrevDraftIds] = useState<string[]>([]);
+  const [loadingPrevDrafts, setLoadingPrevDrafts] = useState(false);
+  const [applyingPrevDrafts, setApplyingPrevDrafts] = useState(false);
+  const [deletingTimeBlockId, setDeletingTimeBlockId] = useState<string | null>(null);
   const liveReasoningPreRef = useRef<HTMLPreElement | null>(null);
+
+  useEffect(() => {
+    setConfirmedNoTimeBlocks(false);
+    setPrevWeekDrafts(null);
+    setSelectedPrevDraftIds([]);
+  }, [rangeStart, rangeEnd]);
 
   const isJobRunning = aiJobState?.status === 'running' || generating;
 
@@ -230,6 +270,128 @@ export const AiPlannerView: React.FC = () => {
 
   const schoolInstructors = workspace.schoolInstructors ?? [];
   const schoolLessons = workspace.schoolLessons ?? workspace.lessons;
+  const canChooseSchoolTimeBlockScope =
+    user?.role === 'school_admin' || user?.role === 'dispatcher';
+  const rangeTimeBlocks = (workspace.scheduleTimeBlocks ?? [])
+    .filter(
+      (b) =>
+        b.blockDate >= rangeStart &&
+        b.blockDate <= rangeEnd &&
+        doesScheduleTimeBlockApplyToInstructor(b, workspace.instructorProfile.id),
+    )
+    .sort((a, b) =>
+      `${a.blockDate}T${a.startTime}`.localeCompare(`${b.blockDate}T${b.startTime}`),
+    );
+  const branchNameById = new Map(workspace.branches.map((br) => [br.id, br.name]));
+
+  const openNewTimeBlockModal = (preset?: ScheduleTimeBlockPreset) => {
+    setTimeBlockModalState({
+      isOpen: true,
+      initialBlock: null,
+      prefill: {
+        blockDate: rangeStart,
+        startTime: preset?.startTime ?? '18:00',
+        endTime: preset?.endTime ?? '19:30',
+        bufferBeforeMin: preset?.bufferBeforeMin ?? 15,
+        bufferAfterMin: preset?.bufferAfterMin ?? 0,
+        blockCategory: preset?.blockCategory ?? 'theory_class',
+        title: preset?.title ?? 'Theorieunterricht',
+        branchId: workspace.branches[0]?.id ?? null,
+        instructorId: workspace.instructorProfile.id,
+      },
+    });
+  };
+
+  const handleLoadPrevWeekDrafts = async () => {
+    setLoadingPrevDrafts(true);
+    try {
+      const res = await copyPrevWeekScheduleTimeBlocks({
+        targetRangeStart: rangeStart,
+        targetRangeEnd: rangeEnd,
+        instructorId: workspace.instructorProfile.id,
+        includeSchoolWide: canChooseSchoolTimeBlockScope,
+        mode: 'preview',
+      });
+      if (res.draftBlocks.length === 0) {
+        setPrevWeekDrafts(null);
+        setSelectedPrevDraftIds([]);
+        pushToast(
+          'info',
+          `Keine Wochen-Blocker in der Vorwoche (${formatDateDe(res.sourceRangeStart)}–${formatDateDe(res.sourceRangeEnd)}) gefunden.`,
+        );
+        return;
+      }
+      setPrevWeekDrafts({
+        sourceRangeStart: res.sourceRangeStart,
+        sourceRangeEnd: res.sourceRangeEnd,
+        items: res.draftBlocks,
+      });
+      setSelectedPrevDraftIds(
+        res.draftBlocks
+          .filter((d) => !d.duplicateInTargetRange)
+          .map((d) => d.sourceBlockId),
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Vorwochen-Entwurf konnte nicht geladen werden.',
+      );
+    } finally {
+      setLoadingPrevDrafts(false);
+    }
+  };
+
+  const handleApplyPrevWeekDrafts = async () => {
+    if (!prevWeekDrafts || selectedPrevDraftIds.length === 0) return;
+    setApplyingPrevDrafts(true);
+    try {
+      const res = await copyPrevWeekScheduleTimeBlocks({
+        targetRangeStart: rangeStart,
+        targetRangeEnd: rangeEnd,
+        instructorId: workspace.instructorProfile.id,
+        includeSchoolWide: canChooseSchoolTimeBlockScope,
+        mode: 'apply',
+        sourceBlockIds: selectedPrevDraftIds,
+      });
+      setPrevWeekDrafts(null);
+      setSelectedPrevDraftIds([]);
+      setConfirmedNoTimeBlocks(false);
+      const createdCount = res.createdBlocks.length;
+      if (res.conflictingRides.length > 0) {
+        pushToast(
+          'warning',
+          `${createdCount} Blocker übernommen, aber ${res.conflictingRides.length} bestehende Fahrt(en) überschneiden sich!`,
+        );
+      } else {
+        pushToast(
+          'success',
+          `${createdCount} Wochen-Blocker als feste Planungssperre übernommen.`,
+        );
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Vorwochen-Blocker konnten nicht übernommen werden.',
+      );
+    } finally {
+      setApplyingPrevDrafts(false);
+    }
+  };
+
+  const handleDeleteRangeTimeBlock = async (block: ScheduleTimeBlockDto) => {
+    setDeletingTimeBlockId(block.id);
+    try {
+      await deleteScheduleTimeBlock(block.id);
+      pushToast('info', `Zeitblock „${block.title}“ gelöscht.`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Zeitblock konnte nicht gelöscht werden.',
+      );
+    } finally {
+      setDeletingTimeBlockId(null);
+    }
+  };
   const activeStudents = workspace.students
     .filter((s) => isStudentTrainingActive(s) && s.practicalExamStatus !== 'passed')
     .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
@@ -761,11 +923,310 @@ export const AiPlannerView: React.FC = () => {
             </div>
           </div>
 
+          <div className="rounded-xl border border-violet-200/80 bg-violet-50/35 p-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-violet-950 uppercase">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-violet-700 text-[11px] font-bold text-white">
+                  2
+                </span>
+                <span>
+                  Wochen-Blocker &amp; Theorieunterricht für diesen Planungszeitraum prüfen /
+                  ergänzen
+                </span>
+              </div>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">
+                {rangeTimeBlocks.length === 1
+                  ? '1 Blocker im Zeitraum'
+                  : `${rangeTimeBlocks.length} Blocker im Zeitraum`}
+              </span>
+            </div>
+
+            <p className="mb-3 text-xs text-slate-600">
+              Flexible Zeitblöcke (z. B. wechselnde Theoriekurse, Besprechungen) sperren den
+              Fahrlehrer inklusive Pufferzeit für praktische KI-Fahrten und setzen optional einen
+              Filial-Anker. Theoriezeiten zählen <strong>nicht</strong> auf das 495-Min.-FahrlG-Praxiskonto.
+            </p>
+
+            {rangeTimeBlocks.length === 0 && (
+              <div
+                className={`mb-3 flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                  confirmedNoTimeBlocks
+                    ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                    : 'border-amber-300 bg-amber-50/90 text-amber-950'
+                }`}
+              >
+                <div className="flex items-start gap-2 text-xs">
+                  {confirmedNoTimeBlocks ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  )}
+                  <div>
+                    <div className="font-semibold">
+                      {confirmedNoTimeBlocks
+                        ? 'Keine Wochen-Blocker nötig — Planung erfolgt bewusst ohne Theorie-Sperrzeiten.'
+                        : 'Für diesen Zeitraum sind noch 0 Wochen-Blocker (z. B. Theorieunterricht) eingetragen.'}
+                    </div>
+                    {!confirmedNoTimeBlocks && (
+                      <div className="mt-0.5 text-[11px] text-amber-900">
+                        Sanfte Erinnerung: Falls diese Woche Theorieunterricht oder eine Filial-Sperrzeit
+                        ansteht, am besten vorab ergänzen — sonst einfach als „Keine Blocker nötig“ bestätigen.
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmedNoTimeBlocks((v) => !v)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    confirmedNoTimeBlocks
+                      ? 'border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100'
+                      : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{confirmedNoTimeBlocks ? 'Hinweis wieder zeigen' : 'Keine Blocker nötig'}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SCHEDULE_TIME_BLOCK_QUICK_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => openNewTimeBlockModal(preset)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-900 hover:bg-violet-100"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>{preset.chipLabel}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => openNewTimeBlockModal()}
+                className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Eigener Zeitblock</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLoadPrevWeekDrafts}
+                disabled={loadingPrevDrafts}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {loadingPrevDrafts ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>Blöcke der Vorwoche als Entwurf laden</span>
+              </button>
+            </div>
+
+            {prevWeekDrafts && (
+              <div className="mt-3 rounded-xl border border-violet-300 bg-white p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-violet-950">
+                      Entwurf aus Vorwoche ({formatDateDe(prevWeekDrafts.sourceRangeStart)} –{' '}
+                      {formatDateDe(prevWeekDrafts.sourceRangeEnd)} → +7 Tage)
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      Uhrzeiten/Filialen prüfen, gewünschte Einträge anhaken und übernehmen.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrevWeekDrafts(null);
+                        setSelectedPrevDraftIds([]);
+                      }}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                    >
+                      Schließen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyPrevWeekDrafts}
+                      disabled={applyingPrevDrafts || selectedPrevDraftIds.length === 0}
+                      className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-violet-800 disabled:opacity-50"
+                    >
+                      {applyingPrevDrafts && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>Übernehmen ({selectedPrevDraftIds.length})</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                  {prevWeekDrafts.items.map((draft) => {
+                    const checked = selectedPrevDraftIds.includes(draft.sourceBlockId);
+                    const bName =
+                      draft.branchName ||
+                      (draft.branchId ? branchNameById.get(draft.branchId) : null);
+                    const draftConflicts = findLocalRidesConflictingWithBlock({
+                      block: {
+                        instructorId: draft.instructorId,
+                        blockDate: draft.targetDate,
+                        startTime: draft.startTime,
+                        endTime: draft.endTime,
+                        bufferBeforeMin: draft.bufferBeforeMin,
+                        bufferAfterMin: draft.bufferAfterMin,
+                      },
+                      lessons: schoolLessons,
+                      students: workspace.students,
+                    });
+                    return (
+                      <label
+                        key={draft.sourceBlockId}
+                        className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                          checked
+                            ? 'border-violet-300 bg-violet-50/70'
+                            : 'border-slate-200 bg-slate-50/50 opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={draft.duplicateInTargetRange}
+                            onChange={() =>
+                              setSelectedPrevDraftIds((prev) =>
+                                prev.includes(draft.sourceBlockId)
+                                  ? prev.filter((id) => id !== draft.sourceBlockId)
+                                  : [...prev, draft.sourceBlockId],
+                              )
+                            }
+                          />
+                          <span className="font-semibold text-slate-900">
+                            {formatDateDe(draft.targetDate)} · {draft.startTime}–{draft.endTime}
+                          </span>
+                          <span className="text-slate-700">{draft.title}</span>
+                          {bName && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200">
+                              <Building2 className="h-2.5 w-2.5" />
+                              {bName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {draft.duplicateInTargetRange && (
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              Bereits eingetragen
+                            </span>
+                          )}
+                          {draftConflicts.length > 0 && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                              {draftConflicts.length} Fahrt-Konflikt(e)
+                            </span>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {rangeTimeBlocks.length > 0 && (
+              <div className="mt-3 space-y-2">
+                {rangeTimeBlocks.map((block) => {
+                  const win = computeEffectiveBlockWindow(block);
+                  const bName = block.branchId ? branchNameById.get(block.branchId) : null;
+                  const conflicts = findLocalRidesConflictingWithBlock({
+                    block: {
+                      instructorId: block.instructorId,
+                      blockDate: block.blockDate,
+                      startTime: block.startTime,
+                      endTime: block.endTime,
+                      bufferBeforeMin: block.bufferBeforeMin,
+                      bufferAfterMin: block.bufferAfterMin,
+                    },
+                    lessons: schoolLessons,
+                    students: workspace.students,
+                  });
+                  return (
+                    <div
+                      key={block.id}
+                      className={`flex flex-col gap-2 rounded-xl border p-2.5 sm:flex-row sm:items-center sm:justify-between ${
+                        SCHEDULE_TIME_BLOCK_BADGE_CLASSES[block.blockCategory]
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold uppercase ring-1 ring-black/10">
+                            {SCHEDULE_TIME_BLOCK_CATEGORY_SHORT[block.blockCategory]}
+                          </span>
+                          <span className="font-bold">{block.title}</span>
+                          {!block.instructorId && (
+                            <span className="rounded-full bg-purple-700 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              Fahrschulweit
+                            </span>
+                          )}
+                          {bName && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-medium text-slate-800 ring-1 ring-black/10">
+                              <Building2 className="h-3 w-3" />
+                              {bName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] opacity-90">
+                          <span className="font-semibold">
+                            {formatDateDe(block.blockDate)} · {block.startTime}–{block.endTime} Uhr
+                          </span>
+                          {(block.bufferBeforeMin > 0 || block.bufferAfterMin > 0) && (
+                            <span>
+                              (KI-Sperrzeit mit Puffer: {win.effectiveStartTime}–
+                              {win.effectiveEndTime})
+                            </span>
+                          )}
+                          {conflicts.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-950">
+                              <AlertTriangle className="h-3 w-3" />
+                              Überschneidet {conflicts.length} bestehende Fahrt(en)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTimeBlockModalState({ isOpen: true, initialBlock: block })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-black/15 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-white"
+                          title="Zeitblock bearbeiten"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          <span>Bearbeiten</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRangeTimeBlock(block)}
+                          disabled={deletingTimeBlockId === block.id}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white/90 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          title="Zeitblock löschen"
+                        >
+                          {deletingTimeBlockId === block.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="rounded-xl border border-teal-200/75 bg-teal-50/35 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-teal-900 uppercase">
                 <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-teal-700 text-[11px] font-bold text-white">
-                  2
+                  3
                 </span>
                 <span>
                   {selectedStudentIds.length > 0
@@ -1062,7 +1523,7 @@ export const AiPlannerView: React.FC = () => {
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold tracking-wide text-slate-800 uppercase">
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-white">
-                  3
+                  4
                 </span>
                 <span>Optionaler Hinweis &amp; Berechnung starten</span>
               </div>
@@ -2040,6 +2501,15 @@ export const AiPlannerView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ScheduleTimeBlockModal
+        isOpen={timeBlockModalState.isOpen}
+        initialBlock={timeBlockModalState.initialBlock}
+        prefill={timeBlockModalState.prefill}
+        onClose={() =>
+          setTimeBlockModalState({ isOpen: false, initialBlock: null })
+        }
+      />
     </div>
   );
 };

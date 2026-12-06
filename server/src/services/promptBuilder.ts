@@ -8,6 +8,7 @@ import type {
   FahrlgComplianceConfig,
   InstructorProfileDto,
   PlannedRideDto,
+  ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
   ValidationIssue,
@@ -62,6 +63,10 @@ import {
   doesRideCountTowardFahrlgLimit,
   evaluateInstructorDayFahrlg,
 } from './fahrlgCompliance.js';
+import {
+  computeEffectiveBlockWindow,
+  doesScheduleTimeBlockApplyToInstructor,
+} from './scheduleTimeBlocks.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
 
 export const AI_SYSTEM_PROMPT_MAX_LENGTH = 30_000;
@@ -87,6 +92,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 1. **Arbeitszeitkorridor & Sperrzeiten:**
    - Plane Fahrstunden ausschließlich innerhalb der erlaubten Wochentage und täglichen Arbeitszeiten (\`work_rules.active_days\`, \`work_rules.start_time\` bis \`work_rules.end_time\` sowie ggf. \`work_rules.day_schedules\`).
    - An Tagen in \`blocked_periods\` (Urlaub, Feiertage, sonstige Sperrtage) dürfen KEINE Fahrstunden geplant werden.
+   - **Wöchentliche Zeitblöcke / Theorieunterricht (\`instructor_unavailable_slots\`):** In Zeiträumen von \`effective_start_time\` bis \`effective_end_time\` (inkl. Vorlauf-/Nachlauf-Puffer) dürfen für den Fahrlehrer **KEINE praktischen Fahrstunden** angesetzt werden! Sofern ein \`anchor_branch_id\` (\`F#\`) angegeben ist, nutze diesen Filial-Knoten in \`travel_time_matrix\` als räumlichen Ankerpunkt für Fahrten direkt davor oder danach. Hinweis: Theorieblöcke zählen NICHT in das praktische 495-Minuten-Tageslimit (\`max_daily_practical_minutes\`).
    - Bereits fixierte bzw. absolvierte Termine (\`existing_locked_rides\`) sind unveränderlich, werden NICHT erneut in \`planned_rides\` ausgegeben und dürfen zeitlich nicht überschnitten werden. Abgesagte (\`cancelled\`) oder unentschuldigt ausgefallene (\`no_show\`) Termine blockieren nichts und sind hier nicht enthalten.
    - **TÜV/DEKRA-Prüfungstag-Blöcke (\`is_exam_block: true\`, \`category: "practical_exam"\` bzw. \`is_warm_up: true\`):** Der in \`dropoff_location\` (z. B. Sonderort \`X1\`) angegebene Prüfungsstandort ist der exakte geografische Ankerknoten in \`travel_time_matrix\`; plane Anschlussfahrten am Nachmittag nahtlos ab diesem Standort weiter, statt zuerst zur Filiale zurückzufahren.
 2. **Pufferzeit (zwischen verschiedenen Schülern):**
@@ -272,6 +278,7 @@ export interface PromptBuildInput {
   selectedStudentIds?: string[];
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   lockedLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -468,6 +475,31 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       });
     }
   }
+
+  const targetInstForBlocks = input.targetInstructorId ?? input.instructorProfile?.id ?? null;
+  const instructorUnavailableSlotsPayload = (input.scheduleTimeBlocks ?? [])
+    .filter(
+      (b) =>
+        b.blockDate >= input.rangeStart &&
+        b.blockDate <= input.rangeEnd &&
+        (targetInstForBlocks ? doesScheduleTimeBlockApplyToInstructor(b, targetInstForBlocks) : !b.instructorId),
+    )
+    .map((b) => {
+      const win = computeEffectiveBlockWindow(b);
+      const branchEntry = b.branchId ? session.branchByRealId[b.branchId] : undefined;
+      return {
+        date: b.blockDate,
+        block_category: b.blockCategory,
+        scope: b.instructorId ? 'instructor' : 'school_wide',
+        start_time: b.startTime,
+        end_time: b.endTime,
+        buffer_before_min: b.bufferBeforeMin,
+        buffer_after_min: b.bufferAfterMin,
+        effective_start_time: win.effectiveStartTime,
+        effective_end_time: win.effectiveEndTime,
+        anchor_branch_id: branchEntry?.anonId ?? null,
+      };
+    });
 
   const branchesPayload = session.branches.map((bEntry) => {
     const real = input.branches.find((b) => b.id === bEntry.realId);
@@ -979,6 +1011,10 @@ ${
     studentsPayload.some((st) => st.is_intensive_course)
       ? `\n- **Ferien- & Intensivkurs-Modus (\`is_intensive_course: true\`):** Wahre zuerst eine breite Grundabdeckung aller übrigen Schüler (kein Verdrängen auf 0 Stunden). Nutze bei Intensivschülern danach bevorzugt Vormittags-/Mittags-Slots sowie freie Restkapazitäten bis \`intensive_units_per_week\` für kompakte 2er- bis 4er-Blöcke (bis \`intensive_max_block_units\`), unter strikter Beachtung aller B197-, Fahrzeug- und E-Auto-Ladepausenregeln.`
       : ''
+  }${
+    instructorUnavailableSlotsPayload.length > 0
+      ? `\n- **Zeitblöcke / Theorieunterricht (\`instructor_unavailable_slots\`):** Plane KEINE praktischen Fahrstunden innerhalb \`effective_start_time\`–\`effective_end_time\` (inkl. Puffer). Nutze angegebenes \`anchor_branch_id\` (\`F#\`) als Standortanker für Anschlussfahrten davor/danach.`
+      : ''
   }
 
 ### PLANUNGSZEITRAUM
@@ -1006,6 +1042,9 @@ ${JSON.stringify(workRulesPayload, null, 2)}
 
 ### SPERRZEITEN / URLAUB / FEIERTAGE (\`blocked_periods\`)
 ${JSON.stringify(overlappingBlocked, null, 2)}
+
+### FAHRLEHRER-ZEITBLÖCKE / THEORIEUNTERRICHT (\`instructor_unavailable_slots\`)
+${JSON.stringify(instructorUnavailableSlotsPayload, null, 2)}
 
 ### FAHRLEHRER-WOHNORT (\`instructor_home\`)
 ${JSON.stringify(instructorHomePayload, null, 2)}

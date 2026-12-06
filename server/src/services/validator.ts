@@ -8,6 +8,7 @@ import type {
   FahrlgComplianceConfig,
   PlannedRideDto,
   RideTransmissionType,
+  ScheduleTimeBlockDto,
   StudentDto,
   ValidationIssue,
   VehicleDto,
@@ -49,6 +50,11 @@ import {
   evaluateInstructorDayFahrlg,
   getRideEffectiveDurationMin,
 } from './fahrlgCompliance.js';
+import {
+  SCHEDULE_TIME_BLOCK_CATEGORY_LABELS,
+  computeEffectiveBlockWindow,
+  doesScheduleTimeBlockApplyToInstructor,
+} from './scheduleTimeBlocks.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import {
   getRideUnitsCount,
@@ -92,6 +98,7 @@ export interface ValidationContext {
   students: StudentDto[];
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   rangeStart?: string;
   rangeEnd?: string;
   planningOptions?: AiPlanningOptions;
@@ -378,6 +385,24 @@ export function validateLessonAgainstRules(
       blockInfo.reasonType === 'holiday' ? 'HOLIDAY_CONFLICT' : 'ABSENCE_CONFLICT',
       `${formatDateDe(lesson.date)} ist blockiert (${blockInfo.label}).`,
     );
+  }
+
+  const lessonInstructorId = lesson.instructorId || context.targetInstructorId || '';
+  for (const tb of context.scheduleTimeBlocks ?? []) {
+    if (tb.blockDate !== lesson.date) continue;
+    if (!doesScheduleTimeBlockApplyToInstructor(tb, lessonInstructorId || null)) continue;
+    const win = computeEffectiveBlockWindow(tb);
+    if (rangesOverlap(startMin, endMin, win.effStartMin, win.effEndMin)) {
+      const catLabel = SCHEDULE_TIME_BLOCK_CATEGORY_LABELS[tb.blockCategory] ?? 'Zeitblock';
+      const hasBuf = tb.bufferBeforeMin > 0 || tb.bufferAfterMin > 0;
+      pushIssue(
+        'error',
+        'SCHEDULE_TIME_BLOCK_CONFLICT',
+        `Kollidiert am ${formatDateDe(lesson.date)} mit ${catLabel} „${tb.title}“ (${tb.startTime}–${tb.endTime}${
+          hasBuf ? `, inkl. Puffer ${win.effectiveStartTime}–${win.effectiveEndTime}` : ''
+        }).`,
+      );
+    }
   }
 
   const dayWin = getEffectiveDayWindow(context.workRules, lesson.date);

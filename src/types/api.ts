@@ -888,6 +888,7 @@ export interface InstructorWorkspaceDto {
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
   openBillingSyncCount?: number;
   examSessions?: ExamSessionDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   aiLimits?: AiPlanningLimitsDto;
 }
 
@@ -2012,6 +2013,15 @@ export interface GapFillerSearchResponseDto {
     enforcementMode: FahrlgEnforcementMode;
     label: string;
   };
+  timeBlockConflict?: {
+    blockId: string;
+    title: string;
+    blockCategory: ScheduleTimeBlockCategory;
+    startTime: string;
+    endTime: string;
+    effectiveStartTime: string;
+    effectiveEndTime: string;
+  } | null;
   computedInMs: number;
 }
 
@@ -2557,4 +2567,110 @@ export interface StudentTrainingProofDto {
   };
   b197ManualProof: StudentTrainingProofB197Dto;
   rides: StudentTrainingProofRideDto[];
+}
+
+export type ScheduleTimeBlockCategory =
+  | 'theory_class'
+  | 'team_meeting'
+  | 'admin_office'
+  | 'other';
+
+export interface ScheduleTimeBlockDto {
+  id: string;
+  schoolId: string;
+  instructorId: string | null;
+  instructorName?: string | null;
+  branchId: string | null;
+  branchName?: string | null;
+  branchAddress?: string | null;
+  branchLat?: number | null;
+  branchLng?: number | null;
+  blockCategory: ScheduleTimeBlockCategory;
+  title: string;
+  blockDate: string;
+  startTime: string;
+  endTime: string;
+  bufferBeforeMin: number;
+  bufferAfterMin: number;
+  effectiveStartTime: string;
+  effectiveEndTime: string;
+  durationMin: number;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+}
+
+export interface ScheduleTimeBlockConflictRideDto {
+  rideId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  studentId: string;
+  studentName: string;
+  instructorId: string;
+  instructorName: string;
+  vehicleCode: string;
+  category: RideCategory;
+  status: LessonStatus;
+  overlapType: 'core' | 'buffer';
+}
+
+export interface CreateScheduleTimeBlockPayload {
+  instructorId?: string | null;
+  branchId?: string | null;
+  blockCategory: ScheduleTimeBlockCategory;
+  title: string;
+  blockDate: string;
+  startTime: string;
+  endTime: string;
+  bufferBeforeMin?: number;
+  bufferAfterMin?: number;
+}
+
+export type UpdateScheduleTimeBlockPayload = Partial<CreateScheduleTimeBlockPayload>;
+
+export interface ScheduleTimeBlockMutationResponseDto {
+  block: ScheduleTimeBlockDto;
+  blocks: ScheduleTimeBlockDto[];
+  conflictingRides: ScheduleTimeBlockConflictRideDto[];
+}
+
+export interface CopyPrevWeekTimeBlocksPayload {
+  targetRangeStart: string;
+  targetRangeEnd: string;
+  instructorId?: string | null;
+  includeSchoolWide?: boolean;
+  mode?: 'preview' | 'apply';
+  sourceBlockIds?: string[];
+}
+
+export interface CopyPrevWeekTimeBlocksDraftDto {
+  sourceBlockId: string;
+  sourceDate: string;
+  targetDate: string;
+  instructorId: string | null;
+  instructorName: string | null;
+  branchId: string | null;
+  branchName: string | null;
+  blockCategory: ScheduleTimeBlockCategory;
+  title: string;
+  startTime: string;
+  endTime: string;
+  bufferBeforeMin: number;
+  bufferAfterMin: number;
+  effectiveStartTime: string;
+  effectiveEndTime: string;
+  duplicateInTargetRange: boolean;
+}
+
+export interface CopyPrevWeekTimeBlocksResponseDto {
+  sourceRangeStart: string;
+  sourceRangeEnd: string;
+  targetRangeStart: string;
+  targetRangeEnd: string;
+  draftBlocks: CopyPrevWeekTimeBlocksDraftDto[];
+  createdBlocks: ScheduleTimeBlockDto[];
+  blocks?: ScheduleTimeBlockDto[];
+  skippedDuplicates: number;
+  conflictingRides: ScheduleTimeBlockConflictRideDto[];
 }

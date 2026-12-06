@@ -17,6 +17,7 @@ import type {
   PlannedRideDto,
   RideCategory,
   RideTransmissionType,
+  ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
   ValidationIssue,
@@ -1083,6 +1084,7 @@ export function parseAndHydrateAiResponse(params: {
   students: StudentDto[];
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   lockedLessons: PlannedRideDto[];
   session: AnonymizationSession;
   planningOptions?: AiPlanningOptions;
@@ -1310,6 +1312,7 @@ export function parseAndHydrateAiResponse(params: {
       students: params.students,
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
+      scheduleTimeBlocks: params.scheduleTimeBlocks,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       planningOptions: params.planningOptions,
@@ -1350,6 +1353,7 @@ export function parseAndHydrateAiResponse(params: {
     students: params.students,
     workRules: params.workRules,
     blockedPeriods: params.blockedPeriods,
+    scheduleTimeBlocks: params.scheduleTimeBlocks,
     rangeStart: params.rangeStart,
     rangeEnd: params.rangeEnd,
     planningOptions: params.planningOptions,
@@ -2213,6 +2217,7 @@ export async function generateAiSchedulePlan(params: {
   selectedStudentIds?: string[];
   workRules: WorkRulesDto;
   blockedPeriods: BlockedPeriodDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   existingLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -2297,6 +2302,7 @@ export async function generateAiSchedulePlan(params: {
       selectedStudentIds: params.selectedStudentIds,
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
+      scheduleTimeBlocks: params.scheduleTimeBlocks,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2374,6 +2380,7 @@ export async function generateAiSchedulePlan(params: {
       selectedStudentIds: params.selectedStudentIds,
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
+      scheduleTimeBlocks: params.scheduleTimeBlocks,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2526,6 +2533,7 @@ export async function generateAiSchedulePlan(params: {
       students: params.students,
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
+      scheduleTimeBlocks: params.scheduleTimeBlocks,
       rangeStart: params.rangeStart,
       rangeEnd: params.rangeEnd,
       planningOptions,
@@ -2634,6 +2642,7 @@ export async function generateAiSchedulePlan(params: {
         students: params.students,
         workRules: params.workRules,
         blockedPeriods: params.blockedPeriods,
+        scheduleTimeBlocks: params.scheduleTimeBlocks,
         lockedLessons,
         externalVehicleBusySlots: params.externalVehicleBusySlots,
         externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2912,6 +2921,7 @@ export async function generateAiSchedulePlan(params: {
       selectedStudentIds: params.selectedStudentIds,
       workRules: params.workRules,
       blockedPeriods: params.blockedPeriods,
+      scheduleTimeBlocks: params.scheduleTimeBlocks,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,

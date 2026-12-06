@@ -28,6 +28,7 @@ import type {
   RideCategory,
   RideTransmissionType,
   RoutingSettings,
+  ScheduleTimeBlockDto,
   SchoolInstructorSummaryDto,
   SignatureStatus,
   SpecialLocationDto,
@@ -45,6 +46,7 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
+import { loadSchoolScheduleTimeBlocks } from './scheduleTimeBlocks.js';
 import { loadSchoolExamSessions } from './examSessions.js';
 import {
   sanitizeLegacyCustomLabel,
@@ -1364,6 +1366,7 @@ export async function loadInstructorWorkspace(
     vehicleBlockedPeriods,
     openBillingSyncCount,
     examSessions,
+    scheduleTimeBlocks,
     aiLimits,
   ] = await Promise.all([
     loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
@@ -1401,6 +1404,12 @@ export async function loadInstructorWorkspace(
     loadSchoolExamSessions(schoolOrLookupId, db, {
       instructorId: effectiveRole === 'instructor' ? targetInstructorId : null,
     }).catch(() => [] as ExamSessionDto[]),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadSchoolScheduleTimeBlocks(schoolOrLookupId, {
+          fromDate: addDays(getBerlinTodayIso(), -30),
+          db,
+        }).catch(() => [] as ScheduleTimeBlockDto[])
+      : Promise.resolve([] as ScheduleTimeBlockDto[]),
     getAiPlanningLimitsSnapshot({
       instructorId: targetInstructorId,
       schoolId: schoolOrLookupId,
@@ -1435,6 +1444,7 @@ export async function loadInstructorWorkspace(
     vehicleBlockedPeriods,
     openBillingSyncCount,
     examSessions,
+    scheduleTimeBlocks,
     ...(aiLimits ? { aiLimits } : {}),
   };
 }

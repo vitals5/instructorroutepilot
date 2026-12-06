@@ -14,12 +14,15 @@ import {
   apiBatchCreateLessons,
   apiBulkSetStudentFavorites,
   apiCancelAiPlanJob,
+  apiCheckScheduleTimeBlockConflicts,
   apiCheckVehicleBlockerConflicts,
+  apiCopyPrevWeekScheduleTimeBlocks,
   apiCreateBlockedPeriod,
   apiCreateBranch,
   apiCreateExamSession,
   apiCreateInstructorStudentLocation,
   apiCreateLesson,
+  apiCreateScheduleTimeBlock,
   apiCreateSpecialLocation,
   apiCreateStudent,
   apiCreateTopicTemplate,
@@ -30,6 +33,7 @@ import {
   apiDeleteExamSession,
   apiDeleteInstructorStudentLocation,
   apiDeleteLesson,
+  apiDeleteScheduleTimeBlock,
   apiDeleteSpecialLocation,
   apiDeleteStudent,
   apiDeleteTopicTemplate,
@@ -59,6 +63,7 @@ import {
   apiUpdateInstructorStudentLocation,
   apiUpdateLesson,
   apiUpdateLessonStatus,
+  apiUpdateScheduleTimeBlock,
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
@@ -94,8 +99,11 @@ import type {
   AiPlanningOptions,
   BlockedPeriodDto,
   BranchDto,
+  CopyPrevWeekTimeBlocksPayload,
+  CopyPrevWeekTimeBlocksResponseDto,
   CreateExamSessionPayload,
   CreateExamSessionResponse,
+  CreateScheduleTimeBlockPayload,
   DrivingSchoolDto,
   ElectricSeasonProfile,
   FahrlgComplianceConfig,
@@ -108,9 +116,12 @@ import type {
   RecordExamResultPayload,
   RecordExamResultResponse,
   RideCategory,
+  ScheduleTimeBlockConflictRideDto,
+  ScheduleTimeBlockMutationResponseDto,
   SpecialLocationDto,
   StudentDto,
   StudentSavedLocationDto,
+  UpdateScheduleTimeBlockPayload,
   VehicleBlockedPeriodDto,
   VehicleBlockerConflictRideDto,
   VehicleDto,
@@ -296,6 +307,25 @@ interface InstructorContextValue {
     payload: RecordExamResultPayload,
     sessionId?: string | null,
   ) => Promise<RecordExamResultResponse>;
+  checkScheduleTimeBlockConflicts: (payload: {
+    instructorId?: string | null;
+    blockDate: string;
+    startTime: string;
+    endTime: string;
+    bufferBeforeMin?: number;
+    bufferAfterMin?: number;
+  }) => Promise<ScheduleTimeBlockConflictRideDto[]>;
+  createScheduleTimeBlock: (
+    payload: CreateScheduleTimeBlockPayload,
+  ) => Promise<ScheduleTimeBlockMutationResponseDto>;
+  updateScheduleTimeBlock: (
+    id: string,
+    payload: UpdateScheduleTimeBlockPayload,
+  ) => Promise<ScheduleTimeBlockMutationResponseDto>;
+  deleteScheduleTimeBlock: (id: string) => Promise<void>;
+  copyPrevWeekScheduleTimeBlocks: (
+    payload: CopyPrevWeekTimeBlocksPayload,
+  ) => Promise<CopyPrevWeekTimeBlocksResponseDto>;
   createTopicTemplate: (payload: {
     category: RideCategory;
     title: string;
@@ -1319,6 +1349,70 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     [reloadWorkspace],
   );
 
+  const checkScheduleTimeBlockConflicts = useCallback(
+    async (payload: {
+      instructorId?: string | null;
+      blockDate: string;
+      startTime: string;
+      endTime: string;
+      bufferBeforeMin?: number;
+      bufferAfterMin?: number;
+    }): Promise<ScheduleTimeBlockConflictRideDto[]> => {
+      const res = await apiCheckScheduleTimeBlockConflicts(payload);
+      return res.conflictingRides;
+    },
+    [],
+  );
+
+  const createScheduleTimeBlock = useCallback(
+    async (
+      payload: CreateScheduleTimeBlockPayload,
+    ): Promise<ScheduleTimeBlockMutationResponseDto> => {
+      const res = await apiCreateScheduleTimeBlock(payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, scheduleTimeBlocks: res.blocks } : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const updateScheduleTimeBlock = useCallback(
+    async (
+      id: string,
+      payload: UpdateScheduleTimeBlockPayload,
+    ): Promise<ScheduleTimeBlockMutationResponseDto> => {
+      const res = await apiUpdateScheduleTimeBlock(id, payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, scheduleTimeBlocks: res.blocks } : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const deleteScheduleTimeBlock = useCallback(async (id: string): Promise<void> => {
+    const res = await apiDeleteScheduleTimeBlock(id);
+    setWorkspace((prev) =>
+      prev ? { ...prev, scheduleTimeBlocks: res.blocks } : prev,
+    );
+  }, []);
+
+  const copyPrevWeekScheduleTimeBlocks = useCallback(
+    async (
+      payload: CopyPrevWeekTimeBlocksPayload,
+    ): Promise<CopyPrevWeekTimeBlocksResponseDto> => {
+      const res = await apiCopyPrevWeekScheduleTimeBlocks(payload);
+      if (res.blocks) {
+        setWorkspace((prev) =>
+          prev ? { ...prev, scheduleTimeBlocks: res.blocks } : prev,
+        );
+      }
+      return res;
+    },
+    [],
+  );
+
   const clearAiJobState = useCallback(() => {
     pollRunIdRef.current += 1;
     activeJobIdRef.current = null;
@@ -1689,6 +1783,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         createExamSession,
         deleteExamSession,
         recordExamResult,
+        checkScheduleTimeBlockConflicts,
+        createScheduleTimeBlock,
+        updateScheduleTimeBlock,
+        deleteScheduleTimeBlock,
+        copyPrevWeekScheduleTimeBlocks,
         createTopicTemplate,
         updateTopicTemplate,
         reorderTopicTemplates,

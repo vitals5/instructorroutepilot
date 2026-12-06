@@ -28,8 +28,11 @@ import type {
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
+  CopyPrevWeekTimeBlocksPayload,
+  CopyPrevWeekTimeBlocksResponseDto,
   CreateExamSessionPayload,
   CreateExamSessionResponse,
+  CreateScheduleTimeBlockPayload,
   CsvDuplicateStrategy,
   CsvGeocodingStatusDto,
   CsvImportArchiveDecisionDto,
@@ -74,6 +77,9 @@ import type {
   RecordExamResultResponse,
   RegisterInstructorResponseDto,
   RideCategory,
+  ScheduleTimeBlockConflictRideDto,
+  ScheduleTimeBlockDto,
+  ScheduleTimeBlockMutationResponseDto,
   SchoolInstructorSummaryDto,
   SchoolStaffMemberDto,
   ShortNoticeOfferClaimResponseDto,
@@ -89,6 +95,7 @@ import type {
   StudentSavedLocationDto,
   StudentTrainingProofDto,
   TrainingStatus,
+  UpdateScheduleTimeBlockPayload,
   SystemPromptDiffStatsDto,
   SystemPromptExportBundleDto,
   SystemPromptImportResultDto,
@@ -2665,6 +2672,75 @@ export const apiRecordExamResult = (
     sessionId
       ? `/api/exam-sessions/${encodeURIComponent(sessionId)}/slots/${encodeURIComponent(rideId)}/result`
       : `/api/rides/${encodeURIComponent(rideId)}/exam-result`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+// --- Flexible Wochen-Zeitblöcke (Theorieunterricht / Sperrblöcke vor KI-Planung) ---
+export const apiListScheduleTimeBlocks = (
+  filters: {
+    from?: string;
+    to?: string;
+    instructorId?: string;
+    includeSchoolWide?: boolean;
+  } = {},
+) => {
+  const qs = new URLSearchParams();
+  if (filters.from) qs.set('from', filters.from);
+  if (filters.to) qs.set('to', filters.to);
+  if (filters.instructorId) qs.set('instructorId', filters.instructorId);
+  if (filters.includeSchoolWide === false) qs.set('includeSchoolWide', 'false');
+  const suffix = qs.toString();
+  return apiRequest<{ blocks: ScheduleTimeBlockDto[] }>(
+    `/api/schedule-time-blocks${suffix ? `?${suffix}` : ''}`,
+  );
+};
+
+export const apiCheckScheduleTimeBlockConflicts = (payload: {
+  instructorId?: string | null;
+  blockDate: string;
+  startTime: string;
+  endTime: string;
+  bufferBeforeMin?: number;
+  bufferAfterMin?: number;
+}) =>
+  apiRequest<{ conflictingRides: ScheduleTimeBlockConflictRideDto[] }>(
+    '/api/schedule-time-blocks/check-conflicts',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiCreateScheduleTimeBlock = (payload: CreateScheduleTimeBlockPayload) =>
+  apiRequest<ScheduleTimeBlockMutationResponseDto>('/api/schedule-time-blocks', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateScheduleTimeBlock = (
+  id: string,
+  payload: UpdateScheduleTimeBlockPayload,
+) =>
+  apiRequest<ScheduleTimeBlockMutationResponseDto>(
+    `/api/schedule-time-blocks/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiDeleteScheduleTimeBlock = (id: string) =>
+  apiRequest<{ ok: boolean; blocks: ScheduleTimeBlockDto[] }>(
+    `/api/schedule-time-blocks/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiCopyPrevWeekScheduleTimeBlocks = (payload: CopyPrevWeekTimeBlocksPayload) =>
+  apiRequest<CopyPrevWeekTimeBlocksResponseDto>(
+    '/api/schedule-time-blocks/copy-prev-week',
     {
       method: 'POST',
       body: payload,

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   CarFront,
   CheckCircle2,
   Clock,
@@ -296,6 +297,9 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
   const fahrlgHardBlocked = Boolean(
     fahrlgStatus?.exceedsDailyLimit && fahrlgStatus.enforcementMode === 'strict_block',
   );
+  const timeBlockConflict = result?.timeBlockConflict ?? null;
+  const slotHardBlocked =
+    Boolean(result?.slot.slotAlreadyOccupied) || Boolean(timeBlockConflict);
   const canShortenForFahrlg =
     fahrlgHardBlocked &&
     Boolean(fahrlgStatus && fahrlgStatus.remainingMinutesBeforeSlot >= 45 && startTime);
@@ -504,15 +508,17 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
           </button>
           <button
             type="button"
-            disabled={!canSendMail || isSendingMail || Boolean(result?.slot.slotAlreadyOccupied) || fahrlgHardBlocked}
+            disabled={!canSendMail || isSendingMail || slotHardBlocked || fahrlgHardBlocked}
             title={
-              fahrlgHardBlocked
-                ? 'Tageslimit (§ 28 FahrlG) erreicht – bitte zuerst Slot verkürzen oder strict_block prüfen'
-                : !c.email?.trim()
-                  ? 'Keine E-Mail-Adresse hinterlegt'
-                  : c.accountStatus !== 'active'
-                    ? 'Schülerkonto noch nicht aktiviert – bitte WhatsApp/Messenger verwenden'
-                    : 'Spontan-Anfrage per E-Mail über Warteschlange senden'
+              timeBlockConflict
+                ? `Blockiert durch Zeitblock „${timeBlockConflict.title}“ (${timeBlockConflict.effectiveStartTime}–${timeBlockConflict.effectiveEndTime})`
+                : fahrlgHardBlocked
+                  ? 'Tageslimit (§ 28 FahrlG) erreicht – bitte zuerst Slot verkürzen oder strict_block prüfen'
+                  : !c.email?.trim()
+                    ? 'Keine E-Mail-Adresse hinterlegt'
+                    : c.accountStatus !== 'active'
+                      ? 'Schülerkonto noch nicht aktiviert – bitte WhatsApp/Messenger verwenden'
+                      : 'Spontan-Anfrage per E-Mail über Warteschlange senden'
             }
             onClick={() => void handleSendOfferEmail(c)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
@@ -528,11 +534,13 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
           </button>
           <button
             type="button"
-            disabled={isBooking || Boolean(result?.slot.slotAlreadyOccupied) || fahrlgHardBlocked}
+            disabled={isBooking || slotHardBlocked || fahrlgHardBlocked}
             title={
-              fahrlgHardBlocked
-                ? 'Tageslimit (§ 28 FahrlG) erreicht – Einbuchung gesperrt'
-                : undefined
+              timeBlockConflict
+                ? `Blockiert durch Zeitblock „${timeBlockConflict.title}“ (${timeBlockConflict.effectiveStartTime}–${timeBlockConflict.effectiveEndTime})`
+                : fahrlgHardBlocked
+                  ? 'Tageslimit (§ 28 FahrlG) erreicht – Einbuchung gesperrt'
+                  : undefined
             }
             onClick={() => void handleBookCandidate(c)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
@@ -777,6 +785,21 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                       Auf verbleibende {fahrlgStatus.remainingMinutesBeforeSlot} Min. verkürzen
                     </button>
                   )}
+                </div>
+              )}
+
+              {timeBlockConflict && (
+                <div className="flex items-start gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-950">
+                  <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" />
+                  <span>
+                    Zeitblock-Sperre („{timeBlockConflict.title}“,{' '}
+                    {timeBlockConflict.startTime}–{timeBlockConflict.endTime} Uhr
+                    {timeBlockConflict.effectiveStartTime !== timeBlockConflict.startTime ||
+                    timeBlockConflict.effectiveEndTime !== timeBlockConflict.endTime
+                      ? `, inkl. Puffer ${timeBlockConflict.effectiveStartTime}–${timeBlockConflict.effectiveEndTime}`
+                      : ''}
+                    ): Direktbuchung und Nachrücker-E-Mail sind gesperrt.
+                  </span>
                 </div>
               )}
 

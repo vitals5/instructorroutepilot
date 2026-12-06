@@ -2242,4 +2242,35 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zu den Fahrschülern',
     },
   },
+  {
+    id: 'weekly-schedule-time-blocks',
+    title: 'Flexible Wochen-Zeitblöcke & Theorieunterricht vor der KI-Planung',
+    roles: ['instructor'],
+    category: 'ai-planner',
+    keywords: [
+      'Theorieunterricht',
+      'Zeitblock',
+      'Wochen-Blocker',
+      'Vorwoche',
+      'Entwurf',
+      'Puffer',
+      'Filial-Anker',
+      'FahrlG',
+      'Dienstbesprechung',
+    ],
+    summary:
+      'Blockiert flexibel wechselnde Theorieunterrichte, Dienstbesprechungen oder fahrschulweite Sperrzeiten direkt vor der KI-Tourenplanung — inklusive Anfahrts-Puffer, Filial-Anker und Vorwochen-Entwurf, ohne auf das 495-Min.-Praxislimit (§ 28 FahrlG) angerechnet zu werden.',
+    steps: [
+      'Prüfe in Schritt 2 des KI-Planers („Wochen-Blocker & Theorieunterricht prüfen / ergänzen“) alle Termine für den gewählten Zeitraum oder nutze eine Schnellvorlage wie „Theorie 18:00–19:30“.',
+      'Falls eine Woche ohne Theorie oder Sperrzeiten geplant wird, bestätigt der Schalter „Keine Blocker nötig“ den sanften 0-Blocker-Hinweis ohne Zwang.',
+      'Mit „Blöcke der Vorwoche als Entwurf laden“ werden alle Blocker der Vorwoche um +7 Tage verschoben als bearbeitbare Vorschlagsliste geladen (inkl. Duplikat- und Fahrtkonflikt-Prüfung).',
+      'Lege im Modal optional eine Filiale als räumlichen KI-Anker sowie Vorlauf-/Nachlaufpuffer fest — die KI beendet vorherige Fahrten rechtzeitig an dieser Filiale und startet dort nach dem Theorieblock. Bestehende Termine werden bei Überschneidungen mit einem klaren Hinweis angezeigt; Theoriezeiten bleiben komplett außerhalb der 495-Min.-FahrlG-Grenze.',
+    ],
+    tip: 'Auch direkt im Kalender über den Button „Zeitblock / Theorie“ erreichbar — wahlweise für einzelne Fahrlehrer oder (für Zuteiler & Inhaber) fahrschulweit.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'planner',
+      label: 'Zum KI-Planer',
+    },
+  },
 ];

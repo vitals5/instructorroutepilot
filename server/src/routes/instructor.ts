@@ -66,6 +66,10 @@ import {
   geocodeAddressServer,
   geocodeFreeformAddressServer,
 } from '../services/routing.js';
+import {
+  doesScheduleTimeBlockApplyToInstructor,
+  loadSchoolScheduleTimeBlocks,
+} from '../services/scheduleTimeBlocks.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
 import { issueAndMaybeSendStudentInvite } from '../services/studentInvites.js';
 import {
@@ -4667,6 +4671,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       selectedStudentIds: effectiveSelectedIds,
       workRules: ws.workRules,
       blockedPeriods: ws.blockedPeriods,
+      scheduleTimeBlocks: (ws.scheduleTimeBlocks ?? []).filter(
+        (b) =>
+          b.blockDate >= parsed.data.rangeStart &&
+          b.blockDate <= parsed.data.rangeEnd &&
+          doesScheduleTimeBlockApplyToInstructor(b, targetInstructorId),
+      ),
       existingLessons: ws.lessons,
       externalVehicleBusySlots,
       externalStudentBusySlots,
@@ -5171,10 +5181,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             loadInstructorFavoriteIds(effectiveInstructorId),
           ]);
 
-    const [vehicleBlockedPeriods, fahrlgConfig] = await Promise.all([
+    const [vehicleBlockedPeriods, scheduleTimeBlocks, fahrlgConfig] = await Promise.all([
       loadSchoolVehicleBlockedPeriods(ctx.schoolId, {
         fromIso: d.date,
         toIso: d.date,
+      }).catch(() => []),
+      loadSchoolScheduleTimeBlocks(ctx.schoolId, {
+        fromDate: d.date,
+        toDate: d.date,
       }).catch(() => []),
       loadSchoolFahrlgConfig(ctx.schoolId),
     ]);
@@ -5192,6 +5206,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       favoriteStudentIds,
       cancelledRide,
       vehicleBlockedPeriods,
+      scheduleTimeBlocks,
       fahrlgConfig,
     });
 

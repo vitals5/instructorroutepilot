@@ -11,6 +11,7 @@ import type {
   ResolvedVehicleInfo,
   RideCategory,
   RideTransmissionType,
+  ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
   TransmissionType,
@@ -50,6 +51,10 @@ import {
   DEFAULT_FAHRLG_COMPLIANCE_CONFIG,
   evaluateInstructorDayFahrlg,
 } from './fahrlgCompliance.js';
+import {
+  computeEffectiveBlockWindow,
+  doesScheduleTimeBlockApplyToInstructor,
+} from './scheduleTimeBlocks.js';
 import { getRequiredSpecialUnits, isRideActiveStatus, isStudentTrainingActive } from './trainingRules.js';
 import {
   getRideUnitsCount,
@@ -566,6 +571,7 @@ export interface ComputeGapFillersInput {
   favoriteStudentIds: string[];
   cancelledRide?: PlannedRideDto | null;
   vehicleBlockedPeriods?: VehicleBlockedPeriodDto[];
+  scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   fahrlgConfig?: FahrlgComplianceConfig | null;
   todayIso?: string;
 }
@@ -587,6 +593,7 @@ export function computeGapFillerCandidates(
     favoriteStudentIds,
     cancelledRide,
     vehicleBlockedPeriods = [],
+    scheduleTimeBlocks = [],
   } = input;
 
   const date = request.date;
@@ -1081,6 +1088,13 @@ export function computeGapFillerCandidates(
     config: fahrlgConfig,
   });
 
+  const conflictingTimeBlock = scheduleTimeBlocks.find((tb) => {
+    if (tb.blockDate !== date) return false;
+    if (!doesScheduleTimeBlockApplyToInstructor(tb, instructorId)) return false;
+    const win = computeEffectiveBlockWindow(tb);
+    return rangesOverlap(startMin, endMin, win.effStartMin, win.effEndMin);
+  });
+
   const computedInMs = Math.max(1, Math.round(performance.now() - tStart));
 
   return {
@@ -1129,6 +1143,17 @@ export function computeGapFillerCandidates(
         ? `Tageslimit erreicht (${projectedDayFahrlg.practicalMinutes}/${projectedDayFahrlg.maxDailyPracticalMinutes} Min.)`
         : `${projectedDayFahrlg.practicalMinutes}/${projectedDayFahrlg.maxDailyPracticalMinutes} Min.`,
     },
+    timeBlockConflict: conflictingTimeBlock
+      ? {
+          blockId: conflictingTimeBlock.id,
+          title: conflictingTimeBlock.title,
+          blockCategory: conflictingTimeBlock.blockCategory,
+          startTime: conflictingTimeBlock.startTime,
+          endTime: conflictingTimeBlock.endTime,
+          effectiveStartTime: conflictingTimeBlock.effectiveStartTime,
+          effectiveEndTime: conflictingTimeBlock.effectiveEndTime,
+        }
+      : null,
     computedInMs,
   };
 }

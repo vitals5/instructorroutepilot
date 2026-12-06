@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { LessonStatus, VehicleBlockType } from '../types.js';
+import type { LessonStatus, ScheduleTimeBlockCategory, VehicleBlockType } from '../types.js';
 import {
   berlinLocalToUtcDate,
   formatDateDe,
@@ -7,6 +7,7 @@ import {
   rangesOverlap,
   timeToMinutes,
 } from './dateUtils.js';
+import { computeEffectiveBlockWindow } from './scheduleTimeBlocks.js';
 import { isRideActiveStatus } from './trainingRules.js';
 import { VEHICLE_BLOCK_TYPE_LABELS } from './vehicleBlockers.js';
 
@@ -172,6 +173,32 @@ export async function checkRideConflictsTx(
           .catch(() => [])
       : [];
 
+  const timeBlockRows =
+    dates.length > 0
+      ? await client
+          .query<{
+            id: string;
+            instructor_id: string | null;
+            block_category: ScheduleTimeBlockCategory;
+            title: string;
+            block_date: string;
+            start_time: string;
+            end_time: string;
+            buffer_before_min: number;
+            buffer_after_min: number;
+          }>(
+            `SELECT id, instructor_id, block_category, title,
+                    to_char(block_date, 'YYYY-MM-DD') AS block_date,
+                    start_time, end_time, buffer_before_min, buffer_after_min
+               FROM schedule_time_blocks
+              WHERE school_id = $1
+                AND block_date = ANY($2::date[])`,
+            [params.schoolId, dates],
+          )
+          .then((r) => r.rows)
+          .catch(() => [])
+      : [];
+
   for (const c of activeCandidates) {
     const cStart = timeToMinutes(c.startTime);
     const cEnd = timeToMinutes(c.endTime);
@@ -239,6 +266,30 @@ export async function checkRideConflictsTx(
             );
           }
         }
+      }
+    }
+
+    for (const tb of timeBlockRows) {
+      const tbDate = String(tb.block_date).slice(0, 10);
+      if (tbDate !== c.date) continue;
+      if (tb.instructor_id !== null && tb.instructor_id !== c.instructorId) continue;
+      const tbStartStr = normalizePgTime(String(tb.start_time));
+      const tbEndStr = normalizePgTime(String(tb.end_time));
+      const win = computeEffectiveBlockWindow({
+        startTime: tbStartStr,
+        endTime: tbEndStr,
+        bufferBeforeMin: tb.buffer_before_min,
+        bufferAfterMin: tb.buffer_after_min,
+      });
+      if (rangesOverlap(cStart, cEnd, win.effStartMin, win.effEndMin)) {
+        const hasBuf = Number(tb.buffer_before_min) > 0 || Number(tb.buffer_after_min) > 0;
+        const scopeText = tb.instructor_id === null ? ' (fahrschulweit)' : '';
+        throw new ScheduleConflictError(
+          'INSTRUCTOR_CONFLICT',
+          `Zeitblock „${tb.title}“${scopeText} am ${formatDateDe(c.date)} (${tbStartStr}–${tbEndStr}${
+            hasBuf ? `, inkl. Puffer ${win.effectiveStartTime}–${win.effectiveEndTime}` : ''
+          }) sperrt diesen Zeitraum.`,
+        );
       }
     }
   }

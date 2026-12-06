@@ -4,6 +4,7 @@ import {
   Ban,
   BatteryCharging,
   BookOpen,
+  Building2,
   CalendarDays,
   CarFront,
   CheckCircle2,
@@ -51,6 +52,14 @@ import {
 import { isDateBlocked } from '../../domain/holidays';
 import { isOneWayRide } from '../../domain/locationHelpers';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
+import {
+  SCHEDULE_TIME_BLOCK_BADGE_CLASSES,
+  SCHEDULE_TIME_BLOCK_CATEGORY_SHORT,
+  computeEffectiveBlockWindow,
+  computeScheduleTimeBlockDaySummary,
+  doesScheduleTimeBlockApplyToInstructor,
+  findLocalRidesConflictingWithBlock,
+} from '../../domain/scheduleTimeBlocks';
 import { formatLessonShareText } from '../../domain/studentPortal';
 import { isRideActiveStatus, RIDE_CATEGORY_SHORT_LABELS } from '../../domain/trainingRules';
 import {
@@ -73,6 +82,7 @@ import type {
   LessonStatus,
   PlannedRideDto,
   RecordExamResultResponse,
+  ScheduleTimeBlockDto,
   StudentDto,
   VehicleBlockedPeriodDto,
   VehicleBlockType,
@@ -89,6 +99,7 @@ import { ExamRunSheetModal } from './ExamRunSheetModal';
 import { ExamSessionModal } from './ExamSessionModal';
 import { GapFillerDrawer } from './GapFillerDrawer';
 import { LessonTopicPicker } from './LessonTopicPicker';
+import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 
 interface CalendarViewProps {
@@ -119,6 +130,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     deleteExamSession,
     recordExamResult,
     deleteVehicleBlocker,
+    deleteScheduleTimeBlock,
     createTopicTemplate,
     requestStudentAvailability,
   } = useInstructor();
@@ -154,6 +166,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [busyExamRideId, setBusyExamRideId] = useState<string | null>(null);
   const [examResultFeedback, setExamResultFeedback] =
     useState<RecordExamResultResponse | null>(null);
+  const [timeBlockModalState, setTimeBlockModalState] = useState<{
+    isOpen: boolean;
+    initialBlock: ScheduleTimeBlockDto | null;
+    prefill?: ScheduleTimeBlockPrefill;
+  }>({ isOpen: false, initialBlock: null });
 
   useEffect(() => {
     if (!pendingGapFillerTarget || !workspace) return;
@@ -347,6 +364,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       sess.examDate === selectedDate &&
       (calendarScope === 'school' || sess.instructorId === workspace.instructorProfile.id),
   );
+
+  const dayScheduleTimeBlocks = (workspace.scheduleTimeBlocks ?? [])
+    .filter(
+      (tb) =>
+        tb.blockDate === selectedDate &&
+        (calendarScope === 'school' ||
+          doesScheduleTimeBlockApplyToInstructor(tb, workspace.instructorProfile.id)),
+    )
+    .slice()
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+  const dayDutySummary = computeScheduleTimeBlockDaySummary({
+    blocks: workspace.scheduleTimeBlocks ?? [],
+    instructorId: workspace.instructorProfile.id,
+    date: selectedDate,
+  });
 
   const handleRecordExamOutcome = async (
     rideId: string,
@@ -543,6 +576,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             )}
             <span>Laden / Werkstatt</span>
           </button>
+          <button
+            type="button"
+            onClick={() =>
+              setTimeBlockModalState({
+                isOpen: true,
+                initialBlock: null,
+                prefill: {
+                  blockDate: selectedDate,
+                  startTime: '18:00',
+                  endTime: '19:30',
+                  bufferBeforeMin: 15,
+                  bufferAfterMin: 0,
+                  blockCategory: 'theory_class',
+                  title: 'Theorieunterricht',
+                  branchId: workspace.branches[0]?.id ?? null,
+                  instructorId: workspace.instructorProfile.id,
+                },
+              })
+            }
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100"
+            title="Theorieunterricht oder flexiblen Wochen-Zeitblock eintragen"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-violet-700" />
+            <span>Zeitblock / Theorie</span>
+          </button>
           <ContextHelpLink category="calendar" />
           {hasTeamPool && (
             <div className="flex gap-1 rounded-xl bg-indigo-50 p-1 text-xs font-semibold">
@@ -700,7 +758,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     {
                       label: '§ 28 FahrlG Tageskonto',
                       value: `${activeDayFahrlg.practicalMinutes} / ${activeDayFahrlg.maxDailyPracticalMinutes} Min.`,
-                      hint: `${activeDayFahrlg.practicalUnits} / ${limitUnits} Std. · Noch ${activeDayFahrlg.remainingMinutes} Min. frei`,
+                      hint:
+                        dayDutySummary.totalDutyMinutes > 0
+                          ? `${activeDayFahrlg.practicalUnits} / ${limitUnits} Std. · Noch ${activeDayFahrlg.remainingMinutes} Min. frei (+ ${dayDutySummary.totalDutyMinutes} Min. Theorie / Sonstige Dienstzeit)`
+                          : `${activeDayFahrlg.practicalUnits} / ${limitUnits} Std. · Noch ${activeDayFahrlg.remainingMinutes} Min. frei`,
                       icon: <Clock3 className="h-4 w-4" />,
                       tone: activeDayFahrlg.limitExceeded
                         ? 'rose'
@@ -982,9 +1043,104 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           )}
 
+          {dayScheduleTimeBlocks.length > 0 && (
+            <div className="space-y-2">
+              {dayScheduleTimeBlocks.map((tb) => {
+                const win = computeEffectiveBlockWindow(tb);
+                const brName =
+                  tb.branchName ||
+                  workspace.branches.find((b) => b.id === tb.branchId)?.name ||
+                  null;
+                const conflicts = findLocalRidesConflictingWithBlock({
+                  block: {
+                    instructorId: tb.instructorId,
+                    blockDate: tb.blockDate,
+                    startTime: tb.startTime,
+                    endTime: tb.endTime,
+                    bufferBeforeMin: tb.bufferBeforeMin,
+                    bufferAfterMin: tb.bufferAfterMin,
+                  },
+                  lessons: workspace.schoolLessons ?? workspace.lessons,
+                  students: workspace.students,
+                });
+                return (
+                  <div
+                    key={tb.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs ${SCHEDULE_TIME_BLOCK_BADGE_CLASSES[tb.blockCategory]}`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <BookOpen className="h-4 w-4 shrink-0 text-violet-700" />
+                      <span className="rounded bg-white/85 px-2 py-0.5 font-mono font-bold text-slate-900">
+                        {tb.startTime}–{tb.endTime}
+                      </span>
+                      <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-[10px] font-bold uppercase ring-1 ring-black/10">
+                        {SCHEDULE_TIME_BLOCK_CATEGORY_SHORT[tb.blockCategory]}
+                      </span>
+                      <span className="font-bold">{tb.title}</span>
+                      {tb.instructorId ? (
+                        tb.instructorName && (
+                          <span className="rounded-full bg-white/75 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {tb.instructorName}
+                          </span>
+                        )
+                      ) : (
+                        <span className="rounded-full bg-purple-700 px-2 py-0.5 text-[10px] font-semibold text-white">
+                          Fahrschulweit
+                        </span>
+                      )}
+                      {brName && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                          <Building2 className="h-3 w-3" />
+                          {brName}
+                        </span>
+                      )}
+                      {(tb.bufferBeforeMin > 0 || tb.bufferAfterMin > 0) && (
+                        <span className="text-[11px] opacity-85">
+                          · Sperrzeit inkl. Puffer: {win.effectiveStartTime}–
+                          {win.effectiveEndTime}
+                        </span>
+                      )}
+                      {conflicts.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-950">
+                          <AlertTriangle className="h-3 w-3" />
+                          {conflicts.length} Fahrt-Konflikt(e)
+                        </span>
+                      )}
+                    </div>
+                    <div className="no-print flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTimeBlockModalState({ isOpen: true, initialBlock: tb })
+                        }
+                        className="rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
+                      >
+                        <Pencil className="mr-1 inline h-3 w-3" />
+                        Bearbeiten
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void deleteScheduleTimeBlock(tb.id).then(() =>
+                            pushToast('info', `Zeitblock „${tb.title}“ gelöscht.`),
+                          )
+                        }
+                        className="rounded-lg border border-rose-200 bg-white/90 p-1 text-rose-600 hover:bg-rose-50"
+                        title={`Zeitblock löschen (${tb.startTime}–${tb.endTime})`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {dayLessons.length === 0 &&
           cancelledDayLessons.length === 0 &&
-          dayVehicleBlockers.length === 0 ? (
+          dayVehicleBlockers.length === 0 &&
+          dayScheduleTimeBlocks.length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="h-6 w-6" />}
               title={`Keine Fahrten am ${formatDateDe(selectedDate)}`}
@@ -1868,6 +2024,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
                     </button>
                   ))}
+                {(workspace.scheduleTimeBlocks ?? [])
+                  .filter(
+                    (tb) =>
+                      tb.blockDate === d &&
+                      (calendarScope === 'school' ||
+                        doesScheduleTimeBlockApplyToInstructor(
+                          tb,
+                          workspace.instructorProfile.id,
+                        )),
+                  )
+                  .slice()
+                  .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))
+                  .map((tb) => (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      onClick={() =>
+                        setTimeBlockModalState({ isOpen: true, initialBlock: tb })
+                      }
+                      className={`mb-1 flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[10px] font-semibold ${SCHEDULE_TIME_BLOCK_BADGE_CLASSES[tb.blockCategory]}`}
+                      title={`${tb.title} (${tb.startTime}–${tb.endTime})`}
+                    >
+                      <BookOpen className="h-2.5 w-2.5 shrink-0" />
+                      <span className="truncate">
+                        {tb.startTime}–{tb.endTime} {tb.title}
+                      </span>
+                    </button>
+                  ))}
                 <div className="space-y-1.5">
                   {items.map((l) => {
                     const stu = workspace.students.find((s) => s.id === l.studentId);
@@ -1951,6 +2135,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             const count = workspace.lessons.filter(
               (l) => l.date === d && isRideActiveStatus(l.status),
             ).length;
+            const tbCount = (workspace.scheduleTimeBlocks ?? []).filter(
+              (tb) =>
+                tb.blockDate === d &&
+                (calendarScope === 'school' ||
+                  doesScheduleTimeBlockApplyToInstructor(tb, workspace.instructorProfile.id)),
+            ).length;
             const inMonth = parseIsoDate(d).getMonth() === parsedSel.getMonth();
             const blk = isDateBlocked(
               d,
@@ -1979,6 +2169,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {count > 0 && (
                   <div className="mt-1 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
                     {count} {count === 1 ? 'Fahrt' : 'Fahrten'}
+                  </div>
+                )}
+                {tbCount > 0 && (
+                  <div className="mt-1 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-900">
+                    {tbCount} {tbCount === 1 ? 'Zeitblock' : 'Zeitblöcke'}
                   </div>
                 )}
               </button>
@@ -2292,6 +2487,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         )}
       </Modal>
+
+      <ScheduleTimeBlockModal
+        isOpen={timeBlockModalState.isOpen}
+        initialBlock={timeBlockModalState.initialBlock}
+        prefill={timeBlockModalState.prefill}
+        onClose={() =>
+          setTimeBlockModalState({ isOpen: false, initialBlock: null })
+        }
+      />
     </div>
   );
 };

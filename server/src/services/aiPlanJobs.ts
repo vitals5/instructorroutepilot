@@ -19,6 +19,7 @@ import {
 import { resolveFahrlgComplianceConfig } from './fahrlgCompliance.js';
 import { OpenRouterError, generateAiSchedulePlan } from './openrouter.js';
 import { ensureMissingCoordinatesForInstructor } from './routing.js';
+import { doesScheduleTimeBlockApplyToInstructor } from './scheduleTimeBlocks.js';
 import {
   type OpenRouterReasoningEffort,
   getAiRuntimeConfig,
@@ -352,6 +353,12 @@ async function runAiPlanJobAsync(
       selectedStudentIds: params.selectedStudentIds,
       workRules: ws.workRules,
       blockedPeriods: ws.blockedPeriods,
+      scheduleTimeBlocks: (ws.scheduleTimeBlocks ?? []).filter(
+        (b) =>
+          b.blockDate >= params.rangeStart &&
+          b.blockDate <= params.rangeEnd &&
+          doesScheduleTimeBlockApplyToInstructor(b, params.instructorId),
+      ),
       existingLessons: ws.lessons,
       externalVehicleBusySlots,
       externalStudentBusySlots,
