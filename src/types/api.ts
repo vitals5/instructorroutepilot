@@ -2861,3 +2861,34 @@ export interface AlternatingVehicleWizardPayload {
   notes?: string | null;
   replaceExistingRecurring?: boolean;
 }
+
+export type IcalPrivacyMode = 'full' | 'anonymized';
+export type IcalFeedScope = 'own' | 'school' | 'instructor' | 'branch';
+
+export interface CalendarFeedSettingsDto {
+  enabled: boolean;
+  httpsUrl: string | null;
+  webcalUrl: string | null;
+  privacyMode: IcalPrivacyMode;
+  scope: IcalFeedScope;
+  filterInstructorId: string | null;
+  filterBranchId: string | null;
+  lastAccessedAt: string | null;
+  role: UserRole;
+  canConfigurePrivacyMode: boolean;
+  canConfigureOfficeScope: boolean;
+  availableInstructors: Array<{ id: string; fullName: string }>;
+  availableBranches: Array<{ id: string; name: string }>;
+  windowDaysPast: number;
+  windowDaysFuture: number;
+  cancelledGraceHours: number;
+  archivedStudentWarning: boolean;
+}
+
+export interface UpdateCalendarFeedSettingsPayload {
+  enabled?: boolean;
+  privacyMode?: IcalPrivacyMode;
+  scope?: IcalFeedScope;
+  filterInstructorId?: string | null;
+  filterBranchId?: string | null;
+}

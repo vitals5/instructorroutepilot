@@ -2337,4 +2337,37 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Fuhrpark & Verfügbarkeitsfenster öffnen',
     },
   },
+  {
+    id: 'live-calendar-feed-ical',
+    title: 'Persönlicher Live-Kalender-Feed (iCal / WebCal-Abo)',
+    roles: ['instructor', 'student'],
+    category: 'calendar',
+    keywords: [
+      'iCal',
+      'WebCal',
+      'Kalender-Abo',
+      'Apple Kalender',
+      'Google Calendar',
+      'Outlook',
+      'Samsung Calendar',
+      'ics',
+      'Datenschutzmodus',
+      'Anonymisiert',
+      'Token',
+    ],
+    summary:
+      'Synchronisiert alle eigenen Fahrstunden, Prüfungstermine, Wochen-Zeitblöcke (Theorie) und Terminänderungen vollautomatisch über einen persönlichen Token-Link mit Apple Kalender, Google Calendar, Samsung Calendar und Outlook.',
+    steps: [
+      'Öffnen Sie als Fahrlehrer bzw. Zuteiler im Terminkalender oben „Kalender-Abo“ oder gehen Sie zu „Einstellungen & Export → Kalender-Abo & Export“; als Fahrschüler finden Sie die Funktion unter „Profil“ oder direkt über den Button im Tab „Fahrstunden“.',
+      'Aktivieren Sie den Schalter „Live-Kalender-Abo aktivieren“, um Ihren persönlichen 256-Bit-Link zu erzeugen.',
+      'Nutzen Sie auf iPhone, iPad, Mac oder Outlook den Button „Direkt in Kalender-App öffnen (webcal://)“ — oder kopieren Sie die HTTPS-URL für Google Calendar („Weitere Kalender (+) → Per URL hinzufügen“).',
+      'Wählen Sie als Fahrlehrer bei Bedarf den Datenschutzmodus „Anonymisiert“ (blendet Schüler-Klarnamen & Privatadressen aus). Zuteiler/Leitung können zusätzlich nach gesamter Fahrschule, einzelnen Fahrlehrern oder Filialen filtern.',
+    ],
+    tip: 'Apple Kalender & Outlook aktualisieren mehrmals täglich; Google Calendar ruft externe Abos systembedingt oft nur 1× täglich ab. Falls ein Link geteilt wurde, macht „Link neu generieren“ die alte URL sofort ungültig.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'settings',
+      label: 'Zum Kalender-Abo in Einstellungen',
+    },
+  },
 ];

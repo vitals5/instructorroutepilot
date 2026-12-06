@@ -33,6 +33,7 @@ import type {
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
+  CalendarFeedSettingsDto,
   CopyPrevWeekTimeBlocksPayload,
   CopyPrevWeekTimeBlocksResponseDto,
   CreateExamSessionPayload,
@@ -112,6 +113,7 @@ import type {
   SystemPromptValidationResult,
   SystemPromptVersionDto,
   UpdateAdminSmtpPayload,
+  UpdateCalendarFeedSettingsPayload,
   UpdateVehicleAvailabilityRulePayload,
   UserRole,
   VehicleAvailabilityConflictRideDto,
@@ -2894,4 +2896,20 @@ export const apiDeleteVehicleAvailabilityRule = (id: string) =>
     conflictingRides: VehicleAvailabilityConflictRideDto[];
   }>(`/api/vehicle-availability/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+
+export const apiGetCalendarFeedSettings = () =>
+  apiRequest<CalendarFeedSettingsDto>('/api/calendar/feed/settings');
+
+export const apiUpdateCalendarFeedSettings = (
+  payload: UpdateCalendarFeedSettingsPayload,
+) =>
+  apiRequest<CalendarFeedSettingsDto>('/api/calendar/feed/settings', {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiRotateCalendarFeedToken = () =>
+  apiRequest<CalendarFeedSettingsDto>('/api/calendar/feed/rotate-token', {
+    method: 'POST',
   });

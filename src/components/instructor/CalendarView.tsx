@@ -6,6 +6,7 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
+  CalendarSync,
   CarFront,
   CheckCircle2,
   ChevronLeft,
@@ -96,6 +97,7 @@ import type {
   VehicleBlockType,
   VehicleDto,
 } from '../../types/api';
+import { CalendarFeedModal } from '../common/CalendarFeedCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
@@ -190,6 +192,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     initialMode: 'preview' | 'history';
     batchId?: string | null;
   }>({ isOpen: false, initialMode: 'history' });
+  const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
 
   useEffect(() => {
     if (!pendingGapFillerTarget || !workspace) return;
@@ -738,6 +741,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
             );
           })()}
+          <button
+            type="button"
+            onClick={() => setCalendarFeedModalOpen(true)}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+            title="Live-Kalender-Abo (iCal / WebCal) für Apple Kalender, Google Calendar & Outlook"
+          >
+            <CalendarSync className="h-3.5 w-3.5 text-teal-700" />
+            <span>Kalender-Abo</span>
+          </button>
           <ContextHelpLink category="calendar" />
           {hasTeamPool && (
             <div className="flex gap-1 rounded-xl bg-indigo-50 p-1 text-xs font-semibold">
@@ -2561,6 +2573,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         isOpen={Boolean(availabilityModalVehicle)}
         vehicle={availabilityModalVehicle}
         onClose={() => setAvailabilityModalVehicle(null)}
+      />
+
+      <CalendarFeedModal
+        isOpen={calendarFeedModalOpen}
+        onClose={() => setCalendarFeedModalOpen(false)}
       />
 
       <ExamSessionModal

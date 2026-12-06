@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   BellRing,
   Calendar,
+  CalendarSync,
   Cookie,
   Download,
   FileCheck2,
@@ -30,6 +31,7 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
 import type { InactiveStudentRetentionOverview } from '../../types/api';
+import { CalendarFeedCard } from '../common/CalendarFeedCard';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
@@ -181,7 +183,7 @@ export const SettingsView: React.FC = () => {
           },
           {
             id: 'export',
-            label: 'Export & Druck',
+            label: 'Kalender-Abo & Export',
             icon: <Calendar className="h-4 w-4" />,
             tone: 'amber',
           },
@@ -203,6 +205,28 @@ export const SettingsView: React.FC = () => {
       {settingsTab === 'notifications' && (
         <div className="space-y-5">
           <PushNotificationsCard />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/60 px-4 py-3 text-xs">
+            <div className="flex items-center gap-2.5 text-teal-950">
+              <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
+              <div>
+                <div className="font-semibold">Live-Kalender-Abo (iCal / WebCal)</div>
+                <div className="text-[11px] text-teal-800">
+                  Synchronisiert Termine &amp; Theorieblöcke automatisch mit Apple Kalender, Google
+                  Calendar &amp; Outlook (inkl. Anonymisierungs- &amp; Büro-Feed-Schalter).
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsTab('export')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
+            >
+              <CalendarSync className="h-3.5 w-3.5" />
+              <span>Kalender-Abo einrichten</span>
+            </button>
+          </div>
+
           <AvailabilityReminderSettingsCard />
 
           <SectionCard
@@ -305,7 +329,12 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
-      {settingsTab === 'export' && <DateRangeExportPanel mode="instructor" workspace={workspace} />}
+      {settingsTab === 'export' && (
+        <div className="space-y-5">
+          <CalendarFeedCard />
+          <DateRangeExportPanel mode="instructor" workspace={workspace} />
+        </div>
+      )}
 
       {settingsTab === 'maps_app' && (
         <div className="space-y-5">

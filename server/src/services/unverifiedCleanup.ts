@@ -3,6 +3,7 @@ import { cleanupOldAiDiagnosticReports } from './aiDiagnostics.js';
 import { recordSecurityAuditEvent } from './audit.js';
 
 export const UNVERIFIED_CLEANUP_DEFAULT_HOURS = 48;
+export const ARCHIVED_STUDENT_FEED_GRACE_DAYS = 30;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const INITIAL_GRACE_MS = 60 * 1000;
 
@@ -80,6 +81,42 @@ export async function cleanupInactiveStudentsByRetention(): Promise<{
   return { deletedStudents };
 }
 
+export async function cleanupExpiredArchivedStudentCalendarFeeds(
+  graceDays = ARCHIVED_STUDENT_FEED_GRACE_DAYS,
+): Promise<{ disabledFeeds: number }> {
+  const safeDays = Math.max(1, Math.floor(graceDays));
+  const pool = getPool();
+  const disabledRes = await pool.query<{ id: string }>(
+    `UPDATE users
+        SET ical_feed_enabled = FALSE,
+            ical_feed_token = NULL,
+            updated_at = NOW()
+      WHERE role = 'student'
+        AND ical_feed_enabled = TRUE
+        AND (
+          training_status IN ('passed', 'archived')
+          OR practical_exam_status = 'passed'
+          OR student_status = 'completed'
+        )
+        AND COALESCE(archived_at, updated_at) < NOW() - ($1::int * INTERVAL '1 day')
+      RETURNING id`,
+    [safeDays],
+  );
+
+  const disabledFeeds = disabledRes.rowCount ?? disabledRes.rows.length;
+  if (disabledFeeds > 0) {
+    console.log(
+      `[cleanup] auto-disabled ${disabledFeeds} archived/passed student iCal feed(s) past ${safeDays}d grace period`,
+    );
+    await recordSecurityAuditEvent({
+      eventType: 'ICAL_FEED_AUTO_DISABLED_ARCHIVED',
+      details: { disabledFeeds, graceDays: safeDays },
+    });
+  }
+
+  return { disabledFeeds };
+}
+
 export function startUnverifiedCleanupScheduler(): { stop: () => void } {
   let stopped = false;
 
@@ -88,6 +125,7 @@ export function startUnverifiedCleanupScheduler(): { stop: () => void } {
     try {
       await cleanupExpiredUnverifiedAccounts(UNVERIFIED_CLEANUP_DEFAULT_HOURS);
       await cleanupInactiveStudentsByRetention();
+      await cleanupExpiredArchivedStudentCalendarFeeds();
       await cleanupOldAiDiagnosticReports();
     } catch (err) {
       console.error(

@@ -10,6 +10,7 @@ import { registerAiPlanningBatchRoutes } from './routes/aiPlanningBatches.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAvailabilityReminderRoutes } from './routes/availabilityReminders.js';
 import { registerBillingSyncRoutes } from './routes/billingSync.js';
+import { registerCalendarFeedRoutes } from './routes/calendarFeed.js';
 import { registerExamSessionRoutes } from './routes/examSessions.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerIntensivePeriodRoutes } from './routes/intensivePeriods.js';
@@ -26,7 +27,7 @@ import { registerVehicleAvailabilityRoutes } from './routes/vehicleAvailability.
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.12.0';
+export const APP_VERSION = '2.13.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -197,6 +198,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAiPlanningRoutes(app);
   await registerAiPlanningBatchRoutes(app);
   await registerBillingSyncRoutes(app);
+  await registerCalendarFeedRoutes(app);
   await registerExamSessionRoutes(app);
   await registerVehicleBlockerRoutes(app);
   await registerPushRoutes(app);

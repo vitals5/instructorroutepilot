@@ -5,6 +5,7 @@ import {
   BellRing,
   BookOpen,
   CalendarDays,
+  CalendarSync,
   CheckCircle2,
   Clock3,
   Download,
@@ -69,6 +70,7 @@ import type {
 } from '../../types/api';
 import { LegalFooter } from '../legal/LegalFooter';
 import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSelector';
+import { CalendarFeedCard, CalendarFeedModal } from '../common/CalendarFeedCard';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { BrandLogo } from '../common/BrandLogo';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
@@ -189,6 +191,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [vacationEndDate, setVacationEndDate] = useState(() => addDays(todayIso(), 7));
   const [vacationReason, setVacationReason] = useState('Urlaub / Verreist');
   const [savingVacation, setSavingVacation] = useState(false);
+  const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -730,6 +733,29 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
         {tab === 'lessons' && (
           <div className="space-y-4">
+            <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200/80 bg-teal-50/55 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2.5 text-slate-800">
+                <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
+                <div>
+                  <div className="font-semibold text-slate-900">
+                    Fahrstunden automatisch im Smartphone-Kalender
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Abonniere deinen Live-Kalender (iCal / WebCal) einmalig für Apple Kalender,
+                    Google Calendar oder Outlook — Verschiebungen erscheinen automatisch.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCalendarFeedModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white shadow-2xs hover:bg-teal-800"
+              >
+                <CalendarSync className="h-3.5 w-3.5" />
+                <span>Kalender-Abo (iCal / WebCal)</span>
+              </button>
+            </div>
+
             {upcomingLessons.length === 0 && cancelledUpcomingLessons.length === 0 ? (
               <EmptyState
                 icon={<CalendarDays className="h-6 w-6" />}
@@ -1502,6 +1528,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               )}
             </section>
 
+            <CalendarFeedCard />
+
             <SectionCard
               tone="sky"
               icon={
@@ -1728,6 +1756,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
           </form>
         )}
       </Modal>
+
+      <CalendarFeedModal
+        isOpen={calendarFeedModalOpen}
+        onClose={() => setCalendarFeedModalOpen(false)}
+      />
     </div>
   );
 };

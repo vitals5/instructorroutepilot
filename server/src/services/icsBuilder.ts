@@ -24,7 +24,7 @@ export interface GeneratedIcsAttachment {
   contentType: string;
 }
 
-const BERLIN_VTIMEZONE_LINES = [
+export const BERLIN_VTIMEZONE_LINES = [
   'BEGIN:VTIMEZONE',
   'TZID:Europe/Berlin',
   'X-LIC-LOCATION:Europe/Berlin',
@@ -45,7 +45,7 @@ const BERLIN_VTIMEZONE_LINES = [
   'END:VTIMEZONE',
 ];
 
-function escapeIcsText(value: string): string {
+export function escapeIcsText(value: string): string {
   return value
     .replace(/\\/g, '\\\\')
     .replace(/\r?\n/g, '\\n')
@@ -53,15 +53,15 @@ function escapeIcsText(value: string): string {
     .replace(/;/g, '\\;');
 }
 
-function toBerlinIcsLocalStamp(dateIso: string, hhmm: string): string {
+export function toBerlinIcsLocalStamp(dateIso: string, hhmm: string): string {
   return `${dateIso.replace(/-/g, '')}T${normalizePgTime(hhmm).replace(':', '')}00`;
 }
 
-function toUtcDtstamp(date: Date): string {
+export function toUtcDtstamp(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
-function formatLocationDisplay(label: string, address: string): string {
+export function formatLocationDisplay(label: string, address: string): string {
   const cleanLabel = label.trim();
   const cleanAddr = address.trim();
   if (cleanLabel && cleanAddr) {

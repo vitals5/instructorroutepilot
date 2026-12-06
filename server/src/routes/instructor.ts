@@ -5154,6 +5154,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                   notes = NULL,
                   student_status = 'completed',
                   is_active = FALSE,
+                  ical_feed_enabled = FALSE,
+                  ical_feed_token = NULL,
                   updated_at = NOW()
             WHERE id = $3 AND (school_id = $4 OR instructor_id = $4) AND role = 'student'`,
           [anonLabel, anonCode, id, ctx.schoolId],

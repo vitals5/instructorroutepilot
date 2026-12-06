@@ -8,6 +8,9 @@ export const REGISTER_IP_LIMIT_PER_HOUR = 3;
 export const REGISTER_IP_LIMIT_PER_DAY = 5;
 export const RESEND_COOLDOWN_MS = 60 * 1000;
 export const RESEND_LIMIT_PER_HOUR = 3;
+export const ICAL_FEED_IP_LIMIT_PER_MIN = 120;
+export const ICAL_FEED_INVALID_LIMIT_PER_WINDOW = 20;
+export const ICAL_FEED_INVALID_WINDOW_MS = 15 * 60 * 1000;
 
 export const EMAIL_FAIL_WINDOW_MS = 15 * 60 * 1000;
 export const EMAIL_LOCKOUT_THRESHOLD = 5;
@@ -76,6 +79,8 @@ const registerIpRateStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const resendEmailRateStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const ipLoginFailureStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 const emailFailureStore = new BoundedMap<string, EmailLockoutEntry>(MAX_STORE_ENTRIES);
+const icalFeedIpStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
+const icalInvalidTokenStore = new BoundedMap<string, number[]>(MAX_STORE_ENTRIES);
 
 export function pruneRateLimitStores(now = Date.now()): void {
   for (const [k, list] of Array.from(ipRateStore.entries())) {
@@ -106,6 +111,16 @@ export function pruneRateLimitStores(now = Date.now()): void {
     if (expiredFail && expiredLock && expiredEscalation) {
       emailFailureStore.delete(k);
     }
+  }
+  for (const [k, list] of Array.from(icalFeedIpStore.entries())) {
+    const fresh = list.filter((ts) => ts > now - ONE_MIN_MS);
+    if (fresh.length === 0) icalFeedIpStore.delete(k);
+    else if (fresh.length !== list.length) icalFeedIpStore.set(k, fresh);
+  }
+  for (const [k, list] of Array.from(icalInvalidTokenStore.entries())) {
+    const fresh = list.filter((ts) => ts > now - ICAL_FEED_INVALID_WINDOW_MS);
+    if (fresh.length === 0) icalInvalidTokenStore.delete(k);
+    else if (fresh.length !== list.length) icalInvalidTokenStore.set(k, fresh);
   }
 }
 
@@ -483,10 +498,82 @@ export function checkResendEmailRateLimit(
   };
 }
 
+export function checkIcalFeedIpRateLimit(
+  ip: string,
+  nowMs = Date.now(),
+): {
+  allowed: boolean;
+  retryAfterSec: number;
+  minuteCount: number;
+} {
+  const key = ip || 'unknown';
+  const list = (icalFeedIpStore.get(key) ?? []).filter((ts) => ts > nowMs - ONE_MIN_MS);
+  if (list.length >= ICAL_FEED_IP_LIMIT_PER_MIN) {
+    const retryAfterSec = Math.max(1, Math.ceil((list[0] + ONE_MIN_MS - nowMs) / 1000));
+    icalFeedIpStore.set(key, list);
+    return {
+      allowed: false,
+      retryAfterSec,
+      minuteCount: list.length,
+    };
+  }
+  list.push(nowMs);
+  icalFeedIpStore.set(key, list);
+  return {
+    allowed: true,
+    retryAfterSec: 0,
+    minuteCount: list.length,
+  };
+}
+
+export function checkIcalFeedInvalidTokenLimit(
+  ip: string,
+  nowMs = Date.now(),
+): {
+  allowed: boolean;
+  retryAfterSec: number;
+  failureCount: number;
+} {
+  const key = ip || 'unknown';
+  const list = (icalInvalidTokenStore.get(key) ?? []).filter(
+    (ts) => ts > nowMs - ICAL_FEED_INVALID_WINDOW_MS,
+  );
+  if (list.length >= ICAL_FEED_INVALID_LIMIT_PER_WINDOW) {
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((list[0] + ICAL_FEED_INVALID_WINDOW_MS - nowMs) / 1000),
+    );
+    icalInvalidTokenStore.set(key, list);
+    return {
+      allowed: false,
+      retryAfterSec,
+      failureCount: list.length,
+    };
+  }
+  icalInvalidTokenStore.set(key, list);
+  return {
+    allowed: true,
+    retryAfterSec: 0,
+    failureCount: list.length,
+  };
+}
+
+export function recordIcalFeedInvalidTokenFailure(ip: string, nowMs = Date.now()): number {
+  const key = ip || 'unknown';
+  const list = (icalInvalidTokenStore.get(key) ?? []).filter(
+    (ts) => ts > nowMs - ICAL_FEED_INVALID_WINDOW_MS,
+  );
+  list.push(nowMs);
+  icalInvalidTokenStore.set(key, list);
+  return list.length;
+}
+
 export function resetAllRateLimitStoresForTest(): void {
   ipRateStore.clear();
   registerIpRateStore.clear();
   resendEmailRateStore.clear();
   ipLoginFailureStore.clear();
   emailFailureStore.clear();
+  icalFeedIpStore.clear();
+  icalInvalidTokenStore.clear();
 }
