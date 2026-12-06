@@ -26,7 +26,7 @@ describe('Fahrschulen RoutePilot deep SEO topic pages, trust pages, JSON-LD & We
   it('defines 6 topic hub pages & 2 trust pages with unique slugs, SEO bounds, and zero private leaks', () => {
     expect(SEO_TOPIC_PAGES).toHaveLength(6);
     expect(SEO_TRUST_PAGES).toHaveLength(2);
-    expect(LANDING_FAQ_ITEMS).toHaveLength(12);
+    expect(LANDING_FAQ_ITEMS).toHaveLength(13);
     expect(
       SEO_TOPIC_PAGES.some((page) => page.slug === 'fahrlg-ausbildungsnachweis-pruefungstag'),
     ).toBe(true);
@@ -161,7 +161,7 @@ describe('Fahrschulen RoutePilot deep SEO topic pages, trust pages, JSON-LD & We
       '@graph': Array<{ '@type': string; mainEntity?: unknown[] }>;
     };
     expect(landingGraph['@graph'].map((g) => g['@type'])).toEqual(['WebSite', 'FAQPage']);
-    expect(landingGraph['@graph'][1].mainEntity).toHaveLength(12);
+    expect(landingGraph['@graph'][1].mainEntity).toHaveLength(13);
 
     const landingPrerender = renderLandingPrerenderHtml();
     expect(landingPrerender).toContain('<h1');

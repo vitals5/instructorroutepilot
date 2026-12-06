@@ -2,13 +2,13 @@
   <img src="./brands/landing-banner.png" alt="Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen" width="680" />
 </p>
 
-# Fahrschulen RoutePilot (`v2.1.3`)
+# Fahrschulen RoutePilot (`v2.12.0`)
 
-**KI-Fahrtenplanung, Spontan-Nachrücker-Radar & Prüfungs-Countdown für Fahrschulen**
+**KI-Fahrtenplanung, § 28 FahrlG-Schutz, Digitaler Ausbildungsnachweis, Prüfungstage & Spontan-Nachrücker-Radar für Fahrschulen**
 
-`Fahrschulen RoutePilot` (interner Paket-, Datenbank- und Infrastruktur-Bezeichner: `instructorroutepilot`) ist eine spezialisierte Dispositions-, Routenplanungs- und Portal-Lösung für Fahrschulen — konzipiert für den **Parallelbetrieb** neben bestehenden Verwaltungs- und Theorie-Systemen sowie bestehend aus einem **statischen Web-/PWA-Frontend** (GitHub Pages), einem optionalen **Desktop-Client** (Electron) und einem **DSGVO-orientierten EU-Backend** (Node.js / Fastify / PostgreSQL).
+`Fahrschulen RoutePilot` (interner Paket-, Datenbank- und Infrastruktur-Bezeichner: `instructorroutepilot`) ist eine spezialisierte Dispositions-, Routenplanungs-, Nachweis- und Portal-Lösung für Fahrschulen — konzipiert für den **Parallelbetrieb** neben bestehenden Verwaltungs- und Theorie-Systemen sowie bestehend aus einem **statischen Web-/PWA-Frontend** (GitHub Pages), einem optionalen **Desktop-Client** (Electron) und einem **DSGVO-orientierten EU-Backend** (Node.js / Fastify / PostgreSQL).
 
-Fahrlehrer, Fahrschulleitungen und Bürokräfte (Zuteiler) organisieren damit ihren variablen Fuhrpark (PKW Schalter & Automatik, Motorräder im PKW-Verbund, BE-Anhänger, Begleitfahrzeuge), behalten **Prüfungs-Countdowns** im Blick, besetzen kurzfristige Absagen per **Spontan-Nachrücker-Radar** und optimieren Tages- sowie Wochenrouten über asynchrone KI-Jobs mit Live-Streaming, pseudonymisiertem Reasoning und automatischer Teil-Rettung. Fahrschüler sehen ihre Termine, Ausbildungsthemen und Sonderfahrten-Zähler im eigenen Portal oder starten im Modus **„Nur Planung“** auch ohne E-Mail.
+Fahrlehrer, Fahrschulleitungen und Bürokräfte (Zuteiler) organisieren damit ihren variablen Fuhrpark inklusive **2-Wochen-Fahrzeug-Sharing & Verfügbarkeitsfenstern**, überwachen **§ 28 FahrlG-Tageslimits (495 Min.) & ArbZG-Pausen**, erfassen **digitale Touch-Ausbildungsnachweise direkt im Auto**, bündeln **TÜV/DEKRA-Prüfungstage inklusive Aufwärmstunden**, werten Leerfahrten & Auslastung im **Wirtschaftlichkeits-Report** aus, schließen kurzfristige Absagen per **Spontan-Nachrücker-Radar & Web-Push** und optimieren Wochenrouten unter Berücksichtigung flexibler **Theorie-Zeitblöcke** per **KI-Planung inklusive 1-Klick-Rollback**. Fahrschüler sehen ihre Termine, Ausbildungsthemen und Sonderfahrten-Zähler im eigenen Portal oder starten im Modus **„Nur Planung“** auch ohne E-Mail.
 
 <table width="100%">
   <tr>
@@ -20,7 +20,7 @@ Fahrlehrer, Fahrschulleitungen und Bürokräfte (Zuteiler) organisieren damit ih
     <td align="center" width="33%">
       <img src="./brands/badge-fahrzeugsharing.png" alt="Fahrzeugsharing" width="88" /><br />
       <strong>Fahrzeugsharing</strong><br />
-      <sub>Gemeinsamer Fuhrpark über alle Fahrlehrer mit atomarer Doppelbuchungs-Prüfung.</sub>
+      <sub>Gemeinsamer Fuhrpark mit 2-Wochen-Wechsel, Kollegentausch &amp; atomarer Konfliktprüfung.</sub>
     </td>
     <td align="center" width="33%">
       <img src="./brands/badge-fahrlehrer-entlastung.png" alt="Fahrlehrer-Entlastung" width="88" /><br />
@@ -69,7 +69,7 @@ flowchart LR
 
   subgraph Backend["EU-Server (Docker Compose)"]
     API["Fastify API (:3000)<br/>Argon2id · JWT/Refresh · Multi-Tenant · Async KI-Jobs · System-Prompts · Diagnose · SMTP"]
-    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–018)")]
+    DB[("PostgreSQL 17<br/>(Schema-Migrationen 001–029)")]
     BKP[("Backups (/backups)<br/>pg_dump · SHA-256")]
   end
 
@@ -77,6 +77,7 @@ flowchart LR
     OR["OpenRouter KI-API<br/>(nur S#, F#, X#, H1 – keine Klarnamen)"]
     OSRM["OSRM &amp; Nominatim<br/>(Koordinaten / Geokodierung)"]
     SMTP["SMTP-Mailserver<br/>(STARTTLS / SSL/TLS)"]
+    PUSH["Web-Push (VAPID)<br/>(Optionale Storno-Alerts)"]
   end
 
   UI -- "lädt statisch" --- GH
@@ -87,6 +88,7 @@ flowchart LR
   API -- "pseudonymisierte Prompts" --> OR
   UI -. "Kartenrouting / Adressauflösung" .-> OSRM
   API -- "Double-Opt-In / Hinweise" --> SMTP
+  API -. "Storno-Push" .-> PUSH
 ```
 
 **Kernprinzipien:**
@@ -112,42 +114,32 @@ flowchart LR
 
 ### Fahrlehrer-Arbeitsbereich
 
-- **Terminkalender & Tages-Routenketten (`Mein Plan` vs. `Team & Fuhrpark`, `Tag & Kette`, `Woche`, `Monat`, `Karte`)**
-  - Verwaltung aller Terminstatus (`draft`, `confirmed`, `locked`, `completed`, `cancelled`, `cancelled_by_student`, `no_show`) inklusive Kategorie **Praktische Prüfung (`practical_exam`)** mit Standarddauer 90 Min. und fixiertem Kalenderblock.
-  - **Ausbildungsthemen & Notiz-Trennung (`lesson_topic` vs. `internal_notes`):** Bearbeitung/Vorbelegung von Fahrstundenthemen inklusive schulweiter **Themenvorlagen** (für Fahrschüler sichtbar) – strikt getrennt von **internen Fahrlehrer-Notizen** und automatischen KI-Routenhinweisen.
-  - **Fixtermine (`locked`)**, Doppelstunden und Verbundstunden bleiben bei KI-Optimierungen fest verankert; Abhol-/Zielorttypen umfassen `home`, `branch`, `meeting_point`, `custom` und direkte Schüler-Übergabe (`handoff`).
-  - **Spontan-Nachrücker-Radar (Gap-Filler-Engine):** Bei abgesagten Fahrten oder Lücken (`gapFillerRadar`) bewertet die Engine aktive Kandidaten anhand von Prüfungs-Engpass, An-/Abfahrtsumweg, Favoriten/Stammfahrlehrer, Wochen-Soll, Fahrzeug-/B197-Kompatibilität & saisonalem Dunkelheitsfenster und erstellt fertige Messenger-Texte sowie **Einmal-Buchungslinks** mit atomarer Buchung (`HTTP 409` First-Come-First-Served).
-  - Automatische Pufferprüfung bei Fahrzeugwechseln am selben Tag sowie automatische Feiertags-/Urlaubssperren (je Bundesland konfigurierbar).
-- **KI-Routen- & Fahrtenplaner (Asynchrone Jobs & Live-Stream)**
-  - Asynchrone Planungs-Jobs (`POST /api/instructor/ai/plan/jobs`) mit **Live-Phasenstatus**, Live-Timer bis zum konfigurierten Timeout (Standard `300 s`, konfigurierbar `60–900 s`), aufklappbarem **pseudonymisiertem Reasoning-Stream** (`S#`, `F#`, `V#`, `H1`), Abbruch-Funktion (`cancel`) und heuristischem Fallback.
-  - Konfigurierbare **maximale Blockgröße (`1–4 Std.` / `45–180 Min.`)**, vergangenheitsgeschützte Planungsstart-Logik („Diese Woche“ startet automatisch ab morgen) sowie wählbare Sonderfahrten-Kategorien (**Allgemein**, **Überland**, **Autobahn**, **Nacht-/Dunkelheitsfahrt**, **Klassen-Sonderfahrt**).
-  - **Saisonale Dunkelheitsberechnung** anhand von Datum und Koordinaten sowie automatische Priorisierung knapper **Prüfungskandidaten (`critical_bottleneck`, `tight`)**.
-  - **Gedeckelter Repair-Lauf & Teil-Rettung (`v2.1.3`):** Automatischer Korrekturlauf nutzt gezielte Minimal-Anpassungen bei reduzierter Reasoning-Tiefe (`low`) und Timeout-Deckel (`<= 180 s`); bleiben einzelne Fahrten konflikthaft, entfernt `salvageConflictFreeAiSchedule` gezielt bis zu 40 % problematischer Einzelfahrten statt den gesamten Entwurf zu verwerfen.
-- **Variabler Fahrzeugpool, Typ-Symbole, Verbund- & B197-Logik**
-  - Beliebig erweiterbarer Fuhrpark mit eigenen **Fahrzeugtyp-Symbolen** im gesamten UI (`VehicleTypeIcon` / `VehicleBadge`): `car_manual` (Schalt-PKW), `car_automatic` (Automatik-PKW), `motorcycle` (Motorrad/Zweirad), `trailer` (Anhänger) und `support_vehicle` (Begleitfahrzeug); Gespanne/Verbundfahrten zeigen beide Symbole nebeneinander.
-  - **Motorrad-Verbund (`A`, `A2`, `A1`, `AM`):** Jede Motorrad-Fahrstunde wird zwingend im Verbund mit einem freien Begleit-PKW (`support_vehicle` oder flexibler Schalter-/Automatik-PKW) geplant; beide Fahrzeuge sind im Zeitraum gleichzeitig belegt.
-  - **Klasse BE (Anhänger-Regeln):** Zug-PKW (Schalter/Automatik) ist flexibel (sofern kein Schüler-Override gesetzt ist); Übungsstunden (`regular`) dürfen ohne Anhänger stattfinden, während die **5 Pflicht-Sonderfahrten** (`3× Überland`, `1× Autobahn`, `1× Nacht`) zwingend mit Anhänger geplant werden.
-  - **Konfigurierbare B197-Wechselschwelle:** Automatische Umstellung von Automatik auf Schaltfahrzeug ab dem konfigurierten Termin (Standard: 5. allgemeine Fahrstunde) inklusive schülerbezogenem Override.
-  - **Privat genutzte Fahrschulautos (`H1`):** Optionaler Fahrlehrer-Wohnort mit automatischem GPS-Abruf; bei Privatfahrzeugen startet der Tag am Wohnort (`H1`) statt an der Filiale.
-- **Fahrschülerverwaltung, Prüfungs-Countdown & CSV-/Excel-Import**
-  - **Prüfungs-Countdown (`examCountdown`):** Hinterlegung des praktischen Prüfungsdatums inklusive Prüfungsort/-dauer, Berechnung der Resttage, effektiven Planungstage, offenen Sonderfahrten und benötigten Einheiten/Woche mit Ampelstatus (*Im Plan*, *Knapp*, *Kritischer Engpass*).
-  - Getrennte Zähler für **allgemeine Übungsstunden** und **Pflicht-Sonderfahrten** mit **Ist/Soll-Fortschritt** je Klasse (automatisch bei `completed` + manuell korrigierbar).
-  - **DSGVO-konformer CSV-/Excel-Import (`.csv`, `.xlsx`):** Assistent mit Beispieldatei, automatischem oder **anonymisiertem KI-Spaltenmapping**, wiederverwendbaren Schul-Vorlagen, Vorschau/Duplikat-Check, Hintergrund-Geocoding und vollständigem **Batch-Rollback**.
-  - **Modus „Nur Planung“ (ohne E-Mail) & passwortloses Einladungs-Onboarding:** Schüler ohne E-Mail lassen sich voll verplanen und bei Bedarf später nahtlos mit einem Einladungslink (`/#/invite?token=…`) upgraden; Zustellfehler (`invite_delivery_status = 'failed'`) werden direkt angezeigt.
-  - **Automatische Terminerinnerungen, Sofort-Termin-E-Mails (`.ics`) & Absage-Benachrichtigungen:** Persistente PostgreSQL-Outbox (`notification_jobs`) mit Worker (`FOR UPDATE SKIP LOCKED`), Zeitzone `Europe/Berlin`, konfigurierbarer Vorlaufzeit, passender `.ics`-Kalenderdatei und direkter Mail bei Schüler-Absagen.
-- **Filialen & Interaktive Routenkarte (Leaflet + OSRM)**
-  - Filialverwaltung mit automatischem Hintergrund-Geocoding (auch beim Speichern von Schülern).
-  - **Dynamische Fahrzeugfarben, Kartenlegende & Einzel-Fahrt-Steuerung:** Auf der Karte lassen sich einzelne Fahrten samt Leerfahrt gezielt ein-/ausblenden und der Reihe nach durchklicken; alle Abweichungsadressen werden in Klarnamen angezeigt.
-  - **Tagessimulation** zum schrittweisen Nachverfolgen der Tagesroute inklusive Filial- und Wohnort-Markern (`H`).
-- **Zeitraum-Exporte, A4-Tourenzettel & Integriertes Benutzerhandbuch**
-  - Schnellfilter (*Heute*, *Aktuelle Woche*, *Nächste Woche*, *Aktueller Monat* oder *Von–Bis*) inkl. Fahrzeug-/Filial-Filter für **`.ics` (inkl. `VTIMEZONE Europe/Berlin`)**, **Excel-`.csv` (UTF-8-BOM + 45-Min.-Einheiten)**, **`.json`** und **dedizierte A4-Druckansicht (Tourenzettel)**.
-  - **Statisch gebündeltes Handbuch (`src/help/`):** Schnellhilfe-Drawer per **`Strg+K`** / **`Cmd+K`**, kontextsensitive Einstiege, Umlaut-/Tippfehler-tolerante Suche, Direktsprünge und PDF-Druck.
+- **Terminkalender, Tages-Routenketten & Web-Push (`Mein Plan` vs. `Team & Fuhrpark`, `Tag & Kette`, `Woche`, `Monat`, `Karte`)**
+  - Verwaltung aller Terminstatus (`draft`, `confirmed`, `locked`, `completed`, `cancelled`, `cancelled_by_student`, `cancelled_billable`, `no_show`) inklusive Kategorie **Praktische Prüfung (`practical_exam`)**.
+  - **Gesetzlicher § 28 FahrlG-Tageslimit-Wächter (`495 Min.`), ArbZG-Pausen & Behörden-Tagesprotokoll (`v2.9.0`):** Echtzeit-Überwachung (max. 495 Min. / 11 Einheiten pro Tag + 30/45-Min.-Ruhepausen nach ArbZG) in Kalender, KI-Planer, Prüfungsblöcken und Nachrücker-Radar (wahlweise `strict_block` oder `warn_confirm` mit Audit-Log) sowie Monats-Tagesprotokoll (CSV & A4-Druck).
+  - **TÜV/DEKRA-Prüfungstag-Bündelung & Aufwärm-Fahrstunden (`v2.8.0`):** Zusammenhängende Prüfungsblöcke im festen Takt am Prüfungsstandort (`exam_sessions`) inklusive optional vorgeschalteter Aufwärm-Fahrstunden (`warm_up_ride`), Fahrzeug-/Getriebe-Compliance, Laufzettel-Druck und Standortanker für die KI-Planung.
+  - **Digitaler Ausbildungsnachweis & Touch-Quittung im Fahrzeug (`v2.7.0`):** Finger-Unterschrift direkt am Handy/Tablet (inklusive Offline-Warteschlange in `IndexedDB` und optionaler Portal-Quittierung), Getriebeerfassung (Automatik vs. Schalter bei B197) und **Popup-freier A4-Sammel-Ausbildungsnachweis** (mobilfähig auf Android/iOS).
+  - **Ausbildungsthemen, Notiz-Trennung & gespeicherte Schüler-Orte (`v2.3.0`):** Schulweite Themenvorlagen (`lesson_topic`) getrennt von `internal_notes`; zeitfenster-gebundene Abhol- und Zielorte (Schule, Arbeitsplatz, Bahnhof, Sonder-Treffpunkte `X#`) für nahtlose Einwegketten.
+  - **Spontan-Nachrücker-Radar & Echtzeit-Web-Push (`v2.4.0`):** VAPID-Web-Push bei Schüler-Absagen, intelligentes Kandidaten-Ranking inkl. FahrlG-Budgetcheck, fertige Messenger-Texte sowie **Einmal-Buchungslinks** (`HTTP 409` First-Come-First-Served).
+- **KI-Routen- & Fahrtenplaner (Theorie-Blöcke, Live-Stream & 1-Klick-Rollback)**
+  - **Flexible Wochen-Zeitblöcke / Theorieunterricht (`v2.10.0`):** Pre-Planning-Step vor der KI-Planung zum Anlegen wöchentlicher Theorieunterrichte, Dienstbesprechungen oder Büroblöcke (individuell oder fahrschulweit, optional mit Pufferzeit und Filial-Anker) inklusive **1-Klick-Übernahme der Vorwoche als Entwurf** — zählt bewusst **nicht** auf das 495-Min.-FahrlG-Praxiskonto.
+  - Asynchrone Planungs-Jobs (`POST /api/instructor/ai/plan/jobs`) mit **Live-Phasenstatus**, Live-Timer (`60–900 s`), aufklappbarem **pseudonymisiertem Reasoning-Stream** (`S#`, `F#`, `V#`, `X#`, `H1`), Abbruch-Funktion (`cancel`), gedeckeltem Repair-Lauf, Teil-Rettung (`salvageConflictFreeAiSchedule`) und heuristischem Fallback.
+  - **KI-Planungs-Rollback & Batch-Historie (`v2.11.0`):** Jede KI-Ausspielung erhält eine eigene `plan_batch_id` mit 7-Tage-Historie, Konflikt-Vorschau, Schutz für manuell veränderte/fixierte/unterschriebene/vergangene Termine und automatischer Bereinigung ausstehender E-Mail-Erinnerungen (optional mit Storno-Mail).
+  - Konfigurierbare Blockgröße (`1–4 Std.`), vergangenheitsgeschützter Planungsstart, saisonale Dunkelheitsfenster, Priorisierung enger **Prüfungskandidaten** sowie **Ferien- & Intensivkurs-Modus (`v2.5.0`)**.
+- **Variabler Fahrzeugpool, Sharing-Rhythmen, E-Auto- & Verbund-Logik**
+  - **Fahrzeug-Verfügbarkeitsfenster & 2-Wochen-Wechsel (`v2.12.0`):** Umschaltbarer Modus (`unrestricted` vs. `scheduled_windows`) pro Fahrzeug mit wiederkehrenden Rhythmus-Regeln (`1–8` Wochen), **1-Klick 2-Wochen-Wechsel-Assistent**, einmaligen Tagesausnahmen (`allow`/`deny`) inklusive **atomarem Kollegentausch**, optionalem Übergabeort, Live-Konfliktprüfung, neutral grau schraffierter Kalenderanzeige sowie B197-Schaltwagen-Hinweis auf die nächste freie KW im KI-Planer.
+  - **Werkstatt-, HU- & E-Auto-Ladeblocker (`v2.2.0`):** Zentrale Fahrzeugsperren (`vehicle_blocked_periods`) für Wartung, TÜV/HU, Reparatur oder Laden inklusive Reichweiten-Puffer (`max_consecutive_drive_minutes`, Sommer/Winter-Saisonprofil) und automatischer Ausweichfahrzeug-Vorschläge.
+  - Beliebig erweiterbarer Fuhrpark mit **Fahrzeugtyp-Symbolen** (`car_manual`, `car_automatic`, `motorcycle`, `trailer`, `support_vehicle`), **Motorrad+PKW-Verbund** (`A`, `A2`, `A1`, `AM`), **BE-Anhänger-Regeln** (5 Pflicht-Sonderfahrten), **konfigurierbarer B197-Wechselschwelle** und Privatnutzungs-Start ab `H1`.
+- **Schülerverwaltung, CSV-Delta-Import, Wirtschaftlichkeit & Abrechnung**
+  - **CSV-/Excel-Import mit Delta-Abgleich (`v2.9.0`):** Automatische oder **anonymisierte KI-Spaltenzuordnung**, Vorlagen, Hintergrund-Geocoding, Batch-Rollback sowie Modus **Gesamt-Bestandsabgleich** zur Erkennung bereits abgemeldeter/bestandener Schüler (Archivierungs-Vorschlag unter Erhalt lokaler Abholorte) — plus **30-Sek.-Schnell-Schüler**.
+  - **Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report (`v2.6.0`):** Betriebswirtschaftliche Auswertung über produktive Ausbildungsminuten, unbezahlte Leerfahrten, Fahrzeugauslastung und Ausfallquoten je Fahrlehrer, Fahrzeug und Filiale im Vorperiodenvergleich (inkl. CSV-Export).
+  - **Abrechnungs-Abgleichliste (`v2.2.0`), Wochen-Reminder (`v2.5.0`) & Kommunikation:** Dreistufiger Abrechnungsstatus (`pending` → `exported` → `synced`), konfigurierbarer wöchentlicher Zeitfenster-Reminder per Mail an säumige Schüler, Modus **„Nur Planung“ (ohne E-Mail)**, Prüfungs-Countdown und persistente `.ics`-Benachrichtigungs-Outbox (`notification_jobs`).
 
 ### Fahrschüler-Portal
 
-- Übersicht über alle kommenden und vergangenen Fahrstunden inklusive Fahrzeugtyp-Symbolen, Kategorie und **sichtbarem Fahrstundenthema** sowie **Zeitraum-Export (`.ics`, `.csv`, `.json`) & A4-Druckansicht**.
+- Übersicht über alle kommenden und vergangenen Fahrstunden inklusive Fahrzeugtyp-Symbolen, Kategorie und **sichtbarem Fahrstundenthema**, eigenem **Ausbildungsnachweis** (inkl. optionaler Portal-Quittierung) sowie **Zeitraum-Export (`.ics`, `.csv`, `.json`) & Popup-freier A4-Druckansicht**.
 - Fortschrittsanzeige für allgemeine Stunden, Sonderfahrten (Ist/Soll), praktischen **Prüfungs-Countdown** und aktuellen B197-Status.
-- Selbstständige Pflege der eigenen wöchentlichen Zeitfenster, Ausschlusszeiten sowie der persönlichen E-Mail-Erinnerung (`reminderEmailsEnabled` oder **1-Klick-Abmeldelink** `/#/unsubscribe-reminders?token=…`); zudem **1-Klick-Annahme spontaner Nachrücker-Termine** über `/#/short-notice-offer?token=…`.
+- Selbstständige Pflege der eigenen **Abhol-/Zielorte (`student_saved_locations`)**, wöchentlichen Zeitfenster, Ausschlusszeiten, Ferien-/Intensivzeiträume sowie der persönlichen E-Mail-Erinnerung (`reminderEmailsEnabled` oder **1-Klick-Abmeldelink** `/#/unsubscribe-reminders?token=…`); zudem **1-Klick-Annahme spontaner Nachrücker-Termine** über `/#/short-notice-offer?token=…`.
 - Strukturierte Terminabsage (`cancelled_by_student`) mit optionalem Absagegrund, Kurzfristig-Warnung und sofortiger E-Mail an den Fahrlehrer; zusätzlich **DSGVO-Datenexport (JSON, Art. 20)**, **unwiderrufliche Kontolöschung** und integrierte Hilfe.
 - Aktivierung über persönliche Einmal-Einladungslinks (`/#/invite?token=…`) nach Bestätigung von AGB & Datenschutz.
 
@@ -203,47 +195,44 @@ instructorroutepilot/
 │   └── preload.ts                # Sichere IPC-Bridge
 ├── public/
 │   ├── manifest.webmanifest      # PWA-Manifest
+│   ├── robots.txt & sitemap.xml  # Suchmaschinen-Steuerung & SEO-Sitemap
 │   ├── favicon.svg               # Lenkrad-Navigation-Favicon
-│   ├── brands/                   # Web-/PWA- & UI-Brand-Grafiken (Logo, Banner, App-Icon, Badges)
+│   ├── brands/                   # Web-/PWA- & UI-Brand-Grafiken (Logo, Banner, App-Icon, Badges, WebP)
 │   └── icons/                    # PWA-, Maskable- & Apple-Touch-Icons
 ├── server/
 │   ├── Dockerfile                # Multi-stage Alpine-Build inkl. postgresql17-client
 │   ├── migrations/
 │   │   ├── 001_initial_schema.sql
-│   │   ├── 002_availability_override_coords.sql
-│   │   ├── 003_fleet_special_rides_darkness.sql
-│   │   ├── 004_vehicle_private_use.sql
-│   │   ├── 005_auth_security.sql
-│   │   ├── 006_instructor_email_verification.sql
-│   │   ├── 007_legal_consents_gdpr.sql
-│   │   ├── 008_onboarding_reminders_exports.sql
-│   │   ├── 009_lesson_creation_notifications.sql
-│   │   ├── 010_driving_schools_multi_instructor.sql
-│   │   ├── 011_rebrand_fahrschulen_routepilot.sql
-│   │   ├── 012_lesson_topics_and_templates.sql
-│   │   ├── 013_student_csv_import.sql
-│   │   ├── 014_ai_diagnostics.sql
-│   │   ├── 015_ai_limits_and_usage_costs.sql
-│   │   ├── 016_practical_exam_countdown.sql
-│   │   ├── 017_gap_filler_radar.sql
-│   │   └── 018_system_prompt_versions.sql
+│   │   ├── ...                   # 002–018: Basis, Auth/DSGVO, CSV-Import, KI-Diagnose & Prompts
+│   │   ├── 019_billing_sync_vehicle_blockers_ev.sql
+│   │   ├── 020_student_saved_locations_and_chain_routing.sql
+│   │   ├── 021_web_push_subscriptions.sql
+│   │   ├── 022_availability_reminders_and_intensive_mode.sql
+│   │   ├── 023_efficiency_reports_and_unit_revenue.sql
+│   │   ├── 024_digital_training_proof_signatures.sql
+│   │   ├── 025_exam_sessions_and_warmup_rides.sql
+│   │   ├── 026_fahrlg_compliance_and_delta_import.sql
+│   │   ├── 027_schedule_time_blocks.sql
+│   │   ├── 028_ai_planning_batches.sql
+│   │   └── 029_vehicle_availability_rules.sql
 │   └── src/
 │       ├── cli/breakGlassAdmin.ts
 │       ├── middleware/auth.ts
-│       ├── routes/               # admin, adminBackups, adminSystemPrompts, aiPlanning, auth, instructor, legal, school, student, studentImport
-│       ├── services/             # aiDiagnostics, aiPlanJobs, anonymizer, audit, backups, conflicts, crypto, darkness, emailPolicy, examCountdown, gapFillers, legal, mailer, openrouter, promptBuilder, spreadsheetParser, systemPrompts, validator, vehicles, ...
-│       └── __tests__/            # Server Unit- & Integrationstests (28 Suiten / 125 Tests)
+│       ├── routes/               # admin, adminBackups, adminSystemPrompts, aiPlanning, aiPlanningBatches, auth, availabilityReminders, billingSync, examSessions, instructor, intensivePeriods, legal, locations, push, reports, scheduleTimeBlocks, school, student, studentImport, trainingProof, vehicleAvailability, vehicleBlockers
+│       ├── services/             # aiDiagnostics, aiPlanJobs, aiPlanningBatches, anonymizer, audit, availabilityReminders, backups, conflicts, crypto, darkness, efficiencyReports, emailPolicy, evCharging, examCountdown, examSessions, fahrlgCompliance, gapFillers, icsBuilder, intensivePeriods, legal, localOptimizer, mailer, notifications, openrouter, passwordPolicy, promptBuilder, spreadsheetParser, studentImport, studentLocations, systemPrompts, trainingProof, validator, vehicleAvailability, vehicleBlockers, vehicles, webPush, workspace, ...
+│       └── __tests__/            # Server Unit- & Integrationstests (42 Suiten / 176 Tests)
 ├── landing.html                  # Öffentliche Landing-Page-Einstiegsseite
 └── src/
-    ├── components/               # admin/, auth/, common/, help/, instructor/ (inkl. SchoolTeamView, GapFillerDrawer), layout/, legal/, map/, student/
-    ├── domain/                   # address, aiDiagnosticExport, authRoute, dateUtils, examCountdown, exporters, holidays, lessonTopics, promptDiff, roles, studentPortal, trainingRules, version
+    ├── components/               # admin/, auth/, common/, help/, instructor/ (inkl. EfficiencyReportView, BillingSyncView, SchoolTeamView, GapFillerDrawer, VehicleAvailabilityModal), layout/, legal/, map/, student/
+    ├── domain/                   # address, aiDiagnosticExport, aiPlanningBatches, authRoute, billingSyncExport, dateUtils, efficiencyReportExport, examCountdown, examSessions, exporters, fahrlgCompliance, fahrlgProtocolExport, holidays, intensivePeriods, lessonTopics, locationHelpers, printHtmlDocument, promptDiff, roles, scheduleTimeBlocks, studentPortal, trainingProofExport, trainingRules, vehicleAvailability, vehicleBlockers, version
     ├── help/                     # manualTypes.ts, manualEntries.ts, helpSearch.ts
     ├── hooks/                    # usePwaInstall.ts
     ├── landing/                  # LandingPage.tsx, landingData.ts, ScreenshotGallery.tsx, LandingLegalSection.tsx, theme.ts
     ├── legal/                    # consentStorage.ts, defaultLegalFallback.ts
-    ├── services/                 # apiClient.ts, pwa.ts, routing.ts
+    ├── seo/                      # seoPages.ts (6 Themen-Hubs, Impressum, Datenschutz & Prerender-HTML)
+    ├── services/                 # apiClient.ts, offlineSignatureQueue.ts, pwa.ts, routing.ts
     ├── store/                    # AuthContext.tsx, HelpContext.tsx, InstructorContext.tsx, LegalContext.tsx, ToastContext.tsx
-    └── __tests__/                # Frontend Unit-Tests (16 Suiten / 68 Tests)
+    └── __tests__/                # Frontend Unit-Tests (30 Suiten / 122 Tests)
 ```
 
 ---
@@ -327,6 +316,7 @@ instructorroutepilot/
 | `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | `Fahrschulen RoutePilot` / `noreply@vs-net.uk` | Absendername und -E-Mail für den `.env`-Fallback. |
 | `EMAIL_VERIFICATION_TTL_MINUTES` | `60` | Gültigkeit neuer Verifizierungs-Tokens/-Codes (`5`–`10080` Minuten) als Fallback. |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Optionales Cloudflare Turnstile für adaptive Login-Challenges nach Fehlversuchen (Opt-In im Consent-Banner). |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | — / `mailto:instructorroutepilot@vs-net.de` | Optionale VAPID-Schlüssel für serverseitigen Web-Push bei kurzfristigen Schüler-Absagen (`POST /api/push/subscribe`). |
 | `LEGAL_OPERATOR_*` | *(Defaults / Admin-UI)* | Optionale Initialwerte für Betreiberdaten nach § 5 DDG (`NAME`, `COMPANY`, `STREET`, `POSTAL_CODE`, `CITY`, `COUNTRY`, `EMAIL`, `PHONE`, `VAT_ID`, `RESPONSIBLE_PERSON`, `SUPERVISORY_AUTHORITY`), überschreibbar im Admin-Tab *„Recht & DSGVO“*. |
 | `BACKUP_DIR` | `/backups` | Zielverzeichnis für Server-Backups (im Container `chmod 700`). |
 
@@ -390,7 +380,10 @@ Alle Betriebsskripte liegen unter `deploy/scripts/` (auf dem VPS nach `/opt/inst
 | **Konto** | `GET /api/auth/me`, `POST /api/auth/change-password` | Bearer JWT |
 | **Fahrschul-Mandant & Team** | `GET/PUT /api/school`, `GET /api/school/instructors`, `GET /api/school/staff`, `POST /api/school/invites`, `DELETE /api/school/invites/:id`, `PATCH/DELETE /api/school/staff/:id` | `school_admin` / Staff |
 | **Fahrlehrer & Zuteiler** | `GET /api/instructor/workspace`, `PUT /api/instructor/profile`, `PUT /api/instructor/notification-settings`, CRUD `/api/instructor/branches`, `/api/instructor/vehicles`, `/api/instructor/blocked-periods`, `/api/instructor/students`, `/api/instructor/lessons`, `GET/POST/DELETE /api/instructor/topic-templates`, `PUT /api/instructor/favorites/:studentId`, `POST /api/instructor/favorites/bulk`, `GET /api/instructor/handoff-suggestions`, `POST /api/instructor/handoff`, `POST /api/instructor/students/:id/invite`, `POST /api/instructor/students/:id/anonymize`, `GET /api/instructor/data-export`, `GET/POST /api/instructor/retention/*`, `DELETE /api/instructor/account`, `POST /api/instructor/geocode-missing`, `POST /api/instructor/gap-fillers` (`/api/rides/gap-fillers`) | Rollen `school_admin`, `instructor`, `dispatcher` |
-| **KI-Planungs-Jobs & Diagnose** | `POST /api/instructor/ai/plan` (Sync), `POST /api/instructor/ai/plan/jobs`, `GET /api/instructor/ai/plan/jobs/:jobId`, `POST /api/instructor/ai/plan/jobs/:jobId/cancel`, `POST /api/instructor/ai/diagnostics/report` | Rollen `school_admin`, `instructor`, `dispatcher` |
+| **KI-Planungs-Jobs, Rollback & Diagnose** | `POST /api/instructor/ai/plan` (Sync), `POST /api/instructor/ai/plan/jobs`, `GET /api/instructor/ai/plan/jobs/:jobId`, `POST /api/instructor/ai/plan/jobs/:jobId/cancel`, `GET /api/plan/batches`, `GET /api/plan/batches/:id/preview-rollback`, `POST /api/plan/batches/:id/rollback`, `POST /api/instructor/ai/diagnostics/report` | Rollen `school_admin`, `instructor`, `dispatcher` |
+| **Fuhrpark-Sharing, Blocker & Zeitblöcke** | `GET /api/vehicle-availability`, `PATCH /api/vehicles/:id/availability-mode`, `POST /api/vehicle-availability/alternating-wizard`, `POST /api/vehicle-availability/check-conflicts`, CRUD `/api/vehicle-availability(/:id)`, CRUD `/api/vehicle-blockers(/:id)`, CRUD `/api/schedule-time-blocks(/:id)`, `POST /api/schedule-time-blocks/copy-prev-week` | Rollen `school_admin`, `instructor`, `dispatcher` |
+| **Ausbildungsnachweis, Prüfungen & Reports** | `POST /api/rides/:id/sign-in-car`, `POST /api/rides/:id/reset-signature`, `GET /api/students/:id/training-proof`, CRUD `/api/exam-sessions(/:id)`, `GET /api/billing-sync`, `POST /api/billing-sync/mark-synced`, `GET /api/reports/efficiency`, `GET /api/reports/fahrlg-protocol` | Rollen `school_admin`, `instructor`, `dispatcher` |
+| **Standorte, Web-Push & Reminder** | CRUD `/api/instructor/special-locations(/:id)`, CRUD `/api/student/locations(/:id)`, `GET/POST /api/student/intensive-periods`, `GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `POST /api/push/test`, `/api/availability-reminders/*` | Staff / `student` |
 | **Schüler-Import (CSV/XLSX)** | `GET /api/instructor/students/import/sample-csv`, `POST .../upload`, `POST .../reparse`, `POST .../suggest-mapping`, `POST .../preview`, `POST .../execute`, `DELETE .../sessions/:sessionId`, CRUD `.../templates`, CRUD `.../batches`, `GET .../geocoding-status` | Rollen `school_admin`, `instructor`, `dispatcher` |
 | **Fahrschüler** | `GET /api/student/me`, `PATCH /api/student/preferences`, `GET /api/student/lessons`, `PATCH /api/student/lessons/:id/status`, `GET/PUT /api/student/availabilities`, `GET /api/student/data-export`, `DELETE /api/student/account` | Rolle `student` |
 | **Recht & Einwilligungen** | `GET /api/legal/documents`, `GET /api/legal/documents/:docType` (öffentlich); `GET /api/legal/my-consents`, `POST /api/legal/consents/accept` (Bearer JWT); `GET /api/admin/legal`, `PUT /api/admin/legal/operator`, `PUT /api/admin/legal/documents/:docType` (Rolle `admin`) | Öffentlich / JWT / `admin` |

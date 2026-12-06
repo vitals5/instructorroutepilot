@@ -50,14 +50,14 @@ export const PARALLEL_COMPARISON: {
     ],
   },
   routepilot: {
-    title: 'Fahrschulen RoutePilot (v2.9.0)',
+    title: 'Fahrschulen RoutePilot (v2.12.0)',
     subtitle: 'Spezialist für KI-Tourenplanung, Nachweis & FahrlG-Schutz',
     points: [
-      'Live-KI-Tourenplanung auf der Karte mit flexiblen Abhol-/Zielorten (Schule, Arbeit, Bahnhof), Prüfungs-Countdown, Teil-Rettung und Spontan-Nachrücker-Radar (Web-Push & 1-Klick-Link).',
+      'Live-KI-Tourenplanung mit flexiblen Abhol-/Zielorten, Wochen-Zeitblöcken für Theorieunterricht (ohne 495-Min.-Anrechnung), 1-Klick-KI-Plan-Rollback (mit Schutz bearbeiteter Termine) sowie Spontan-Nachrücker-Radar.',
       'Gesetzlicher § 28 FahrlG-Tageslimit-Wächter (495 Min. / 11 EH) & ArbZG-Pausenprüfung in Echtzeit plus monatliches Behörden-Tagesprotokoll (CSV & A4-Druck).',
       'Digitaler Ausbildungsnachweis direkt per Touch-Unterschrift im Fahrzeug (inkl. Offline-Puffer, B197-Getriebe & Popup-freiem A4-Sammeldruck auf dem Handy) sowie TÜV/DEKRA-Prüfungstag-Bündelung mit Aufwärmstunde.',
-      'Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report (ROI im Vorperioden-Vergleich), B197, Motorrad+PKW-Verbund, BE, Werkstatt- & E-Auto-Ladeblocker sowie Ferien-/Intensivkurs-Modus.',
-      'Schnellstart im Parallelbetrieb: CSV-/Excel-Import mit Delta-Abgleich (Teil- oder Gesamt-Bestandsabgleich mit Archivierungs-Vorschlägen), 30-Sek.-Schnell-Schüler, Abrechnungs-Abgleichliste, „Nur Planung“ & offene .ics-/CSV-/JSON-Exporte.',
+      'Fahrzeug-Verfügbarkeitsfenster mit 2-Wochen-Wechsel-Assistent, Kollegentausch & B197-Schaltwagen-Hinweis plus Leerfahrten-/Wirtschaftlichkeits-Report (ROI), Motorrad+PKW, BE & E-Auto-Ladeblocker.',
+      'Schnellstart im Parallelbetrieb: CSV-/Excel-Import mit Delta-Abgleich (Archivierungs-Vorschläge), 30-Sek.-Schnell-Schüler, Abrechnungs-Abgleichliste, „Nur Planung“ & offene .ics-/CSV-/JSON-Exporte.',
     ],
   },
 };
@@ -91,12 +91,12 @@ export const PARALLEL_ARGUMENTS: ReadonlyArray<ParallelArgumentItem> = [
   },
   {
     id: 'dispatcher-handoff',
-    badge: 'Team, Büro & Protokolle',
-    title: 'Zentrale Disposition, Vertretungen & lückenlose Kontrollen',
+    badge: 'Team, Fahrzeug-Sharing & Protokolle',
+    title: '2-Wochen-Wechsel, zentrale Disposition & Vertretung',
     description:
-      'Bürokräfte und Zuteiler planen über ihren eigenen Zugang für das gesamte Team mit atomarem Schutz gegen Doppelbuchungen (HTTP 409), überwachen das tägliche FahrlG-Budget jedes Fahrlehrers und übergeben bei Krankheit oder Urlaub betroffene Schüler nahtlos per Vertretungs-Funktion.',
+      'Geteilte Fahrzeuge (z. B. ein gemeinsamer Schaltwagen) lassen sich per 2-Wochen-Wechsel-Assistent, Übergabeort und spontanem Kollegentausch mit Live-Konfliktprüfung aufteilen – inklusive zentraler Zuteiler-Planung, Vertretungs-Übergabe und doppelbuchungssicherem Schutz (HTTP 409).',
     highlight:
-      'Inklusive fahrschulweitem Fahrzeugsharing, geteilten Themenvorlagen und teamweitem Behörden- & Fuhrpark-Überblick.',
+      'Klare schraffierte Anzeige fremd zugewiesener Zeiten im Kalender sowie geteilte Themenvorlagen & FahrlG-Überblick für die Leitung.',
   },
   {
     id: 'no-lock-in',
@@ -173,9 +173,9 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
   {
     id: 'calendar-map',
     tabLabel: 'Terminkalender & Karte (Map)',
-    headline: 'Tagesplanung mit Karte, 495-Min.-Wächter, Prüfungsblock & Quittung',
+    headline: 'Tagesplanung mit Karte, 495-Min.-Wächter, Prüfungsblock & Sharing',
     description:
-      'Sehen Sie Abholorte, Filial-Depots, TÜV/DEKRA-Prüfungsblöcke, FahrlG-Tagesbudget (max. 495 Min.) und Fahrzeugketten auf einen Blick auf der Karte. Abgesagte Termine starten das Nachrücker-Radar; abgeschlossene Fahrten werden direkt quittiert.',
+      'Sehen Sie Abholorte, Filial-Depots, TÜV/DEKRA-Prüfungsblöcke, FahrlG-Tagesbudget (max. 495 Min.), Theorie-Blöcke und schraffierte Fahrzeug-Zuweisungsfenster auf einen Blick auf der Karte. Abgesagte Termine starten das Nachrücker-Radar; abgeschlossene Fahrten werden direkt quittiert.',
     layout: 'desktop-single',
     highlights: [
       'FahrlG-Tageslimit-Ampel (495 Min. / 11 EH & ArbZG-Pausen) und TÜV/DEKRA-Prüfungsblock inkl. Aufwärm-Fahrstunde',
@@ -187,14 +187,14 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
   {
     id: 'ai-planner',
     tabLabel: 'KI-Planungs-Panel',
-    headline: 'Live-KI-Planung: § 28 FahrlG-Check, Reasoning-Stream & Teil-Rettung',
+    headline: 'Live-KI-Planung: Theorie-Blöcke, Rollback & Teil-Rettung',
     description:
-      'Asynchrone KI-Planung zeigt jeden Rechenschritt live inklusive pseudonymisiertem Gedankengang, hält automatisch 495 Min./Tag (§ 28 FahrlG) sowie ArbZG-Pausen ein, dockt an TÜV/DEKRA-Prüfungsorte an und rettet konfliktfreie Fahrten.',
+      'Vor der Planung prüft ein Vor-Schritt flexible Theorie-Zeitblöcke (inkl. Vorwochen-Kopie ohne 495-Min.-Anrechnung) und Schaltwagen-Zuweisungen. Danach streamt die KI den Plan samt § 28 FahrlG-Check; per 1-Klick-Rollback lassen sich komplette Läufe unter Schutz bearbeiteter Termine sauber rückgängig machen.',
     layout: 'desktop-single',
     highlights: [
-      'Live-Phasenstatus & aufklappbarer Reasoning-Stream (ausschließlich pseudonymisiert mit S#, F#, V#, H1)',
-      'Automatische Einhaltung von § 28 FahrlG (495 Min.), ArbZG-Pausen, Prüfungscountdown & TÜV-Ankerpunkten',
-      'Wählbare Blockgröße (1–4 Std.) und automatische Teil-Rettung bei vereinzelten Regelkonflikten',
+      'Pre-Planning-Step für flexible Wochen-Blocker (Theorieunterricht, Vorwoche übernehmen) & B197-Schaltwagen-Hinweis',
+      'Live-Phasenstatus & pseudonymisierter Reasoning-Stream (S#, F#, V#, H1) unter Einhaltung von § 28 FahrlG & ArbZG',
+      '1-Klick-KI-Plan-Rollback mit Konfliktvorschau (schützt manuell verschobene/fixierte Termine) & sauberer E-Mail-Bereinigung',
     ],
     items: [
       {
@@ -222,7 +222,7 @@ export const GALLERY_TABS: ReadonlyArray<GalleryTabConfig> = [
     highlights: [
       'CSV-/Excel-Import mit Delta-Abgleich & Archivierungs-Vorschlägen plus 30-Sek.-Schnell-Schüler',
       'Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report sowie Behörden-Tagesprotokoll (CSV & A4)',
-      'Motorrad+PKW-Verbund, BE mit Anhänger, B197-Wechsel & Werkstatt-/E-Auto-Ladeblocker ohne Doppelbuchung',
+      'Fahrzeug-Verfügbarkeitsfenster (2-Wochen-Wechsel & Kollegentausch), B197, Motorrad+PKW, BE & Werkstatt-/E-Auto-Ladeblocker',
     ],
     items: [
       {

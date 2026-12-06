@@ -45,12 +45,14 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     const jsonLd = JSON.parse(jsonLdMatch![1]) as {
       '@type'?: string;
       name?: string;
+      softwareVersion?: string;
       url?: string;
       applicationCategory?: string;
       offers?: { price?: string; priceCurrency?: string };
     };
     expect(jsonLd['@type']).toBe('SoftwareApplication');
     expect(jsonLd.name).toBe('Fahrschulen RoutePilot');
+    expect(jsonLd.softwareVersion).toBe('2.12.0');
     expect(jsonLd.url).toBe('https://instructorroutepilot.vs-net.uk/landing.html');
     expect(jsonLd.applicationCategory).toBe('BusinessApplication');
     expect(jsonLd.offers?.price).toBe('0');
@@ -184,5 +186,9 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     expect(landingText).toContain('Prüfungstag');
     expect(landingText).toContain('Wirtschaftlichkeits-Report');
     expect(landingText).toContain('Delta-Abgleich');
+    expect(landingText).toContain('Theorieunterricht');
+    expect(landingText).toContain('Rollback');
+    expect(landingText).toContain('2-Wochen-Wechsel');
+    expect(landingText).toContain('Verfügbarkeitsfenster');
   });
 });

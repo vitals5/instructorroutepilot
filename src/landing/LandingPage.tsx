@@ -236,11 +236,11 @@ export const LandingPage: React.FC = () => {
                 </h1>
 
                 <p className="text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-                  Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI inklusive
-                  § 28 FahrlG-Tageslimit-Wächter (495 Min. &amp; ArbZG-Pausen), digitalem
-                  Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstagen,
-                  Leerfahrten-/Wirtschaftlichkeits-Report, Nachrücker-Radar und CSV-Delta-Abgleich –
-                  nahtlos auf PC und Smartphone.
+                  Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI inklusive flexiblen
+                  Theorie-Zeitblöcken, 1-Klick-KI-Rollback, 2-Wochen-Fahrzeug-Sharing,
+                  § 28 FahrlG-Wächter (495 Min. &amp; ArbZG), digitalem Ausbildungsnachweis im
+                  Auto, TÜV/DEKRA-Prüfungstagen, Wirtschaftlichkeits-Report, Nachrücker-Radar und
+                  CSV-Delta-Abgleich – nahtlos auf PC und Smartphone.
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -328,13 +328,13 @@ export const LandingPage: React.FC = () => {
                   <div className="flex items-center gap-3.5">
                     <BrandBenefitBadge variant="ki-planung" className="h-14 w-14 shrink-0" />
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Live-KI-Planung ohne Leerfahrten
+                      Live-KI-Planung, Theorie-Blöcke &amp; Rollback
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Berechnet asynchron mit Live-Fortschritt optimierte Tagesketten inklusive
-                    Abhol-/Zielorten (Blockgröße 1–4 Std.) und rettet konfliktfreie Fahrten
-                    automatisch bei vereinzelten Regelkonflikten.
+                    Prüft vorab flexible Theorie-Zeitblöcke (ohne 495-Min.-Anrechnung), berechnet
+                    optimierte Ketten per Live-KI (1–4 Std., inkl. Teil-Rettung) und macht ganze
+                    Läufe per 1-Klick-Rollback unter Schutz bearbeiteter Termine rückgängig.
                   </p>
                 </article>
 
@@ -428,13 +428,13 @@ export const LandingPage: React.FC = () => {
                   <div className="flex items-center gap-3.5">
                     <BrandBenefitBadge variant="fahrzeugsharing" className="h-14 w-14 shrink-0" />
                     <h3 className="text-base font-bold text-[#1E3A5F] dark:text-white">
-                      Ausbildungs-, Fuhrpark- &amp; E-Auto-Logik
+                      Fuhrpark-Sharing, 2-Wochen-Wechsel &amp; E-Auto-Logik
                     </h3>
                   </div>
                   <p className="mt-3.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Kennt B197-Wechsel, Motorrad+PKW-Verbund, BE-Pflicht-Sonderfahrten,
-                    Dunkelheitsfenster, Werkstatt-/E-Auto-Ladeblocker, Team-Sharing ohne
-                    Doppelbelegungen (HTTP 409) und Zuteiler-Rolle.
+                    Teilt Fahrzeuge mit 2-Wochen-Wechsel-Assistent, Kollegentausch &amp;
+                    B197-KW-Hinweis, steuert Motorrad+PKW, BE-Sonderfahrten, Dunkelheitsfenster,
+                    Werkstatt-/E-Auto-Ladeblocker sowie Zuteiler ohne Doppelbuchung (HTTP 409).
                   </p>
                 </article>
 
@@ -592,7 +592,8 @@ export const LandingPage: React.FC = () => {
                   <blockquote className="max-w-3xl border-l-4 border-[#40E0D0] pl-4 text-sm leading-relaxed text-slate-100 sm:text-base">
                     „Behalten Sie Ihr bestehendes Verwaltungs- und Theorie-System für Rechnungen,
                     Prüfungsanmeldungen und Theorie-Bögen. Fahrschulen RoutePilot ergänzt genau
-                    den Teil, der jede Woche Stunden kostet: automatische Tourenplanung, § 28
+                    den Teil, der jede Woche Stunden kostet: automatische Tourenplanung mit
+                    Theorie-Zeitblöcken &amp; KI-Rollback, 2-Wochen-Fahrzeug-Sharing, § 28
                     FahrlG-Schutz (495 Min.), digitaler Ausbildungsnachweis im Auto,
                     TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report und CSV-Delta-Abgleich.“
                   </blockquote>

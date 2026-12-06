@@ -1,6 +1,6 @@
 export const SITE_ORIGIN = 'https://instructorroutepilot.vs-net.uk';
 export const GOOGLE_SITE_VERIFICATION = '7bgMAYrYwgulIiAGJxW05F6QnE191X5HbfjDtxeF7io';
-export const SEO_LASTMOD = '2026-12-05';
+export const SEO_LASTMOD = '2026-12-06';
 export const CONTACT_EMAIL = 'instructorroutepilot@vs-net.de';
 export const TECH_API_ORIGIN = 'https://instructorroutepilot-api.vs-net.uk';
 
@@ -35,7 +35,7 @@ export const LANDING_FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
     question:
       'Wie funktioniert die Planung mit mehreren Fahrlehrern und geteilten Fahrzeugen?',
     answer:
-      'Fahrschulen legen ihr Team unter einem gemeinsamen Fahrschul-Konto an. Fahrzeuge können einem Stamm-Fahrlehrer oder einer Filiale zugewiesen werden und bleiben dennoch teamweit sichtbar. Der KI-Planer und die Kalenderansicht prüfen automatisch alle Belegungszeiten von Kollegen und vermeiden Doppelbelegungen sowie unmögliche Fahrzeugsprünge.',
+      'Fahrschulen legen ihr Team unter einem gemeinsamen Fahrschul-Konto an. Fahrzeuge können einem Stamm-Fahrlehrer zugewiesen oder über feste Verfügbarkeitsfenster (inklusive 1-Klick 2-Wochen-Wechsel-Assistent, Übergabeort, spontanem Kollegentausch und Live-Konfliktprüfung) zwischen Kollegen aufgeteilt werden. Nicht zugewiesene Zeiten erscheinen im Kalender neutral grau schraffiert getrennt von Werkstattblockern; bei B197/Schaltwagen zeigt der KI-Planer direkt die nächste verfügbare KW an.',
   },
   {
     id: 'faq-privacy',
@@ -79,13 +79,19 @@ export const LANDING_FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
     id: 'faq-fahrlg-protocol',
     question: 'Wie schützt RoutePilot vor Verstößen gegen das 495-Min.-FahrlG-Limit und Pausenregeln?',
     answer:
-      'Der gesetzliche FahrlG-Tageslimit-Wächter prüft in Echtzeit im Kalender, im Nachrücker-Radar, bei Prüfungsblöcken sowie in der KI-Planung die tägliche Höchstdauer praktischer Fahrstunden gemäß § 28 FahrlG (maximal 495 Minuten bzw. 11 Einheiten à 45 Min.) und die Ruhepausen nach ArbZG (30 Min. ab 360 Min. sowie 45 Min. ab 540 Min.). Je nach Schuleinstellung („Strikt blockieren“ oder „Warnen mit Bestätigung“) verhindert das System Überschreitungen und erstellt das monatliche Behörden-Tagesprotokoll per 1-Klick als CSV oder A4-Druck.',
+      'Der gesetzliche FahrlG-Tageslimit-Wächter prüft in Echtzeit im Kalender, im Nachrücker-Radar, bei Prüfungsblöcken sowie in der KI-Planung die tägliche Höchstdauer praktischer Fahrstunden gemäß § 28 FahrlG (maximal 495 Minuten bzw. 11 Einheiten à 45 Min.) und die Ruhepausen nach ArbZG (30 Min. ab 360 Min. sowie 45 Min. ab 540 Min.). Flexible Wochen-Zeitblöcke wie Theorieunterricht werden dabei für praktische Fahrten gesperrt, zählen aber bewusst nicht auf das 495-Min.-Praxiskonto. Je nach Schuleinstellung („Strikt blockieren“ oder „Warnen mit Bestätigung“) verhindert das System Überschreitungen und erstellt das monatliche Behörden-Tagesprotokoll per 1-Klick als CSV oder A4-Druck.',
   },
   {
     id: 'faq-digital-proof-exams-roi',
     question: 'Wie funktionieren digitaler Ausbildungsnachweis, TÜV/DEKRA-Prüfungstage und der Wirtschaftlichkeits-Report?',
     answer:
       'Direkt am Ende der Fahrt quittiert der Schüler Dauer, Kategorie, Stunde/Getriebe (Automatik vs. Schalter bei B197) und Thema per Touch-Unterschrift am Smartphone des Fahrlehrers (auch offline mit automatischem Sync) oder im Schüler-Portal; den Sammel-Ausbildungsnachweis drucken Sie Popup-frei auf jedem Handy oder PC im A4-Format. Komplette TÜV/DEKRA-Prüfungstage lassen sich im 55-/60-Min.-Takt inklusive vorgelagerter Aufwärm-Fahrstunde und Laufzettel bündeln, während der Leerfahrten-, Auslastungs- & Wirtschaftlichkeits-Report produktive Stunden, Leerfahrten, Fahrzeugauslastung und ROI pro Fahrlehrer, Fahrzeug und Filiale messbar macht.',
+  },
+  {
+    id: 'faq-theory-blocks-rollback',
+    question: 'Wie lassen sich wechselnde Theorieunterrichte sperren und KI-Pläne rückgängig machen?',
+    answer:
+      'Im kompakten Vor-Schritt direkt vor der KI-Planung legen Sie wechselnde Theorieunterrichte, Dienstbesprechungen oder Büroblöcke pro Woche inklusive optionaler Pufferzeit und Filial-Anker an – oder laden Blöcke der Vorwoche mit einem Klick als Entwurf. Theorieblöcke zählen nicht gegen das 495-Min.-Praxiskonto (§ 28 FahrlG). Gefällt ein generierter KI-Lauf im Nachhinein nicht, macht das 1-Klick-Rollback den gesamten Batch sauber rückgängig: Manuell verschobene, fixierte, unterschriebene oder vergangene Termine werden vorab ausgewiesen und geschützt, während unversendete E-Mail-Erinnerungen automatisch storniert werden.',
   },
 ];
 
@@ -126,7 +132,7 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     badge: 'Routen & Ausbildungslogik',
     title: 'KI-Tourenplanung für Fahrschulen – Weniger Leerfahrten',
     description:
-      'KI-Tourenplanung für Fahrschulen: Leerfahrten reduzieren mit flexiblen Abhol-/Zielorten, B197, Motorrad+PKW-Verbund, BE-Anhänger & Nachtfahrten-Logik.',
+      'KI-Tourenplanung für Fahrschulen: Theorie-Zeitblöcke, KI-Plan-Rollback, Abhol-/Zielorte, B197, Motorrad+PKW-Verbund, BE & Nachtfahrten.',
     h1: 'KI-Tourenplanung für Fahrschulen: Nahtlose Anschlussketten statt Leerfahrten',
     lead: 'Fahrschulen RoutePilot berechnet auf Basis realer Fahrzeiten (OSRM), individueller Abhol- und Zielorte sowie gesetzlicher Ausbildungsregeln optimierte Tages- und Wochenpläne – im Live-Stream und ohne manuelles Termin-Tetris.',
     screenshot: {
@@ -165,10 +171,10 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Live-Reasoning und Teil-Rettung statt Totalausfall bei Regelkonflikten',
+        heading: 'Theorie-Zeitblöcke vor der Planung & 1-Klick KI-Plan-Rollback',
         paragraphs: [
-          'Während der Berechnung streamt das Backend den Planungsfortschritt sowie pseudonymisierte Begründungen in Echtzeit ins Frontend. Treten bei einem einzelnen Kandidaten zeitliche Engpässe auf, verwirft RoutePilot nicht den gesamten Wochenentwurf.',
-          'Die automatische Teil-Rettung sichert alle konfliktfreien Fahrstunden sauber ab, markiert offene Lücken transparent und liefert auf Wunsch sofort einen strukturierten, DSGVO-pseudonymisierten Diagnosebericht zur schnellen Prüfung.',
+          'Wechselnde Theorieunterrichte, Dienstbesprechungen oder Verwaltungszeiten folgen in Fahrschulen oft keinem starren Wochentakt. Direkt vor dem KI-Start prüft ein Vor-Schritt bestehende Wochen-Blocker (inklusive 1-Klick-Übernahme der Vorwoche als Entwurf, optionaler Pufferzeit und Filial-Anker) – ohne Anrechnung auf das 495-Min.-Praxiskonto (§ 28 FahrlG).',
+          'Passt ein erzeugter KI-Plan nach einer Änderung nicht mehr, rollt die integrierte Rückgängig-Funktion (7-Tage-Batch-Historie) den gesamten KI-Lauf sicher zurück. Bereits manuell verschobene, fixierte, unterschriebene oder vergangene Termine bleiben geschützt, während unversendete E-Mail-Erinnerungen automatisch bereinigt werden.',
         ],
       },
     ],
@@ -353,7 +359,7 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     badge: 'Fuhrpark & Intensivkurse',
     title: 'Fuhrpark-Sharing, E-Auto-Ladeblocker & Ferienkurse',
     description:
-      'Gemeinsamer Fahrschul-Fuhrpark ohne Doppelbuchungen: Werkstatt- & E-Auto-Ladeblocker, Zuteiler/Bürokraft, Vertretung & Ferien-/Intensivkurs-Modus.',
+      'Geteilter Fuhrpark ohne Doppelbuchungen: 2-Wochen-Fahrzeugwechsel, Kollegentausch, E-Auto-Ladeblocker, Werkstatt, Zuteiler & Intensivkurse.',
     h1: 'Geteilter Fuhrpark, Lade- & Werkstattblocker und Intensivkurs-Modus',
     lead: 'Vom geteilten Ausbildungsfahrzeug über E-Auto-Ladefenster und Werkstatt-Termine bis zur kompakten Ferienkurs-Planung: Fahrschulen RoutePilot koordiniert Team und Fuhrpark ohne Terminkollisionen.',
     screenshot: {
@@ -368,15 +374,15 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     },
     sections: [
       {
-        heading: 'Gemeinsamer Fuhrpark über alle Fahrlehrer und Filialen hinweg',
+        heading: 'Fahrzeug-Verfügbarkeitsfenster, 2-Wochen-Wechsel & spontaner Kollegentausch',
         paragraphs: [
-          'Wenn sich mehrere Fahrlehrer spezialisierte Fahrzeuge wie Automatik-PKW, Schaltwagen, E-Autos, Anhänger-Gespanne oder Motorräder teilen, reicht ein einfacher Einzelkalender nicht aus.',
-          'RoutePilot prüft sowohl bei manuellen Terminen als auch in der KI-Planung jede Fahrzeugbelegung teamweit mit atomarem Schutz gegen Doppelbuchungen (HTTP 409) und verhindert unmögliche Fahrzeugsprünge zwischen Filialen.',
+          'Teilen sich Kollegen ein Fahrzeug im Wochenrhythmus (z. B. den gemeinsamen Schaltwagen in geraden und ungeraden KWs), richtet der 1-Klick 2-Wochen-Wechsel-Assistent die Zuweisung inklusive Übergabeort direkt am Fahrzeug ein – ohne Werkstattblocker zweckzuentfremden.',
+          'Spontane Tagesausnahmen und Kollegentausche legen beide Gegenbuchungen atomar an und prüfen vorab aktive Termine auf Konflikte. Im Kalender erscheinen fremd zugewiesene Zeiten neutral grau schraffiert („Fahrzeug nicht zugewiesen (bei Kollege)“), und der KI-Planer nennt bei B/B197-Schülern transparent die nächste verfügbare Schaltwagen-KW.',
         ],
         bullets: [
-          'Klare Fahrzeugtyp-Symbole (Schalter, Automatik, Elektro, Motorrad, Anhänger, Begleitfahrzeug)',
-          'Zuordnung von Stamm-Fahrlehrern, Start-Filialen und Wochenend-/Depotregeln',
-          'Umschaltung im Kalender zwischen „Mein Plan“ und „Team & Fuhrpark“',
+          '1-Klick 2-Wochen-Wechsel-Assistent mit KW-Vorschau, Übergabeort & Live-Konfliktprüfung',
+          'Lückenfüller-Radar und KI-Planung sparen fremd zugewiesene Fahrzeuge automatisch aus',
+          'Visuell saubere Trennung von neutral grau schraffierten Zuweisungsfenstern und Werkstatt-Blockern',
         ],
       },
       {
@@ -520,7 +526,7 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
       {
         heading: 'Gesetzlicher FahrlG-Tageslimit-Wächter (§ 28 FahrlG: 495 Min. & ArbZG) + Behörden-Protokoll',
         paragraphs: [
-          'Gemäß § 28 FahrlG darf der tägliche praktische Fahrunterricht eines Fahrlehrers 495 Minuten (11 Einheiten à 45 Min.) nicht überschreiten – hinzu kommen gesetzliche Ruhepausen nach Arbeitszeitgesetz (mindestens 30 Min. bei über 360 Min. sowie 45 Min. bei über 540 Min.).',
+          'Gemäß § 28 FahrlG darf der tägliche praktische Fahrunterricht eines Fahrlehrers 495 Minuten (11 Einheiten à 45 Min.) nicht überschreiten – hinzu kommen gesetzliche Ruhepausen nach Arbeitszeitgesetz (mindestens 30 Min. bei über 360 Min. sowie 45 Min. bei über 540 Min.). Flexible Wochen-Zeitblöcke wie Theorieunterricht zählen bewusst nicht auf das 495-Min.-Praxiskonto.',
           'Fahrschulen RoutePilot überwacht diese Grenzen in Echtzeit über den gesamten Kalender – bei manuellen Terminen, im KI-Planer, im Spontan-Nachrücker-Radar und bei Prüfungsblöcken. Im Reporting-Bereich exportieren Sie jederzeit das revisionssichere Behörden-Tagesprotokoll pro Fahrlehrer und Monat als CSV oder A4-Druck.',
         ],
         bullets: [
@@ -1349,7 +1355,7 @@ export function renderLandingPrerenderHtml(): string {
     <section>
       <p class="text-xs font-semibold text-teal-800">Aktuell 0 € in der offenen Testphase – keine Zahlungsdaten erforderlich</p>
       <h1 class="mt-2 text-3xl font-extrabold text-[#1E3A5F]">Weniger Leerfahrten. Mehr Fahrstunden. KI-gestützte Tourenplanung für moderne Fahrschulen.</h1>
-      <p class="mt-3 text-base text-slate-600">Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI unter Berücksichtigung von flexiblen Abhol- und Zielorten, Filialen, Prüfungs-Countdown, § 28 FahrlG (495 Min.) &amp; ArbZG-Pausen, digitalem Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstagen, Leerfahrten-/Wirtschaftlichkeits-Report, CSV-Delta-Abgleich und Abrechnungs-Abgleichliste.</p>
+      <p class="mt-3 text-base text-slate-600">Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI inklusive flexiblen Theorie-Zeitblöcken, 1-Klick-KI-Rollback, 2-Wochen-Fahrzeug-Sharing, Abhol-/Zielorten, Filialen, Prüfungs-Countdown, § 28 FahrlG (495 Min.) &amp; ArbZG-Pausen, digitalem Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstagen, Leerfahrten-/Wirtschaftlichkeits-Report, CSV-Delta-Abgleich und Abrechnungs-Abgleichliste.</p>
       <div class="mt-5 flex flex-wrap gap-3">
         <a href="./index.html#register" class="rounded-xl bg-[#1E3A5F] px-5 py-3 text-sm font-bold text-white">Jetzt kostenloses Fahrschul-Konto erstellen</a>
         <a href="./index.html#login" class="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800">Anmelden</a>
@@ -1395,7 +1401,7 @@ export function renderAppPrerenderHtml(): string {
   ).join('');
   return `<main class="mx-auto max-w-3xl px-6 py-12 text-slate-900">
   <h1 class="text-2xl font-extrabold text-[#1E3A5F]">Fahrschulen RoutePilot – Web-App &amp; Login</h1>
-  <p class="mt-3 text-sm text-slate-600">KI-gestützte Tourenplanung, § 28 FahrlG-Tageslimit (495 Min.) &amp; ArbZG-Pausen, digitaler Ausbildungsnachweis, TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report, gemeinsamer Fuhrpark, Spontan-Nachrücker-Radar und Fahrschüler-Portal für Fahrschulen.</p>
+  <p class="mt-3 text-sm text-slate-600">KI-gestützte Tourenplanung mit Theorie-Zeitblöcken, KI-Rollback, 2-Wochen-Fahrzeug-Sharing, § 28 FahrlG-Tageslimit (495 Min.) &amp; ArbZG-Pausen, digitaler Ausbildungsnachweis, TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report, Spontan-Nachrücker-Radar und Fahrschüler-Portal für Fahrschulen.</p>
   <nav aria-label="Produktinfos und Rechtliches" class="mt-6 space-y-2 text-sm">
     <p><a href="./landing.html">Produktübersicht &amp; Funktionen ansehen</a> · <a href="./impressum/">Impressum</a> · <a href="./datenschutz/">Datenschutz</a></p>
     <ul>${links}</ul>
