@@ -565,6 +565,13 @@ export interface StudentDto {
   availabilityReminderOptIn?: boolean;
   lastAvailabilityReminderWeek?: string | null;
   intensivePeriods?: StudentIntensivePeriodDto[];
+  allowRideBuddy?: boolean;
+  theoryExamPassed?: boolean;
+  theoryExamPassedDate?: string | null;
+  basicTrainingCompleted?: boolean;
+  examReadinessApproved?: boolean;
+  b197ManualUnitsCompleted?: number;
+  b197ManualUnitsTarget?: number;
 }
 
 export interface LessonTopicTemplateDto {
@@ -637,6 +644,10 @@ export interface PlannedRideDto {
   billableExamFee?: boolean;
   planBatchId?: string | null;
   wasManuallyModified?: boolean;
+  isPublished?: boolean;
+  publishedAt?: string | null;
+  buddyHandoverRideId?: string | null;
+  buddyHandoverFirstName?: string | null;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -727,6 +738,10 @@ export interface BillingSyncRideDto {
   billableExamFee?: boolean;
   planBatchId?: string | null;
   wasManuallyModified?: boolean;
+  isPublished?: boolean;
+  publishedAt?: string | null;
+  buddyHandoverRideId?: string | null;
+  buddyHandoverFirstName?: string | null;
 }
 
 export interface BillingSyncCategoryBreakdownDto {
@@ -929,6 +944,7 @@ export interface InstructorWorkspaceDto {
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   recentPlanBatches?: AiPlanningBatchDto[];
   aiLimits?: AiPlanningLimitsDto;
+  rideBuddies?: StudentRideBuddyDto[];
 }
 
 export type ExamVehicleWarningCode =
@@ -936,7 +952,9 @@ export type ExamVehicleWarningCode =
   | 'B197_MANUAL_UNITS_INSUFFICIENT'
   | 'BE_TRAILER_MISSING'
   | 'MOTORCYCLE_MISSING'
-  | 'RETAKE_COOLDOWN_VIOLATION';
+  | 'RETAKE_COOLDOWN_VIOLATION'
+  | 'THEORY_EXAM_NOT_PASSED'
+  | 'EXAM_READINESS_NOT_APPROVED';
 
 export interface ExamVehicleWarningDto {
   studentId: string;
@@ -2357,4 +2375,50 @@ export interface CalendarFeedSettingsDto {
   windowDaysFuture: number;
   cancelledGraceHours: number;
   archivedStudentWarning: boolean;
+}
+
+export interface StudentRideBuddyDto {
+  id: string;
+  schoolId: string;
+  studentAId: string;
+  studentAName: string;
+  studentAFirstName: string;
+  studentAAllowRideBuddy: boolean;
+  studentBId: string;
+  studentBName: string;
+  studentBFirstName: string;
+  studentBAllowRideBuddy: boolean;
+  effectiveActive: boolean;
+  notes: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
+export interface PublishRidesPayload {
+  rideIds?: string[];
+  planBatchId?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  instructorId?: string;
+  publishAllUnpublished?: boolean;
+  sendNotifications?: boolean;
+}
+
+export interface PublishRidesResponseDto {
+  publishedCount: number;
+  publishedRideIds: string[];
+  bundledEmailsQueued: number;
+  singleEmailsQueued: number;
+  notificationsQueued: number;
+  lessons: PlannedRideDto[];
+  schoolLessons: PlannedRideDto[];
+}
+
+export interface UpdateStudentMilestonesPayload {
+  allowRideBuddy?: boolean;
+  theoryExamPassed?: boolean;
+  theoryExamPassedDate?: string | null;
+  basicTrainingCompleted?: boolean;
+  examReadinessApproved?: boolean;
+  estimatedRemainingRegularUnits?: number;
 }

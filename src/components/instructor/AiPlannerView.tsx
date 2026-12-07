@@ -683,16 +683,18 @@ export const AiPlannerView: React.FC = () => {
   const handleAccept = async (mode: 'draft' | 'confirmed') => {
     setAccepting(true);
     try {
+      const publishNow = mode === 'confirmed';
       const res = await acceptStagedProposal(mode, undefined, {
-        sendCreationEmail: mode === 'confirmed' ? sendCreationEmails : false,
+        isPublished: publishNow,
+        sendCreationEmail: publishNow ? sendCreationEmails : false,
       });
       pushToast(
         'success',
-        mode === 'confirmed'
+        publishNow
           ? res.notificationsQueued > 0
-            ? `KI-Vorschlag verbindlich übernommen (${res.notificationsQueued} Termin-E-Mail(s) inkl. .ics eingereiht).`
-            : 'KI-Vorschlag verbindlich in den Kalender übernommen.'
-          : 'KI-Vorschlag als Entwürfe übernommen.',
+            ? `KI-Vorschlag verbindlich übernommen und freigegeben (${res.notificationsQueued} Benachrichtigung(en) eingereiht).`
+            : 'KI-Vorschlag verbindlich übernommen und für Schüler freigegeben.'
+          : 'KI-Vorschlag als Entwurf übernommen (noch unsichtbar für Schüler — im Kalender per Klick freigeben).',
       );
     } catch (err) {
       pushToast(
@@ -2229,6 +2231,11 @@ export const AiPlannerView: React.FC = () => {
                           Angedockt
                         </span>
                       )}
+                      {l.buddyHandoverFirstName && (
+                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10.5px] font-semibold text-violet-800 ring-1 ring-violet-200">
+                          🤝 Übergabe: {l.buddyHandoverFirstName}
+                        </span>
+                      )}
                       {l.lessonTopic?.trim() && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-800 ring-1 ring-teal-200">
                           <BookOpen className="h-3 w-3 shrink-0" />
@@ -2712,18 +2719,18 @@ export const AiPlannerView: React.FC = () => {
                   type="button"
                   disabled={accepting}
                   onClick={() => void handleAccept('draft')}
-                  className="rounded-xl border border-teal-600 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
-                  Als KI-Entwürfe übernehmen
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Als Entwurf übernehmen (unsichtbar für Schüler)</span>
                 </button>
                 <button
                   type="button"
                   disabled={accepting}
                   onClick={() => void handleAccept('confirmed')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
                 >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Verbindlich übernehmen</span>
+                  <span>Direkt freigeben &amp; benachrichtigen</span>
                 </button>
               </div>
             </div>

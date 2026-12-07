@@ -18,6 +18,8 @@ import { registerLegalRoutes } from './routes/legal.js';
 import { registerLocationRoutes } from './routes/locations.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerReportRoutes } from './routes/reports.js';
+import { registerRideBuddyRoutes } from './routes/rideBuddies.js';
+import { registerRidePublishRoutes } from './routes/ridePublish.js';
 import { registerScheduleTimeBlockRoutes } from './routes/scheduleTimeBlocks.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
@@ -27,7 +29,7 @@ import { registerVehicleAvailabilityRoutes } from './routes/vehicleAvailability.
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.13.0';
+export const APP_VERSION = '2.14.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -205,6 +207,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAvailabilityReminderRoutes(app);
   await registerIntensivePeriodRoutes(app);
   await registerReportRoutes(app);
+  await registerRideBuddyRoutes(app);
+  await registerRidePublishRoutes(app);
   await registerScheduleTimeBlockRoutes(app);
   await registerTrainingProofRoutes(app);
   await registerVehicleAvailabilityRoutes(app);

@@ -21,6 +21,7 @@ import {
   evaluateInstructorDayFahrlg,
   resolveFahrlgComplianceConfig,
 } from '../../domain/fahrlgCompliance';
+import { evaluateExamMilestoneWarnings } from '../../domain/examSessions';
 import { ApiError } from '../../services/apiClient';
 import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import {
@@ -83,6 +84,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     workspace,
     createLesson,
     updateLesson,
+    publishRides,
     deleteLesson,
     createTopicTemplate,
     resetLessonSignature,
@@ -116,6 +118,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [internalNotes, setInternalNotes] = useState('');
   const [aiNote, setAiNote] = useState('');
   const [sendCreationEmail, setSendCreationEmail] = useState(false);
+  const [saveAsDraft, setSaveAsDraft] = useState(false);
+  const [publishingDraft, setPublishingDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmFahrlgOverride, setConfirmFahrlgOverride] = useState(false);
@@ -158,6 +162,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setLessonTopic(initialLesson.lessonTopic ?? '');
       setInternalNotes(initialLesson.internalNotes ?? '');
       setAiNote(initialLesson.aiNote ?? '');
+      setSaveAsDraft(initialLesson.isPublished === false);
       setSendCreationEmail(false);
     } else {
       const sorted = workspace.students
@@ -196,6 +201,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setLessonTopic('');
       setInternalNotes('');
       setAiNote('');
+      setSaveAsDraft(false);
       setSendCreationEmail(Boolean(workspace.instructorProfile.notifyStudentOnLessonCreated));
     }
   }, [isOpen, initialLesson, prefillDate, prefillStartTime, prefillStudentId, workspace]);
@@ -212,6 +218,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const selectedStudent = workspace?.students.find((s) => s.id === studentId);
   const selectedVehicle = workspace?.vehicles.find((v) => v.id === vehicleOverrideId);
   const selectedSecondary = workspace?.vehicles.find((v) => v.id === secondaryVehicleId);
+  const examMilestoneWarnings = useMemo(
+    () =>
+      category === 'practical_exam' && selectedStudent
+        ? evaluateExamMilestoneWarnings(selectedStudent)
+        : [],
+    [category, selectedStudent],
+  );
 
   const liveConflicts = useMemo(() => {
     if (!workspace || !date || !startTime || !endTime || !isRideActiveStatus(status)) {
@@ -534,9 +547,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         internalNotes: internalNotes.trim() || null,
         aiNote: aiNote.trim() || null,
         source: initialLesson?.source ?? ('manual' as const),
+        isPublished: !saveAsDraft,
         ...(confirmFahrlgOverride ? { confirmFahrlgOverride: true } : {}),
         ...(!initialLesson
-          ? { sendCreationEmail: canSendCreationEmail && sendCreationEmail }
+          ? { sendCreationEmail: !saveAsDraft && canSendCreationEmail && sendCreationEmail }
           : {}),
       };
 
@@ -1443,17 +1457,54 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </div>
         </div>
 
+        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/50 px-3 py-2.5 text-xs">
+          <label className="flex cursor-pointer items-center gap-2 font-medium text-amber-950">
+            <input
+              type="checkbox"
+              disabled={isSigned}
+              checked={saveAsDraft}
+              onChange={(e) => {
+                setSaveAsDraft(e.target.checked);
+                if (e.target.checked) setSendCreationEmail(false);
+              }}
+              className="h-4 w-4 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+            />
+            <span>Als Entwurf speichern (noch unsichtbar für Schüler &amp; Kalender-Feed)</span>
+          </label>
+          {initialLesson?.buddyHandoverFirstName && (
+            <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-semibold text-violet-900 ring-1 ring-violet-200">
+              🤝 Übergabe mit {initialLesson.buddyHandoverFirstName}
+            </span>
+          )}
+        </div>
+
+        {examMilestoneWarnings.length > 0 && (
+          <div className="sm:col-span-2 space-y-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+              <span>Hinweis zur Prüfungsreife (nicht blockierend)</span>
+            </div>
+            {examMilestoneWarnings.map((w) => (
+              <p key={w.code} className="text-[11px]">
+                • {w.message}
+              </p>
+            ))}
+          </div>
+        )}
+
         {!initialLesson && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
             <label
               className={`flex items-start gap-2.5 text-xs ${
-                canSendCreationEmail ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                canSendCreationEmail && !saveAsDraft
+                  ? 'cursor-pointer'
+                  : 'cursor-not-allowed opacity-70'
               }`}
             >
               <input
                 type="checkbox"
-                disabled={!canSendCreationEmail}
-                checked={canSendCreationEmail && sendCreationEmail}
+                disabled={!canSendCreationEmail || saveAsDraft}
+                checked={!saveAsDraft && canSendCreationEmail && sendCreationEmail}
                 onChange={(e) => setSendCreationEmail(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 disabled:opacity-50"
               />
@@ -1578,7 +1629,37 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           ) : (
             <span />
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {initialLesson?.isPublished === false && (
+              <button
+                type="button"
+                disabled={saving || publishingDraft}
+                onClick={async () => {
+                  if (!initialLesson) return;
+                  setPublishingDraft(true);
+                  try {
+                    const res = await publishRides({ rideIds: [initialLesson.id] });
+                    pushToast(
+                      'success',
+                      res.notificationsQueued > 0
+                        ? 'Entwurf freigegeben und Schüler benachrichtigt.'
+                        : 'Entwurf für Schüler freigegeben.',
+                    );
+                    onClose();
+                  } catch (err) {
+                    pushToast(
+                      'error',
+                      err instanceof Error ? err.message : 'Freigabe fehlgeschlagen.',
+                    );
+                  } finally {
+                    setPublishingDraft(false);
+                  }
+                }}
+                className="rounded-xl border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                {publishingDraft ? 'Gebe frei…' : 'Jetzt freigeben'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -1590,6 +1671,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               type="submit"
               disabled={
                 saving ||
+                publishingDraft ||
                 requiresFahrlgStrictBlock ||
                 (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride)
               }

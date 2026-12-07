@@ -146,6 +146,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     deleteScheduleTimeBlock,
     createTopicTemplate,
     requestStudentAvailability,
+    publishRides,
     lastAcceptedPlanBatch,
     dismissLastAcceptedPlanBatch,
   } = useInstructor();
@@ -187,6 +188,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     prefill?: ScheduleTimeBlockPrefill;
   }>({ isOpen: false, initialBlock: null });
   const [availabilityModalVehicle, setAvailabilityModalVehicle] = useState<VehicleDto | null>(null);
+  const [publishingRides, setPublishingRides] = useState(false);
   const [rollbackModalState, setRollbackModalState] = useState<{
     isOpen: boolean;
     initialMode: 'preview' | 'history';
@@ -450,6 +452,56 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     .sort((a, b) => timeToMinutes(a.window.startTime) - timeToMinutes(b.window.startTime));
 
   const weekDates = getWeekDates(selectedDate);
+  const visibleDraftStart = viewMode === 'day' ? selectedDate : weekDates[0];
+  const visibleDraftEnd = viewMode === 'day' ? selectedDate : weekDates[6];
+  const unpublishedVisibleRides = effectiveLessons.filter(
+    (l) =>
+      l.isPublished === false &&
+      isRideActiveStatus(l.status) &&
+      l.date >= visibleDraftStart &&
+      l.date <= visibleDraftEnd &&
+      (calendarScope === 'instructor' || l.instructorId === workspace.instructorProfile.id),
+  );
+  const unpublishedVisibleStudentCount = new Set(
+    unpublishedVisibleRides.map((l) => l.studentId),
+  ).size;
+  const unpublishedLastBatchCount = lastAcceptedPlanBatch
+    ? workspace.lessons.filter(
+        (l) =>
+          l.planBatchId === lastAcceptedPlanBatch.id &&
+          l.isPublished === false &&
+          isRideActiveStatus(l.status),
+      ).length
+    : 0;
+
+  const handlePublishRidesBatch = async (
+    payload: Parameters<typeof publishRides>[0],
+    confirmMessage?: string,
+  ) => {
+    if (publishingRides) return;
+    if (confirmMessage && typeof window !== 'undefined' && !window.confirm(confirmMessage)) {
+      return;
+    }
+    setPublishingRides(true);
+    try {
+      const res = await publishRides(payload);
+      if (res.publishedCount === 0) {
+        pushToast('info', 'Alle ausgewählten Fahrstunden waren bereits freigegeben.');
+      } else {
+        pushToast(
+          'success',
+          `${res.publishedCount} Fahrstunde(n) freigegeben (${res.bundledEmailsQueued} gebündelte Wochenplan-E-Mail(s), ${res.singleEmailsQueued} Einzel-E-Mail(s) eingereiht).`,
+        );
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Freigabe fehlgeschlagen.',
+      );
+    } finally {
+      setPublishingRides(false);
+    }
+  };
   const dayVehicleUnassignedWindows =
     calendarScope === 'school'
       ? []
@@ -543,10 +595,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   lastAcceptedPlanBatch.periodEnd,
                 )}{' '}
                 mit <strong>{lastAcceptedPlanBatch.remainingRidesCount} Termin(en)</strong> im
-                Kalender.
+                Kalender
+                {unpublishedLastBatchCount > 0 && (
+                  <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-900">
+                    davon {unpublishedLastBatchCount} Entwürfe noch unsichtbar
+                  </span>
+                )}
+                .
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {unpublishedLastBatchCount > 0 && (
+                <button
+                  type="button"
+                  disabled={publishingRides}
+                  onClick={() =>
+                    void handlePublishRidesBatch(
+                      { planBatchId: lastAcceptedPlanBatch.id },
+                      `${unpublishedLastBatchCount} KI-Entwurf/-Entwürfe für Schüler freigeben und Sammel-Benachrichtigungen einreihen?`,
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>KI-Plan jetzt freigeben ({unpublishedLastBatchCount})</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -589,6 +663,48 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           </div>
         )}
+
+      {unpublishedVisibleRides.length > 0 && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/95 px-4 py-3 text-xs text-amber-950 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <strong>Entwurfsmodus:</strong>{' '}
+              <strong>{unpublishedVisibleRides.length} Fahrstunde(n)</strong> für{' '}
+              <strong>{unpublishedVisibleStudentCount} Schüler</strong> im Zeitraum{' '}
+              {formatDateDe(visibleDraftStart)}
+              {visibleDraftEnd !== visibleDraftStart ? ` – ${formatDateDe(visibleDraftEnd)}` : ''}{' '}
+              sind noch nicht freigegeben (für Schüler-Portal, WebCal &amp; E-Mails unsichtbar).
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={publishingRides}
+            onClick={() =>
+              void handlePublishRidesBatch(
+                {
+                  periodStart: visibleDraftStart,
+                  periodEnd: visibleDraftEnd,
+                  instructorId: workspace.instructorProfile.id,
+                },
+                `${unpublishedVisibleRides.length} Entwurf/-Entwürfe für ${unpublishedVisibleStudentCount} Schüler jetzt freigeben und benachrichtigen?`,
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3.5 py-2 font-semibold text-white shadow-xs hover:bg-amber-800 disabled:opacity-50"
+          >
+            {publishingRides ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {viewMode === 'day'
+                ? 'Tag freigeben & Schüler benachrichtigen'
+                : 'Woche freigeben & Schüler benachrichtigen'}
+            </span>
+          </button>
+        </div>
+      )}
 
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
@@ -1465,12 +1581,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           );
                         }
                       }}
-                      className={`cursor-pointer rounded-2xl border border-slate-200 border-l-4 p-4 shadow-xs transition-all hover:shadow-sm ${
-                        lesson.category === 'practical_exam'
-                          ? 'border-rose-200 bg-rose-50/45 hover:border-rose-300'
-                          : isOwnTargetLesson
-                            ? 'bg-white hover:border-teal-300'
-                            : 'bg-slate-50/70 hover:border-indigo-300'
+                      className={`cursor-pointer rounded-2xl border border-l-4 p-4 shadow-xs transition-all hover:shadow-sm ${
+                        lesson.isPublished === false
+                          ? 'border-dashed border-amber-400 bg-amber-50/40 hover:border-amber-500'
+                          : lesson.category === 'practical_exam'
+                            ? 'border-rose-200 bg-rose-50/45 hover:border-rose-300'
+                            : isOwnTargetLesson
+                              ? 'border-slate-200 bg-white hover:border-teal-300'
+                              : 'border-slate-200 bg-slate-50/70 hover:border-indigo-300'
                       }`}
                       style={{
                         borderLeftColor:
@@ -1539,6 +1657,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   : 'Bestätigt'}
                           </span>
                           <CategoryBadge category={lesson.category ?? 'regular'} />
+                          {lesson.isPublished === false && (
+                            <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
+                              Entwurf (unsichtbar)
+                            </span>
+                          )}
+                          {lesson.buddyHandoverFirstName && (
+                            <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-900">
+                              🤝 Übergabe: {lesson.buddyHandoverFirstName}
+                            </span>
+                          )}
                           {lesson.isWarmUp && (
                             <span className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
                               Aufwärmfahrt
@@ -1710,6 +1838,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </button>
                         )}
 
+                        {lesson.isPublished === false && (
+                          <button
+                            type="button"
+                            disabled={publishingRides}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handlePublishRidesBatch({ rideIds: [lesson.id] });
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Freigeben</span>
+                          </button>
+                        )}
                         {lesson.status === 'draft' && (
                           <button
                             type="button"
@@ -2277,19 +2419,35 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         key={l.id}
                         type="button"
                         onClick={() => onOpenLessonModal(l)}
-                        className="w-full rounded-xl border border-slate-200 bg-white p-2 text-left text-[11px] shadow-2xs hover:border-teal-400"
+                        className={`w-full rounded-xl border p-2 text-left text-[11px] shadow-2xs hover:border-teal-400 ${
+                          l.isPublished === false
+                            ? 'border-dashed border-amber-400 bg-amber-50/45'
+                            : 'border-slate-200 bg-white'
+                        }`}
                       >
                         <div className="flex items-center justify-between gap-1 font-mono font-bold text-slate-900">
                           <span>
                             {l.startTime}–{l.endTime}
                           </span>
-                          {l.status === 'locked' && (
-                            <Lock className="h-3 w-3 shrink-0 text-emerald-700" />
-                          )}
+                          <div className="flex items-center gap-1">
+                            {l.isPublished === false && (
+                              <span className="rounded bg-amber-100 px-1 py-0.2 text-[9.5px] font-sans font-bold text-amber-900">
+                                Entwurf
+                              </span>
+                            )}
+                            {l.status === 'locked' && (
+                              <Lock className="h-3 w-3 shrink-0 text-emerald-700" />
+                            )}
+                          </div>
                         </div>
                         <div className="truncate font-semibold text-slate-800">
                           {stu?.fullName ?? 'Schüler'}
                         </div>
+                        {l.buddyHandoverFirstName && (
+                          <div className="truncate text-[10px] font-semibold text-violet-800">
+                            🤝 Übergabe: {l.buddyHandoverFirstName}
+                          </div>
+                        )}
                         {l.lessonTopic?.trim() && (
                           <div
                             title={l.lessonTopic.trim()}

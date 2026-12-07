@@ -22,6 +22,7 @@ import {
   apiCreateExamSession,
   apiCreateInstructorStudentLocation,
   apiCreateLesson,
+  apiCreateRideBuddy,
   apiCreateScheduleTimeBlock,
   apiCreateSpecialLocation,
   apiCreateStudent,
@@ -33,6 +34,7 @@ import {
   apiDeleteExamSession,
   apiDeleteInstructorStudentLocation,
   apiDeleteLesson,
+  apiDeleteRideBuddy,
   apiDeleteScheduleTimeBlock,
   apiDeleteSpecialLocation,
   apiDeleteStudent,
@@ -46,6 +48,7 @@ import {
   apiPatchRideDetails,
   apiPollAiPlanJob,
   apiPreviewAiPlanRollback,
+  apiPublishRides,
   apiQuickCreateStudent,
   apiRecordExamResult,
   apiReorderTopicTemplates,
@@ -70,6 +73,7 @@ import {
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
+  apiUpdateStudentMilestones,
   apiUpdateTopicTemplate,
   apiUpdateVehicle,
   apiUpdateVehicleAvailabilityRule,
@@ -129,6 +133,8 @@ import type {
   LessonStatus,
   LessonTopicTemplateDto,
   PlannedRideDto,
+  PublishRidesPayload,
+  PublishRidesResponseDto,
   RecordExamResultPayload,
   RecordExamResultResponse,
   RideCategory,
@@ -136,8 +142,10 @@ import type {
   ScheduleTimeBlockMutationResponseDto,
   SpecialLocationDto,
   StudentDto,
+  StudentRideBuddyDto,
   StudentSavedLocationDto,
   UpdateScheduleTimeBlockPayload,
+  UpdateStudentMilestonesPayload,
   UpdateVehicleAvailabilityRulePayload,
   VehicleAvailabilityConflictRideDto,
   VehicleAvailabilityMode,
@@ -419,8 +427,19 @@ interface InstructorContextValue {
   acceptStagedProposal: (
     mode: 'draft' | 'confirmed',
     lessonsSubset?: PlannedRideDto[],
-    options?: { sendCreationEmail?: boolean },
+    options?: { sendCreationEmail?: boolean; isPublished?: boolean },
   ) => Promise<{ notificationsQueued: number; planBatch?: AiPlanningBatchDto | null }>;
+  publishRides: (payload: PublishRidesPayload) => Promise<PublishRidesResponseDto>;
+  createRideBuddy: (payload: {
+    studentAId: string;
+    studentBId: string;
+    notes?: string | null;
+  }) => Promise<StudentRideBuddyDto[]>;
+  deleteRideBuddy: (id: string) => Promise<StudentRideBuddyDto[]>;
+  updateStudentMilestones: (
+    studentId: string,
+    payload: UpdateStudentMilestonesPayload,
+  ) => Promise<StudentDto | null>;
   lastAcceptedPlanBatch: AiPlanningBatchDto | null;
   dismissLastAcceptedPlanBatch: () => void;
   listAiPlanBatches: (days?: number) => Promise<AiPlanningBatchDto[]>;
@@ -1838,11 +1857,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     async (
       mode: 'draft' | 'confirmed',
       lessonsSubset?: PlannedRideDto[],
-      options?: { sendCreationEmail?: boolean },
+      options?: { sendCreationEmail?: boolean; isPublished?: boolean },
     ): Promise<{ notificationsQueued: number; planBatch?: AiPlanningBatchDto | null }> => {
       const sourceLessons = lessonsSubset ?? stagedProposal?.lessons ?? [];
       if (sourceLessons.length === 0) return { notificationsQueued: 0 };
 
+      const effectiveIsPublished = options?.isPublished ?? mode !== 'draft';
       const batchPayload: UpsertLessonPayload[] = sourceLessons.map((l) => ({
         studentId: l.studentId,
         branchId: l.branchId,
@@ -1866,6 +1886,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         estimatedDeadheadMin: l.estimatedDeadheadMin,
         estimatedDeadheadKm: l.estimatedDeadheadKm,
         status: mode,
+        isPublished: effectiveIsPublished,
+        buddyHandoverRideId: l.buddyHandoverRideId ?? null,
         lessonTopic: l.lessonTopic ?? null,
         aiNote: l.aiNote,
         source: 'ai',
@@ -1875,7 +1897,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       const res = await apiBatchCreateLessons({
         lessons: batchPayload,
         status: mode,
-        sendCreationEmail: mode === 'confirmed' ? options?.sendCreationEmail : false,
+        isPublished: effectiveIsPublished,
+        sendCreationEmail:
+          effectiveIsPublished && mode === 'confirmed' ? options?.sendCreationEmail : false,
         batchMeta: {
           periodStart: stagedProposal?.periodStart ?? dates[0],
           periodEnd: stagedProposal?.periodEnd ?? dates[dates.length - 1],
@@ -1903,6 +1927,54 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       };
     },
     [stagedProposal],
+  );
+
+  const publishRides = useCallback(
+    async (payload: PublishRidesPayload): Promise<PublishRidesResponseDto> => {
+      const res = await apiPublishRides(payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const createRideBuddy = useCallback(
+    async (payload: {
+      studentAId: string;
+      studentBId: string;
+      notes?: string | null;
+    }): Promise<StudentRideBuddyDto[]> => {
+      const res = await apiCreateRideBuddy(payload);
+      setWorkspace((prev) => (prev ? { ...prev, rideBuddies: res.rideBuddies } : prev));
+      return res.rideBuddies;
+    },
+    [],
+  );
+
+  const deleteRideBuddy = useCallback(async (id: string): Promise<StudentRideBuddyDto[]> => {
+    const res = await apiDeleteRideBuddy(id);
+    setWorkspace((prev) => (prev ? { ...prev, rideBuddies: res.rideBuddies } : prev));
+    return res.rideBuddies;
+  }, []);
+
+  const updateStudentMilestones = useCallback(
+    async (
+      studentId: string,
+      payload: UpdateStudentMilestonesPayload,
+    ): Promise<StudentDto | null> => {
+      const res = await apiUpdateStudentMilestones(studentId, payload);
+      setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+      return res.student;
+    },
+    [],
   );
 
   const dismissLastAcceptedPlanBatch = useCallback(() => {
@@ -2043,6 +2115,10 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         cancelAiPlanJob,
         clearAiJobState,
         acceptStagedProposal,
+        publishRides,
+        createRideBuddy,
+        deleteRideBuddy,
+        updateStudentMilestones,
         lastAcceptedPlanBatch,
         dismissLastAcceptedPlanBatch,
         listAiPlanBatches,

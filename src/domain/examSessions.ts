@@ -89,10 +89,41 @@ export interface ExamVehicleComplianceCandidateInput {
     | 'practicalExamStatus'
     | 'practicalExamFailedAt'
     | 'completedRegularUnits'
-  >;
+  > &
+    Partial<Pick<StudentDto, 'theoryExamPassed' | 'examReadinessApproved'>>;
   includeWarmUp: boolean;
   warmUpDurationMin?: number;
   existingManualUnitsCompletedAndPlanned?: number;
+}
+
+/**
+ * Evaluates non-blocking milestone readiness warnings (theory exam, readiness approval)
+ * when scheduling a practical exam.
+ */
+export function evaluateExamMilestoneWarnings(
+  student: Pick<StudentDto, 'id' | 'fullName'> &
+    Partial<Pick<StudentDto, 'theoryExamPassed' | 'examReadinessApproved'>>,
+): ExamVehicleWarningDto[] {
+  const warnings: ExamVehicleWarningDto[] = [];
+  if (student.theoryExamPassed === false) {
+    warnings.push({
+      studentId: student.id,
+      studentName: student.fullName,
+      code: 'THEORY_EXAM_NOT_PASSED',
+      severity: 'warning',
+      message: `${student.fullName}: Theorieprüfung ist noch nicht als bestanden vermerkt.`,
+    });
+  }
+  if (student.examReadinessApproved === false) {
+    warnings.push({
+      studentId: student.id,
+      studentName: student.fullName,
+      code: 'EXAM_READINESS_NOT_APPROVED',
+      severity: 'warning',
+      message: `${student.fullName}: Ausbildungsstand / Prüfungsreife noch nicht freigegeben.`,
+    });
+  }
+  return warnings;
 }
 
 /**
@@ -179,6 +210,8 @@ export function evaluateExamVehicleCompliance(params: {
         });
       }
     }
+
+    warnings.push(...evaluateExamMilestoneWarnings(stu));
   }
 
   return warnings;

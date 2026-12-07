@@ -10,6 +10,7 @@ import type {
   RideTransmissionType,
   ScheduleTimeBlockDto,
   StudentDto,
+  StudentRideBuddyDto,
   ValidationIssue,
   VehicleDto,
   WorkRulesDto,
@@ -50,6 +51,10 @@ import {
   evaluateInstructorDayFahrlg,
   getRideEffectiveDurationMin,
 } from './fahrlgCompliance.js';
+import {
+  areActiveRideBuddiesFromMap,
+  buildActiveBuddyPairsMap,
+} from './rideBuddies.js';
 import {
   SCHEDULE_TIME_BLOCK_CATEGORY_LABELS,
   computeEffectiveBlockWindow,
@@ -107,6 +112,7 @@ export interface ValidationContext {
   targetInstructorId?: string;
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
+  rideBuddies?: StudentRideBuddyDto[];
   roadMatrix?: RoadMatrix;
 }
 
@@ -782,6 +788,27 @@ export function validateLessonAgainstRules(
   }
 
   // Check directly preceding and following lessons for buffer, docking & vehicle-switch rules
+  const buddyMap =
+    (context.rideBuddies?.length ?? 0) > 0
+      ? buildActiveBuddyPairsMap(context.students, context.rideBuddies ?? [])
+      : null;
+
+  const isSameVehicleBuddyPair = (first: PlannedRideDto, second: PlannedRideDto): boolean => {
+    if (first.studentId === second.studentId) return false;
+    const isVehicleSwitch =
+      first.transmission !== second.transmission ||
+      Boolean(first.vehicleId && second.vehicleId && first.vehicleId !== second.vehicleId) ||
+      (first.secondaryVehicleId ?? null) !== (second.secondaryVehicleId ?? null);
+    if (isVehicleSwitch) return false;
+    if (
+      (first.buddyHandoverRideId && first.buddyHandoverRideId === second.id) ||
+      (second.buddyHandoverRideId && second.buddyHandoverRideId === first.id)
+    ) {
+      return true;
+    }
+    return Boolean(buddyMap && areActiveRideBuddiesFromMap(first.studentId, second.studentId, buddyMap));
+  };
+
   const checkAdjacentGap = (
     first: PlannedRideDto,
     second: PlannedRideDto,
@@ -798,6 +825,11 @@ export function validateLessonAgainstRules(
 
     if (isSameStudent && !isVehicleSwitch) {
       // Combined block / direct docking onto a locked ride for the same student & vehicle: gap >= 0 allowed without warning.
+      return;
+    }
+
+    if (gap >= 0 && isSameVehicleBuddyPair(first, second)) {
+      // Linked active Ride-Buddy handover on the same vehicle: 0-minute gap allowed without buffer warning.
       return;
     }
 
@@ -838,7 +870,12 @@ export function validateLessonAgainstRules(
   if (prev) {
     checkAdjacentGap(prev, lesson, 'vor', lesson.startTime);
 
+    const prevGapMin = startMin - timeToMinutes(prev.endTime);
+    const prevIsBuddyHandover =
+      prevGapMin >= 0 && prevGapMin <= 5 && isSameVehicleBuddyPair(prev, lesson);
+
     if (
+      !prevIsBuddyHandover &&
       prev.studentId !== lesson.studentId &&
       prev.dropoffLat != null &&
       prev.dropoffLng != null &&

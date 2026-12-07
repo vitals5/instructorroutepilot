@@ -15,6 +15,7 @@ export interface SingleLessonIcsParams {
   pickupAddress: string;
   dropoffLabel: string;
   dropoffAddress: string;
+  buddyFirstName?: string | null;
   now?: Date;
 }
 
@@ -136,6 +137,9 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
     ...(isOneWay ? [`Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
     `Abholort: ${pickupDisplay}`,
     `Absetzort: ${dropoffDisplay}`,
+    ...(params.buddyFirstName?.trim()
+      ? [`Fahrgemeinschaft: Direkte Übergabe mit ${params.buddyFirstName.trim()}`]
+      : []),
   ];
 
   const rawLines = [
@@ -170,6 +174,92 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
 
   return {
     filename,
+    content,
+    contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+  };
+}
+
+/**
+ * Generates a single multi-event `.ics` calendar file for bundled weekly-plan notifications.
+ */
+export function buildMultiLessonIcs(
+  lessons: SingleLessonIcsParams[],
+  calendarName = 'Fahrschulen RoutePilot Wochenplan',
+): GeneratedIcsAttachment {
+  const dtStamp = toUtcDtstamp(lessons[0]?.now ?? new Date());
+  const rawLines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Fahrschulen RoutePilot//Driving School Scheduler//DE',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
+    'X-WR-TIMEZONE:Europe/Berlin',
+    ...BERLIN_VTIMEZONE_LINES,
+  ];
+
+  for (const params of lessons) {
+    const durationMin = Math.max(15, Number(params.durationMin) || 45);
+    const startClean = normalizePgTime(params.startTime?.trim() || '09:00');
+    const endClean =
+      params.endTime && /^\d{2}:\d{2}/.test(params.endTime.trim())
+        ? normalizePgTime(params.endTime.trim())
+        : minutesToTime(timeToMinutes(startClean) + durationMin);
+    const dtStart = toBerlinIcsLocalStamp(params.lessonDate, startClean);
+    const dtEnd = toBerlinIcsLocalStamp(params.lessonDate, endClean);
+    const cleanTopic = params.lessonTopic?.trim() || '';
+    const summary = cleanTopic
+      ? `Fahrstunde (${params.categoryLabel}: ${cleanTopic}) · ${params.instructorName}`
+      : `Fahrstunde (${params.categoryLabel}) · ${params.instructorName}`;
+    const location =
+      params.pickupAddress.trim() || params.pickupLabel.trim() || 'Treffpunkt laut Fahrschule';
+    const pickupDisplay = formatLocationDisplay(params.pickupLabel, params.pickupAddress);
+    const dropoffDisplay = formatLocationDisplay(params.dropoffLabel, params.dropoffAddress);
+    const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || 'Abholort';
+    const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || 'Zielort';
+    const isOneWay =
+      pickupDisplay.toLowerCase() !== dropoffDisplay.toLowerCase() ||
+      pickupShort.toLowerCase() !== dropoffShort.toLowerCase();
+
+    const descriptionLines = [
+      `Schüler: ${params.studentName}`,
+      `Fahrlehrer: ${params.instructorName}`,
+      `Ausbildungsart: ${params.categoryLabel}`,
+      ...(cleanTopic ? [`Thema: ${cleanTopic}`] : []),
+      `Fahrzeug: ${params.vehicleLabel}`,
+      `Dauer: ${durationMin} Min.`,
+      ...(isOneWay ? [`Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
+      `Abholort: ${pickupDisplay}`,
+      `Absetzort: ${dropoffDisplay}`,
+      ...(params.buddyFirstName?.trim()
+        ? [`Fahrgemeinschaft: Direkte Übergabe mit ${params.buddyFirstName.trim()}`]
+        : []),
+    ];
+
+    rawLines.push(
+      'BEGIN:VEVENT',
+      `UID:ride-${params.lessonId}@fahrschulen-routepilot.de`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART;TZID=Europe/Berlin:${dtStart}`,
+      `DTEND;TZID=Europe/Berlin:${dtEnd}`,
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `LOCATION:${escapeIcsText(location)}`,
+      `DESCRIPTION:${escapeIcsText(descriptionLines.join('\n'))}`,
+      'STATUS:CONFIRMED',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:-PT60M',
+      'DESCRIPTION:Erinnerung: Fahrstunde in 60 Minuten',
+      'END:VALARM',
+      'END:VEVENT',
+    );
+  }
+
+  rawLines.push('END:VCALENDAR');
+  const content = `${rawLines.map(foldIcsLine).join('\r\n')}\r\n`;
+  const firstDate = lessons[0]?.lessonDate || 'plan';
+  return {
+    filename: `wochenplan-${firstDate}.ics`,
     content,
     contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
   };

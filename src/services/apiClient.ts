@@ -77,6 +77,8 @@ import type {
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
   PlannedRideDto,
+  PublishRidesPayload,
+  PublishRidesResponseDto,
   PushOverviewDto,
   PushSubscriptionDto,
   PushTestResultDto,
@@ -99,10 +101,12 @@ import type {
   StudentLocationCategory,
   StudentPortalLesson,
   StudentPortalProfile,
+  StudentRideBuddyDto,
   StudentSavedLocationDto,
   StudentTrainingProofDto,
   TrainingStatus,
   UpdateScheduleTimeBlockPayload,
+  UpdateStudentMilestonesPayload,
   SystemPromptDiffStatsDto,
   SystemPromptExportBundleDto,
   SystemPromptImportResultDto,
@@ -1409,6 +1413,11 @@ export interface UpsertStudentPayload {
   openForShortNotice?: boolean;
   availabilityReminderOptIn?: boolean;
   trainingStatus?: TrainingStatus;
+  allowRideBuddy?: boolean;
+  theoryExamPassed?: boolean;
+  theoryExamPassedDate?: string | null;
+  basicTrainingCompleted?: boolean;
+  examReadinessApproved?: boolean;
 }
 
 export interface QuickCreateStudentPayload {
@@ -1747,6 +1756,8 @@ export interface UpsertLessonPayload {
   sendCreationEmail?: boolean;
   filledCancelledRideId?: string | null;
   confirmFahrlgOverride?: boolean;
+  isPublished?: boolean;
+  buddyHandoverRideId?: string | null;
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
@@ -1764,6 +1775,7 @@ export const apiCreateLesson = (payload: UpsertLessonPayload) =>
 export const apiBatchCreateLessons = (payload: {
   lessons: UpsertLessonPayload[];
   status?: 'draft' | 'confirmed' | 'locked';
+  isPublished?: boolean;
   sendCreationEmail?: boolean;
   confirmFahrlgOverride?: boolean;
   batchMeta?: {
@@ -2004,11 +2016,13 @@ export const apiUpdateStudentPreferences = (payload: {
   reminderEmailsEnabled?: boolean;
   openForShortNotice?: boolean;
   availabilityReminderOptIn?: boolean;
+  allowRideBuddy?: boolean;
 }) =>
   apiRequest<{
     reminderEmailsEnabled?: boolean;
     openForShortNotice?: boolean;
     availabilityReminderOptIn?: boolean;
+    allowRideBuddy?: boolean;
   }>(
     '/api/student/preferences',
     {
@@ -2912,4 +2926,44 @@ export const apiUpdateCalendarFeedSettings = (
 export const apiRotateCalendarFeedToken = () =>
   apiRequest<CalendarFeedSettingsDto>('/api/calendar/feed/rotate-token', {
     method: 'POST',
+  });
+
+export const apiPublishRides = (payload: PublishRidesPayload) =>
+  apiRequest<PublishRidesResponseDto>('/api/rides/publish', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiGetRideBuddies = () =>
+  apiRequest<{ rideBuddies: StudentRideBuddyDto[] }>('/api/ride-buddies');
+
+export const apiCreateRideBuddy = (payload: {
+  studentAId: string;
+  studentBId: string;
+  notes?: string | null;
+}) =>
+  apiRequest<{
+    pair: StudentRideBuddyDto;
+    rideBuddies: StudentRideBuddyDto[];
+  }>('/api/ride-buddies', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiDeleteRideBuddy = (id: string) =>
+  apiRequest<{ ok: true; rideBuddies: StudentRideBuddyDto[] }>(
+    `/api/ride-buddies/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+export const apiUpdateStudentMilestones = (
+  studentId: string,
+  payload: UpdateStudentMilestonesPayload,
+) =>
+  apiRequest<{
+    student: StudentDto | null;
+    students: StudentDto[];
+  }>(`/api/instructor/students/${encodeURIComponent(studentId)}/milestones`, {
+    method: 'PATCH',
+    body: payload,
   });

@@ -26,6 +26,9 @@ import {
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
 import { parseBerlinExamDateTime } from '../services/examCountdown.js';
 import {
+  evaluateExamMilestoneWarnings,
+} from '../services/examSessions.js';
+import {
   checkFahrlgDailyLimitTx,
   evaluateInstructorDayFahrlg,
   FahrlgLimitError,
@@ -54,6 +57,12 @@ import {
   validatePasswordPolicy,
 } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
+import {
+  areActiveRideBuddiesFromMap,
+  buildActiveBuddyPairsMap,
+  linkBuddyHandoverRidesTx,
+  loadSchoolRideBuddies,
+} from '../services/rideBuddies.js';
 import {
   normalizeRideCategory,
   syncRideCompletionCounters,
@@ -483,6 +492,11 @@ const studentSchema = z.object({
   removeExamCalendarBlock: z.boolean().optional(),
   openForShortNotice: z.boolean().optional(),
   availabilityReminderOptIn: z.boolean().optional(),
+  allowRideBuddy: z.boolean().optional(),
+  theoryExamPassed: z.boolean().optional(),
+  theoryExamPassedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  basicTrainingCompleted: z.boolean().optional(),
+  examReadinessApproved: z.boolean().optional(),
 });
 
 const lessonSchema = z.object({
@@ -517,6 +531,8 @@ const lessonSchema = z.object({
   sendCreationEmail: z.boolean().optional(),
   filledCancelledRideId: z.string().uuid().nullable().optional(),
   confirmFahrlgOverride: z.boolean().optional(),
+  isPublished: z.boolean().optional(),
+  buddyHandoverRideId: z.string().uuid().nullable().optional(),
 });
 
 function normalizeIncomingAddress(raw: {
@@ -1490,12 +1506,20 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     date: string;
   }): Promise<void> => {
     try {
-      const [vehicles, branches, profile, rides] = await Promise.all([
+      const [vehicles, branches, profile, rides, buddies] = await Promise.all([
         loadInstructorVehicles(params.schoolId),
         loadInstructorBranches(params.schoolId),
         loadInstructorProfile(params.instructorId),
         loadInstructorLessons(params.instructorId, undefined, undefined, params.schoolId),
+        loadSchoolRideBuddies(params.schoolId).catch(() => []),
       ]);
+      const buddyStudents =
+        buddies.length > 0
+          ? await loadInstructorStudents(params.schoolId, vehicles, undefined, undefined, {
+              targetInstructorId: params.instructorId,
+            }).catch(() => [])
+          : [];
+      const buddyMap = buildActiveBuddyPairsMap(buddyStudents, buddies);
       const dayRides = rides
         .filter((r) => r.date === params.date && isRideActiveStatus(r.status))
         .slice()
@@ -1505,6 +1529,31 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       for (let i = 0; i < dayRides.length; i += 1) {
         const cur = dayRides[i];
         const prev = i > 0 ? dayRides[i - 1] : null;
+        const prevGap = prev ? timeToMinutes(cur.startTime) - timeToMinutes(prev.endTime) : null;
+        const isBuddyHandover =
+          prev !== null &&
+          prevGap !== null &&
+          prevGap >= 0 &&
+          prevGap <= 5 &&
+          prev.transmission === cur.transmission &&
+          (!prev.vehicleId || !cur.vehicleId || prev.vehicleId === cur.vehicleId) &&
+          (prev.secondaryVehicleId ?? null) === (cur.secondaryVehicleId ?? null) &&
+          (cur.buddyHandoverRideId === prev.id ||
+            areActiveRideBuddiesFromMap(prev.studentId, cur.studentId, buddyMap));
+        if (isBuddyHandover) {
+          if (cur.estimatedDeadheadMin !== 0 || cur.estimatedDeadheadKm !== 0) {
+            await getPool()
+              .query(
+                `UPDATE planned_rides
+                    SET estimated_deadhead_min = 0,
+                        estimated_deadhead_km = 0
+                  WHERE id = $1 AND instructor_id = $2`,
+                [cur.id, params.instructorId],
+              )
+              .catch(() => {});
+          }
+          continue;
+        }
         let fromLoc: LocationDescriptor;
         if (prev) {
           fromLoc = {
@@ -2090,6 +2139,44 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             // Pre-026 schema or strict test mock without SAVEPOINT support
           }
         }
+        if (
+          d.allowRideBuddy !== undefined ||
+          d.theoryExamPassed !== undefined ||
+          d.theoryExamPassedDate !== undefined ||
+          d.basicTrainingCompleted !== undefined ||
+          d.examReadinessApproved !== undefined
+        ) {
+          try {
+            await client.query('SAVEPOINT sp_create_student_milestones_buddy');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET allow_ride_buddy = COALESCE($1, allow_ride_buddy),
+                        theory_exam_passed = COALESCE($2, theory_exam_passed),
+                        theory_exam_passed_date = CASE WHEN $3::boolean THEN $4::date ELSE theory_exam_passed_date END,
+                        basic_training_completed = COALESCE($5, basic_training_completed),
+                        exam_readiness_approved = COALESCE($6, exam_readiness_approved)
+                  WHERE id = $7`,
+                [
+                  d.allowRideBuddy ?? null,
+                  d.theoryExamPassed ?? null,
+                  d.theoryExamPassedDate !== undefined,
+                  d.theoryExamPassedDate ?? null,
+                  d.basicTrainingCompleted ?? null,
+                  d.examReadinessApproved ?? null,
+                  studentId,
+                ],
+              );
+              await client.query('RELEASE SAVEPOINT sp_create_student_milestones_buddy');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_create_student_milestones_buddy')
+                .catch(() => {});
+            }
+          } catch {
+            // Pre-031 schema or strict test mock without SAVEPOINT support
+          }
+        }
         return studentId;
       });
     } catch (err) {
@@ -2650,6 +2737,45 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             // Pre-026 schema or strict test mock without SAVEPOINT support
           }
         }
+        if (
+          d.allowRideBuddy !== undefined ||
+          d.theoryExamPassed !== undefined ||
+          d.theoryExamPassedDate !== undefined ||
+          d.basicTrainingCompleted !== undefined ||
+          d.examReadinessApproved !== undefined
+        ) {
+          try {
+            await client.query('SAVEPOINT sp_update_student_milestones_buddy');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET allow_ride_buddy = COALESCE($1, allow_ride_buddy),
+                        theory_exam_passed = COALESCE($2, theory_exam_passed),
+                        theory_exam_passed_date = CASE WHEN $3::boolean THEN $4::date ELSE theory_exam_passed_date END,
+                        basic_training_completed = COALESCE($5, basic_training_completed),
+                        exam_readiness_approved = COALESCE($6, exam_readiness_approved)
+                  WHERE id = $7 AND (school_id = $8 OR instructor_id = $8)`,
+                [
+                  d.allowRideBuddy ?? null,
+                  d.theoryExamPassed ?? null,
+                  d.theoryExamPassedDate !== undefined,
+                  d.theoryExamPassedDate ?? null,
+                  d.basicTrainingCompleted ?? null,
+                  d.examReadinessApproved ?? null,
+                  id,
+                  ctx.schoolId,
+                ],
+              );
+              await client.query('RELEASE SAVEPOINT sp_update_student_milestones_buddy');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_update_student_milestones_buddy')
+                .catch(() => {});
+            }
+          } catch {
+            // Pre-031 schema or strict test mock without SAVEPOINT support
+          }
+        }
       });
     } catch (err) {
       if (sendConflictIfAny(err, reply)) return;
@@ -2721,6 +2847,91 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       geocodingWarning: updateGeocodeWarning,
     });
   });
+
+  app.patch(
+    '/api/instructor/students/:id/milestones',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+      const instructorId = ctx.targetInstructorId!;
+      const { id } = request.params as { id: string };
+      if (!z.string().uuid().safeParse(id).success) {
+        return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
+      }
+      const milestoneSchema = z
+        .object({
+          theoryExamPassed: z.boolean().optional(),
+          theoryExamPassedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+          basicTrainingCompleted: z.boolean().optional(),
+          examReadinessApproved: z.boolean().optional(),
+          estimatedRemainingRegularUnits: z.number().int().min(0).max(500).optional(),
+          allowRideBuddy: z.boolean().optional(),
+        })
+        .refine(
+          (v) =>
+            v.theoryExamPassed !== undefined ||
+            v.theoryExamPassedDate !== undefined ||
+            v.basicTrainingCompleted !== undefined ||
+            v.examReadinessApproved !== undefined ||
+            v.estimatedRemainingRegularUnits !== undefined ||
+            v.allowRideBuddy !== undefined,
+          'Mindestens ein Meilenstein-Feld muss angegeben werden.',
+        );
+      const parsed = milestoneSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: parsed.error.issues[0]?.message || 'Ungültige Ausbildungsstand-Daten.',
+        });
+      }
+
+      const m = parsed.data;
+      const pool = getPool();
+      const upd = await pool.query<{ id: string }>(
+        `UPDATE users
+            SET theory_exam_passed = COALESCE($1, theory_exam_passed),
+                theory_exam_passed_date = CASE WHEN $2::boolean THEN $3::date ELSE theory_exam_passed_date END,
+                basic_training_completed = COALESCE($4, basic_training_completed),
+                exam_readiness_approved = COALESCE($5, exam_readiness_approved),
+                estimated_remaining_regular_units = COALESCE($6, estimated_remaining_regular_units),
+                allow_ride_buddy = COALESCE($7, allow_ride_buddy),
+                updated_at = NOW()
+          WHERE id = $8
+            AND role = 'student'
+            AND (school_id = $9 OR instructor_id = $9)
+          RETURNING id`,
+        [
+          m.theoryExamPassed ?? null,
+          m.theoryExamPassedDate !== undefined,
+          m.theoryExamPassedDate ?? null,
+          m.basicTrainingCompleted ?? null,
+          m.examReadinessApproved ?? null,
+          m.estimatedRemainingRegularUnits ?? null,
+          m.allowRideBuddy ?? null,
+          id,
+          ctx.schoolId,
+        ],
+      );
+      if (upd.rowCount === 0) {
+        return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+      }
+
+      await recordSecurityAuditEvent({
+        eventType: 'STUDENT_MILESTONES_UPDATED',
+        userId: ctx.authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId: ctx.schoolId,
+          studentId: id,
+          ...m,
+        },
+      });
+
+      const hydrated = await loadHydratedStudents(ctx.schoolId, instructorId);
+      const student = hydrated.students.find((s) => s.id === id) ?? null;
+      return reply.send({ student, students: hydrated.students });
+    },
+  );
 
   app.post(
     '/api/instructor/students/:id/request-availability',
@@ -3411,6 +3622,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     h: HydratedLesson,
     effectiveStatus: z.infer<typeof lessonSchema>['status'],
     planBatchId?: string | null,
+    options?: { isPublished?: boolean; buddyHandoverRideId?: string | null },
   ): Promise<string> => {
     let validatedCancelledRideId: string | null = null;
     if (item.filledCancelledRideId) {
@@ -3486,6 +3698,29 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const ins = await client.query<{ id: string }>(insertSql, insertParams);
     const lessonId = ins.rows[0].id;
+    const effectiveIsPublished = options?.isPublished ?? (effectiveStatus !== 'draft');
+    if (!effectiveIsPublished || options?.buddyHandoverRideId) {
+      try {
+        await client.query('SAVEPOINT sp_ride_publish_buddy');
+        try {
+          await client.query(
+            `UPDATE planned_rides
+                SET is_published = $1,
+                    published_at = CASE WHEN $1 THEN COALESCE(published_at, NOW()) ELSE NULL END,
+                    buddy_handover_ride_id = COALESCE($2, buddy_handover_ride_id)
+              WHERE id = $3`,
+            [effectiveIsPublished, options?.buddyHandoverRideId ?? null, lessonId],
+          );
+          await client.query('RELEASE SAVEPOINT sp_ride_publish_buddy');
+        } catch {
+          await client
+            .query('ROLLBACK TO SAVEPOINT sp_ride_publish_buddy')
+            .catch(() => {});
+        }
+      } catch {
+        // Pre-031 schema or strict test mock without SAVEPOINT support
+      }
+    }
     if (effectiveStatus === 'completed') {
       await syncRideCompletionCounters(client, {
         rideId: lessonId,
@@ -3583,7 +3818,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
         fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
 
-        return insertLessonTx(
+        if (hydrated.category === 'practical_exam') {
+          for (const mw of evaluateExamMilestoneWarnings(hydrated.student)) {
+            complianceWarnings.push(mw.message);
+          }
+        }
+
+        const effectiveIsPublished = d.isPublished ?? (d.status !== 'draft');
+        const createdId = await insertLessonTx(
           client,
           ctx.schoolId,
           instructorId,
@@ -3591,7 +3833,28 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           d,
           hydrated,
           d.status,
+          null,
+          {
+            isPublished: effectiveIsPublished,
+            buddyHandoverRideId: d.buddyHandoverRideId ?? null,
+          },
         );
+        const [stuList, buddiesList] = await Promise.all([
+          loadInstructorStudents(ctx.schoolId, undefined, undefined, client, {
+            targetInstructorId: instructorId,
+          }).catch(() => []),
+          loadSchoolRideBuddies(ctx.schoolId, client).catch(() => []),
+        ]);
+        if (buddiesList.length > 0) {
+          await linkBuddyHandoverRidesTx(client, {
+            schoolId: ctx.schoolId,
+            instructorId,
+            dates: [d.date],
+            students: stuList,
+            rideBuddies: buddiesList,
+          }).catch(() => 0);
+        }
+        return createdId;
       });
     } catch (err) {
       if (sendConflictIfAny(err, reply)) return;
@@ -3621,17 +3884,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       });
     }
 
-    await syncRideReminderJob(insertedId).catch(() => {});
+    const effectiveCreatePublished = d.isPublished ?? (d.status !== 'draft');
     await recalculateInstructorDayDeadheads({
       schoolId: ctx.schoolId,
       instructorId,
       date: d.date,
     }).catch(() => {});
-    const createdNotice = await enqueueRideCreatedNotice(insertedId, {
-      force: d.sendCreationEmail,
-    }).catch(() => ({ queued: false }));
-    if (createdNotice.queued) {
-      triggerNotificationWorkerSoon();
+    let createdNotice: { queued: boolean } = { queued: false };
+    if (effectiveCreatePublished) {
+      await syncRideReminderJob(insertedId).catch(() => {});
+      createdNotice = await enqueueRideCreatedNotice(insertedId, {
+        force: d.sendCreationEmail,
+      }).catch(() => ({ queued: false }));
+      if (createdNotice.queued) {
+        triggerNotificationWorkerSoon();
+      }
     }
 
     const [lessons, stuSnapshot] = await Promise.all([
@@ -3658,6 +3925,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const batchSchema = z.object({
       lessons: z.array(lessonSchema).min(1).max(80),
       status: z.enum(['draft', 'confirmed', 'locked']).optional(),
+      isPublished: z.boolean().optional(),
       sendCreationEmail: z.boolean().optional(),
       confirmFahrlgOverride: z.boolean().optional(),
       batchMeta: z
@@ -3699,7 +3967,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       sortedDates[sortedDates.length - 1] ??
       resolvedPeriodStart;
 
-    let insertedIds: string[];
+    let insertedIds: { ids: string[]; publishedIds: string[] };
     let createdPlanBatchId: string | null = null;
     let complianceWarnings: string[] = [];
     let fahrlgOverrideConfirmed = false;
@@ -3784,8 +4052,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           }
         }
 
+        const publishedIds: string[] = [];
         const ids: string[] = [];
         for (const { item, h } of prepared) {
+          const effectiveStatus = parsed.data.status ?? item.status;
+          const effectiveIsPublished =
+            parsed.data.isPublished ?? item.isPublished ?? (effectiveStatus !== 'draft');
           const lid = await insertLessonTx(
             client,
             ctx.schoolId,
@@ -3793,12 +4065,34 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             ctx.authUser.id,
             item,
             h,
-            parsed.data.status ?? item.status,
+            effectiveStatus,
             item.source === 'ai' ? createdPlanBatchId : null,
+            {
+              isPublished: effectiveIsPublished,
+              buddyHandoverRideId: item.buddyHandoverRideId ?? null,
+            },
           );
           ids.push(lid);
+          if (effectiveIsPublished) {
+            publishedIds.push(lid);
+          }
         }
-        return ids;
+        const [batchStudents, batchBuddies] = await Promise.all([
+          loadInstructorStudents(ctx.schoolId, undefined, undefined, client, {
+            targetInstructorId: instructorId,
+          }).catch(() => []),
+          loadSchoolRideBuddies(ctx.schoolId, client).catch(() => []),
+        ]);
+        if (batchBuddies.length > 0) {
+          await linkBuddyHandoverRidesTx(client, {
+            schoolId: ctx.schoolId,
+            instructorId,
+            dates: Array.from(new Set(prepared.map(({ item }) => item.date))),
+            students: batchStudents,
+            rideBuddies: batchBuddies,
+          }).catch(() => 0);
+        }
+        return { ids, publishedIds };
       });
     } catch (err) {
       if (sendConflictIfAny(err, reply)) return;
@@ -3827,7 +4121,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         eventType: 'FAHRLG_LIMIT_OVERRIDE_CONFIRMED',
         userId: ctx.authUser.id,
         ip: extractClientIp(request),
-        details: { schoolId: ctx.schoolId, instructorId, batchCount: insertedIds.length },
+        details: { schoolId: ctx.schoolId, instructorId, batchCount: insertedIds.ids.length },
       });
     }
     if (fahrlgBreakWarnings.length > 0) {
@@ -3844,7 +4138,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     }
 
     let notificationsQueued = 0;
-    for (const lid of insertedIds) {
+    for (const lid of insertedIds.publishedIds) {
       await syncRideReminderJob(lid).catch(() => {});
       const createdNotice = await enqueueRideCreatedNotice(lid, {
         force: parsed.data.sendCreationEmail,
@@ -3906,6 +4200,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     let complianceWarnings: string[] = [];
     let fahrlgOverrideConfirmed = false;
     let fahrlgBreakWarnings: string[] = [];
+    let putPrevPublished = true;
+    let putNextPublished = true;
     try {
       found = await withTransaction(async (client) => {
         const curRes = await client.query<{
@@ -3922,12 +4218,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           lesson_topic?: string | null;
           status?: LessonStatus;
           signature_status?: SignatureStatus | null;
+          is_published?: boolean | null;
         }>(
           `SELECT student_id, instructor_id, counted_units, counted_category,
                   to_char(lesson_date, 'YYYY-MM-DD') AS lesson_date,
                   start_time, end_time, duration_min, category, transmission,
                   lesson_topic, status,
-                  COALESCE(signature_status, 'unsigned') AS signature_status
+                  COALESCE(signature_status, 'unsigned') AS signature_status,
+                  COALESCE(is_published, TRUE) AS is_published
            FROM planned_rides
            WHERE id = $1 AND instructor_id = $2 AND (school_id = $3 OR school_id IS NULL)
            FOR UPDATE`,
@@ -3935,6 +4233,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         );
         if (curRes.rowCount === 0) return false;
         const cur = curRes.rows[0];
+        putPrevPublished = cur.is_published !== false;
+        putNextPublished = d.isPublished !== undefined ? d.isPublished : putPrevPublished;
         if (
           isRideSigned(cur.signature_status) &&
           hasProtectedSignedFieldChanged(
@@ -4020,6 +4320,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         ];
         fahrlgOverrideConfirmed = fahrlgCheck.overrideConfirmed;
         fahrlgBreakWarnings = fahrlgCheck.breakWarnings;
+        if (h.category === 'practical_exam') {
+          for (const mw of evaluateExamMilestoneWarnings(h.student)) {
+            complianceWarnings.push(mw.message);
+          }
+        }
 
         await client.query(
           `UPDATE planned_rides SET
@@ -4079,6 +4384,41 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           nextCategory: h.category,
           nextUnits: h.unitsCount,
         });
+        if (d.isPublished !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_update_ride_publish');
+            try {
+              await client.query(
+                `UPDATE planned_rides
+                    SET is_published = $1,
+                        published_at = CASE WHEN $1 THEN COALESCE(published_at, NOW()) ELSE NULL END
+                  WHERE id = $2 AND instructor_id = $3`,
+                [putNextPublished, id, instructorId],
+              );
+              await client.query('RELEASE SAVEPOINT sp_update_ride_publish');
+            } catch {
+              await client.query('ROLLBACK TO SAVEPOINT sp_update_ride_publish').catch(() => {});
+            }
+          } catch {
+            // Non-fatal in mock DB
+          }
+        }
+        const [putStudents, putBuddies] = await Promise.all([
+          loadInstructorStudents(ctx.schoolId, undefined, undefined, client, {
+            targetInstructorId: instructorId,
+          }).catch(() => []),
+          loadSchoolRideBuddies(ctx.schoolId, client).catch(() => []),
+        ]);
+        if (putBuddies.length > 0) {
+          const affectedDates = [String(cur.lesson_date ?? d.date).slice(0, 10), d.date];
+          await linkBuddyHandoverRidesTx(client, {
+            schoolId: ctx.schoolId,
+            instructorId,
+            dates: affectedDates,
+            students: putStudents,
+            rideBuddies: putBuddies,
+          }).catch(() => 0);
+        }
         return true;
       });
     } catch (err) {
@@ -4109,14 +4449,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         },
       });
     }
-    await syncRideReminderJob(id).catch(() => {});
     await recalculateInstructorDayDeadheads({
       schoolId: ctx.schoolId,
       instructorId,
       date: d.date,
     }).catch(() => {});
-    if (d.status !== 'confirmed' && d.status !== 'locked') {
-      await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${d.status}`).catch(() => {});
+    if (!putNextPublished) {
+      await cancelRideReminderJobs(id, 'Termin ist ein unveröffentlichter Entwurf').catch(() => {});
+      await cancelPendingCreatedNoticeJobs(id, 'Termin ist ein unveröffentlichter Entwurf').catch(
+        () => {},
+      );
+    } else {
+      await syncRideReminderJob(id).catch(() => {});
+      if (!putPrevPublished && d.isPublished === true) {
+        const res = await enqueueRideCreatedNotice(id, { force: true }).catch(() => ({
+          queued: false,
+        }));
+        if (res.queued) triggerNotificationWorkerSoon();
+      } else if (d.status !== 'confirmed' && d.status !== 'locked') {
+        await cancelPendingCreatedNoticeJobs(id, `Terminstatus ist ${d.status}`).catch(() => {});
+      }
     }
     const [lessons, hydrated] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
@@ -4147,6 +4499,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
         endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
         status: z.enum(INSTRUCTOR_LESSON_STATUSES).optional(),
+        isPublished: z.boolean().optional(),
         confirmFahrlgOverride: z.boolean().optional(),
       })
       .refine(
@@ -4158,7 +4511,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           v.date !== undefined ||
           v.startTime !== undefined ||
           v.endTime !== undefined ||
-          v.status !== undefined,
+          v.status !== undefined ||
+          v.isPublished !== undefined,
         'Mindestens ein Änderungsfeld muss angegeben werden.',
       );
     const parsed = detailsSchema.safeParse(request.body ?? {});
@@ -4187,7 +4541,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       parsed.data.date !== undefined ||
       parsed.data.startTime !== undefined ||
       parsed.data.endTime !== undefined ||
-      parsed.data.status !== undefined;
+      parsed.data.status !== undefined ||
+      parsed.data.isPublished !== undefined;
 
     if (!hasScheduleOrStatusChange) {
       const upd = await getPool().query<{ id: string }>(
@@ -4239,6 +4594,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     let complianceWarnings: string[] = [];
     let found = false;
+    let patchPrevPublished = true;
+    let patchNextPublished = true;
     try {
       found = await withTransaction(async (client) => {
         const curRes = await client.query<{
@@ -4255,11 +4612,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           counted_category: string | null;
           status: LessonStatus;
           signature_status?: SignatureStatus | null;
+          is_published?: boolean | null;
         }>(
           `SELECT student_id, instructor_id, vehicle_id, secondary_vehicle_id,
                   to_char(lesson_date, 'YYYY-MM-DD') AS lesson_date,
                   start_time, end_time, duration_min, category, counted_units, counted_category,
-                  status, COALESCE(signature_status, 'unsigned') AS signature_status
+                  status, COALESCE(signature_status, 'unsigned') AS signature_status,
+                  COALESCE(is_published, TRUE) AS is_published
              FROM planned_rides
             WHERE id = $1 AND (school_id = $2 OR instructor_id = $2)
             FOR UPDATE`,
@@ -4267,6 +4626,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         );
         if (curRes.rowCount === 0) return false;
         const cur = curRes.rows[0];
+        patchPrevPublished = cur.is_published !== false;
+        patchNextPublished =
+          parsed.data.isPublished !== undefined ? parsed.data.isPublished : patchPrevPublished;
         const nextDate = parsed.data.date ?? String(cur.lesson_date).slice(0, 10);
         const nextStart = parsed.data.startTime ?? normalizePgTime(String(cur.start_time));
         const nextEnd = parsed.data.endTime ?? normalizePgTime(String(cur.end_time));
@@ -4384,6 +4746,35 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           nextCategory: category,
           nextUnits,
         });
+        if (parsed.data.isPublished !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_patch_ride_publish');
+            try {
+              await client.query(
+                `UPDATE planned_rides
+                    SET is_published = $1,
+                        published_at = CASE WHEN $1 THEN COALESCE(published_at, NOW()) ELSE NULL END
+                  WHERE id = $2 AND (school_id = $3 OR instructor_id = $3)`,
+                [patchNextPublished, id, ctx.schoolId],
+              );
+              await client.query('RELEASE SAVEPOINT sp_patch_ride_publish');
+            } catch {
+              await client.query('ROLLBACK TO SAVEPOINT sp_patch_ride_publish').catch(() => {});
+            }
+          } catch {
+            // Non-fatal in mock DB
+          }
+        }
+        const patchBuddies = await loadSchoolRideBuddies(ctx.schoolId, client).catch(() => []);
+        if (patchBuddies.length > 0) {
+          await linkBuddyHandoverRidesTx(client, {
+            schoolId: ctx.schoolId,
+            instructorId: cur.instructor_id,
+            dates: [String(cur.lesson_date).slice(0, 10), nextDate],
+            students: studentsList,
+            rideBuddies: patchBuddies,
+          }).catch(() => 0);
+        }
         return true;
       });
     } catch (err) {
@@ -4397,7 +4788,20 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (!found) {
       return reply.code(404).send({ error: 'Fahrt nicht gefunden.' });
     }
-    await syncRideReminderJob(id).catch(() => {});
+    if (!patchNextPublished) {
+      await cancelRideReminderJobs(id, 'Termin ist ein unveröffentlichter Entwurf').catch(() => {});
+      await cancelPendingCreatedNoticeJobs(id, 'Termin ist ein unveröffentlichter Entwurf').catch(
+        () => {},
+      );
+    } else {
+      await syncRideReminderJob(id).catch(() => {});
+      if (!patchPrevPublished && parsed.data.isPublished === true) {
+        const res = await enqueueRideCreatedNotice(id, { force: true }).catch(() => ({
+          queued: false,
+        }));
+        if (res.queued) triggerNotificationWorkerSoon();
+      }
+    }
     const instructorId = ctx.targetInstructorId!;
     const [lessons, schoolLessons] = await Promise.all([
       loadInstructorLessons(instructorId, undefined, undefined, ctx.schoolId),
@@ -4979,6 +5383,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           doesScheduleTimeBlockApplyToInstructor(b, targetInstructorId),
       ),
       vehicleAvailabilityRules: ws.vehicleAvailabilityRules,
+      rideBuddies: ws.rideBuddies ?? [],
       existingLessons: ws.lessons,
       externalVehicleBusySlots,
       externalStudentBusySlots,

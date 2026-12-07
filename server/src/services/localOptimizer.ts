@@ -16,6 +16,7 @@ import type {
   ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
+  StudentRideBuddyDto,
   VehicleAvailabilityRuleDto,
   VehicleDto,
   WorkRulesDto,
@@ -68,6 +69,11 @@ import {
   evaluateInstructorDayFahrlg,
 } from './fahrlgCompliance.js';
 import {
+  areActiveRideBuddiesFromMap,
+  buildActiveBuddyPairsMap,
+  extractFirstName,
+} from './rideBuddies.js';
+import {
   computeEffectiveBlockWindow,
   doesScheduleTimeBlockApplyToInstructor,
 } from './scheduleTimeBlocks.js';
@@ -108,6 +114,7 @@ export interface LocalPlannerInput {
   blockedPeriods: BlockedPeriodDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
+  rideBuddies?: StudentRideBuddyDto[];
   lockedLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -186,6 +193,7 @@ function slotFreeWithVehicleBuffers(
   workRules: WorkRulesDto,
   dayLessons: PlannedRideDto[],
   maxBlockMinutes?: number,
+  buddyMap?: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean {
   const candidateDummy = candidate as PlannedRideDto;
   for (const existing of dayLessons) {
@@ -205,13 +213,17 @@ function slotFreeWithVehicleBuffers(
       ) ||
       (existing.secondaryVehicleId ?? null) !== (candidate.secondaryVehicleId ?? null);
 
+    const isBuddyPair =
+      !isSameStudent &&
+      Boolean(buddyMap && areActiveRideBuddiesFromMap(candidate.studentId, existing.studentId, buddyMap));
+
     if (eEnd <= startMin) {
       const gap = startMin - eEnd;
-      if (isSameStudent && !isSwitch) continue;
+      if ((isSameStudent || isBuddyPair) && !isSwitch) continue;
       if (isSwitch) {
         const branchSwitch = isSameBranchVehicleSwitch(existing, candidateDummy);
         const reqGap = branchSwitch
-          ? isSameStudent
+          ? isSameStudent || isBuddyPair
             ? 0
             : workRules.bufferMinutes
           : workRules.vehicleSwitchBufferMinutes;
@@ -221,11 +233,11 @@ function slotFreeWithVehicleBuffers(
       }
     } else if (endMin <= eStart) {
       const gap = eStart - endMin;
-      if (isSameStudent && !isSwitch) continue;
+      if ((isSameStudent || isBuddyPair) && !isSwitch) continue;
       if (isSwitch) {
         const branchSwitch = isSameBranchVehicleSwitch(candidateDummy, existing);
         const reqGap = branchSwitch
-          ? isSameStudent
+          ? isSameStudent || isBuddyPair
             ? 0
             : workRules.bufferMinutes
           : workRules.vehicleSwitchBufferMinutes;
@@ -327,6 +339,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
       isStudentTrainingActive(s) &&
       (!input.selectedStudentIds || input.selectedStudentIds.includes(s.id)),
   );
+  const buddyMap = buildActiveBuddyPairsMap(input.students, input.rideBuddies ?? []);
 
   const weekBuckets = new Set(plannableDates.map((d) => getIsoWeekNumber(d)));
   const remainingByStudentWeek = new Map<string, number>();
@@ -497,7 +510,12 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
           for (const existing of dayLessons) {
             const eStart = timeToMinutes(existing.startTime);
             const eEnd = timeToMinutes(existing.endTime);
-            if (existing.studentId === s.id) {
+            const isBuddyWithExisting = areActiveRideBuddiesFromMap(
+              s.id,
+              existing.studentId,
+              buddyMap,
+            );
+            if (existing.studentId === s.id || isBuddyWithExisting) {
               if (eStart - duration >= dayStart) candidateStarts.add(eStart - duration);
               if (eEnd + duration <= dayEnd) candidateStarts.add(eEnd);
             }
@@ -876,6 +894,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 input.workRules,
                 dayLessons,
                 studentMaxBlockMinutes,
+                buddyMap,
               )
             ) {
               continue;
@@ -1016,7 +1035,37 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 : prevRide
                   ? rideToEndLocation(prevRide, input.students, input.branches)
                   : dayStartAnchor.location;
-            const deadheadEst = estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
+            const isBuddyPrev =
+              Boolean(prevRide) &&
+              prevRide !== undefined &&
+              prevRide.transmission === reqVehicle.transmission &&
+              (!prevRide.vehicleId ||
+                !reqVehicle.vehicleId ||
+                prevRide.vehicleId === reqVehicle.vehicleId) &&
+              (prevRide.secondaryVehicleId ?? null) === (reqVehicle.secondaryVehicleId ?? null) &&
+              startMin - timeToMinutes(prevRide.endTime) >= 0 &&
+              startMin - timeToMinutes(prevRide.endTime) <= 5 &&
+              areActiveRideBuddiesFromMap(s.id, prevRide.studentId, buddyMap);
+            const isBuddyNext =
+              Boolean(nextRide) &&
+              nextRide !== undefined &&
+              nextRide.transmission === reqVehicle.transmission &&
+              (!nextRide.vehicleId ||
+                !reqVehicle.vehicleId ||
+                nextRide.vehicleId === reqVehicle.vehicleId) &&
+              (nextRide.secondaryVehicleId ?? null) === (reqVehicle.secondaryVehicleId ?? null) &&
+              timeToMinutes(nextRide.startTime) - endMin >= 0 &&
+              timeToMinutes(nextRide.startTime) - endMin <= 5 &&
+              areActiveRideBuddiesFromMap(s.id, nextRide.studentId, buddyMap);
+            const buddyPartnerRide = isBuddyPrev ? prevRide : isBuddyNext ? nextRide : undefined;
+            const buddyPartnerStudent = buddyPartnerRide
+              ? input.students.find((x) => x.id === buddyPartnerRide.studentId)
+              : undefined;
+            const buddyPartnerFirstName = extractFirstName(buddyPartnerStudent?.fullName ?? null);
+
+            const deadheadEst = isBuddyPrev
+              ? { minutes: 0, km: 0 }
+              : estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
 
             const isSwitchPrev =
               prevRide &&
@@ -1087,12 +1136,21 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             }
             // Active lookahead chain-matching: reward dropping off close to another waiting student's pickup
             let bestChainPeerMin: number | null = null;
+            let hasBuddyLookahead = false;
             for (const other of eligibleStudents) {
               if (other.id === s.id) continue;
               const oRem = remainingByStudentWeek.get(`${other.id}_${wk}`) ?? 0;
               if (oRem <= 0) continue;
-              const oStart = endMin + input.workRules.bufferMinutes;
               const oDur = other.lessonDurationMin || 45;
+              const isOtherBuddy = areActiveRideBuddiesFromMap(s.id, other.id, buddyMap);
+              if (
+                isOtherBuddy &&
+                endMin + oDur <= dayEnd &&
+                isStudentAvailableForWindow(other, date, endMin, endMin + oDur).available
+              ) {
+                hasBuddyLookahead = true;
+              }
+              const oStart = endMin + input.workRules.bufferMinutes;
               if (oStart + oDur > dayEnd) continue;
               if (!isStudentAvailableForWindow(other, date, oStart, oStart + oDur).available) {
                 continue;
@@ -1112,6 +1170,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               if (bestChainPeerMin === null || chainMin < bestChainPeerMin) {
                 bestChainPeerMin = chainMin;
               }
+            }
+            if (isBuddyPrev || isBuddyNext) {
+              score -= 48;
+            } else if (hasBuddyLookahead) {
+              score -= 22;
             }
             if (bestChainPeerMin !== null) {
               if (bestChainPeerMin <= 5) score -= 18;
@@ -1180,18 +1243,20 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               startTime: startStr,
               endTime: endStr,
               durationMin: duration,
-              pickupType,
+              pickupType: isBuddyPrev ? 'handoff' : pickupType,
               pickupLabel: pickupLoc.label,
               pickupAddress: pickupLoc.addressText,
               pickupLat: pickupLoc.lat ?? null,
               pickupLng: pickupLoc.lng ?? null,
-              dropoffType,
+              dropoffType: isBuddyNext ? 'handoff' : dropoffType,
               dropoffLabel: dropoffLoc.label,
               dropoffAddress: dropoffLoc.addressText,
               dropoffLat: dropoffLoc.lat ?? null,
               dropoffLng: dropoffLoc.lng ?? null,
               estimatedDeadheadMin: deadheadEst.minutes,
               estimatedDeadheadKm: deadheadEst.km,
+              buddyHandoverRideId: buddyPartnerRide?.id ?? null,
+              buddyHandoverFirstName: buddyPartnerFirstName,
               unitsCount: consumedQuotaUnits,
               isCombinedBlock,
               attachedToLockedRideId: dockedLocked,
@@ -1203,6 +1268,8 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 chosenCategory !== 'regular' ? ` · ${RIDE_CATEGORY_LABELS[chosenCategory]}` : ''
               }${isCombinedBlock ? ` · Verbundblock (${units}×)` : ''}${
                 dockedAnchor ? ' · nahtlos angedockt' : ''
+              }${
+                buddyPartnerFirstName ? ` · Ride-Buddy Übergabe mit ${buddyPartnerFirstName}` : ''
               }${
                 pickupLoc.label !== dropoffLoc.label
                   ? ` · Route: ${pickupLoc.label} → ${dropoffLoc.label}`
@@ -1241,6 +1308,51 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
   }
 
   proposed.sort((a, b) => `${a.date}_${a.startTime}`.localeCompare(`${b.date}_${b.startTime}`));
+
+  if (buddyMap.size > 0 && proposed.length > 0) {
+    const proposedByDate = new Map<string, PlannedRideDto[]>();
+    for (const p of proposed) {
+      const list = proposedByDate.get(p.date) ?? [];
+      list.push(p);
+      proposedByDate.set(p.date, list);
+    }
+    for (const [dateKey, dayProposed] of proposedByDate.entries()) {
+      const dayCombined = [
+        ...input.lockedLessons.filter((l) => isRideActiveStatus(l.status) && l.date === dateKey),
+        ...dayProposed,
+      ].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      for (let i = 1; i < dayCombined.length; i += 1) {
+        const prev = dayCombined[i - 1];
+        const curr = dayCombined[i];
+        const gap = timeToMinutes(curr.startTime) - timeToMinutes(prev.endTime);
+        const sameVehicle =
+          prev.transmission === curr.transmission &&
+          (!prev.vehicleId || !curr.vehicleId || prev.vehicleId === curr.vehicleId) &&
+          (prev.secondaryVehicleId ?? null) === (curr.secondaryVehicleId ?? null);
+        if (
+          sameVehicle &&
+          gap >= 0 &&
+          gap <= 5 &&
+          areActiveRideBuddiesFromMap(prev.studentId, curr.studentId, buddyMap)
+        ) {
+          const prevStudent = input.students.find((x) => x.id === prev.studentId);
+          const currStudent = input.students.find((x) => x.id === curr.studentId);
+          if (dayProposed.includes(curr)) {
+            curr.estimatedDeadheadMin = 0;
+            curr.estimatedDeadheadKm = 0;
+            curr.pickupType = 'handoff';
+            curr.buddyHandoverRideId = prev.id;
+            curr.buddyHandoverFirstName = extractFirstName(prevStudent?.fullName ?? null);
+          }
+          if (dayProposed.includes(prev) && !prev.buddyHandoverRideId) {
+            prev.dropoffType = 'handoff';
+            prev.buddyHandoverRideId = curr.id;
+            prev.buddyHandoverFirstName = extractFirstName(currStudent?.fullName ?? null);
+          }
+        }
+      }
+    }
+  }
 
   const unscheduled: AiUnscheduledItem[] = [];
   for (const s of eligibleStudents) {
@@ -1339,6 +1451,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     targetInstructorId: input.targetInstructorId ?? input.instructorId,
     externalVehicleBusySlots: input.externalVehicleBusySlots,
     externalStudentBusySlots: input.externalStudentBusySlots,
+    rideBuddies: input.rideBuddies,
     roadMatrix: input.roadMatrix,
   });
 

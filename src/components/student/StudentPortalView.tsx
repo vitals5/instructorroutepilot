@@ -78,6 +78,7 @@ import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
+import { TrainingProgressCard } from '../common/TrainingProgressCard';
 import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
 import {
   MiniProgressBar,
@@ -186,6 +187,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [savingReminderPref, setSavingReminderPref] = useState(false);
   const [savingShortNoticePref, setSavingShortNoticePref] = useState(false);
   const [savingWeeklyAvailReminderPref, setSavingWeeklyAvailReminderPref] = useState(false);
+  const [savingRideBuddyPref, setSavingRideBuddyPref] = useState(false);
   const [vacationFormOpen, setVacationFormOpen] = useState(false);
   const [vacationStartDate, setVacationStartDate] = useState(() => addDays(todayIso(), 1));
   const [vacationEndDate, setVacationEndDate] = useState(() => addDays(todayIso(), 7));
@@ -371,6 +373,30 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       );
     } finally {
       setSavingWeeklyAvailReminderPref(false);
+    }
+  };
+
+  const handleToggleRideBuddy = async (nextAllow: boolean) => {
+    setSavingRideBuddyPref(true);
+    try {
+      const res = await apiUpdateStudentPreferences({ allowRideBuddy: nextAllow });
+      const effective = res.allowRideBuddy ?? nextAllow;
+      setProfile((prev) => (prev ? { ...prev, allowRideBuddy: effective } : prev));
+      pushToast(
+        'success',
+        effective
+          ? 'Ride-Buddy-Fahrgemeinschaften aktiviert (nur Vorname sichtbar).'
+          : 'Ride-Buddy-Fahrgemeinschaften deaktiviert.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Ride-Buddy-Einstellung konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingRideBuddyPref(false);
     }
   };
 
@@ -608,6 +634,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   </div>
                 )}
               </div>
+              <TrainingProgressCard student={profile} compact />
             </div>
           </div>
         )}
@@ -822,6 +849,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                 <span>Einwegfahrt</span>
                               </span>
                             )}
+                            {lesson.buddyHandoverFirstName && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">
+                                🤝 Direkte Übergabe mit {lesson.buddyHandoverFirstName}
+                              </span>
+                            )}
                           </div>
                           <VehicleBadge
                             code={lesson.vehicleCode}
@@ -944,6 +976,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                               <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
                                 <Route className="h-3 w-3" />
                                 <span>Einwegfahrt</span>
+                              </span>
+                            )}
+                            {lesson.buddyHandoverFirstName && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">
+                                🤝 Direkte Übergabe mit {lesson.buddyHandoverFirstName}
                               </span>
                             )}
                           </div>
@@ -1593,6 +1630,20 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 }
                 description="Erlaube deiner Fahrschule, dich bei kurzfristigen Terminabsagen für frei gewordene Fahrstunden anzufragen."
               />
+              <div className="mt-2.5">
+                <ToggleOptionCard
+                  tone="sky"
+                  checked={profile.allowRideBuddy !== false}
+                  disabled={savingRideBuddyPref}
+                  onChange={(checked) => void handleToggleRideBuddy(checked)}
+                  title={
+                    profile.allowRideBuddy !== false
+                      ? 'Ride-Buddy-Fahrgemeinschaft erlauben'
+                      : 'Ride-Buddy-Fahrgemeinschaft deaktiviert'
+                  }
+                  description="Ermöglicht nahtlose 0-Minuten-Übergaben mit dir verknüpften Fahrschülern (aus Datenschutzgründen wird dabei ausschließlich der Vorname angezeigt)."
+                />
+              </div>
             </SectionCard>
 
             <ChangePasswordCard />

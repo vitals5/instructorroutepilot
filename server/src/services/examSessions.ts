@@ -54,11 +54,41 @@ export interface ExamVehicleComplianceCandidateInput {
     | 'practicalExamStatus'
     | 'practicalExamFailedAt'
     | 'completedRegularUnits'
-  >;
+  > &
+    Partial<Pick<StudentDto, 'theoryExamPassed' | 'examReadinessApproved'>>;
   includeWarmUp: boolean;
   warmUpDurationMin?: number;
   /** Completed + already scheduled manual non-exam units on/before examDate */
   existingManualUnitsCompletedAndPlanned?: number;
+}
+
+/**
+ * Evaluates student milestone readiness warnings for scheduling a practical exam (non-blocking).
+ */
+export function evaluateExamMilestoneWarnings(
+  student: Pick<StudentDto, 'id' | 'fullName'> &
+    Partial<Pick<StudentDto, 'theoryExamPassed' | 'examReadinessApproved'>>,
+): ExamVehicleWarningDto[] {
+  const warnings: ExamVehicleWarningDto[] = [];
+  if (student.theoryExamPassed === false) {
+    warnings.push({
+      studentId: student.id,
+      studentName: student.fullName,
+      code: 'THEORY_EXAM_NOT_PASSED',
+      severity: 'warning',
+      message: `${student.fullName}: Theorieprüfung ist noch nicht als bestanden vermerkt.`,
+    });
+  }
+  if (student.examReadinessApproved === false) {
+    warnings.push({
+      studentId: student.id,
+      studentName: student.fullName,
+      code: 'EXAM_READINESS_NOT_APPROVED',
+      severity: 'warning',
+      message: `${student.fullName}: Ausbildungsstand / Prüfungsreife noch nicht freigegeben.`,
+    });
+  }
+  return warnings;
 }
 
 /**
@@ -138,7 +168,7 @@ export function evaluateExamVehicleCompliance(params: {
     if (stu.practicalExamStatus === 'failed' && stu.practicalExamFailedAt) {
       const failedIso = String(stu.practicalExamFailedAt).slice(0, 10);
       const earliestRetakeIso = addDays(failedIso, 14);
-      if (params.examDate < earliestRetakeIso) {
+        if (params.examDate < earliestRetakeIso) {
         warnings.push({
           studentId: stu.id,
           studentName: stu.fullName,
@@ -148,6 +178,8 @@ export function evaluateExamVehicleCompliance(params: {
         });
       }
     }
+
+    warnings.push(...evaluateExamMilestoneWarnings(stu));
   }
 
   return warnings;

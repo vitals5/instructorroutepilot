@@ -35,6 +35,7 @@ import type {
   SpecialLocationDto,
   StudentDto,
   StudentIntensivePeriodDto,
+  StudentRideBuddyDto,
   StudentSavedLocationDto,
   StudentStatus,
   TrainingStatus,
@@ -52,6 +53,7 @@ import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
 import { loadRecentAiPlanningBatches } from './aiPlanningBatches.js';
 import { loadSchoolScheduleTimeBlocks } from './scheduleTimeBlocks.js';
 import { loadSchoolExamSessions } from './examSessions.js';
+import { extractFirstName, loadSchoolRideBuddies } from './rideBuddies.js';
 import {
   sanitizeLegacyCustomLabel,
   sanitizeLegacyCustomNote,
@@ -607,6 +609,11 @@ export async function loadInstructorStudents(
     training_status?: TrainingStatus | null;
     archived_at?: Date | string | null;
     created_via_quick_add?: boolean | null;
+    allow_ride_buddy?: boolean | null;
+    theory_exam_passed?: boolean | null;
+    theory_exam_passed_date?: Date | string | null;
+    basic_training_completed?: boolean | null;
+    exam_readiness_approved?: boolean | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -841,6 +848,13 @@ export async function loadInstructorStudents(
       availabilityReminderOptIn: r.availability_reminder_opt_in ?? true,
       lastAvailabilityReminderWeek: r.last_availability_reminder_week ?? null,
       intensivePeriods: intensiveByStudent.get(r.id) ?? [],
+      allowRideBuddy: r.allow_ride_buddy ?? true,
+      theoryExamPassed: Boolean(r.theory_exam_passed),
+      theoryExamPassedDate: r.theory_exam_passed_date
+        ? extractBerlinDateAndTime(r.theory_exam_passed_date, false).examDateIso
+        : null,
+      basicTrainingCompleted: Boolean(r.basic_training_completed),
+      examReadinessApproved: Boolean(r.exam_readiness_approved),
     };
   });
 }
@@ -853,17 +867,36 @@ export function attachExamCountdownsToStudents(
   branches: BranchDto[],
   todayIso?: string,
 ): StudentDto[] {
-  return students.map((student) => ({
-    ...student,
-    examCountdown: computeStudentExamCountdown({
-      student,
-      schoolLessons,
-      workRules,
-      blockedPeriods,
-      branches,
-      todayIso,
-    }),
-  }));
+  const unitBaseDefault = Math.max(30, workRules.defaultLessonDurationMin || 45);
+  const b197Target = Math.max(1, workRules.b197ManualLessonCount ?? 10);
+
+  return students.map((student) => {
+    const unitMin = Math.max(30, student.lessonDurationMin || unitBaseDefault);
+    let completedManualUnits = 0;
+    for (const l of schoolLessons) {
+      if (
+        l.studentId === student.id &&
+        l.status === 'completed' &&
+        l.category !== 'practical_exam' &&
+        l.transmission === 'manual'
+      ) {
+        completedManualUnits += Math.max(1, Math.round((l.durationMin || unitMin) / unitMin));
+      }
+    }
+    return {
+      ...student,
+      b197ManualUnitsCompleted: completedManualUnits,
+      ...(student.licenseClass === 'B197' ? { b197ManualUnitsTarget: b197Target } : {}),
+      examCountdown: computeStudentExamCountdown({
+        student,
+        schoolLessons,
+        workRules,
+        blockedPeriods,
+        branches,
+        todayIso,
+      }),
+    };
+  });
 }
 
 function genericVehicleLabel(tx: RideTransmissionType): string {
@@ -921,6 +954,10 @@ interface RawRideRow {
   billable_exam_fee?: boolean;
   plan_batch_id?: string | null;
   was_manually_modified?: boolean | null;
+  is_published?: boolean | null;
+  published_at?: Date | string | null;
+  buddy_handover_ride_id?: string | null;
+  buddy_student_full_name?: string | null;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -986,6 +1023,12 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       billableExamFee: Boolean(r.billable_exam_fee),
       planBatchId: r.plan_batch_id ?? null,
       wasManuallyModified: Boolean(r.was_manually_modified),
+      isPublished: r.is_published !== false,
+      publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,
+      buddyHandoverRideId: r.buddy_handover_ride_id ?? null,
+      buddyHandoverFirstName: r.buddy_student_full_name
+        ? extractFirstName(r.buddy_student_full_name)
+        : null,
     };
   });
 }
@@ -1001,10 +1044,13 @@ export async function loadInstructorLessons(
   const res = await db.query<RawRideRow>(
     `SELECT pr.*,
             inst.full_name AS instructor_name,
-            creator.full_name AS created_by_user_name
+            creator.full_name AS created_by_user_name,
+            bstu.full_name AS buddy_student_full_name
        FROM planned_rides pr
        LEFT JOIN users inst ON inst.id = pr.instructor_id
        LEFT JOIN users creator ON creator.id = pr.created_by_user_id
+       LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
+       LEFT JOIN users bstu ON bstu.id = br.student_id
       WHERE pr.instructor_id = $1
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [instructorId],
@@ -1023,10 +1069,13 @@ export async function loadSchoolLessons(
   const res = await db.query<RawRideRow>(
     `SELECT pr.*,
             inst.full_name AS instructor_name,
-            creator.full_name AS created_by_user_name
+            creator.full_name AS created_by_user_name,
+            bstu.full_name AS buddy_student_full_name
        FROM planned_rides pr
        LEFT JOIN users inst ON inst.id = pr.instructor_id
        LEFT JOIN users creator ON creator.id = pr.created_by_user_id
+       LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
+       LEFT JOIN users bstu ON bstu.id = br.student_id
       WHERE (pr.school_id = $1 OR (pr.school_id IS NULL AND pr.instructor_id = $1))
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [schoolId],
@@ -1409,6 +1458,7 @@ export async function loadInstructorWorkspace(
     scheduleTimeBlocks,
     recentPlanBatches,
     aiLimits,
+    rideBuddies,
   ] = await Promise.all([
     loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
       targetInstructorId,
@@ -1468,6 +1518,9 @@ export async function loadInstructorWorkspace(
       schoolId: schoolOrLookupId,
       db,
     }).catch(() => undefined),
+    opts.schoolId || instructorProfile.schoolId
+      ? loadSchoolRideBuddies(schoolOrLookupId, db).catch(() => [] as StudentRideBuddyDto[])
+      : Promise.resolve([] as StudentRideBuddyDto[]),
   ]);
 
   const studentsWithCountdown = attachExamCountdownsToStudents(
@@ -1501,6 +1554,7 @@ export async function loadInstructorWorkspace(
     scheduleTimeBlocks,
     recentPlanBatches,
     ...(aiLimits ? { aiLimits } : {}),
+    rideBuddies,
   };
 }
 
@@ -1570,6 +1624,8 @@ export async function loadStudentLessonsForPortal(
     signed_at?: Date | string | null;
     student_signature_data?: string | null;
     is_warm_up?: boolean;
+    buddy_handover_ride_id?: string | null;
+    buddy_student_full_name?: string | null;
   }>(
     `SELECT
        pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
@@ -1583,13 +1639,18 @@ export async function loadStudentLessonsForPortal(
        pr.dropoff_label, pr.dropoff_address,
        pr.status, pr.cancellation_reason, pr.cancelled_at,
        pr.signature_status, pr.signed_at, pr.student_signature_data,
-       COALESCE(pr.is_warm_up, FALSE) AS is_warm_up
+       COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
+       pr.buddy_handover_ride_id,
+       bstu.full_name AS buddy_student_full_name
      FROM planned_rides pr
      LEFT JOIN vehicles v ON v.id = pr.vehicle_id
      LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
      LEFT JOIN branches b ON b.id = pr.branch_id
      LEFT JOIN users inst ON inst.id = pr.instructor_id
+     LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
+     LEFT JOIN users bstu ON bstu.id = br.student_id
      WHERE pr.student_id = $1
+       AND COALESCE(pr.is_published, TRUE) = TRUE
      ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [studentId],
   );
@@ -1631,6 +1692,11 @@ export async function loadStudentLessonsForPortal(
       signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
       studentSignatureData: r.student_signature_data ?? null,
       isWarmUp: Boolean(r.is_warm_up),
+      isPublished: true,
+      buddyHandoverRideId: r.buddy_handover_ride_id ?? null,
+      buddyHandoverFirstName: r.buddy_student_full_name
+        ? extractFirstName(r.buddy_student_full_name)
+        : null,
     };
   });
 }

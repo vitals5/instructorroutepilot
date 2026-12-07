@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { getPool } from '../db.js';
 import type { LessonStatus, RideCategory } from '../types.js';
 import { recordSecurityAuditEvent } from './audit.js';
@@ -20,6 +21,8 @@ import {
   sendShortNoticeOfferEmail,
   sendStudentCancellationAlertEmail,
   sendWeeklyAvailabilityReminderEmail,
+  sendWeeklyPlanPublishedEmail,
+  type WeeklyPlanEmailLessonItem,
 } from './mailer.js';
 import { getEffectiveSmtpConfig } from './smtpSettings.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
@@ -52,6 +55,28 @@ let rerunWorkerRequested = false;
 
 function getDb(db?: QueryRunner): QueryRunner {
   return db ?? getPool();
+}
+
+async function loadBuddyFirstNameForRideSafe(
+  lessonId: string,
+  db: QueryRunner,
+): Promise<string | null> {
+  try {
+    const res = await db.query(
+      `SELECT bs.full_name AS buddy_full_name
+         FROM planned_rides r
+         JOIN planned_rides br ON br.id = r.buddy_handover_ride_id
+         JOIN users bs ON bs.id = br.student_id
+        WHERE r.id = $1
+        LIMIT 1`,
+      [lessonId],
+    );
+    const fullName = String(res.rows[0]?.buddy_full_name ?? '').trim();
+    if (!fullName) return null;
+    return fullName.split(/\s+/)[0] || null;
+  } catch {
+    return null;
+  }
 }
 
 export function isPermanentSmtpBounceError(err: unknown): boolean {
@@ -281,6 +306,7 @@ export async function syncRideReminderJob(
        r.dropoff_label,
        r.dropoff_address,
        r.status AS lesson_status,
+       COALESCE(r.is_published, TRUE) AS is_published,
        COALESCE(v.code, '') AS vehicle_code,
        COALESCE(v.label, 'Ausbildungsfahrzeug') AS vehicle_label,
        s.full_name AS student_name,
@@ -309,9 +335,13 @@ export async function syncRideReminderJob(
   const studentEmail = String(row.student_email ?? '').trim().toLowerCase();
   const lessonStatus = row.lesson_status as LessonStatus;
 
-  if (!isRideActiveStatus(lessonStatus)) {
-    await cancelRideReminderJobs(lessonId, `Terminstatus ist ${lessonStatus}`, db);
-    return { action: 'cancelled', reason: 'inactive_lesson_status' };
+  if (!isRideActiveStatus(lessonStatus) || row.is_published === false) {
+    await cancelRideReminderJobs(
+      lessonId,
+      row.is_published === false ? 'Termin noch im Entwurfsmodus' : `Terminstatus ist ${lessonStatus}`,
+      db,
+    );
+    return { action: 'cancelled', reason: row.is_published === false ? 'unpublished_draft' : 'inactive_lesson_status' };
   }
   if (!row.student_is_active || row.student_account_status === 'disabled') {
     await cancelRideReminderJobs(lessonId, 'Schülerkonto deaktiviert', db);
@@ -364,9 +394,11 @@ export async function syncRideReminderJob(
     [lessonId, idempotencyKey],
   );
 
+  const buddyFirstName = await loadBuddyFirstNameForRideSafe(String(row.lesson_id), db);
   const payload = {
     ...buildStudentLessonEmailPayload(row),
     offsetHours,
+    ...(buddyFirstName ? { buddyFirstName } : {}),
   };
 
   await db.query(
@@ -535,7 +567,7 @@ export async function enqueueRideCancelledNoticeFromSnapshot(
 
 export async function enqueueRideCreatedNotice(
   lessonId: string,
-  options?: { db?: QueryRunner; now?: Date; force?: boolean },
+  options?: { db?: QueryRunner; now?: Date; force?: boolean; buddyFirstName?: string | null },
 ): Promise<{ queued: boolean; reason?: string }> {
   const db = getDb(options?.db);
   const now = options?.now ?? new Date();
@@ -556,6 +588,7 @@ export async function enqueueRideCreatedNotice(
        r.dropoff_label,
        r.dropoff_address,
        r.status AS lesson_status,
+       COALESCE(r.is_published, TRUE) AS is_published,
        COALESCE(v.code, '') AS vehicle_code,
        COALESCE(v.label, 'Ausbildungsfahrzeug') AS vehicle_label,
        s.full_name AS student_name,
@@ -579,6 +612,9 @@ export async function enqueueRideCreatedNotice(
   }
 
   const row = rows[0];
+  if (row.is_published === false) {
+    return { queued: false, reason: 'unpublished_draft' };
+  }
   const lessonStatus = row.lesson_status as LessonStatus;
   if (lessonStatus !== 'confirmed' && lessonStatus !== 'locked') {
     return { queued: false, reason: 'status_not_confirmed' };
@@ -599,7 +635,14 @@ export async function enqueueRideCreatedNotice(
     return { queued: false, reason: 'instructor_setting_disabled' };
   }
 
-  const payload = buildStudentLessonEmailPayload(row);
+  const buddyFirstName =
+    options?.buddyFirstName !== undefined
+      ? options.buddyFirstName
+      : await loadBuddyFirstNameForRideSafe(String(row.lesson_id), db);
+  const payload = {
+    ...buildStudentLessonEmailPayload(row),
+    ...(buddyFirstName ? { buddyFirstName } : {}),
+  };
   const lessonEndUtc =
     berlinLocalToUtcDate(payload.lessonDate, payload.endTime) ??
     berlinLocalToUtcDate(payload.lessonDate, payload.startTime);
@@ -625,6 +668,73 @@ export async function enqueueRideCreatedNotice(
       row.instructor_id,
       row.student_id,
       row.lesson_id,
+      studentEmail,
+      JSON.stringify(payload),
+      now.toISOString(),
+    ],
+  );
+
+  return { queued: true };
+}
+
+/**
+ * Enqueues a single bundled weekly-plan email job for multiple newly published
+ * lessons belonging to the same student (`job_type = 'weekly_plan_published'`).
+ */
+export async function enqueueWeeklyPlanPublishedNotice(params: {
+  instructorId: string;
+  studentId: string;
+  studentEmail: string | null | undefined;
+  studentName: string;
+  instructorName: string;
+  schoolName?: string | null;
+  studentIsActive: boolean;
+  studentAccountStatus?: string | null;
+  reminderEmailsEnabled?: boolean;
+  lessons: WeeklyPlanEmailLessonItem[];
+  db?: QueryRunner;
+  now?: Date;
+}): Promise<{ queued: boolean; reason?: string }> {
+  const db = getDb(params.db);
+  const now = params.now ?? new Date();
+  const studentEmail = String(params.studentEmail ?? '').trim().toLowerCase();
+
+  if (!params.studentIsActive || params.studentAccountStatus === 'disabled') {
+    return { queued: false, reason: 'student_disabled' };
+  }
+  if (params.reminderEmailsEnabled === false || !studentEmail) {
+    return { queued: false, reason: 'student_opted_out_or_no_email' };
+  }
+  if (params.lessons.length === 0) {
+    return { queued: false, reason: 'empty_lessons' };
+  }
+
+  const sortedIds = params.lessons
+    .map((l) => l.lessonId)
+    .slice()
+    .sort()
+    .join(',');
+  const digest = createHash('sha256').update(sortedIds).digest('hex').slice(0, 24);
+  const idempotencyKey = `weekly_plan:${params.studentId}:${digest}`;
+
+  const payload = {
+    studentName: params.studentName,
+    instructorName: params.instructorName,
+    schoolName: params.schoolName ?? null,
+    lessons: params.lessons,
+  };
+
+  await db.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('weekly_plan_published', $1, $2, $3, NULL, $4, $5::jsonb, $6, 'pending', $6)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [
+      idempotencyKey,
+      params.instructorId,
+      params.studentId,
       studentEmail,
       JSON.stringify(payload),
       now.toISOString(),
@@ -1147,6 +1257,7 @@ export async function processDueNotificationJobs(options?: {
           pickupAddress: String(payload.pickupAddress ?? ''),
           dropoffLabel: String(payload.dropoffLabel ?? ''),
           dropoffAddress: String(payload.dropoffAddress ?? ''),
+          buddyFirstName: payload.buddyFirstName ? String(payload.buddyFirstName) : null,
           unsubscribeToken,
           config: smtpConfig,
         });
@@ -1246,6 +1357,7 @@ export async function processDueNotificationJobs(options?: {
           pickupAddress: String(payload.pickupAddress ?? ''),
           dropoffLabel: String(payload.dropoffLabel ?? ''),
           dropoffAddress: String(payload.dropoffAddress ?? ''),
+          buddyFirstName: payload.buddyFirstName ? String(payload.buddyFirstName) : null,
           unsubscribeToken,
           config: smtpConfig,
         });
@@ -1696,6 +1808,79 @@ export async function processDueNotificationJobs(options?: {
           userId: String(job.student_id),
           email: studentEmail,
           details: { lessonId, examDate, instructorId: String(job.instructor_id) },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'weekly_plan_published') {
+        const stuCheck = await db.query(
+          `SELECT email, is_active, account_status, reminder_emails_enabled
+             FROM users
+            WHERE id = $1
+            LIMIT 1`,
+          [String(job.student_id)],
+        );
+        const liveStu = stuCheck.rows[0];
+        const studentEmail = String(
+          liveStu?.email ?? job.recipient_email ?? '',
+        )
+          .trim()
+          .toLowerCase();
+        if (
+          !liveStu ||
+          !liveStu.is_active ||
+          liveStu.account_status === 'disabled' ||
+          !liveStu.reminder_emails_enabled ||
+          !studentEmail
+        ) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Schülerkonto deaktiviert oder abbestellt', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const lessonsList = Array.isArray(payload.lessons)
+          ? (payload.lessons as WeeklyPlanEmailLessonItem[])
+          : [];
+        if (lessonsList.length === 0) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Keine Termine im Wochenplan-Payload', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        await sendWeeklyPlanPublishedEmail({
+          to: studentEmail,
+          studentId: String(job.student_id),
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          schoolName: payload.schoolName ? String(payload.schoolName) : null,
+          lessons: lessonsList,
+          unsubscribeToken,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'WEEKLY_PLAN_PUBLISHED_NOTICE_SENT',
+          userId: String(job.student_id),
+          email: studentEmail,
+          details: {
+            instructorId: String(job.instructor_id),
+            ridesCount: lessonsList.length,
+          },
         });
         summary.sent += 1;
       }

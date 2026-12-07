@@ -11,6 +11,7 @@ import type {
   ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
+  StudentRideBuddyDto,
   ValidationIssue,
   VehicleAvailabilityRuleDto,
   VehicleDto,
@@ -100,6 +101,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 2. **Pufferzeit (zwischen verschiedenen Schülern):**
    - Zwischen zwei aufeinanderfolgenden Fahrstunden **unterschiedlicher** Fahrschüler muss mindestens \`work_rules.buffer_minutes\` ({{buffer_minutes}} Min.) Pause/Übergangszeit liegen (plus notwendige Transferzeit).
    - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Mehrere direkt aufeinanderfolgende Einheiten desselben Schülers (oder direkt vor/nach einem \`existing_locked_ride\` desselben Schülers mit selbem Fahrzeug/Gespann und gleicher Kategorie) gelten als **zusammenhängender Verbundblock ohne Pufferunterbrechung**, sofern Zeitfenster und Fahrzeug-/Getrieberegel dies zulassen.
+   - **Ausnahme Ride-Buddy-Fahrgemeinschaft (\`ride_buddy_pairs\`):** Direkt aufeinanderfolgende Fahrten zweier in \`ride_buddy_pairs\` verknüpfter Schüler auf demselben Fahrzeug/Gespann dürfen mit **0 Minuten Puffer und 0 Minuten Leerfahrt** („Direkte Übergabe“, \`pickup_type: "handoff"\`, \`estimated_empty_drive_min: 0\`) nahtlos aneinandergereiht werden.
    - **Maximale Blockgröße (\`max_block_units\`):** Eine einzelne Fahrstunde oder nahtlos aneinandergrenzende Termine desselben Schülers (Abstand < \`buffer_minutes\`) dürfen insgesamt **NIEMALS länger als \`planning_options.max_block_units\` Einheiten ({{max_block_units}} Std. = {{max_block_minutes}} Min.)** am Stück dauern. **Ausnahme Ferien-/Intensivkurs-Modus (\`is_intensive_course: true\`):** An Tagen innerhalb \`intensive_period\` gilt die am Schüler angegebene \`intensive_max_block_units\` (maximal 4 Einheiten = 180 Min. am Stück), unter strikter Einhaltung der Arbeitszeiten und E-Auto-Ladepausen (\`max_consecutive_drive_minutes\`).
 3. **Schüler-Verfügbarkeit, Ausschlusszeiten & Wochenkontingent:**
    - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Ausschlusszeiten (\`exclusions\`) eingeplant werden.
@@ -282,6 +284,7 @@ export interface PromptBuildInput {
   blockedPeriods: BlockedPeriodDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
+  rideBuddies?: StudentRideBuddyDto[];
   lockedLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -1014,6 +1017,26 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       label: `Sonderort ${c.anonId}`,
     }));
 
+  const eligibleIdSet = new Set(eligibleStudents.map((s) => s.id));
+  const rideBuddyPairsPayload: Array<[string, string]> = [];
+  const seenBuddyPairKeys = new Set<string>();
+  for (const pair of input.rideBuddies ?? []) {
+    if (!pair.effectiveActive) continue;
+    if (!eligibleIdSet.has(pair.studentAId) || !eligibleIdSet.has(pair.studentBId)) continue;
+    const stuA = input.students.find((x) => x.id === pair.studentAId);
+    const stuB = input.students.find((x) => x.id === pair.studentBId);
+    if (stuA && stuA.allowRideBuddy === false) continue;
+    if (stuB && stuB.allowRideBuddy === false) continue;
+    const anonA = session.studentByRealId[pair.studentAId]?.anonId;
+    const anonB = session.studentByRealId[pair.studentBId]?.anonId;
+    if (!anonA || !anonB || anonA === anonB) continue;
+    const ordered: [string, string] = anonA <= anonB ? [anonA, anonB] : [anonB, anonA];
+    const key = `${ordered[0]}|${ordered[1]}`;
+    if (seenBuddyPairKeys.has(key)) continue;
+    seenBuddyPairKeys.add(key);
+    rideBuddyPairsPayload.push(ordered);
+  }
+
   const sanitizedNote = input.customInstruction?.trim()
     ? sanitizeFreeTextForAi(
         input.customInstruction.trim(),
@@ -1061,6 +1084,10 @@ ${
   }${
     instructorUnavailableSlotsPayload.length > 0
       ? `\n- **Zeitblöcke / Theorieunterricht (\`instructor_unavailable_slots\`):** Plane KEINE praktischen Fahrstunden innerhalb \`effective_start_time\`–\`effective_end_time\` (inkl. Puffer). Nutze angegebenes \`anchor_branch_id\` (\`F#\`) als Standortanker für Anschlussfahrten davor/danach.`
+      : ''
+  }${
+    rideBuddyPairsPayload.length > 0
+      ? `\n- **Ride-Buddy-Fahrgemeinschaften (\`ride_buddy_pairs\`):** Verknüpfte Schülerpaare in \`ride_buddy_pairs\` dürfen auf demselben Fahrzeug/Gespann direkt hintereinander mit **0 Minuten Puffer und 0 Minuten Leerfahrt** („Direkte Übergabe“, \`pickup_type: "handoff"\`, \`estimated_empty_drive_min: 0\`) geplant werden. Bevorzuge diese direkten Übergaben.`
       : ''
   }
 
@@ -1119,7 +1146,11 @@ ${JSON.stringify(lockedRidesPayload, null, 2)}
 ${JSON.stringify(studentBusySlotsPayload, null, 2)}
 
 ### AKTIVE FAHRSCHÜLER, ZÄHLER & ZEITFENSTER (\`students\`)
-${JSON.stringify(studentsPayload, null, 2)}
+${JSON.stringify(studentsPayload, null, 2)}${
+  rideBuddyPairsPayload.length > 0
+    ? `\n\n### RIDE-BUDDY-FAHRGEMEINSCHAFTEN (\`ride_buddy_pairs\`, 0-MIN.-ÜBERGABE ERLAUBT)\n${JSON.stringify(rideBuddyPairsPayload, null, 2)}`
+    : ''
+}
 
 ### FAHRZEIT- & DISTANZMATRIX (ANONYMISIERT)
 ${proximityText}

@@ -418,14 +418,19 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         id: string;
         status: LessonStatus;
         signature_status?: SignatureStatus | null;
+        is_published?: boolean | null;
       }>(
         `SELECT id, status,
                 COALESCE(signature_status, 'unsigned') AS signature_status
            FROM planned_rides
-          WHERE id = $1 AND student_id = $2`,
+          WHERE id = $1 AND student_id = $2
+            AND COALESCE(is_published, TRUE) = TRUE`,
         [id, studentId],
       );
-      if (curRes.rowCount === 0) {
+      if (
+        curRes.rowCount === 0 ||
+        (curRes.rows[0] as { is_published?: boolean | null })?.is_published === false
+      ) {
         return reply.code(404).send({ error: 'Fahrstunde nicht gefunden.' });
       }
       const cur = curRes.rows[0];

@@ -104,6 +104,8 @@ import { EmptyState } from '../common/EmptyState';
 import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
+import { TrainingProgressCard } from '../common/TrainingProgressCard';
+import { computeStudentTrainingProgress } from '../../domain/trainingProgress';
 import {
   MiniProgressBar,
   SegmentedTabs,
@@ -154,6 +156,9 @@ export const StudentsView: React.FC = () => {
     patchLessonDetails,
     createTopicTemplate,
     requestStudentAvailability,
+    createRideBuddy,
+    deleteRideBuddy,
+    updateStudentMilestones,
     reloadWorkspace,
   } = useInstructor();
   const { pushToast } = useToast();
@@ -224,6 +229,14 @@ export const StudentsView: React.FC = () => {
   const [reminderEmailsEnabled, setReminderEmailsEnabled] = useState(true);
   const [openForShortNotice, setOpenForShortNotice] = useState(true);
   const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(true);
+  const [allowRideBuddy, setAllowRideBuddy] = useState(true);
+  const [theoryExamPassed, setTheoryExamPassed] = useState(false);
+  const [theoryExamPassedDate, setTheoryExamPassedDate] = useState('');
+  const [basicTrainingCompleted, setBasicTrainingCompleted] = useState(false);
+  const [examReadinessApproved, setExamReadinessApproved] = useState(false);
+  const [newBuddyPartnerId, setNewBuddyPartnerId] = useState('');
+  const [savingBuddy, setSavingBuddy] = useState(false);
+  const [savingMilestones, setSavingMilestones] = useState(false);
   const [sendInviteEmailOnSave, setSendInviteEmailOnSave] = useState(true);
   const [inviteToggleTouched, setInviteToggleTouched] = useState(false);
   const [homeAddress, setHomeAddress] = useState('');
@@ -362,6 +375,12 @@ export const StudentsView: React.FC = () => {
     setReminderEmailsEnabled(true);
     setOpenForShortNotice(true);
     setAvailabilityReminderOptIn(true);
+    setAllowRideBuddy(true);
+    setTheoryExamPassed(false);
+    setTheoryExamPassedDate('');
+    setBasicTrainingCompleted(false);
+    setExamReadinessApproved(false);
+    setNewBuddyPartnerId('');
     setSendInviteEmailOnSave(true);
     setInviteToggleTouched(false);
     setPendingDowngradeConfirm(false);
@@ -420,6 +439,12 @@ export const StudentsView: React.FC = () => {
     setReminderEmailsEnabled(s.reminderEmailsEnabled ?? true);
     setOpenForShortNotice(s.openForShortNotice ?? true);
     setAvailabilityReminderOptIn(s.availabilityReminderOptIn ?? true);
+    setAllowRideBuddy(s.allowRideBuddy ?? true);
+    setTheoryExamPassed(Boolean(s.theoryExamPassed));
+    setTheoryExamPassedDate(s.theoryExamPassedDate ?? '');
+    setBasicTrainingCompleted(Boolean(s.basicTrainingCompleted));
+    setExamReadinessApproved(Boolean(s.examReadinessApproved));
+    setNewBuddyPartnerId('');
     setSendInviteEmailOnSave(false);
     setInviteToggleTouched(false);
     setPendingDowngradeConfirm(false);
@@ -705,6 +730,11 @@ export const StudentsView: React.FC = () => {
         reminderEmailsEnabled,
         openForShortNotice,
         availabilityReminderOptIn,
+        allowRideBuddy,
+        theoryExamPassed,
+        theoryExamPassedDate: theoryExamPassed && theoryExamPassedDate.trim() ? theoryExamPassedDate.trim() : null,
+        basicTrainingCompleted,
+        examReadinessApproved,
         sendInviteEmail: cleanEmailValue ? sendInviteEmailOnSave : false,
         availabilities,
         practicalExamStatus,
@@ -1415,6 +1445,69 @@ export const StudentsView: React.FC = () => {
                       )}
                     </div>
                   )}
+
+                  {(() => {
+                    const prog = computeStudentTrainingProgress(stu);
+                    const stuBuddies = (workspace.rideBuddies ?? []).filter(
+                      (b) =>
+                        b.effectiveActive &&
+                        (b.studentAId === stu.id || b.studentBId === stu.id),
+                    );
+                    return (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-semibold ${
+                            prog.theoryPassed
+                              ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          Theorie: {prog.theoryPassed ? '✓ Bestanden' : 'Offen'}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-semibold ${
+                            prog.basicTrainingCompleted
+                              ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          Grundausb.: {prog.basicTrainingCompleted ? '✓' : 'Offen'}
+                        </span>
+                        {prog.isB197 && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-semibold ${
+                              prog.b197ManualDone >= prog.b197ManualTarget
+                                ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-200'
+                                : 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'
+                            }`}
+                          >
+                            Schaltwagen {prog.b197ManualDone}/{prog.b197ManualTarget}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-semibold ${
+                            prog.examReadinessApproved
+                              ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-200'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {prog.examReadinessApproved ? 'Prüfungsreif ✓' : 'In Ausbildung'}
+                        </span>
+                        {stuBuddies.length > 0 && (
+                          <span className="rounded-full bg-violet-50 px-2 py-0.5 font-semibold text-violet-800 ring-1 ring-violet-200">
+                            🤝{' '}
+                            {stuBuddies
+                              .map((b) =>
+                                b.studentAId === stu.id
+                                  ? b.studentBFirstName
+                                  : b.studentAFirstName,
+                              )
+                              .join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="mt-2 text-xs text-slate-600">
                     <span className="font-semibold text-slate-700">Fahrzeugregel:</span>{' '}
@@ -2350,6 +2443,102 @@ export const StudentsView: React.FC = () => {
                       </div>
                     );
                   })()}
+
+                  <TrainingProgressCard
+                    student={{
+                      ...(editing ?? {
+                        id: 'preview',
+                        schoolId: null,
+                        instructorId: workspace.instructorProfile.id,
+                        email: null,
+                        hasLogin: false,
+                        fullName: fullName || 'Schüler',
+                        shortCode: null,
+                        phone: null,
+                        homeStreet: '',
+                        homePostalCode: '',
+                        homeCity: '',
+                        homeLat: null,
+                        homeLng: null,
+                        defaultBranchId: null,
+                        licenseClass,
+                        completedLessonsCount: Number(completedRegularUnits) || 0,
+                        completedRegularUnits: Number(completedRegularUnits) || 0,
+                        completedOverlandUnits: Number(completedOverlandUnits) || 0,
+                        completedHighwayUnits: Number(completedHighwayUnits) || 0,
+                        completedNightUnits: Number(completedNightUnits) || 0,
+                        completedSpecialUnits: Number(completedSpecialUnits) || 0,
+                        b197SwitchAtLesson: null,
+                        vehicleOverrideId: null,
+                        secondaryVehicleOverrideId: null,
+                        transmissionOverride: null,
+                        desiredLessonsPerWeek: Number(desiredLessonsPerWeek) || 0,
+                        lessonDurationMin,
+                        studentStatus,
+                        notes: null,
+                        isActive: true,
+                        availabilities: [],
+                        nextLessonVehicle: workspace.students[0]?.nextLessonVehicle ?? {
+                          vehicleId: null,
+                          vehicleCode: '',
+                          vehicleLabel: '',
+                          secondaryVehicleId: null,
+                          secondaryVehicleCode: null,
+                          secondaryVehicleLabel: null,
+                          transmission: 'manual',
+                          reason: '',
+                        },
+                        requiredSpecialUnits: getRequiredSpecialUnits(licenseClass),
+                      }),
+                      licenseClass,
+                      completedRegularUnits: Number(completedRegularUnits) || 0,
+                      completedOverlandUnits: Number(completedOverlandUnits) || 0,
+                      completedHighwayUnits: Number(completedHighwayUnits) || 0,
+                      completedNightUnits: Number(completedNightUnits) || 0,
+                      completedSpecialUnits: Number(completedSpecialUnits) || 0,
+                      estimatedRemainingRegularUnits: Math.max(
+                        0,
+                        Number(estimatedRemainingRegularUnits) || 0,
+                      ),
+                      theoryExamPassed,
+                      theoryExamPassedDate: theoryExamPassedDate.trim() || null,
+                      basicTrainingCompleted,
+                      examReadinessApproved,
+                    }}
+                    editable
+                    saving={savingMilestones}
+                    onUpdate={async (patch) => {
+                      if (patch.theoryExamPassed !== undefined) {
+                        setTheoryExamPassed(patch.theoryExamPassed);
+                      }
+                      if (patch.theoryExamPassedDate !== undefined) {
+                        setTheoryExamPassedDate(patch.theoryExamPassedDate ?? '');
+                      }
+                      if (patch.basicTrainingCompleted !== undefined) {
+                        setBasicTrainingCompleted(patch.basicTrainingCompleted);
+                      }
+                      if (patch.examReadinessApproved !== undefined) {
+                        setExamReadinessApproved(patch.examReadinessApproved);
+                      }
+                      if (patch.estimatedRemainingRegularUnits !== undefined) {
+                        setEstimatedRemainingRegularUnits(patch.estimatedRemainingRegularUnits);
+                      }
+                      if (editing) {
+                        setSavingMilestones(true);
+                        try {
+                          await updateStudentMilestones(editing.id, patch);
+                          pushToast('success', 'Ausbildungsstand aktualisiert.');
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            err instanceof Error ? err.message : 'Aktualisierung fehlgeschlagen.',
+                          );
+                        } finally {
+                          setSavingMilestones(false);
+                        }
+                      }
+                    }}
+                  />
                 </div>
               );
             })()}
@@ -2446,7 +2635,154 @@ export const StudentsView: React.FC = () => {
                     title="Wöchentliche Zeitfenster-Erinnerung per E-Mail"
                     description="Erinnert den Schüler wöchentlich automatisch an fehlende Zeitfenster (nur falls noch keine Verfügbarkeiten für die Folgewoche vorliegen)."
                   />
+                  <ToggleOptionCard
+                    tone="sky"
+                    checked={allowRideBuddy}
+                    onChange={setAllowRideBuddy}
+                    title="Ride-Buddy-Fahrgemeinschaft erlauben (0-Min.-Übergabe)"
+                    description="Ermöglicht nahtlose Übergaben auf demselben Fahrzeug mit verknüpften Ride-Buddies (nur Vorname für Partner sichtbar)."
+                  />
                 </div>
+
+                {editing && (() => {
+                  const linkedPairs = (workspace.rideBuddies ?? []).filter(
+                    (b) => b.studentAId === editing.id || b.studentBId === editing.id,
+                  );
+                  const alreadyPartnerIds = new Set(
+                    linkedPairs.map((b) =>
+                      b.studentAId === editing.id ? b.studentBId : b.studentAId,
+                    ),
+                  );
+                  const partnerCandidates = workspace.students
+                    .filter(
+                      (s) =>
+                        s.id !== editing.id &&
+                        !alreadyPartnerIds.has(s.id) &&
+                        isStudentTrainingActive(s),
+                    )
+                    .slice()
+                    .sort((a, b) => a.fullName.localeCompare(b.fullName, 'de'));
+
+                  return (
+                    <div className="space-y-2.5 rounded-xl border border-violet-200 bg-violet-50/40 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-violet-950">
+                          🤝 Ride-Buddy-Fahrgemeinschaften
+                        </span>
+                        <span className="text-[11px] text-violet-800">
+                          0 Min. Übergabepuffer auf selbem Fahrzeug
+                        </span>
+                      </div>
+
+                      {linkedPairs.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {linkedPairs.map((pair) => {
+                            const isA = pair.studentAId === editing.id;
+                            const partnerName = isA ? pair.studentBName : pair.studentAName;
+                            const partnerOptIn = isA
+                              ? pair.studentBAllowRideBuddy
+                              : pair.studentAAllowRideBuddy;
+                            return (
+                              <div
+                                key={pair.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-200 bg-white px-2.5 py-1.5"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-slate-900">
+                                    {partnerName}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                                      pair.effectiveActive
+                                        ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                                        : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                                    }`}
+                                  >
+                                    {pair.effectiveActive
+                                      ? 'Aktiv'
+                                      : !allowRideBuddy
+                                        ? 'Pausiert (eigener Opt-Out)'
+                                        : !partnerOptIn
+                                          ? 'Pausiert (Partner Opt-Out)'
+                                          : 'Inaktiv'}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={savingBuddy}
+                                  onClick={async () => {
+                                    setSavingBuddy(true);
+                                    try {
+                                      await deleteRideBuddy(pair.id);
+                                      pushToast('success', 'Ride-Buddy-Verknüpfung entfernt.');
+                                    } catch (err) {
+                                      pushToast(
+                                        'error',
+                                        err instanceof Error ? err.message : 'Entfernen fehlgeschlagen.',
+                                      );
+                                    } finally {
+                                      setSavingBuddy(false);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Lösen</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-600">
+                          Noch kein Ride-Buddy verknüpft.
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <select
+                          value={newBuddyPartnerId}
+                          onChange={(e) => setNewBuddyPartnerId(e.target.value)}
+                          className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">Fahrschüler zum Verknüpfen wählen…</option>
+                          {partnerCandidates.map((cand) => (
+                            <option key={cand.id} value={cand.id}>
+                              {cand.fullName} (Klasse {cand.licenseClass})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={savingBuddy || !newBuddyPartnerId}
+                          onClick={async () => {
+                            if (!newBuddyPartnerId) return;
+                            setSavingBuddy(true);
+                            try {
+                              await createRideBuddy({
+                                studentAId: editing.id,
+                                studentBId: newBuddyPartnerId,
+                              });
+                              setNewBuddyPartnerId('');
+                              pushToast('success', 'Ride-Buddy-Paar verknüpft.');
+                            } catch (err) {
+                              pushToast(
+                                'error',
+                                err instanceof Error ? err.message : 'Verknüpfung fehlgeschlagen.',
+                              );
+                            } finally {
+                              setSavingBuddy(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Buddy verknüpfen</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <p className="text-[11px] leading-relaxed text-slate-500">
                   {email.trim()

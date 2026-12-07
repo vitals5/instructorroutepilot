@@ -362,6 +362,7 @@ async function runAiPlanJobAsync(
           doesScheduleTimeBlockApplyToInstructor(b, params.instructorId),
       ),
       vehicleAvailabilityRules: ws.vehicleAvailabilityRules,
+      rideBuddies: ws.rideBuddies ?? [],
       existingLessons: ws.lessons,
       externalVehicleBusySlots,
       externalStudentBusySlots,

@@ -117,6 +117,7 @@ export interface CalendarFeedRideRecord {
   examLocationAddress: string | null;
   minCancelNoticeHours?: number | null;
   practicalExamVisibleToStudent?: boolean | null;
+  buddyFirstName?: string | null;
 }
 
 export interface CalendarFeedBlockRecord {
@@ -572,6 +573,9 @@ export function buildLiveCalendarIcs(params: BuildLiveCalendarIcsParams): string
         `Dauer: ${ride.durationMin} Min.`,
         `Abholort: ${pickupSanitized.display}`,
         ...(isDifferentDropoff ? [`Absetzort: ${dropoffSanitized.display}`] : []),
+        ...(ride.buddyFirstName?.trim()
+          ? [`Fahrgemeinschaft: Direkte Übergabe mit ${ride.buddyFirstName.trim()}`]
+          : []),
         ...(isCancelled && ride.cancellationReason?.trim()
           ? [`Absagegrund: ${ride.cancellationReason.trim()}`]
           : []),
@@ -926,6 +930,8 @@ interface RawFeedRideRow {
   exam_location_address: string | null;
   min_cancel_notice_hours: number | null;
   practical_exam_visible_to_student: boolean | null;
+  is_published?: boolean | null;
+  buddy_handover_ride_id?: string | null;
 }
 
 function mapRawFeedRideRow(r: RawFeedRideRow): CalendarFeedRideRecord {
@@ -1115,7 +1121,9 @@ export async function generateLiveCalendarFeedForUser(params: {
                 pr.exam_session_id,
                 es.exam_location_label, es.exam_location_address,
                 COALESCE(prim.min_cancel_notice_hours, inst.min_cancel_notice_hours, 24) AS min_cancel_notice_hours,
-                COALESCE(stu.practical_exam_visible_to_student, TRUE) AS practical_exam_visible_to_student
+                COALESCE(stu.practical_exam_visible_to_student, TRUE) AS practical_exam_visible_to_student,
+                COALESCE(pr.is_published, TRUE) AS is_published,
+                pr.buddy_handover_ride_id
            FROM planned_rides pr
            JOIN users stu ON stu.id = pr.student_id
            LEFT JOIN users inst ON inst.id = pr.instructor_id
@@ -1124,11 +1132,45 @@ export async function generateLiveCalendarFeedForUser(params: {
            LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
            LEFT JOIN exam_sessions es ON es.id = pr.exam_session_id
           WHERE pr.student_id = $1
+            AND COALESCE(pr.is_published, TRUE) = TRUE
             AND pr.lesson_date BETWEEN $2::date AND $3::date
           ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
         [user.id, fromDate, toDate],
       );
-      rides = rideRes.rows.map(mapRawFeedRideRow);
+      const publishedRows = rideRes.rows.filter((r) => r.is_published !== false);
+      rides = publishedRows.map(mapRawFeedRideRow);
+      const handoverIds = Array.from(
+        new Set(
+          publishedRows
+            .filter((r) => Boolean(r.buddy_handover_ride_id))
+            .map((r) => String(r.buddy_handover_ride_id)),
+        ),
+      );
+      if (handoverIds.length > 0) {
+        try {
+          const bRes = await pool.query<{ ride_id: string; full_name: string }>(
+            `SELECT br.id AS ride_id, bs.full_name
+               FROM planned_rides br
+               JOIN users bs ON bs.id = br.student_id
+              WHERE br.id = ANY($1::uuid[])`,
+            [handoverIds],
+          );
+          const fnMap = new Map(
+            bRes.rows.map((br) => [
+              br.ride_id,
+              String(br.full_name ?? '').trim().split(/\s+/)[0] || null,
+            ]),
+          );
+          for (let i = 0; i < rides.length; i += 1) {
+            const hId = publishedRows[i]?.buddy_handover_ride_id;
+            if (hId && fnMap.get(hId)) {
+              rides[i].buddyFirstName = fnMap.get(hId) ?? null;
+            }
+          }
+        } catch {
+          // ignore on legacy mocks without buddy handover table/fields
+        }
+      }
     } else {
       const rideConditions: string[] = [
         'pr.school_id = $1',

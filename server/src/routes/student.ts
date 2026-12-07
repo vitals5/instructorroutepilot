@@ -142,6 +142,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       practical_exam_failed_at?: Date | string | null;
       open_for_short_notice?: boolean | null;
       availability_reminder_opt_in?: boolean | null;
+      allow_ride_buddy?: boolean | null;
+      theory_exam_passed?: boolean | null;
+      theory_exam_passed_date?: Date | string | null;
+      basic_training_completed?: boolean | null;
+      exam_readiness_approved?: boolean | null;
     }>(
       `SELECT
          u.id, u.email, u.full_name, u.phone, u.school_id,
@@ -163,7 +168,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          u.practical_exam_date, u.practical_exam_status, u.practical_exam_visible_to_student,
          u.estimated_remaining_regular_units, u.exam_countdown_buffer_days,
          u.practical_exam_has_time, u.exam_auto_adjust_weekly_target,
-         u.practical_exam_failed_at, u.open_for_short_notice, u.availability_reminder_opt_in
+         u.practical_exam_failed_at, u.open_for_short_notice, u.availability_reminder_opt_in,
+         COALESCE(u.allow_ride_buddy, TRUE) AS allow_ride_buddy,
+         COALESCE(u.theory_exam_passed, FALSE) AS theory_exam_passed,
+         u.theory_exam_passed_date,
+         COALESCE(u.basic_training_completed, FALSE) AS basic_training_completed,
+         COALESCE(u.exam_readiness_approved, FALSE) AS exam_readiness_approved
        FROM users u
        LEFT JOIN driving_schools ds ON ds.id = u.school_id
        LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -359,6 +369,35 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         examCountdown: studentExamCountdown,
         openForShortNotice: row.open_for_short_notice ?? true,
         availabilityReminderOptIn: row.availability_reminder_opt_in ?? true,
+        allowRideBuddy: row.allow_ride_buddy !== false,
+        theoryExamPassed: Boolean(row.theory_exam_passed),
+        theoryExamPassedDate: row.theory_exam_passed_date
+          ? String(row.theory_exam_passed_date).slice(0, 10)
+          : null,
+        basicTrainingCompleted: Boolean(row.basic_training_completed),
+        examReadinessApproved: Boolean(row.exam_readiness_approved),
+        estimatedRemainingRegularUnits: Number(row.estimated_remaining_regular_units ?? 0),
+        b197ManualUnitsCompleted: await loadStudentLessonsForPortal(studentId)
+          .then((list) =>
+            list
+              .filter(
+                (l) =>
+                  l.status === 'completed' &&
+                  l.category !== 'practical_exam' &&
+                  (l.transmission === 'manual' || l.vehicleType === 'car_manual'),
+              )
+              .reduce(
+                (acc, l) =>
+                  acc +
+                  Math.max(
+                    1,
+                    Math.round((l.durationMin || row.lesson_duration_min || 45) / (row.lesson_duration_min || 45)),
+                  ),
+                0,
+              ),
+          )
+          .catch(() => 0),
+        b197ManualUnitsTarget: Math.max(1, rules.b197ManualLessonCount ?? 10),
         intensivePeriods,
         savedLocations,
         schoolBranches,
@@ -384,12 +423,14 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         reminderEmailsEnabled: z.boolean().optional(),
         openForShortNotice: z.boolean().optional(),
         availabilityReminderOptIn: z.boolean().optional(),
+        allowRideBuddy: z.boolean().optional(),
       })
       .refine(
         (v) =>
           v.reminderEmailsEnabled !== undefined ||
           v.openForShortNotice !== undefined ||
-          v.availabilityReminderOptIn !== undefined,
+          v.availabilityReminderOptIn !== undefined ||
+          v.allowRideBuddy !== undefined,
         { message: 'Mindestens eine Einstellung muss angegeben werden.' },
       );
     const parsed = schema.safeParse(request.body);
@@ -397,7 +438,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(400).send({ error: 'Ungültige Benachrichtigungseinstellung.' });
     }
     const studentId = request.authUser!.id;
-    const { reminderEmailsEnabled, openForShortNotice, availabilityReminderOptIn } = parsed.data;
+    const {
+      reminderEmailsEnabled,
+      openForShortNotice,
+      availabilityReminderOptIn,
+      allowRideBuddy,
+    } = parsed.data;
 
     const updates: string[] = [];
     const params: unknown[] = [];
@@ -412,6 +458,10 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     if (availabilityReminderOptIn !== undefined) {
       params.push(availabilityReminderOptIn);
       updates.push(`availability_reminder_opt_in = $${params.length}`);
+    }
+    if (allowRideBuddy !== undefined) {
+      params.push(allowRideBuddy);
+      updates.push(`allow_ride_buddy = $${params.length}`);
     }
     params.push(studentId);
     await getPool().query(
@@ -432,6 +482,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       ...(reminderEmailsEnabled !== undefined ? { reminderEmailsEnabled } : {}),
       ...(openForShortNotice !== undefined ? { openForShortNotice } : {}),
       ...(availabilityReminderOptIn !== undefined ? { availabilityReminderOptIn } : {}),
+      ...(allowRideBuddy !== undefined ? { allowRideBuddy } : {}),
     });
   });
 
@@ -455,18 +506,20 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       status: LessonStatus;
       ai_note: string | null;
       min_cancel_notice_hours: number | null;
+      is_published?: boolean | null;
     }>(
       `SELECT pr.id, pr.instructor_id,
               to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
               pr.start_time, pr.status, pr.ai_note,
-              inst.min_cancel_notice_hours
+              inst.min_cancel_notice_hours,
+              COALESCE(pr.is_published, TRUE) AS is_published
          FROM planned_rides pr
          LEFT JOIN users inst ON inst.id = pr.instructor_id
         WHERE pr.id = $1 AND pr.student_id = $2`,
       [id, studentId],
     );
 
-    if (curRes.rowCount === 0) {
+    if (curRes.rowCount === 0 || curRes.rows[0]?.is_published === false) {
       return reply.code(404).send({ error: 'Fahrstunde nicht gefunden.' });
     }
 

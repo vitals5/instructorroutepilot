@@ -20,6 +20,7 @@ import type {
   ScheduleTimeBlockDto,
   SpecialLocationDto,
   StudentDto,
+  StudentRideBuddyDto,
   ValidationIssue,
   VehicleAvailabilityRuleDto,
   VehicleDto,
@@ -57,6 +58,11 @@ import {
 } from './studentLocations.js';
 import { generateLocalHeuristicPlan } from './localOptimizer.js';
 import { buildRepairPrompt, buildSchedulingPrompts } from './promptBuilder.js';
+import {
+  areActiveRideBuddiesFromMap,
+  buildActiveBuddyPairsMap,
+  extractFirstName,
+} from './rideBuddies.js';
 import {
   collectPlannableCoordinates,
   fetchOsrmDistanceMatrix,
@@ -565,6 +571,7 @@ function hydrateAiLessons(params: {
   lockedLessonsInRange: PlannedRideDto[];
   session: AnonymizationSession;
   roadMatrix?: RoadMatrix;
+  rideBuddies?: StudentRideBuddyDto[];
 }): PlannedRideDto[] {
   const {
     instructorId,
@@ -1070,6 +1077,53 @@ function hydrateAiLessons(params: {
     });
   }
 
+  const buddyMap = buildActiveBuddyPairsMap(students, params.rideBuddies ?? []);
+  if (buddyMap.size > 0 && hydratedSoFar.length > 0) {
+    const byDate = new Map<string, PlannedRideDto[]>();
+    for (const h of hydratedSoFar) {
+      const list = byDate.get(h.date) ?? [];
+      list.push(h);
+      byDate.set(h.date, list);
+    }
+    const hydratedSet = new Set(hydratedSoFar);
+    for (const [dateKey, dayHydrated] of byDate.entries()) {
+      const combinedDay = [
+        ...lockedLessonsInRange.filter((l) => isRideActiveStatus(l.status) && l.date === dateKey),
+        ...dayHydrated,
+      ].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      for (let i = 1; i < combinedDay.length; i += 1) {
+        const prev = combinedDay[i - 1];
+        const curr = combinedDay[i];
+        const gap = timeToMinutes(curr.startTime) - timeToMinutes(prev.endTime);
+        const sameVehicle =
+          prev.transmission === curr.transmission &&
+          (!prev.vehicleId || !curr.vehicleId || prev.vehicleId === curr.vehicleId) &&
+          (prev.secondaryVehicleId ?? null) === (curr.secondaryVehicleId ?? null);
+        if (
+          sameVehicle &&
+          gap >= 0 &&
+          gap <= 5 &&
+          areActiveRideBuddiesFromMap(prev.studentId, curr.studentId, buddyMap)
+        ) {
+          const prevStudent = students.find((x) => x.id === prev.studentId);
+          const currStudent = students.find((x) => x.id === curr.studentId);
+          if (hydratedSet.has(curr)) {
+            curr.estimatedDeadheadMin = 0;
+            curr.estimatedDeadheadKm = 0;
+            curr.pickupType = 'handoff';
+            curr.buddyHandoverRideId = prev.id;
+            curr.buddyHandoverFirstName = extractFirstName(prevStudent?.fullName ?? null);
+          }
+          if (hydratedSet.has(prev) && !prev.buddyHandoverRideId) {
+            prev.dropoffType = 'handoff';
+            prev.buddyHandoverRideId = curr.id;
+            prev.buddyHandoverFirstName = extractFirstName(currStudent?.fullName ?? null);
+          }
+        }
+      }
+    }
+  }
+
   return hydratedSoFar;
 }
 
@@ -1093,6 +1147,7 @@ export function parseAndHydrateAiResponse(params: {
   darknessWindowsByDate?: Record<string, DarknessWindowDto>;
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
+  rideBuddies?: StudentRideBuddyDto[];
   roadMatrix?: RoadMatrix;
 }): {
   summary: string;
@@ -1246,6 +1301,7 @@ export function parseAndHydrateAiResponse(params: {
       lockedLessonsInRange: lockedInRange,
       session: params.session,
       roadMatrix: params.roadMatrix,
+      rideBuddies: params.rideBuddies,
     });
 
     if (typeof d.summary === 'string') {
@@ -1322,6 +1378,7 @@ export function parseAndHydrateAiResponse(params: {
       targetInstructorId: params.instructorId,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
+      rideBuddies: params.rideBuddies,
       roadMatrix: params.roadMatrix,
     });
 
@@ -1346,6 +1403,7 @@ export function parseAndHydrateAiResponse(params: {
     lockedLessonsInRange: lockedInRange,
     session: params.session,
     roadMatrix: params.roadMatrix,
+    rideBuddies: params.rideBuddies,
   });
 
   const validationIssues = validateSchedulePlan(hydrated, params.lockedLessons, {
@@ -1363,6 +1421,7 @@ export function parseAndHydrateAiResponse(params: {
     targetInstructorId: params.instructorId,
     externalVehicleBusySlots: params.externalVehicleBusySlots,
     externalStudentBusySlots: params.externalStudentBusySlots,
+    rideBuddies: params.rideBuddies,
     roadMatrix: params.roadMatrix,
   });
 
@@ -2220,6 +2279,7 @@ export async function generateAiSchedulePlan(params: {
   blockedPeriods: BlockedPeriodDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
+  rideBuddies?: StudentRideBuddyDto[];
   existingLessons: PlannedRideDto[];
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
   externalStudentBusySlots?: ExternalStudentBusySlot[];
@@ -2306,6 +2366,7 @@ export async function generateAiSchedulePlan(params: {
       blockedPeriods: params.blockedPeriods,
       scheduleTimeBlocks: params.scheduleTimeBlocks,
       vehicleAvailabilityRules: params.vehicleAvailabilityRules,
+      rideBuddies: params.rideBuddies,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2385,6 +2446,7 @@ export async function generateAiSchedulePlan(params: {
       blockedPeriods: params.blockedPeriods,
       scheduleTimeBlocks: params.scheduleTimeBlocks,
       vehicleAvailabilityRules: params.vehicleAvailabilityRules,
+      rideBuddies: params.rideBuddies,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
@@ -2549,6 +2611,7 @@ export async function generateAiSchedulePlan(params: {
       targetInstructorId: params.instructorId,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
+      rideBuddies: params.rideBuddies,
       roadMatrix: routingResult.matrix,
     };
 
@@ -2656,6 +2719,7 @@ export async function generateAiSchedulePlan(params: {
         lockedLessons,
         externalVehicleBusySlots: params.externalVehicleBusySlots,
         externalStudentBusySlots: params.externalStudentBusySlots,
+        rideBuddies: params.rideBuddies,
         session,
         planningOptions,
         fahrlgConfig: params.fahrlgConfig,
@@ -2933,6 +2997,7 @@ export async function generateAiSchedulePlan(params: {
       blockedPeriods: params.blockedPeriods,
       scheduleTimeBlocks: params.scheduleTimeBlocks,
       vehicleAvailabilityRules: params.vehicleAvailabilityRules,
+      rideBuddies: params.rideBuddies,
       lockedLessons,
       externalVehicleBusySlots: params.externalVehicleBusySlots,
       externalStudentBusySlots: params.externalStudentBusySlots,
