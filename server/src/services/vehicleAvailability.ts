@@ -878,7 +878,7 @@ export async function findRidesConflictingWithAvailabilityChange(params: {
         AND (pr.vehicle_id = $2::uuid OR pr.secondary_vehicle_id = $2::uuid)
         AND pr.lesson_date >= $3::date
         AND pr.lesson_date <= $4::date
-        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
+        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'cancelled_free', 'no_show')
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [params.schoolId, params.vehicleId, minDate, maxDate],
   );

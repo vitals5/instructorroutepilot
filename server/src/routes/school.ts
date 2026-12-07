@@ -30,6 +30,17 @@ const updateSchoolSchema = z.object({
   mandatoryBreakDurationMinutes: z.number().int().min(0).max(120).optional(),
   mandatoryBreakLongAfterMinutes: z.number().int().min(240).max(720).optional(),
   mandatoryBreakLongDurationMinutes: z.number().int().min(0).max(120).optional(),
+  autoSlotSwapEnabled: z.boolean().optional(),
+  autoSlotSwapMaxCandidates: z.number().int().min(1).max(10).optional(),
+  autoSlotSwapCutoffMinutes: z.number().int().min(30).max(720).optional(),
+  autoSlotSwapWaiveFeeOnFill: z.boolean().optional(),
+});
+
+const autoSlotSwapSchema = z.object({
+  enabled: z.boolean(),
+  maxCandidates: z.number().int().min(1).max(10).default(3),
+  cutoffMinutes: z.number().int().min(30).max(720).default(120),
+  waiveFeeOnFill: z.boolean().default(true),
 });
 
 const revenueRateSchema = z.object({
@@ -313,6 +324,30 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       );
     }
 
+    if (
+      parsed.data.autoSlotSwapEnabled !== undefined ||
+      parsed.data.autoSlotSwapMaxCandidates !== undefined ||
+      parsed.data.autoSlotSwapCutoffMinutes !== undefined ||
+      parsed.data.autoSlotSwapWaiveFeeOnFill !== undefined
+    ) {
+      await getPool().query(
+        `UPDATE driving_schools
+            SET auto_slot_swap_enabled = COALESCE($1, auto_slot_swap_enabled),
+                auto_slot_swap_max_candidates = COALESCE($2, auto_slot_swap_max_candidates),
+                auto_slot_swap_cutoff_minutes = COALESCE($3, auto_slot_swap_cutoff_minutes),
+                auto_slot_swap_waive_fee_on_fill = COALESCE($4, auto_slot_swap_waive_fee_on_fill),
+                updated_at = NOW()
+          WHERE id = $5`,
+        [
+          parsed.data.autoSlotSwapEnabled ?? null,
+          parsed.data.autoSlotSwapMaxCandidates ?? null,
+          parsed.data.autoSlotSwapCutoffMinutes ?? null,
+          parsed.data.autoSlotSwapWaiveFeeOnFill ?? null,
+          schoolId,
+        ],
+      );
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
@@ -405,6 +440,52 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
           countPracticalExamsIn495Limit: d.countPracticalExamsIn495Limit,
           mandatoryBreakAfterMinutes: d.mandatoryBreakAfterMinutes,
           mandatoryBreakDurationMinutes: d.mandatoryBreakDurationMinutes,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/auto-slot-swap',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = autoSlotSwapSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message || 'Ungültige Einstellungen für Auto-Slot-Tausch.',
+        });
+      }
+      const d = parsed.data;
+      await getPool().query(
+        `UPDATE driving_schools
+            SET auto_slot_swap_enabled = $1,
+                auto_slot_swap_max_candidates = $2,
+                auto_slot_swap_cutoff_minutes = $3,
+                auto_slot_swap_waive_fee_on_fill = $4,
+                updated_at = NOW()
+          WHERE id = $5`,
+        [d.enabled, d.maxCandidates, d.cutoffMinutes, d.waiveFeeOnFill, schoolId],
+      );
+
+      await recordSecurityAuditEvent({
+        eventType: 'AUTO_SLOT_SWAP_CONFIG_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          enabled: d.enabled,
+          maxCandidates: d.maxCandidates,
+          cutoffMinutes: d.cutoffMinutes,
+          waiveFeeOnFill: d.waiveFeeOnFill,
         },
       });
 

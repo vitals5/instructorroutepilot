@@ -2189,7 +2189,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     ? 'Fahrschulseitig abgesagt'
                                     : lesson.status === 'cancelled_billable'
                                       ? 'Kostenpflichtig abgesagt (Abrechnung)'
-                                      : 'Abgesagt (kostenfrei)'}
+                                      : lesson.status === 'cancelled_free'
+                                        ? 'Kostenfrei storniert (Slot übernommen)'
+                                        : 'Abgesagt (kostenfrei)'}
                             </span>
                             {lesson.seriesId && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">

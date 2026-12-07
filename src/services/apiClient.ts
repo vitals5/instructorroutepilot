@@ -20,6 +20,9 @@ import type {
   AiPlanningOptions,
   AiUsageFeature,
   AlternatingVehicleWizardPayload,
+  AutoSlotSwapConfigDto,
+  CompetencyAreaConfigDto,
+  CompetencyStatus,
   ReportAiDiagnosticPayload,
   ReportAiDiagnosticResponseDto,
   AuthUser,
@@ -102,9 +105,13 @@ import type {
   SchoolStaffMemberDto,
   ShortNoticeOfferClaimResponseDto,
   ShortNoticeOfferStatusDto,
+  SlotSwapOfferDto,
+  SlotSwapPublicStatusDto,
   SpecialLocationCategory,
   SpecialLocationDto,
   StaffInviteDto,
+  StudentCompetencyCheckDto,
+  StudentCompetencySummaryDto,
   StudentDto,
   StudentIntensivePeriodDto,
   StudentLocationCategory,
@@ -138,6 +145,8 @@ import type {
   VehicleDto,
   VerifyEmailResponseDto,
   WeeklyAvailabilityReminderSettingsDto,
+  WeeklyBriefingSettingsDto,
+  WeeklyBriefingSummaryDto,
   WorkRulesDto,
 } from '../types/api';
 
@@ -2017,6 +2026,7 @@ export const apiUpdateStudentLessonStatus = (
     lessons: StudentPortalLesson[];
     isShortNotice?: boolean;
     minCancelNoticeHours?: number;
+    autoSlotSwap?: { triggered: boolean; offersSentCount: number };
   }>(`/api/student/lessons/${id}/status`, {
     method: 'PATCH',
     body: reason?.trim() ? { status, reason: reason.trim() } : { status },
@@ -2025,12 +2035,14 @@ export const apiUpdateStudentLessonStatus = (
 export const apiUpdateStudentPreferences = (payload: {
   reminderEmailsEnabled?: boolean;
   openForShortNotice?: boolean;
+  allowSpontaneousSlotOffers?: boolean;
   availabilityReminderOptIn?: boolean;
   allowRideBuddy?: boolean;
 }) =>
   apiRequest<{
     reminderEmailsEnabled?: boolean;
     openForShortNotice?: boolean;
+    allowSpontaneousSlotOffers?: boolean;
     availabilityReminderOptIn?: boolean;
     allowRideBuddy?: boolean;
   }>(
@@ -2624,7 +2636,12 @@ export const apiGetFahrlgProtocolReport = (
 // --- Digitaler Ausbildungsnachweis & Schüler-Quittung ---
 export const apiSignRideInCar = (
   rideId: string,
-  payload: { signatureData: string; lessonTopic?: string | null; signedAt?: string },
+  payload: {
+    signatureData: string;
+    lessonTopic?: string | null;
+    signedAt?: string;
+    competencyUpdates?: Array<{ competencyKey: string; status: CompetencyStatus }>;
+  },
 ) =>
   apiRequest<{
     ok: boolean;
@@ -3077,6 +3094,129 @@ export const apiCompleteStudentOnboarding = () =>
 // --- Konto-übergreifender Onboarding-Abschluss (Fahrschulleitung, Fahrlehrer, Zuteiler, Admin) ---
 export const apiCompleteAccountOnboarding = () =>
   apiRequest<{ onboardingCompletedAt: string }>('/api/auth/onboarding/complete', {
+    method: 'POST',
+    body: {},
+  });
+
+// --- Selbstständiger Schüler-Slot-Tausch (Opt-In) ---
+export const apiUpdateSchoolAutoSlotSwap = (payload: AutoSlotSwapConfigDto) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/auto-slot-swap', {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiGetSlotSwapOfferStatus = (token: string) =>
+  apiRequest<SlotSwapPublicStatusDto>(
+    `/api/rides/swap-offers/${encodeURIComponent(token)}`,
+  );
+
+export const apiAcceptSlotSwapOffer = (token: string) =>
+  apiRequest<{
+    ok: boolean;
+    lessonId?: string;
+    feeWaived?: boolean;
+    date?: string;
+    startTime?: string;
+    endTime?: string;
+    studentName?: string;
+    alreadyTaken?: boolean;
+    expired?: boolean;
+    error?: string;
+    message: string;
+  }>(`/api/rides/swap-offers/${encodeURIComponent(token)}/accept`, {
+    method: 'POST',
+    body: {},
+  });
+
+export const apiDeclineSlotSwapOffer = (token: string) =>
+  apiRequest<{ ok: boolean; message: string }>(
+    `/api/rides/swap-offers/${encodeURIComponent(token)}/decline`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+
+export const apiGetStudentSwapOffers = () =>
+  apiRequest<{ offers: SlotSwapOfferDto[] }>('/api/student/swap-offers');
+
+export const apiGetInstructorSwapOffers = (cancelledRideId?: string | null) => {
+  const qs = cancelledRideId
+    ? `?cancelledRideId=${encodeURIComponent(cancelledRideId)}`
+    : '';
+  return apiRequest<{ offers: SlotSwapOfferDto[] }>(
+    `/api/instructor/swap-offers${qs}`,
+  );
+};
+
+// --- Prüfungsreife-Checkliste / Kompetenz-Ampel ---
+export const apiGetStudentCompetencies = (studentId: string) =>
+  apiRequest<{
+    studentId: string;
+    areas: CompetencyAreaConfigDto[];
+    checks: StudentCompetencyCheckDto[];
+    summary: StudentCompetencySummaryDto;
+  }>(`/api/students/${encodeURIComponent(studentId)}/competencies`);
+
+export const apiUpdateStudentCompetencies = (
+  studentId: string,
+  updates: Array<{ competencyKey: string; status: CompetencyStatus }>,
+) =>
+  apiRequest<{
+    ok: boolean;
+    student: StudentDto | null;
+    students: StudentDto[];
+    areas: CompetencyAreaConfigDto[];
+    checks: StudentCompetencyCheckDto[];
+    summary: StudentCompetencySummaryDto | null;
+  }>(`/api/students/${encodeURIComponent(studentId)}/competencies`, {
+    method: 'PATCH',
+    body: { updates },
+  });
+
+export const apiUpdateSchoolCompetencyAreas = (payload: {
+  resetToDefault?: boolean;
+  areas?: Array<{ key?: string; label: string; description?: string }>;
+}) =>
+  apiRequest<{
+    school: DrivingSchoolDto | null;
+    competencyAreas: CompetencyAreaConfigDto[];
+  }>('/api/school/competency-areas', {
+    method: 'PUT',
+    body: payload,
+  });
+
+// --- Optionales Fahrlehrer-Wochenbriefing ---
+export const apiGetWeeklyBriefingSettings = () =>
+  apiRequest<{ settings: WeeklyBriefingSettingsDto }>(
+    '/api/instructor/weekly-briefing/settings',
+  );
+
+export const apiUpdateWeeklyBriefingSettings = (payload: {
+  enabled: boolean;
+  weekday: 1 | 7;
+  time: string;
+}) =>
+  apiRequest<{
+    settings: WeeklyBriefingSettingsDto;
+    instructorProfile: InstructorProfileDto;
+  }>('/api/instructor/weekly-briefing/settings', {
+    method: 'PUT',
+    body: payload,
+  });
+
+export const apiGetWeeklyBriefingPreview = () =>
+  apiRequest<{
+    summary: WeeklyBriefingSummaryDto;
+    settings: WeeklyBriefingSettingsDto;
+  }>('/api/instructor/weekly-briefing/preview');
+
+export const apiSendTestWeeklyBriefing = () =>
+  apiRequest<{
+    ok: boolean;
+    sentTo: string;
+    weekKey: string;
+  }>('/api/instructor/weekly-briefing/send-test', {
     method: 'POST',
     body: {},
   });

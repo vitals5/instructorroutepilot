@@ -109,6 +109,7 @@ export function isRideActiveStatus(status: LessonStatus): boolean {
     status !== 'cancelled_by_student' &&
     status !== 'cancelled_by_school' &&
     status !== 'cancelled_billable' &&
+    status !== 'cancelled_free' &&
     status !== 'no_show'
   );
 }

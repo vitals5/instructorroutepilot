@@ -48,6 +48,10 @@ import {
   getDefaultLessonTopicForCategory,
 } from '../../domain/lessonTopics';
 import {
+  COMPETENCY_STATUS_META,
+  DEFAULT_COMPETENCY_AREAS,
+} from '../../domain/competencies';
+import {
   ALL_CALENDAR_RIDE_CATEGORIES,
   isRideActiveStatus,
   RIDE_CATEGORY_LABELS,
@@ -57,6 +61,7 @@ import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
+  CompetencyStatus,
   LessonLocationType,
   LessonStatus,
   PlannedRideDto,
@@ -99,6 +104,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     cancelRideSeriesFuture,
     createTopicTemplate,
     resetLessonSignature,
+    updateStudentCompetencies,
   } = useInstructor();
   const { pushToast } = useToast();
   const canSaveAsTemplate =
@@ -149,6 +155,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [sigResetOpen, setSigResetOpen] = useState(false);
   const [sigResetReason, setSigResetReason] = useState('');
   const [resettingSig, setResettingSig] = useState(false);
+  const [competencyDraft, setCompetencyDraft] = useState<Record<string, CompetencyStatus>>({});
 
   useEffect(() => {
     if (!isOpen || !workspace) return;
@@ -158,6 +165,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     setServerOverridePrompt(null);
     setSigResetOpen(false);
     setSigResetReason('');
+    setCompetencyDraft({});
     if (initialLesson) {
       setStudentId(initialLesson.studentId);
       setBranchId(initialLesson.branchId ?? '');
@@ -761,6 +769,15 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             : 'Fahrstunde angelegt.',
         );
       }
+
+      if (status === 'completed' && studentId && Object.keys(competencyDraft).length > 0) {
+        const updates = Object.entries(competencyDraft).map(([competencyKey, st]) => ({
+          competencyKey,
+          status: st,
+        }));
+        await updateStudentCompetencies(studentId, updates).catch(() => {});
+      }
+
       onClose();
     } catch (err) {
       if (
@@ -1634,6 +1651,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <option value="cancelled_billable">
                 Kostenpflichtig abgesagt (Abrechnung · blockiert nichts)
               </option>
+              <option value="cancelled_free">
+                Kostenfrei storniert (Slot übernommen · blockiert nichts)
+              </option>
               <option value="no_show">Nicht erschienen (blockiert nichts)</option>
             </select>
             {(status === 'completed' || status === 'cancelled_billable') && (
@@ -1644,6 +1664,59 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 </strong>
                 ).
               </p>
+            )}
+            {status === 'completed' && selectedStudent && (
+              <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50/75 p-2.5 space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-700">
+                  Schnell-Check Kompetenz-Ampel (optional):
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {(workspace.school?.competencyAreas?.length
+                    ? workspace.school.competencyAreas
+                    : DEFAULT_COMPETENCY_AREAS
+                  ).map((area) => {
+                    const existing =
+                      selectedStudent.competencyChecks?.find((c) => c.competencyKey === area.key)
+                        ?.status ?? 'red';
+                    const activeStatus = competencyDraft[area.key] ?? existing;
+                    return (
+                      <div
+                        key={area.key}
+                        className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px]"
+                      >
+                        <span className="truncate text-slate-800" title={area.label}>
+                          {area.label}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {(['red', 'yellow', 'green'] as CompetencyStatus[]).map((st) => {
+                            const meta = COMPETENCY_STATUS_META[st];
+                            const isSelected = activeStatus === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() =>
+                                  setCompetencyDraft((prev) => ({
+                                    ...prev,
+                                    [area.key]: st,
+                                  }))
+                                }
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  isSelected
+                                    ? meta.activeButtonClass
+                                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                                }`}
+                              >
+                                {meta.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
 

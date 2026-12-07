@@ -809,7 +809,8 @@ export function computeGapFillerCandidates(
       continue;
     }
 
-    const isOpenForShortNotice = stu.openForShortNotice !== false;
+    const isOpenForShortNotice =
+      stu.openForShortNotice !== false && stu.allowSpontaneousSlotOffers !== false;
     if (!isOpenForShortNotice && !includeOptedOut) {
       excludedCountByReason.optedOut += 1;
       continue;

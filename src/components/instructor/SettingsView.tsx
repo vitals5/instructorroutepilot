@@ -43,8 +43,10 @@ import {
   ToggleOptionCard,
 } from '../common/UiChrome';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { AutoSlotSwapSettingsCard } from './AutoSlotSwapSettingsCard';
 import { AvailabilityReminderSettingsCard } from './AvailabilityReminderSettingsCard';
 import { PushNotificationsCard } from './PushNotificationsCard';
+import { WeeklyBriefingSettingsCard } from './WeeklyBriefingSettingsCard';
 
 type SettingsTabId = 'notifications' | 'export' | 'maps_app' | 'security_gdpr';
 
@@ -228,6 +230,10 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <AvailabilityReminderSettingsCard />
+
+          {workspace.currentUserRole !== 'dispatcher' && <WeeklyBriefingSettingsCard />}
+
+          <AutoSlotSwapSettingsCard />
 
           <SectionCard
             tone="sky"

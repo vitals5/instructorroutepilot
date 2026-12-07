@@ -11,6 +11,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerAvailabilityReminderRoutes } from './routes/availabilityReminders.js';
 import { registerBillingSyncRoutes } from './routes/billingSync.js';
 import { registerCalendarFeedRoutes } from './routes/calendarFeed.js';
+import { registerCompetencyRoutes } from './routes/competencies.js';
 import { registerExamSessionRoutes } from './routes/examSessions.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
 import { registerInstructorAbsenceRoutes } from './routes/instructorAbsence.js';
@@ -24,14 +25,16 @@ import { registerRidePublishRoutes } from './routes/ridePublish.js';
 import { registerRideSeriesRoutes } from './routes/rideSeries.js';
 import { registerScheduleTimeBlockRoutes } from './routes/scheduleTimeBlocks.js';
 import { registerSchoolRoutes } from './routes/school.js';
+import { registerSlotSwapRoutes } from './routes/slotSwap.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { registerTrainingProofRoutes } from './routes/trainingProof.js';
 import { registerVehicleAvailabilityRoutes } from './routes/vehicleAvailability.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
+import { registerWeeklyBriefingRoutes } from './routes/weeklyBriefing.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.16.0';
+export const APP_VERSION = '2.17.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -204,6 +207,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAiPlanningBatchRoutes(app);
   await registerBillingSyncRoutes(app);
   await registerCalendarFeedRoutes(app);
+  await registerCompetencyRoutes(app);
   await registerExamSessionRoutes(app);
   await registerVehicleBlockerRoutes(app);
   await registerPushRoutes(app);
@@ -216,6 +220,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerScheduleTimeBlockRoutes(app);
   await registerTrainingProofRoutes(app);
   await registerVehicleAvailabilityRoutes(app);
+  await registerSlotSwapRoutes(app);
+  await registerWeeklyBriefingRoutes(app);
 
   return app;
 }

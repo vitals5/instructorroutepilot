@@ -36,6 +36,7 @@ export type LessonStatus =
   | 'cancelled_by_student'
   | 'cancelled_by_school'
   | 'cancelled_billable'
+  | 'cancelled_free'
   | 'no_show';
 export type BillingSyncStatus = 'pending' | 'exported' | 'synced' | 'ignored';
 export type VehicleBlockType =
@@ -227,6 +228,11 @@ export interface DrivingSchoolDto {
   mandatoryBreakDurationMinutes?: number;
   mandatoryBreakLongAfterMinutes?: number;
   mandatoryBreakLongDurationMinutes?: number;
+  autoSlotSwapEnabled?: boolean;
+  autoSlotSwapMaxCandidates?: number;
+  autoSlotSwapCutoffMinutes?: number;
+  autoSlotSwapWaiveFeeOnFill?: boolean;
+  competencyAreas?: CompetencyAreaConfigDto[];
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -322,6 +328,10 @@ export interface InstructorProfileDto {
   notifyOnStudentCancel?: boolean;
   minCancelNoticeHours?: number;
   notifyStudentOnLessonCreated?: boolean;
+  weeklyBriefingEnabled?: boolean;
+  weeklyBriefingWeekday?: 1 | 7;
+  weeklyBriefingTime?: string;
+  lastWeeklyBriefingWeek?: string | null;
 }
 
 export interface DaySchedule {
@@ -566,6 +576,7 @@ export interface StudentDto {
   practicalExamFailedAt?: string | null;
   examCountdown?: ExamCountdownSummaryDto | null;
   openForShortNotice?: boolean;
+  allowSpontaneousSlotOffers?: boolean;
   availabilityReminderOptIn?: boolean;
   lastAvailabilityReminderWeek?: string | null;
   intensivePeriods?: StudentIntensivePeriodDto[];
@@ -576,6 +587,7 @@ export interface StudentDto {
   examReadinessApproved?: boolean;
   b197ManualUnitsCompleted?: number;
   b197ManualUnitsTarget?: number;
+  competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
 }
 
@@ -2607,4 +2619,153 @@ export interface RideSeriesFutureMutationResponseDto {
   lessons: PlannedRideDto[];
   schoolLessons: PlannedRideDto[];
   students: StudentDto[];
+}
+
+// --- Prüfungsreife-Checkliste / Kompetenz-Ampel ---
+export type CompetencyStatus = 'red' | 'yellow' | 'green';
+
+export interface CompetencyAreaConfigDto {
+  key: string;
+  label: string;
+  description?: string;
+}
+
+export interface StudentCompetencyCheckDto {
+  id?: string;
+  schoolId: string;
+  studentId: string;
+  competencyKey: string;
+  status: CompetencyStatus;
+  updatedByInstructorId?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface StudentCompetencySummaryDto {
+  greenCount: number;
+  yellowCount: number;
+  redCount: number;
+  totalCount: number;
+  allCompetenciesGreen: boolean;
+  specialRidesComplete: boolean;
+  b197ManualComplete: boolean;
+  suggestExamReadinessApproval: boolean;
+  missingRequirements: string[];
+}
+
+// --- Selbstständiger Schüler-Slot-Tausch (Opt-In) ---
+export type SlotSwapOfferStatus = 'pending' | 'accepted' | 'declined' | 'expired';
+
+export interface AutoSlotSwapConfigDto {
+  enabled: boolean;
+  maxCandidates: number;
+  cutoffMinutes: number;
+  waiveFeeOnFill: boolean;
+}
+
+export interface SlotSwapOfferDto {
+  id: string;
+  schoolId: string;
+  cancelledRideId: string;
+  candidateStudentId: string;
+  candidateStudentName?: string;
+  offerToken?: string;
+  status: SlotSwapOfferStatus;
+  expiresAt: string;
+  respondedAt: string | null;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  durationMin?: number;
+  instructorName?: string | null;
+  pickupAddress?: string | null;
+  vehicleLabel?: string | null;
+  createdAt: string;
+}
+
+export interface SlotSwapPublicStatusDto {
+  valid: boolean;
+  offerStatus?: SlotSwapOfferStatus;
+  alreadyTaken: boolean;
+  expired: boolean;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  durationMin?: number;
+  instructorName?: string;
+  schoolName?: string;
+  studentFirstName?: string;
+  pickupAddress?: string | null;
+  vehicleLabel?: string | null;
+  expiresAt?: string;
+  message: string;
+}
+
+// --- Optionales Fahrlehrer-Wochenbriefing ---
+export interface WeeklyBriefingSettingsDto {
+  enabled: boolean;
+  weekday: 1 | 7;
+  time: string;
+  lastSentWeek: string | null;
+  nextTargetWeekKey: string;
+  nextTargetRangeStart: string;
+  nextTargetRangeEnd: string;
+}
+
+export interface WeeklyBriefingDayDto {
+  date: string;
+  weekdayLabel: string;
+  lessonCount: number;
+  practicalMinutes: number;
+  maxDailyPracticalMinutes: number;
+  isHighLoad: boolean;
+  limitExceeded: boolean;
+  firstStartTime: string | null;
+  firstPickupLabel: string | null;
+  lastEndTime: string | null;
+  vehicleLabels: string[];
+  manualVehicleHint: string | null;
+}
+
+export interface WeeklyBriefingExamDto {
+  id: string;
+  examDate: string;
+  startTime: string;
+  endTime: string;
+  locationLabel: string;
+  studentNames: string[];
+}
+
+export interface WeeklyBriefingTimeBlockDto {
+  id: string;
+  blockDate: string;
+  startTime: string;
+  endTime: string;
+  blockCategory: ScheduleTimeBlockCategory;
+  categoryLabel: string;
+  title: string;
+}
+
+export interface WeeklyBriefingSummaryDto {
+  instructorId: string;
+  instructorName: string;
+  schoolName: string | null;
+  weekKey: string;
+  weekStart: string;
+  weekEnd: string;
+  publishedLessonsCount: number;
+  publishedPracticalMinutes: number;
+  unpublishedDraftCount: number;
+  days: WeeklyBriefingDayDto[];
+  exams: WeeklyBriefingExamDto[];
+  timeBlocks: WeeklyBriefingTimeBlockDto[];
+  highLoadDays: Array<{
+    date: string;
+    weekdayLabel: string;
+    practicalMinutes: number;
+    maxDailyPracticalMinutes: number;
+    limitExceeded: boolean;
+  }>;
+  hasAnyManualWeekVehicle: boolean;
+  mondayCalendarUrl: string;
+  icalFeedEnabled: boolean;
 }

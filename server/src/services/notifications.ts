@@ -20,9 +20,12 @@ import {
   sendRideReassignedEmail,
   sendRideReminderEmail,
   sendShortNoticeOfferEmail,
+  sendSlotSwapOfferEmail,
   sendStudentCancellationAlertEmail,
   sendWeeklyAvailabilityReminderEmail,
+  sendWeeklyInstructorBriefingEmail,
   sendWeeklyPlanPublishedEmail,
+  type WeeklyBriefingEmailDayRow,
   type WeeklyPlanEmailLessonItem,
 } from './mailer.js';
 import { getEffectiveSmtpConfig } from './smtpSettings.js';
@@ -1670,7 +1673,7 @@ export async function processDueNotificationJobs(options?: {
              FROM planned_rides
             WHERE instructor_id = $1
               AND lesson_date = $2::date
-              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'cancelled_free', 'no_show')`,
           [String(job.instructor_id), offerDate],
         );
 
@@ -2083,6 +2086,161 @@ export async function processDueNotificationJobs(options?: {
           details: {
             instructorId: String(job.instructor_id),
             ridesCount: lessonsList.length,
+          },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'slot_swap_offer') {
+        const offerId = String(payload.offerId ?? '');
+        const offerCheck = offerId
+          ? await db.query(
+              `SELECT status, expires_at
+                 FROM slot_swap_offers
+                WHERE id = $1
+                LIMIT 1`,
+              [offerId],
+            )
+          : { rows: [] as Array<{ status: string; expires_at: Date | string }> };
+        const liveOffer = offerCheck.rows[0];
+        if (
+          !liveOffer ||
+          liveOffer.status !== 'pending' ||
+          new Date(liveOffer.expires_at).getTime() <= now.getTime()
+        ) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Slot-Tausch-Angebot nicht mehr aktiv oder abgelaufen',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const recipient = String(job.recipient_email ?? '').trim().toLowerCase();
+        await sendSlotSwapOfferEmail({
+          to: recipient,
+          studentId: String(job.student_id ?? ''),
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          schoolName: payload.schoolName ? String(payload.schoolName) : null,
+          dateLabel: String(payload.dateLabel ?? ''),
+          startTime: String(payload.startTime ?? ''),
+          endTime: String(payload.endTime ?? ''),
+          durationMin: Number(payload.durationMin ?? 45),
+          categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          lessonTopic: payload.lessonTopic ? String(payload.lessonTopic) : null,
+          vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
+          pickupAddress: String(payload.pickupAddress ?? ''),
+          offerToken: String(payload.offerToken ?? ''),
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'SLOT_SWAP_OFFER_SENT',
+          userId: job.student_id ? String(job.student_id) : null,
+          email: recipient,
+          details: {
+            offerId,
+            cancelledRideId: payload.cancelledRideId ? String(payload.cancelledRideId) : null,
+            instructorId: String(job.instructor_id),
+            lessonDate: String(payload.lessonDate ?? ''),
+          },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'weekly_instructor_briefing') {
+        const instCheck = await db.query(
+          `SELECT email, is_active, COALESCE(weekly_briefing_enabled, FALSE) AS weekly_briefing_enabled
+             FROM users
+            WHERE id = $1
+            LIMIT 1`,
+          [String(job.instructor_id)],
+        );
+        const liveInst = instCheck.rows[0];
+        const isTest = Boolean(payload.isTest);
+        const instEmail = String(liveInst?.email ?? job.recipient_email ?? '')
+          .trim()
+          .toLowerCase();
+        if (
+          !liveInst ||
+          !liveInst.is_active ||
+          !instEmail ||
+          (!isTest && !liveInst.weekly_briefing_enabled)
+        ) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Fahrlehrer deaktiviert oder Wochenbriefing ausgeschaltet',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const weekKey = String(payload.weekKey ?? '');
+        await sendWeeklyInstructorBriefingEmail({
+          to: instEmail,
+          instructorId: String(job.instructor_id),
+          instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+          schoolName: payload.schoolName ? String(payload.schoolName) : null,
+          weekKey,
+          weekStartLabel: String(payload.weekStartLabel ?? ''),
+          weekEndLabel: String(payload.weekEndLabel ?? ''),
+          publishedLessonsCount: Number(payload.publishedLessonsCount ?? 0),
+          publishedPracticalMinutes: Number(payload.publishedPracticalMinutes ?? 0),
+          unpublishedDraftCount: Number(payload.unpublishedDraftCount ?? 0),
+          days: Array.isArray(payload.days)
+            ? (payload.days as WeeklyBriefingEmailDayRow[])
+            : [],
+          exams: Array.isArray(payload.exams) ? payload.exams : [],
+          timeBlocks: Array.isArray(payload.timeBlocks) ? payload.timeBlocks : [],
+          hasAnyManualWeekVehicle: Boolean(payload.hasAnyManualWeekVehicle),
+          mondayCalendarUrl: String(payload.mondayCalendarUrl ?? ''),
+          icalFeedEnabled: Boolean(payload.icalFeedEnabled),
+          isTest,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        if (!isTest && weekKey) {
+          await db.query(
+            `UPDATE users
+                SET last_weekly_briefing_week = $1,
+                    updated_at = NOW()
+              WHERE id = $2`,
+            [weekKey, String(job.instructor_id)],
+          );
+        }
+        await recordSecurityAuditEvent({
+          eventType: 'WEEKLY_INSTRUCTOR_BRIEFING_SENT',
+          userId: String(job.instructor_id),
+          email: instEmail,
+          details: {
+            weekKey,
+            isTest,
+            publishedLessonsCount: Number(payload.publishedLessonsCount ?? 0),
           },
         });
         summary.sent += 1;

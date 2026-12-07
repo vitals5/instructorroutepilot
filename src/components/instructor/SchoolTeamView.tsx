@@ -17,6 +17,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { formatDateDe } from '../../domain/dateUtils';
+import { DEFAULT_COMPETENCY_AREAS } from '../../domain/competencies';
 import { getRoleBadgeClass, getRoleLabelDe } from '../../domain/roles';
 import {
   apiCreateStaffInvite,
@@ -30,6 +31,7 @@ import { useAuth } from '../../store/AuthContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
+  CompetencyAreaConfigDto,
   DrivingSchoolDto,
   LicenseClass,
   SchoolStaffMemberDto,
@@ -49,7 +51,7 @@ export function buildStaffInviteLink(token: string): string {
 
 export const SchoolTeamView: React.FC = () => {
   const { user, refreshMe } = useAuth();
-  const { canManageSchool, reloadWorkspace } = useInstructor();
+  const { canManageSchool, reloadWorkspace, updateSchoolCompetencyAreas } = useInstructor();
   const { pushToast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -90,6 +92,13 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
   const [editTeachingLicenseClasses, setEditTeachingLicenseClasses] = useState<LicenseClass[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // Prüfungsreife-Checkliste (6 Bereiche anpassbar)
+  const [competencyEditorOpen, setCompetencyEditorOpen] = useState(false);
+  const [competencyDraft, setCompetencyDraft] = useState<CompetencyAreaConfigDto[]>(() =>
+    DEFAULT_COMPETENCY_AREAS.map((a) => ({ ...a })),
+  );
+  const [savingCompetencies, setSavingCompetencies] = useState(false);
+
   const loadSchoolData = useCallback(async () => {
     setLoading(true);
     try {
@@ -103,6 +112,11 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
         res.school?.avgUnitRevenueEur !== null && res.school?.avgUnitRevenueEur !== undefined
           ? String(res.school.avgUnitRevenueEur)
           : '',
+      );
+      setCompetencyDraft(
+        res.school?.competencyAreas?.length
+          ? res.school.competencyAreas.map((a) => ({ ...a }))
+          : DEFAULT_COMPETENCY_AREAS.map((a) => ({ ...a })),
       );
     } catch (err) {
       pushToast(
@@ -803,6 +817,132 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
             </tbody>
           </table>
         </div>
+      </SectionCard>
+
+      <SectionCard
+        tone="teal"
+        icon={<FileCheck2 className="h-4.5 w-4.5" />}
+        title="Prüfungsreife-Checkliste (6 Kompetenzbereiche)"
+        subtitle="Standardisierte Bereiche der praktischen Ausbildungsampel (für alle Fahrlehrer und Schüler dieser Fahrschule anpassbar)."
+        action={
+          <button
+            type="button"
+            onClick={() => setCompetencyEditorOpen((prev) => !prev)}
+            className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+          >
+            {competencyEditorOpen ? 'Ausblenden' : 'Bereiche anpassen'}
+          </button>
+        }
+      >
+        {competencyEditorOpen ? (
+          <div className="space-y-3">
+            {competencyDraft.map((area, idx) => (
+              <div
+                key={area.key}
+                className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/75 p-3 sm:grid-cols-2"
+              >
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Bereich {idx + 1} – Bezeichnung *
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={area.label}
+                    onChange={(e) =>
+                      setCompetencyDraft((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, label: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Beschreibung (optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={220}
+                    value={area.description ?? ''}
+                    onChange={(e) =>
+                      setCompetencyDraft((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, description: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                disabled={savingCompetencies}
+                onClick={async () => {
+                  setSavingCompetencies(true);
+                  try {
+                    const nextAreas = await updateSchoolCompetencyAreas({ resetToDefault: true });
+                    setCompetencyDraft(nextAreas.map((a) => ({ ...a })));
+                    pushToast('info', 'Auf 6 Standard-Kompetenzbereiche zurückgesetzt.');
+                  } catch (err) {
+                    pushToast(
+                      'error',
+                      err instanceof Error ? err.message : 'Zurücksetzen fehlgeschlagen.',
+                    );
+                  } finally {
+                    setSavingCompetencies(false);
+                  }
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Standard wiederherstellen
+              </button>
+              <button
+                type="button"
+                disabled={savingCompetencies || competencyDraft.some((a) => !a.label.trim())}
+                onClick={async () => {
+                  setSavingCompetencies(true);
+                  try {
+                    const nextAreas = await updateSchoolCompetencyAreas({
+                      areas: competencyDraft.map((a) => ({
+                        key: a.key,
+                        label: a.label.trim(),
+                        description: a.description?.trim() || undefined,
+                      })),
+                    });
+                    setCompetencyDraft(nextAreas.map((a) => ({ ...a })));
+                    pushToast('success', 'Kompetenzbereiche für die Fahrschule gespeichert.');
+                  } catch (err) {
+                    pushToast(
+                      'error',
+                      err instanceof Error ? err.message : 'Speichern fehlgeschlagen.',
+                    );
+                  } finally {
+                    setSavingCompetencies(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingCompetencies ? 'Speichere…' : 'Checkliste speichern'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-600">
+            Aktiv sind <strong>{competencyDraft.length} Ausbildungsbereiche</strong> (z. B.{' '}
+            {competencyDraft
+              .slice(0, 3)
+              .map((a) => a.label)
+              .join(', ')}
+            …).
+          </p>
+        )}
       </SectionCard>
 
       <Modal

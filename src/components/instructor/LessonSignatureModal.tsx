@@ -9,11 +9,15 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { formatDateDe } from '../../domain/dateUtils';
+import {
+  COMPETENCY_STATUS_META,
+  DEFAULT_COMPETENCY_AREAS,
+} from '../../domain/competencies';
 import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import { RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { PlannedRideDto } from '../../types/api';
+import type { CompetencyStatus, PlannedRideDto } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
@@ -45,6 +49,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
   const [resetOpen, setResetOpen] = useState(false);
   const [resetReason, setResetReason] = useState('');
   const [resetting, setResetting] = useState(false);
+  const [competencyDraft, setCompetencyDraft] = useState<Record<string, CompetencyStatus>>({});
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
@@ -55,6 +60,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
     setSignatureData(null);
     setResetOpen(false);
     setResetReason('');
+    setCompetencyDraft({});
     setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   }, [isOpen, lesson]);
 
@@ -86,6 +92,9 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
       pushToast('warning', 'Bitte den Fahrschüler im Feld unterschreiben lassen.');
       return;
     }
+    const competencyUpdates = Object.entries(competencyDraft).map(
+      ([competencyKey, status]) => ({ competencyKey, status }),
+    );
     setSubmitting(true);
     try {
       const res = await signLessonInCar(lesson.id, {
@@ -93,6 +102,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
         lessonTopic: lessonTopic.trim() || null,
         studentId: lesson.studentId,
         instructorId: lesson.instructorId,
+        ...(competencyUpdates.length > 0 ? { competencyUpdates } : {}),
       });
       if (res.queuedOffline) {
         pushToast(
@@ -334,6 +344,65 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
               onChange={setSignatureData}
               disabled={submitting}
             />
+
+            {student && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                  <span>Schnell-Check Prüfungsreife (optional, unter 5 Sek.)</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    1–2 Bereiche antippen
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {(workspace.school?.competencyAreas?.length
+                    ? workspace.school.competencyAreas
+                    : DEFAULT_COMPETENCY_AREAS
+                  ).map((area) => {
+                    const existing =
+                      student.competencyChecks?.find((c) => c.competencyKey === area.key)
+                        ?.status ?? 'red';
+                    const activeStatus = competencyDraft[area.key] ?? existing;
+                    return (
+                      <div
+                        key={area.key}
+                        className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="truncate font-medium text-slate-800" title={area.label}>
+                          {area.label}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {(['red', 'yellow', 'green'] as CompetencyStatus[]).map((st) => {
+                            const meta = COMPETENCY_STATUS_META[st];
+                            const isSelected = activeStatus === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                disabled={submitting}
+                                title={meta.label}
+                                onClick={() =>
+                                  setCompetencyDraft((prev) => ({
+                                    ...prev,
+                                    [area.key]: st,
+                                  }))
+                                }
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold border transition ${
+                                  isSelected
+                                    ? meta.activeButtonClass
+                                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                                }`}
+                              >
+                                {meta.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <p className="text-[11px] leading-snug text-slate-500">
               Mit der Unterschrift bestätigt der Fahrschüler Datum, Dauer ({lesson.durationMin}{' '}

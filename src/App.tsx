@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
   extractShortNoticeOfferTokenFromUrl,
+  extractSlotSwapOfferTokenFromUrl,
   extractUnsubscribeTokenFromUrl,
 } from './domain/authRoute';
 import { isPlatformAdminRole, isSchoolStaffRole } from './domain/roles';
@@ -29,6 +30,9 @@ const InstructorWorkspace = lazyComponent(() =>
 const ShortNoticeOfferView = lazyComponent(() =>
   import('./components/auth/ShortNoticeOfferView').then((m) => m.ShortNoticeOfferView),
 );
+const SlotSwapOfferView = lazyComponent(() =>
+  import('./components/auth/SlotSwapOfferView').then((m) => m.SlotSwapOfferView),
+);
 const UnsubscribeRemindersView = lazyComponent(() =>
   import('./components/auth/UnsubscribeRemindersView').then((m) => m.UnsubscribeRemindersView),
 );
@@ -54,12 +58,16 @@ const AppContent: React.FC = () => {
   const [shortNoticeOfferRouteActive, setShortNoticeOfferRouteActive] = useState<boolean>(() =>
     Boolean(extractShortNoticeOfferTokenFromUrl()),
   );
+  const [slotSwapOfferRouteActive, setSlotSwapOfferRouteActive] = useState<boolean>(() =>
+    Boolean(extractSlotSwapOfferTokenFromUrl()),
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const checkRoute = () => {
       setUnsubscribeRouteActive(Boolean(extractUnsubscribeTokenFromUrl()));
       setShortNoticeOfferRouteActive(Boolean(extractShortNoticeOfferTokenFromUrl()));
+      setSlotSwapOfferRouteActive(Boolean(extractSlotSwapOfferTokenFromUrl()));
     };
     window.addEventListener('hashchange', checkRoute);
     return () => window.removeEventListener('hashchange', checkRoute);
@@ -70,6 +78,20 @@ const AppContent: React.FC = () => {
       <LegalDocumentModal />
     </Suspense>
   ) : null;
+
+  if (slotSwapOfferRouteActive) {
+    return (
+      <>
+        <div className="app-shell-print-hide">
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <SlotSwapOfferView />
+          </Suspense>
+        </div>
+        {legalModalNode}
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (shortNoticeOfferRouteActive) {
     return (

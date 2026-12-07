@@ -66,7 +66,7 @@ export async function publishRidesAndNotify(params: {
     const conditions: string[] = [
       '(school_id = $1 OR instructor_id = $1)',
       'COALESCE(is_published, TRUE) = FALSE',
-      "status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')",
+      "status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'cancelled_free', 'no_show')",
     ];
     const queryParams: unknown[] = [params.schoolId];
 

@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
+import {
+  loadSchoolCompetencyAreas,
+  upsertStudentCompetencyChecks,
+} from '../services/competencies.js';
 import { normalizePgTime } from '../services/dateUtils.js';
 import { cancelPendingCreatedNoticeJobs, syncRideReminderJob } from '../services/notifications.js';
 import { extractClientIp } from '../services/rateLimit.js';
@@ -41,6 +45,15 @@ const signInCarSchema = z.object({
     .max(MAX_SIGNATURE_DATA_LENGTH, 'Signaturdaten überschreiten die maximale Größe.'),
   lessonTopic: z.string().trim().max(250).nullable().optional(),
   signedAt: z.string().trim().max(64).nullable().optional(),
+  competencyUpdates: z
+    .array(
+      z.object({
+        competencyKey: z.string().trim().min(2).max(48),
+        status: z.enum(['red', 'yellow', 'green']),
+      }),
+    )
+    .max(12)
+    .optional(),
 });
 
 const resetSignatureSchema = z.object({
@@ -218,6 +231,19 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         nextCategory: category,
         nextUnits: unitsCount,
       });
+
+      if (parsed.data.competencyUpdates && parsed.data.competencyUpdates.length > 0) {
+        const areas = await loadSchoolCompetencyAreas(ctx.schoolId, client);
+        const allowedKeys = new Set(areas.map((a) => a.key));
+        await upsertStudentCompetencyChecks({
+          schoolId: ctx.schoolId,
+          studentId: cur.student_id,
+          instructorId: ctx.authUser.id,
+          updates: parsed.data.competencyUpdates,
+          allowedKeys,
+          db: client,
+        }).catch(() => []);
+      }
 
       return {
         kind: 'ok',

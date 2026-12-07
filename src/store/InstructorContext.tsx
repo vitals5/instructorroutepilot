@@ -76,9 +76,12 @@ import {
   apiUpdateLessonStatus,
   apiUpdateRideSeriesFuture,
   apiUpdateScheduleTimeBlock,
+  apiUpdateSchoolAutoSlotSwap,
+  apiUpdateSchoolCompetencyAreas,
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
+  apiUpdateStudentCompetencies,
   apiUpdateStudentMilestones,
   apiUpdateTopicTemplate,
   apiUpdateVehicle,
@@ -122,8 +125,11 @@ import type {
   AiPlanningBatchDto,
   AiPlanningOptions,
   AlternatingVehicleWizardPayload,
+  AutoSlotSwapConfigDto,
   BlockedPeriodDto,
   BranchDto,
+  CompetencyAreaConfigDto,
+  CompetencyStatus,
   CopyPrevWeekTimeBlocksPayload,
   CopyPrevWeekTimeBlocksResponseDto,
   CreateExamSessionPayload,
@@ -331,6 +337,17 @@ interface InstructorContextValue {
   updateSchoolFahrlgCompliance: (
     payload: FahrlgComplianceConfig,
   ) => Promise<DrivingSchoolDto | null>;
+  updateSchoolAutoSlotSwap: (
+    payload: AutoSlotSwapConfigDto,
+  ) => Promise<DrivingSchoolDto | null>;
+  updateSchoolCompetencyAreas: (payload: {
+    resetToDefault?: boolean;
+    areas?: Array<{ key?: string; label: string; description?: string }>;
+  }) => Promise<CompetencyAreaConfigDto[]>;
+  updateStudentCompetencies: (
+    studentId: string,
+    updates: Array<{ competencyKey: string; status: CompetencyStatus }>,
+  ) => Promise<StudentDto | null>;
   createBlockedPeriod: (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => Promise<void>;
   deleteBlockedPeriod: (id: string) => Promise<void>;
   toggleStudentFavorite: (studentId: string, isFavorite: boolean) => Promise<void>;
@@ -376,6 +393,7 @@ interface InstructorContextValue {
       lessonTopic?: string | null;
       studentId?: string;
       instructorId?: string;
+      competencyUpdates?: Array<{ competencyKey: string; status: CompetencyStatus }>;
     },
   ) => Promise<{ queuedOffline: boolean }>;
   resetLessonSignature: (rideId: string, reason: string) => Promise<void>;
@@ -1026,6 +1044,43 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     return res.school;
   }, []);
 
+  const updateSchoolAutoSlotSwap = useCallback(async (payload: AutoSlotSwapConfigDto) => {
+    const res = await apiUpdateSchoolAutoSlotSwap(payload);
+    setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+    return res.school;
+  }, []);
+
+  const updateSchoolCompetencyAreas = useCallback(
+    async (payload: {
+      resetToDefault?: boolean;
+      areas?: Array<{ key?: string; label: string; description?: string }>;
+    }) => {
+      const res = await apiUpdateSchoolCompetencyAreas(payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              school: res.school ?? prev.school,
+            }
+          : prev,
+      );
+      return res.competencyAreas;
+    },
+    [],
+  );
+
+  const updateStudentCompetencies = useCallback(
+    async (
+      studentId: string,
+      updates: Array<{ competencyKey: string; status: CompetencyStatus }>,
+    ) => {
+      const res = await apiUpdateStudentCompetencies(studentId, updates);
+      setWorkspace((prev) => (prev ? { ...prev, students: res.students } : prev));
+      return res.student;
+    },
+    [],
+  );
+
   const createBlockedPeriod = useCallback(
     async (payload: Omit<BlockedPeriodDto, 'id' | 'instructorId'>) => {
       const res = await apiCreateBlockedPeriod(payload);
@@ -1494,6 +1549,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         lessonTopic?: string | null;
         studentId?: string;
         instructorId?: string;
+        competencyUpdates?: Array<{ competencyKey: string; status: CompetencyStatus }>;
       },
     ): Promise<{ queuedOffline: boolean }> => {
       const signedAt = new Date().toISOString();
@@ -1502,6 +1558,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           signatureData: payload.signatureData,
           lessonTopic: payload.lessonTopic,
           signedAt,
+          ...(payload.competencyUpdates?.length
+            ? { competencyUpdates: payload.competencyUpdates }
+            : {}),
         });
         const remaining = removePendingSignature(rideId);
         setPendingOfflineSignatures(remaining);
@@ -2206,6 +2265,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         setOpenBillingSyncCount,
         updateWorkRules,
         updateSchoolFahrlgCompliance,
+        updateSchoolAutoSlotSwap,
+        updateSchoolCompetencyAreas,
+        updateStudentCompetencies,
         createBlockedPeriod,
         deleteBlockedPeriod,
         toggleStudentFavorite,

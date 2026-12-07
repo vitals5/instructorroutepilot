@@ -137,6 +137,7 @@ const CANCELLED_STATUSES = new Set<LessonStatus>([
   'cancelled_by_student',
   'cancelled_by_school',
   'cancelled_billable',
+  'cancelled_free',
   'no_show',
 ]);
 
@@ -354,7 +355,7 @@ function aggregateRides(rides: EfficiencyReportRideInput[]): PeriodAggregate {
       totalCancelledMin += dur;
       if (r.status === 'cancelled_by_student') {
         cancelledByStudentCount += 1;
-      } else if (r.status === 'cancelled') {
+      } else if (r.status === 'cancelled' || r.status === 'cancelled_free') {
         cancelledFreeCount += 1;
       } else if (r.status === 'cancelled_billable') {
         cancelledBillableCount += 1;

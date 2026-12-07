@@ -19,6 +19,7 @@ export const STATUS_LABELS: Record<LessonStatus, string> = {
   cancelled_by_student: 'Vom Schüler abgesagt',
   cancelled_by_school: 'Fahrschul-Absage (Ausfall)',
   cancelled_billable: 'Kostenpflichtig abgesagt',
+  cancelled_free: 'Kostenfrei storniert (Slot übernommen)',
   no_show: 'Nicht erschienen',
 };
 

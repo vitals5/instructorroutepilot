@@ -33,6 +33,7 @@ import type {
   SchoolInstructorSummaryDto,
   SignatureStatus,
   SpecialLocationDto,
+  StudentCompetencyCheckDto,
   StudentDto,
   StudentIntensivePeriodDto,
   StudentRideBuddyDto,
@@ -49,6 +50,11 @@ import type {
   WeekdayKey,
   WorkRulesDto,
 } from '../types.js';
+import {
+  DEFAULT_COMPETENCY_AREAS,
+  loadStudentCompetencyChecksByStudentIds,
+  normalizeCompetencyAreasConfig,
+} from './competencies.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
 import { loadRecentAiPlanningBatches } from './aiPlanningBatches.js';
 import { loadSchoolScheduleTimeBlocks } from './scheduleTimeBlocks.js';
@@ -197,6 +203,61 @@ export async function loadDrivingSchool(
       // Ignore if test mock or pre-026 schema omits FahrlG compliance columns
     }
 
+    let autoSlotSwapEnabled = false;
+    let autoSlotSwapMaxCandidates = 3;
+    let autoSlotSwapCutoffMinutes = 120;
+    let autoSlotSwapWaiveFeeOnFill = true;
+    let competencyAreas = DEFAULT_COMPETENCY_AREAS.map((a) => ({ ...a }));
+
+    try {
+      const extRes = await db.query<{
+        auto_slot_swap_enabled?: boolean | null;
+        auto_slot_swap_max_candidates?: number | null;
+        auto_slot_swap_cutoff_minutes?: number | null;
+        auto_slot_swap_waive_fee_on_fill?: boolean | null;
+        competency_areas_config?: unknown;
+      }>(
+        `SELECT auto_slot_swap_enabled, auto_slot_swap_max_candidates,
+                auto_slot_swap_cutoff_minutes, auto_slot_swap_waive_fee_on_fill,
+                competency_areas_config
+           FROM driving_schools
+          WHERE id = $1`,
+        [schoolId],
+      );
+      const ext = extRes.rows?.[0];
+      if (ext) {
+        if (typeof ext.auto_slot_swap_enabled === 'boolean') {
+          autoSlotSwapEnabled = ext.auto_slot_swap_enabled;
+        }
+        if (
+          ext.auto_slot_swap_max_candidates != null &&
+          Number.isFinite(Number(ext.auto_slot_swap_max_candidates))
+        ) {
+          autoSlotSwapMaxCandidates = Math.max(
+            1,
+            Math.min(10, Math.round(Number(ext.auto_slot_swap_max_candidates))),
+          );
+        }
+        if (
+          ext.auto_slot_swap_cutoff_minutes != null &&
+          Number.isFinite(Number(ext.auto_slot_swap_cutoff_minutes))
+        ) {
+          autoSlotSwapCutoffMinutes = Math.max(
+            30,
+            Math.round(Number(ext.auto_slot_swap_cutoff_minutes)),
+          );
+        }
+        if (typeof ext.auto_slot_swap_waive_fee_on_fill === 'boolean') {
+          autoSlotSwapWaiveFeeOnFill = ext.auto_slot_swap_waive_fee_on_fill;
+        }
+        if (ext.competency_areas_config !== undefined && ext.competency_areas_config !== null) {
+          competencyAreas = normalizeCompetencyAreasConfig(ext.competency_areas_config);
+        }
+      }
+    } catch {
+      // Ignore if test mock or pre-033 schema omits auto_slot_swap / competency_areas columns
+    }
+
     return {
       id: row.id,
       name: row.name,
@@ -216,6 +277,11 @@ export async function loadDrivingSchool(
       mandatoryBreakDurationMinutes,
       mandatoryBreakLongAfterMinutes,
       mandatoryBreakLongDurationMinutes,
+      autoSlotSwapEnabled,
+      autoSlotSwapMaxCandidates,
+      autoSlotSwapCutoffMinutes,
+      autoSlotSwapWaiveFeeOnFill,
+      competencyAreas,
     };
   } catch {
     return null;
@@ -625,6 +691,7 @@ export async function loadInstructorStudents(
     exam_auto_adjust_weekly_target?: boolean | null;
     practical_exam_failed_at?: Date | string | null;
     open_for_short_notice?: boolean | null;
+    allow_spontaneous_slot_offers?: boolean | null;
     availability_reminder_opt_in?: boolean | null;
     last_availability_reminder_week?: string | null;
     training_status?: TrainingStatus | null;
@@ -650,10 +717,11 @@ export async function loadInstructorStudents(
   const availByStudent = new Map<string, AvailabilitySlotDto[]>();
   const savedLocsByStudent = new Map<string, StudentSavedLocationDto[]>();
   const intensiveByStudent = new Map<string, StudentIntensivePeriodDto[]>();
+  const competencyChecksByStudent = new Map<string, StudentCompetencyCheckDto[]>();
   const activeInviteByStudent = new Map<string, { token: string; expiresAt: string }>();
 
   if (studentIds.length > 0) {
-    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap] = await Promise.all([
+    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap, loadedCompetenciesMap] = await Promise.all([
       db.query<{
         id: string;
         student_id: string;
@@ -699,6 +767,9 @@ export async function loadInstructorStudents(
       loadIntensivePeriodsByStudentIds(studentIds, db).catch(
         () => new Map<string, StudentIntensivePeriodDto[]>(),
       ),
+      loadStudentCompetencyChecksByStudentIds(studentIds, db).catch(
+        () => new Map<string, StudentCompetencyCheckDto[]>(),
+      ),
     ]);
 
     for (const [sid, list] of loadedLocsMap.entries()) {
@@ -706,6 +777,9 @@ export async function loadInstructorStudents(
     }
     for (const [sid, list] of loadedIntensiveMap.entries()) {
       intensiveByStudent.set(sid, list);
+    }
+    for (const [sid, list] of loadedCompetenciesMap.entries()) {
+      competencyChecksByStudent.set(sid, list);
     }
 
     for (const a of avRes.rows) {
@@ -867,6 +941,8 @@ export async function loadInstructorStudents(
       examAutoAdjustWeeklyTarget: Boolean(r.exam_auto_adjust_weekly_target),
       practicalExamFailedAt: failedAtIso,
       openForShortNotice: r.open_for_short_notice ?? true,
+      allowSpontaneousSlotOffers:
+        r.allow_spontaneous_slot_offers ?? r.open_for_short_notice ?? true,
       availabilityReminderOptIn: r.availability_reminder_opt_in ?? true,
       lastAvailabilityReminderWeek: r.last_availability_reminder_week ?? null,
       intensivePeriods: intensiveByStudent.get(r.id) ?? [],
@@ -877,6 +953,7 @@ export async function loadInstructorStudents(
         : null,
       basicTrainingCompleted: Boolean(r.basic_training_completed),
       examReadinessApproved: Boolean(r.exam_readiness_approved),
+      competencyChecks: competencyChecksByStudent.get(r.id) ?? [],
       onboardingCompletedAt: r.onboarding_completed_at
         ? new Date(r.onboarding_completed_at).toISOString()
         : null,
@@ -1174,7 +1251,7 @@ export async function loadExternalBusySlots(params: {
         AND pr.instructor_id <> $2
         AND pr.lesson_date >= $3::date
         AND pr.lesson_date <= $4::date
-        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
+        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'cancelled_free', 'no_show')
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [params.schoolId, params.targetInstructorId, weekStart, weekEnd],
   );
@@ -1380,6 +1457,42 @@ export async function loadInstructorProfile(
     };
   }
 
+  let weeklyBriefingEnabled = false;
+  let weeklyBriefingWeekday: 1 | 7 = 7;
+  let weeklyBriefingTime = '18:00';
+  let lastWeeklyBriefingWeek: string | null = null;
+  try {
+    const wbRes = await db.query<{
+      weekly_briefing_enabled?: boolean | null;
+      weekly_briefing_weekday?: number | null;
+      weekly_briefing_time?: string | null;
+      last_weekly_briefing_week?: string | null;
+    }>(
+      `SELECT weekly_briefing_enabled, weekly_briefing_weekday,
+              weekly_briefing_time, last_weekly_briefing_week
+         FROM users
+        WHERE id = $1`,
+      [instructorId],
+    );
+    const wb = wbRes.rows?.[0];
+    if (wb) {
+      if (typeof wb.weekly_briefing_enabled === 'boolean') {
+        weeklyBriefingEnabled = wb.weekly_briefing_enabled;
+      }
+      if (Number(wb.weekly_briefing_weekday) === 1 || Number(wb.weekly_briefing_weekday) === 7) {
+        weeklyBriefingWeekday = Number(wb.weekly_briefing_weekday) as 1 | 7;
+      }
+      if (wb.weekly_briefing_time) {
+        weeklyBriefingTime = normalizePgTime(String(wb.weekly_briefing_time));
+      }
+      if (wb.last_weekly_briefing_week) {
+        lastWeeklyBriefingWeek = wb.last_weekly_briefing_week;
+      }
+    }
+  } catch {
+    // Ignore if test mock or pre-033 schema omits weekly_briefing columns
+  }
+
   return {
     id: row.id,
     fullName: row.full_name ?? '',
@@ -1396,6 +1509,10 @@ export async function loadInstructorProfile(
     notifyOnStudentCancel: row.notify_on_student_cancel ?? true,
     minCancelNoticeHours: row.min_cancel_notice_hours ?? 24,
     notifyStudentOnLessonCreated: row.notify_student_on_lesson_created ?? false,
+    weeklyBriefingEnabled,
+    weeklyBriefingWeekday,
+    weeklyBriefingTime,
+    lastWeeklyBriefingWeek,
   };
 }
 

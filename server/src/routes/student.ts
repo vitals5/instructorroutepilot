@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
+import { loadAutoSlotSwapConfig, triggerAutoSlotSwapForCancelledRide } from '../services/slotSwap.js';
+import {
+  DEFAULT_COMPETENCY_AREAS,
+  loadSchoolCompetencyAreas,
+  loadStudentCompetencyChecks,
+} from '../services/competencies.js';
 import { verifyPassword } from '../services/crypto.js';
 import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
 import { parseSingleLineAddress } from '../services/distance.js';
@@ -198,17 +204,65 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(404).send({ error: 'Fahrschülerprofil nicht gefunden.' });
     }
 
-    const [vehicles, rules, savedLocations, schoolBranchesRaw, schoolSpecialLocations, intensivePeriods] =
-      await Promise.all([
-        loadInstructorVehicles(vehicleScopeId),
-        effectiveInstructorId
-          ? loadInstructorWorkRules(effectiveInstructorId)
-          : loadInstructorWorkRules(vehicleScopeId),
-        loadStudentSavedLocations(studentId).catch(() => []),
-        loadInstructorBranches(vehicleScopeId).catch(() => []),
-        loadSchoolSpecialLocations(vehicleScopeId).catch(() => []),
-        loadIntensivePeriodsForStudent(studentId).catch(() => []),
-      ]);
+    const [
+      vehicles,
+      rules,
+      savedLocations,
+      schoolBranchesRaw,
+      schoolSpecialLocations,
+      intensivePeriods,
+      competencyAreas,
+      competencyChecks,
+      schoolExtRes,
+      studentOfferOptRes,
+    ] = await Promise.all([
+      loadInstructorVehicles(vehicleScopeId),
+      effectiveInstructorId
+        ? loadInstructorWorkRules(effectiveInstructorId)
+        : loadInstructorWorkRules(vehicleScopeId),
+      loadStudentSavedLocations(studentId).catch(() => []),
+      loadInstructorBranches(vehicleScopeId).catch(() => []),
+      loadSchoolSpecialLocations(vehicleScopeId).catch(() => []),
+      loadIntensivePeriodsForStudent(studentId).catch(() => []),
+      loadSchoolCompetencyAreas(vehicleScopeId).catch(() =>
+        DEFAULT_COMPETENCY_AREAS.map((a) => ({ ...a })),
+      ),
+      loadStudentCompetencyChecks(studentId).catch(() => []),
+      row.school_id
+        ? getPool()
+            .query<{
+              auto_slot_swap_enabled?: boolean | null;
+              auto_slot_swap_waive_fee_on_fill?: boolean | null;
+            }>(
+              'SELECT auto_slot_swap_enabled, auto_slot_swap_waive_fee_on_fill FROM driving_schools WHERE id = $1 LIMIT 1',
+              [row.school_id],
+            )
+            .catch(() => ({
+              rows: [] as Array<{
+                auto_slot_swap_enabled?: boolean | null;
+                auto_slot_swap_waive_fee_on_fill?: boolean | null;
+              }>,
+            }))
+        : Promise.resolve({
+            rows: [] as Array<{
+              auto_slot_swap_enabled?: boolean | null;
+              auto_slot_swap_waive_fee_on_fill?: boolean | null;
+            }>,
+          }),
+      getPool()
+        .query<{ allow_spontaneous_slot_offers?: boolean | null }>(
+          'SELECT allow_spontaneous_slot_offers FROM users WHERE id = $1 LIMIT 1',
+          [studentId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{ allow_spontaneous_slot_offers?: boolean | null }>,
+        })),
+    ]);
+    const schoolExt = schoolExtRes.rows[0];
+    const studentAllowSpont =
+      studentOfferOptRes.rows[0]?.allow_spontaneous_slot_offers ??
+      row.open_for_short_notice ??
+      true;
     const schoolBranches = schoolBranchesRaw
       .filter((b) => b.isActive)
       .map((b) => ({
@@ -378,6 +432,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         practicalExamStatus: visibleToStudent ? rawExamStatus : 'none',
         examCountdown: studentExamCountdown,
         openForShortNotice: row.open_for_short_notice ?? true,
+        allowSpontaneousSlotOffers: Boolean(studentAllowSpont),
+        schoolAutoSlotSwapEnabled: Boolean(schoolExt?.auto_slot_swap_enabled),
+        schoolAutoSlotSwapWaiveFeeOnFill: schoolExt?.auto_slot_swap_waive_fee_on_fill ?? true,
         availabilityReminderOptIn: row.availability_reminder_opt_in ?? true,
         allowRideBuddy: row.allow_ride_buddy !== false,
         theoryExamPassed: Boolean(row.theory_exam_passed),
@@ -412,6 +469,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         savedLocations,
         schoolBranches,
         schoolSpecialLocations: activeSpecialLocations,
+        competencyAreas,
+        competencyChecks,
         onboardingCompletedAt: row.onboarding_completed_at
           ? new Date(row.onboarding_completed_at).toISOString()
           : null,
@@ -435,6 +494,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       .object({
         reminderEmailsEnabled: z.boolean().optional(),
         openForShortNotice: z.boolean().optional(),
+        allowSpontaneousSlotOffers: z.boolean().optional(),
         availabilityReminderOptIn: z.boolean().optional(),
         allowRideBuddy: z.boolean().optional(),
       })
@@ -442,6 +502,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         (v) =>
           v.reminderEmailsEnabled !== undefined ||
           v.openForShortNotice !== undefined ||
+          v.allowSpontaneousSlotOffers !== undefined ||
           v.availabilityReminderOptIn !== undefined ||
           v.allowRideBuddy !== undefined,
         { message: 'Mindestens eine Einstellung muss angegeben werden.' },
@@ -454,9 +515,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const {
       reminderEmailsEnabled,
       openForShortNotice,
+      allowSpontaneousSlotOffers,
       availabilityReminderOptIn,
       allowRideBuddy,
     } = parsed.data;
+    const effectiveShortNotice = allowSpontaneousSlotOffers ?? openForShortNotice;
 
     const updates: string[] = [];
     const params: unknown[] = [];
@@ -464,8 +527,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       params.push(reminderEmailsEnabled);
       updates.push(`reminder_emails_enabled = $${params.length}`);
     }
-    if (openForShortNotice !== undefined) {
-      params.push(openForShortNotice);
+    if (effectiveShortNotice !== undefined) {
+      params.push(effectiveShortNotice);
       updates.push(`open_for_short_notice = $${params.length}`);
     }
     if (availabilityReminderOptIn !== undefined) {
@@ -482,6 +545,15 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       params,
     );
 
+    if (effectiveShortNotice !== undefined) {
+      await getPool()
+        .query(
+          `UPDATE users SET allow_spontaneous_slot_offers = $1 WHERE id = $2 AND role = 'student'`,
+          [effectiveShortNotice, studentId],
+        )
+        .catch(() => {});
+    }
+
     if (reminderEmailsEnabled === true) {
       await resyncUpcomingRemindersForStudent(studentId).catch(() => {});
     } else if (reminderEmailsEnabled === false) {
@@ -493,7 +565,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
 
     return reply.send({
       ...(reminderEmailsEnabled !== undefined ? { reminderEmailsEnabled } : {}),
-      ...(openForShortNotice !== undefined ? { openForShortNotice } : {}),
+      ...(effectiveShortNotice !== undefined
+        ? {
+            openForShortNotice: effectiveShortNotice,
+            allowSpontaneousSlotOffers: effectiveShortNotice,
+          }
+        : {}),
       ...(availabilityReminderOptIn !== undefined ? { availabilityReminderOptIn } : {}),
       ...(allowRideBuddy !== undefined ? { allowRideBuddy } : {}),
     });
@@ -630,6 +707,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const studentId = request.authUser!.id;
     const curRes = await getPool().query<{
       id: string;
+      school_id?: string | null;
       instructor_id: string;
       lesson_date: string;
       start_time: string;
@@ -642,7 +720,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
               to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
               pr.start_time, pr.status, pr.ai_note,
               inst.min_cancel_notice_hours,
-              COALESCE(pr.is_published, TRUE) AS is_published
+              COALESCE(pr.is_published, TRUE) AS is_published,
+              pr.school_id
          FROM planned_rides pr
          LEFT JOIN users inst ON inst.id = pr.instructor_id
         WHERE pr.id = $1 AND pr.student_id = $2`,
@@ -669,6 +748,29 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     }
 
     const cancelledAtIso = new Date().toISOString();
+    let isShortNotice = false;
+    const minCancelNoticeHours = Number(row.min_cancel_notice_hours ?? 24);
+    const effectiveSchoolId = row.school_id ?? request.authUser!.schoolId ?? row.instructor_id;
+    let persistedStatus: LessonStatus = decision.nextStatus;
+    let autoSwapConfigEnabled = false;
+
+    if (decision.nextStatus === 'cancelled_by_student') {
+      const lessonStartUtc = berlinLocalToUtcDate(lessonDateIso, normalizePgTime(row.start_time));
+      if (lessonStartUtc && minCancelNoticeHours > 0) {
+        const diffHours = (lessonStartUtc.getTime() - Date.now()) / 3600_000;
+        isShortNotice = diffHours < minCancelNoticeHours;
+      }
+      if (isShortNotice && effectiveSchoolId) {
+        const swapCfg = await loadAutoSlotSwapConfig(effectiveSchoolId).catch(() => null);
+        if (swapCfg?.enabled) {
+          autoSwapConfigEnabled = true;
+          if (swapCfg.waiveFeeOnFill) {
+            persistedStatus = 'cancelled_billable';
+          }
+        }
+      }
+    }
+
     await getPool().query(
       `UPDATE planned_rides
        SET status = $1,
@@ -678,7 +780,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
            updated_at = NOW()
        WHERE id = $6 AND student_id = $7`,
       [
-        decision.nextStatus,
+        persistedStatus,
         decision.nextNote,
         decision.nextStatus,
         decision.cleanReason,
@@ -688,15 +790,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       ],
     );
 
-    let isShortNotice = false;
-    const minCancelNoticeHours = Number(row.min_cancel_notice_hours ?? 24);
-    if (decision.nextStatus === 'cancelled_by_student') {
-      const lessonStartUtc = berlinLocalToUtcDate(lessonDateIso, normalizePgTime(row.start_time));
-      if (lessonStartUtc && minCancelNoticeHours > 0) {
-        const diffHours = (lessonStartUtc.getTime() - Date.now()) / 3600_000;
-        isShortNotice = diffHours < minCancelNoticeHours;
-      }
+    let autoSlotSwapResult: { triggered: boolean; offersSentCount: number } = {
+      triggered: false,
+      offersSentCount: 0,
+    };
 
+    if (decision.nextStatus === 'cancelled_by_student') {
       await cancelRideReminderJobs(id, 'Vom Fahrschüler abgesagt').catch(() => {});
       await enqueueStudentCancellationAlert({
         lessonId: id,
@@ -710,6 +809,17 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         isShortNotice,
         cancelledAtIso,
       }).catch(() => {});
+      if (isShortNotice && autoSwapConfigEnabled && effectiveSchoolId) {
+        const swapRes = await triggerAutoSlotSwapForCancelledRide({
+          schoolId: effectiveSchoolId,
+          cancelledRideId: id,
+          cancelledByStudentId: studentId,
+        }).catch(() => ({ triggered: false, reason: 'error', offersCreated: 0, offerIds: [] }));
+        autoSlotSwapResult = {
+          triggered: swapRes.triggered,
+          offersSentCount: swapRes.offersCreated,
+        };
+      }
       triggerNotificationWorkerSoon();
       await recordSecurityAuditEvent({
         eventType: 'STUDENT_CANCELLED_LESSON',
@@ -721,6 +831,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
           instructorId: row.instructor_id,
           isShortNotice,
           hasReason: Boolean(decision.cleanReason),
+          autoSlotSwapTriggered: autoSlotSwapResult.triggered,
+          autoSlotSwapOffersCount: autoSlotSwapResult.offersSentCount,
         },
       });
     } else {
@@ -731,6 +843,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       lessons: await loadStudentLessons(studentId),
       isShortNotice,
       minCancelNoticeHours,
+      autoSlotSwap: autoSlotSwapResult,
     });
   });
 

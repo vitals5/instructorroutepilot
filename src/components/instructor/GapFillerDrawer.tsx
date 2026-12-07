@@ -32,6 +32,7 @@ import {
   ALL_RIDE_CATEGORIES,
   RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
+import { apiGetInstructorSwapOffers } from '../../services/apiClient';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -39,6 +40,7 @@ import type {
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   RideCategory,
+  SlotSwapOfferDto,
 } from '../../types/api';
 import { VehicleBadge } from '../common/VehicleBadge';
 
@@ -86,6 +88,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [emailedStudentIds, setEmailedStudentIds] = useState<Set<string>>(() => new Set());
   const [bookingStudentId, setBookingStudentId] = useState<string | null>(null);
+  const [autoSwapOffers, setAutoSwapOffers] = useState<SlotSwapOfferDto[]>([]);
 
   useEffect(() => {
     if (!isOpen || !initialRequest) return;
@@ -105,6 +108,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
     setCategoryOverrides({});
     setTopicOverrides({});
     setError(null);
+    setAutoSwapOffers([]);
+    if (initialRequest.cancelledRideId) {
+      void apiGetInstructorSwapOffers(initialRequest.cancelledRideId)
+        .then((res) => setAutoSwapOffers(res.offers ?? []))
+        .catch(() => {});
+    }
   }, [isOpen, initialRequest]);
 
   useEffect(() => {
@@ -802,6 +811,34 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   </span>
                 </div>
               )}
+
+              {autoSwapOffers.length > 0 && (() => {
+                const acceptedOffer = autoSwapOffers.find((o) => o.status === 'accepted');
+                const pendingCount = autoSwapOffers.filter((o) => o.status === 'pending').length;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-2 text-xs text-emerald-950">
+                    <div className="flex items-center gap-2 font-semibold">
+                      <RefreshCw className="h-3.5 w-3.5 text-emerald-700" />
+                      {acceptedOffer ? (
+                        <span>
+                          Auto-Slot-Tausch erfolgreich: Übernommen von{' '}
+                          <strong>{acceptedOffer.candidateStudentName || 'Nachrücker'}</strong>
+                        </span>
+                      ) : pendingCount > 0 ? (
+                        <span>
+                          Auto-Slot-Tausch aktiv: {pendingCount} automatische Nachrücker-Anfrage(n)
+                          offen (First-Come, First-Served)
+                        </span>
+                      ) : (
+                        <span>
+                          Auto-Slot-Tausch: {autoSwapOffers.length} Angebot(e) abgelaufen/abgelehnt
+                          – reguläre Nachrücker-Liste verfügbar
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {result.slot.slotAlreadyOccupied && (
                 <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">

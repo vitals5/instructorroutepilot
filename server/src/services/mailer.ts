@@ -24,7 +24,11 @@ export type OutgoingEmailKind =
   | 'practical_exam_reminder'
   | 'ride_cancelled_notice'
   | 'weekly_plan_published'
-  | 'ride_reassigned_notice';
+  | 'ride_reassigned_notice'
+  | 'slot_swap_offer'
+  | 'slot_swap_filled_notice'
+  | 'slot_swap_fee_waived_notice'
+  | 'weekly_instructor_briefing';
 
 export interface OutgoingEmailAttachment {
   filename: string;
@@ -49,6 +53,8 @@ export interface OutgoingEmailPayload {
     offerUrl?: string;
     lessonId?: string;
     studentId?: string;
+    instructorId?: string;
+    weekKey?: string;
   };
 }
 
@@ -1860,6 +1866,434 @@ export async function sendWeeklyPlanPublishedEmail(params: {
       meta: {
         studentId: params.studentId,
         unsubscribeUrl,
+      },
+    },
+    cfg,
+  );
+}
+
+export async function sendSlotSwapOfferEmail(params: {
+  to: string;
+  studentId: string;
+  studentName: string;
+  instructorName: string;
+  schoolName?: string | null;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  categoryLabel: string;
+  lessonTopic?: string | null;
+  vehicleLabel: string;
+  pickupAddress: string;
+  offerToken: string;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const offerUrl = `${getFrontendOrigin()}/#/slot-swap-offer?token=${encodeURIComponent(
+    params.offerToken,
+  )}`;
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+  const topicText = params.lessonTopic?.trim() ? ` (${params.lessonTopic.trim()})` : '';
+  const subject = `Freigewordener Termin am ${params.dateLabel} um ${params.startTime} Uhr · ${params.instructorName}`;
+
+  const text = [
+    `Hallo ${firstName},`,
+    '',
+    `bei ${params.instructorName}${params.schoolName ? ` (${params.schoolName})` : ''} ist durch eine kurzfristige Absage ein Fahrtermin frei geworden:`,
+    `Datum: ${params.dateLabel}`,
+    `Uhrzeit: ${params.startTime}–${params.endTime} Uhr (${params.durationMin} Min.)`,
+    `Art: ${params.categoryLabel}${topicText}`,
+    `Fahrzeug: ${params.vehicleLabel}`,
+    `Abholung: ${params.pickupAddress || 'Wie vereinbart'}`,
+    '',
+    `Wer zuerst bestätigt, erhält den Termin verbindlich (First-Come, First-Served):`,
+    `Freigewordenen Termin am ${params.dateLabel} um ${params.startTime} übernehmen:`,
+    offerUrl,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 580px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Freigewordener Fahrtermin verfügbar</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        bei <strong>${escapeHtml(params.instructorName)}</strong>${
+          params.schoolName ? ` (${escapeHtml(params.schoolName)})` : ''
+        } ist kurzfristig ein Fahrtermin frei geworden. Wer zuerst zusagt, übernimmt den Termin direkt:
+      </p>
+      <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px 16px; margin: 14px 0; font-size: 13px; color: #115e59; line-height: 1.65;">
+        <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
+        <div><strong>Uhrzeit:</strong> ${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)</div>
+        <div><strong>Art:</strong> ${escapeHtml(params.categoryLabel)}${params.lessonTopic?.trim() ? ` (${escapeHtml(params.lessonTopic.trim())})` : ''}</div>
+        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>Abholung:</strong> ${escapeHtml(params.pickupAddress || 'Wie vereinbart')}</div>
+      </div>
+      <p style="margin: 20px 0;">
+        <a href="${escapeHtml(offerUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 12px 20px; border-radius: 10px;">
+          Freigewordenen Termin am ${escapeHtml(params.dateLabel)} um ${escapeHtml(params.startTime)} übernehmen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #64748b;">Falls der Button nicht funktioniert: ${escapeHtml(offerUrl)}</p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'slot_swap_offer',
+      meta: { studentId: params.studentId, offerUrl },
+    },
+    cfg,
+  );
+}
+
+export async function sendSlotSwapFilledStaffNoticeEmail(params: {
+  to: string;
+  recipientName: string;
+  studentName: string;
+  instructorName: string;
+  lessonDate: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  vehicleLabel: string;
+  pickupAddress: string;
+  feeWaived: boolean;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const calendarUrl = buildInstructorCalendarUrl(params.lessonDate);
+  const subject = `Storno-Slot am ${params.dateLabel} um ${params.startTime} Uhr wurde automatisch übernommen`;
+
+  const text = [
+    `Hallo ${params.recipientName},`,
+    '',
+    `der Storno-Slot am ${params.dateLabel} um ${params.startTime}–${params.endTime} Uhr (${params.instructorName}) wurde automatisch von ${params.studentName} übernommen.`,
+    `Fahrzeug: ${params.vehicleLabel}`,
+    `Abholung: ${params.pickupAddress || 'Wie vereinbart'}`,
+    ...(params.feeWaived
+      ? ['Ausfallgebühr: Für den ursprünglichen Fahrschüler automatisch auf gebührenfrei gesetzt.']
+      : []),
+    '',
+    `Im Kalender öffnen:`,
+    calendarUrl,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #047857;">Storno-Slot automatisch neu besetzt</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.recipientName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        Storno-Slot am <strong>${escapeHtml(params.dateLabel)}</strong> um <strong>${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)} Uhr</strong> wurde automatisch von <strong>${escapeHtml(params.studentName)}</strong> übernommen.
+      </p>
+      <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px; color: #065f46; line-height: 1.6;">
+        <div><strong>Fahrlehrer:</strong> ${escapeHtml(params.instructorName)}</div>
+        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>Abholort:</strong> ${escapeHtml(params.pickupAddress || 'Wie vereinbart')}</div>
+        ${
+          params.feeWaived
+            ? '<div><strong>Gebührenstatus:</strong> Ursprüngliche Absage automatisch auf <em>gebührenfrei</em> gesetzt.</div>'
+            : ''
+        }
+      </div>
+      <p style="margin: 18px 0;">
+        <a href="${escapeHtml(calendarUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Im Kalender anzeigen
+        </a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'slot_swap_filled_notice',
+    },
+    cfg,
+  );
+}
+
+export async function sendSlotSwapFeeWaivedStudentEmail(params: {
+  to: string;
+  studentName: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
+  const portalUrl = getFrontendOrigin();
+  const subject = `Ausfallgebühr entfällt · Dein abgesagter Termin am ${params.dateLabel} wurde übernommen`;
+
+  const text = [
+    `Hallo ${firstName},`,
+    '',
+    `gute Nachricht: Dein abgesagter Fahrtermin am ${params.dateLabel} (${params.startTime}–${params.endTime} Uhr) konnte automatisch an einen anderen Fahrschüler vermittelt werden.`,
+    `Die Ausfallgebühr entfällt daher vollständig für dich.`,
+    '',
+    `Zum Schüler-Portal:`,
+    portalUrl,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #047857;">Dein Termin wurde übernommen – Ausfallgebühr entfällt</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        dein abgesagter Fahrtermin am <strong>${escapeHtml(params.dateLabel)}</strong> (${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)} Uhr) wurde über unseren automatischen Slot-Tausch von einem anderen Fahrschüler übernommen.
+      </p>
+      <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px; color: #065f46;">
+        Es fällt <strong>keine Ausfallgebühr</strong> an.
+      </div>
+      <p style="margin: 18px 0;">
+        <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Schüler-Portal öffnen
+        </a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'slot_swap_fee_waived_notice',
+    },
+    cfg,
+  );
+}
+
+export interface WeeklyBriefingEmailDayRow {
+  date: string;
+  weekdayLabel: string;
+  lessonCount: number;
+  practicalMinutes: number;
+  maxDailyPracticalMinutes: number;
+  isHighLoad: boolean;
+  limitExceeded: boolean;
+  firstStartTime: string | null;
+  firstPickupLabel: string | null;
+  lastEndTime: string | null;
+  vehicleLabels: string[];
+  manualVehicleHint: string | null;
+}
+
+export async function sendWeeklyInstructorBriefingEmail(params: {
+  to: string;
+  instructorId: string;
+  instructorName: string;
+  schoolName?: string | null;
+  weekKey: string;
+  weekStartLabel: string;
+  weekEndLabel: string;
+  publishedLessonsCount: number;
+  publishedPracticalMinutes: number;
+  unpublishedDraftCount: number;
+  days: WeeklyBriefingEmailDayRow[];
+  exams: Array<{
+    examDateLabel: string;
+    startTime: string;
+    endTime: string;
+    locationLabel: string;
+    studentNames: string[];
+  }>;
+  timeBlocks: Array<{
+    blockDateLabel: string;
+    startTime: string;
+    endTime: string;
+    categoryLabel: string;
+    title: string;
+  }>;
+  hasAnyManualWeekVehicle: boolean;
+  mondayCalendarUrl: string;
+  icalFeedEnabled: boolean;
+  isTest?: boolean;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const prefix = params.isTest ? '[Test] ' : '';
+  const subject = `${prefix}Wochenbriefing ${params.weekKey} (${params.weekStartLabel}–${params.weekEndLabel}) · ${params.publishedLessonsCount} Fahrstunden`;
+  const settingsUrl = `${getFrontendOrigin()}/#/settings`;
+
+  const dayTextLines = params.days.map((d) => {
+    if (d.lessonCount === 0) {
+      return `- ${d.weekdayLabel}: Keine freigegebenen Fahrstunden${d.manualVehicleHint ? ` (${d.manualVehicleHint})` : ''}`;
+    }
+    const vehText = d.vehicleLabels.length > 0 ? ` | Fzg: ${d.vehicleLabels.join(', ')}` : '';
+    const manualHint = d.manualVehicleHint ? ` [${d.manualVehicleHint}]` : '';
+    const loadFlag = d.limitExceeded
+      ? ` [ACHTUNG: §28 FahrlG ${d.practicalMinutes}/${d.maxDailyPracticalMinutes} Min.!]`
+      : d.isHighLoad
+        ? ` [Hohe Auslastung: ${d.practicalMinutes}/${d.maxDailyPracticalMinutes} Min.]`
+        : '';
+    return `- ${d.weekdayLabel}: ${d.lessonCount} Std. (${d.practicalMinutes} Min.) | Erster Termin: ${d.firstStartTime ?? '–'} (${d.firstPickupLabel ?? '–'}) | Ende: ${d.lastEndTime ?? '–'}${vehText}${manualHint}${loadFlag}`;
+  });
+
+  const text = [
+    `Hallo ${params.instructorName},`,
+    '',
+    `hier ist dein kompaktes Wochenbriefing für ${params.weekKey} (${params.weekStartLabel} – ${params.weekEndLabel})${params.schoolName ? ` · ${params.schoolName}` : ''}:`,
+    `Freigegebene Fahrstunden: ${params.publishedLessonsCount} (${params.publishedPracticalMinutes} Min.)`,
+    ...(params.unpublishedDraftCount > 0
+      ? [`Hinweis: Es liegen noch ${params.unpublishedDraftCount} unveröffentlichte Entwurfs-Termine vor.`]
+      : []),
+    ...(params.hasAnyManualWeekVehicle ? ['Hinweis: Schaltwagen-Woche / Schaltwagen-Einsatz aktiv.'] : []),
+    '',
+    'Tages-Überblick (Mo–So):',
+    ...dayTextLines,
+    ...(params.exams.length > 0
+      ? [
+          '',
+          'Prüfungstage:',
+          ...params.exams.map(
+            (e) =>
+              `- ${e.examDateLabel}, ${e.startTime}–${e.endTime} (${e.locationLabel}): ${e.studentNames.join(', ') || 'Prüfling'}`,
+          ),
+        ]
+      : []),
+    ...(params.timeBlocks.length > 0
+      ? [
+          '',
+          'Theorie & Wochen-Zeitblöcke:',
+          ...params.timeBlocks.map(
+            (tb) =>
+              `- ${tb.blockDateLabel}, ${tb.startTime}–${tb.endTime} [${tb.categoryLabel}]: ${tb.title}`,
+          ),
+        ]
+      : []),
+    '',
+    `Montag öffnen: ${params.mondayCalendarUrl}`,
+    `Persönliches WebCal/iCal-Abo: ${
+      params.icalFeedEnabled ? 'Aktiviert (Änderungen erscheinen automatisch auf dem Smartphone).' : 'In Einstellungen aktivierbar.'
+    }`,
+    `Wochenbriefing verwalten / deaktivieren: ${settingsUrl}`,
+  ].join('\n');
+
+  const htmlDayRows = params.days
+    .map((d) => {
+      const loadBadge = d.limitExceeded
+        ? `<span style="display:inline-block;background:#fee2e2;color:#991b1b;font-size:11px;font-weight:600;padding:1px 6px;border-radius:6px;">§ 28 FahrlG Limit (${d.practicalMinutes}/${d.maxDailyPracticalMinutes} Min.)</span>`
+        : d.isHighLoad
+          ? `<span style="display:inline-block;background:#fef3c7;color:#92400e;font-size:11px;font-weight:600;padding:1px 6px;border-radius:6px;">Nahe 495-Min.-Limit (${d.practicalMinutes} Min.)</span>`
+          : '';
+      return `
+        <tr>
+          <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;white-space:nowrap;vertical-align:top;">
+            <strong>${escapeHtml(d.weekdayLabel)}</strong><br/>
+            <span style="font-size:11px;color:#64748b;">${d.lessonCount} Termine · ${d.practicalMinutes} Min.</span>
+          </td>
+          <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:top;font-size:12px;">
+            ${
+              d.lessonCount > 0
+                ? `<div><strong>Start:</strong> ${escapeHtml(d.firstStartTime ?? '–')} (${escapeHtml(d.firstPickupLabel ?? '–')}) · <strong>Ende:</strong> ${escapeHtml(d.lastEndTime ?? '–')}</div>
+                   ${d.vehicleLabels.length > 0 ? `<div style="color:#475569;">Fahrzeug(e): ${escapeHtml(d.vehicleLabels.join(', '))}</div>` : ''}`
+                : '<span style="color:#94a3b8;">Keine freigegebenen Fahrstunden</span>'
+            }
+            ${d.manualVehicleHint ? `<div style="color:#4338ca;font-weight:600;font-size:11px;">${escapeHtml(d.manualVehicleHint)}</div>` : ''}
+            ${loadBadge ? `<div style="margin-top:3px;">${loadBadge}</div>` : ''}
+          </td>
+        </tr>
+      `.trim();
+    })
+    .join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 640px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 8px; color: #0f766e;">Dein Wochenbriefing ${escapeHtml(params.weekKey)}</h2>
+      <p style="margin: 0 0 14px; font-size: 13px; color: #475569;">
+        ${escapeHtml(params.weekStartLabel)} – ${escapeHtml(params.weekEndLabel)}${params.schoolName ? ` · ${escapeHtml(params.schoolName)}` : ''}
+      </p>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.instructorName)}</strong>,</p>
+      <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 13px; color: #115e59;">
+        <strong>Wochen-Summe (freigegeben):</strong> ${params.publishedLessonsCount} Fahrstunden · ${params.publishedPracticalMinutes} Unterrichtsminuten
+        ${params.hasAnyManualWeekVehicle ? '<br/><strong>Fahrzeug-Hinweis:</strong> Schaltwagen-Woche / Schaltwagen-Einsatz aktiv.' : ''}
+      </div>
+      ${
+        params.unpublishedDraftCount > 0
+          ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 10px 12px; margin: 12px 0; font-size: 12px; color: #92400e;">
+               <strong>Entwurf-Hinweis:</strong> Es liegen noch <strong>${params.unpublishedDraftCount}</strong> unveröffentlichte Entwurfs-Termine vor (im Kalender bei Bedarf freigeben).
+             </div>`
+          : ''
+      }
+      <table style="width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; border: 1px solid #cbd5e1;">
+        <thead>
+          <tr style="background: #f1f5f9; text-align: left;">
+            <th style="padding: 8px 10px; border-bottom: 1px solid #cbd5e1;">Tag &amp; Pensum</th>
+            <th style="padding: 8px 10px; border-bottom: 1px solid #cbd5e1;">Start / Ende, Fahrzeug &amp; Auslastung</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${htmlDayRows}
+        </tbody>
+      </table>
+      ${
+        params.exams.length > 0
+          ? `<div style="background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 12px; color: #312e81;">
+               <strong>Prüfungstage (${params.exams.length}):</strong>
+               <ul style="margin: 6px 0 0 18px; padding: 0;">
+                 ${params.exams
+                   .map(
+                     (e) =>
+                       `<li>${escapeHtml(e.examDateLabel)}, ${escapeHtml(e.startTime)}–${escapeHtml(e.endTime)} (${escapeHtml(e.locationLabel)}): ${escapeHtml(e.studentNames.join(', ') || 'Prüfling')}</li>`,
+                   )
+                   .join('')}
+               </ul>
+             </div>`
+          : ''
+      }
+      ${
+        params.timeBlocks.length > 0
+          ? `<div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 12px; color: #334155;">
+               <strong>Theorie &amp; Wochen-Zeitblöcke (${params.timeBlocks.length}):</strong>
+               <ul style="margin: 6px 0 0 18px; padding: 0;">
+                 ${params.timeBlocks
+                   .map(
+                     (tb) =>
+                       `<li>${escapeHtml(tb.blockDateLabel)}, ${escapeHtml(tb.startTime)}–${escapeHtml(tb.endTime)} (${escapeHtml(tb.categoryLabel)}): ${escapeHtml(tb.title)}</li>`,
+                   )
+                   .join('')}
+               </ul>
+             </div>`
+          : ''
+      }
+      <p style="margin: 18px 0;">
+        <a href="${escapeHtml(params.mondayCalendarUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Montag öffnen
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #475569; background: #f8fafc; border-radius: 8px; padding: 10px 12px;">
+        <strong>WebCal / iCal-Abo:</strong> ${
+          params.icalFeedEnabled
+            ? 'Dein persönlicher Live-Kalender-Feed ist aktiv – Verschiebungen synchronisieren sich automatisch auf deinem Smartphone.'
+            : 'Tipp: In deinen Einstellungen kannst du deinen Live-Kalender-Feed (WebCal / iCal) für Smartphone &amp; Outlook aktivieren.'
+        }
+      </p>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 18px 0;" />
+      <p style="font-size: 11px; color: #64748b;">
+        Dieses optionale Wochenbriefing kannst du jederzeit in deinem RoutePilot-Profil (<a href="${escapeHtml(settingsUrl)}" style="color: #0f766e;">Einstellungen</a>) anpassen oder ausschalten.
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'weekly_instructor_briefing',
+      meta: {
+        instructorId: params.instructorId,
+        weekKey: params.weekKey,
       },
     },
     cfg,

@@ -44,9 +44,11 @@ import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
+  apiAcceptSlotSwapOffer,
   apiConfirmStudentLessonProof,
   apiCreateStudentIntensivePeriod,
   apiCreateStudentLocation,
+  apiDeclineSlotSwapOffer,
   apiDeleteStudentAccount,
   apiDeleteStudentIntensivePeriod,
   apiDeleteStudentLocation,
@@ -54,6 +56,7 @@ import {
   apiGetStudentDataExport,
   apiGetStudentLessons,
   apiGetStudentProfile,
+  apiGetStudentSwapOffers,
   apiSaveStudentAvailabilities,
   apiUpdateStudentIntensivePeriod,
   apiUpdateStudentLessonStatus,
@@ -68,6 +71,7 @@ import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilitySlotDto,
+  SlotSwapOfferDto,
   StudentPortalLesson,
   StudentPortalProfile,
 } from '../../types/api';
@@ -76,6 +80,7 @@ import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSele
 import { CalendarFeedCard, CalendarFeedModal } from '../common/CalendarFeedCard';
 import { ChangePasswordCard } from '../common/ChangePasswordCard';
 import { BrandLogo } from '../common/BrandLogo';
+import { CompetencyChecklistCard } from '../common/CompetencyChecklistCard';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
 import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { EmptyState } from '../common/EmptyState';
@@ -180,6 +185,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [profile, setProfile] = useState<StudentPortalProfile | null>(null);
   const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlotDto[]>([]);
+  const [swapOffers, setSwapOffers] = useState<SlotSwapOfferDto[]>([]);
+  const [actingSwapOfferId, setActingSwapOfferId] = useState<string | null>(null);
   const [savingSlots, setSavingSlots] = useState(false);
   const [slotGeocodingWarning, setSlotGeocodingWarning] = useState<string | null>(null);
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
@@ -204,14 +211,16 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pRes, lRes, aRes] = await Promise.all([
+      const [pRes, lRes, aRes, sRes] = await Promise.all([
         apiGetStudentProfile(),
         apiGetStudentLessons(),
         apiGetStudentAvailabilities(),
+        apiGetStudentSwapOffers().catch(() => ({ offers: [] as SlotSwapOfferDto[] })),
       ]);
       setProfile(pRes.profile);
       setLessons(lRes.lessons);
       setSlots(aRes.availabilities);
+      setSwapOffers(sRes.offers ?? []);
     } catch (err) {
       pushToast(
         'error',
@@ -292,10 +301,17 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       if (nextStatus === 'confirmed') {
         pushToast('success', 'Termin bestätigt.');
       } else if (res.isShortNotice) {
-        pushToast(
-          'warning',
-          `Termin abgesagt (kurzfristig < ${res.minCancelNoticeHours ?? 24} Std. — Fahrlehrer wurde informiert).`,
-        );
+        if (res.autoSlotSwap?.triggered && res.autoSlotSwap.offersSentCount > 0) {
+          pushToast(
+            'info',
+            `Termin kurzfristig abgesagt – ${res.autoSlotSwap.offersSentCount} passende Nachrücker wurden automatisch angefragt.`,
+          );
+        } else {
+          pushToast(
+            'warning',
+            `Termin abgesagt (kurzfristig < ${res.minCancelNoticeHours ?? 24} Std. — Fahrlehrer wurde informiert).`,
+          );
+        }
       } else {
         pushToast('success', 'Termin abgesagt. Dein Fahrlehrer wurde benachrichtigt.');
       }
@@ -340,10 +356,20 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const handleToggleShortNotice = async (nextOpen: boolean) => {
     setSavingShortNoticePref(true);
     try {
-      const res = await apiUpdateStudentPreferences({ openForShortNotice: nextOpen });
-      const effective = res.openForShortNotice ?? nextOpen;
+      const res = await apiUpdateStudentPreferences({
+        openForShortNotice: nextOpen,
+        allowSpontaneousSlotOffers: nextOpen,
+      });
+      const effective =
+        res.allowSpontaneousSlotOffers ?? res.openForShortNotice ?? nextOpen;
       setProfile((prev) =>
-        prev ? { ...prev, openForShortNotice: effective } : prev,
+        prev
+          ? {
+              ...prev,
+              openForShortNotice: effective,
+              allowSpontaneousSlotOffers: effective,
+            }
+          : prev,
       );
       pushToast(
         'success',
@@ -360,6 +386,31 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       );
     } finally {
       setSavingShortNoticePref(false);
+    }
+  };
+
+  const handleRespondSwapOffer = async (
+    offer: SlotSwapOfferDto,
+    action: 'accept' | 'decline',
+  ) => {
+    if (!offer.offerToken || actingSwapOfferId) return;
+    setActingSwapOfferId(offer.id);
+    try {
+      if (action === 'accept') {
+        const res = await apiAcceptSlotSwapOffer(offer.offerToken);
+        pushToast(res.ok ? 'success' : 'warning', res.message);
+      } else {
+        const res = await apiDeclineSlotSwapOffer(offer.offerToken);
+        pushToast('info', res.message);
+      }
+      await loadData();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Slot-Angebot konnte nicht bearbeitet werden.',
+      );
+    } finally {
+      setActingSwapOfferId(null);
     }
   };
 
@@ -663,6 +714,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
               </div>
               <TrainingProgressCard student={profile} compact />
+              <CompetencyChecklistCard
+                student={profile}
+                areas={profile.competencyAreas}
+                editable={false}
+              />
             </div>
           </div>
         )}
@@ -788,6 +844,52 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
         {tab === 'lessons' && (
           <div className="space-y-4">
+            {swapOffers.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-emerald-300 bg-emerald-50/75 p-4 text-xs">
+                <div className="flex items-center gap-2 font-bold text-emerald-950">
+                  <Sparkles className="h-4 w-4 text-emerald-700" />
+                  <span>Kurzfristig freie Fahrtermine (Slot-Tausch-Angebote)</span>
+                </div>
+                <div className="space-y-2">
+                  {swapOffers.map((offer) => (
+                    <div
+                      key={offer.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2.5"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900">
+                          {offer.date ? `${formatWeekdayShortDe(offer.date)}, ${formatDateDe(offer.date)}` : 'Freier Termin'} ·{' '}
+                          {offer.startTime}–{offer.endTime} Uhr
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {offer.instructorName ? `Fahrlehrer: ${offer.instructorName}` : ''}
+                          {offer.vehicleLabel ? ` · ${offer.vehicleLabel}` : ''}
+                          {offer.pickupAddress ? ` · Abholung: ${offer.pickupAddress}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={actingSwapOfferId === offer.id}
+                          onClick={() => void handleRespondSwapOffer(offer, 'accept')}
+                          className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          Termin übernehmen
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actingSwapOfferId === offer.id}
+                          onClick={() => void handleRespondSwapOffer(offer, 'decline')}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Ablehnen
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200/80 bg-teal-50/55 px-4 py-3 text-xs">
               <div className="flex items-center gap-2.5 text-slate-800">
                 <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
@@ -1012,7 +1114,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                     ? 'Fahrschulseitig abgesagt'
                                     : lesson.status === 'cancelled_billable'
                                       ? 'Kostenpflichtig abgesagt'
-                                      : 'Abgesagt'}
+                                      : lesson.status === 'cancelled_free'
+                                        ? 'Kostenfrei storniert (Slot übernommen)'
+                                        : 'Abgesagt'}
                             </span>
                             {lesson.originalInstructorName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
@@ -1775,9 +1879,21 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                 <span>
-                  <strong>Kurzfristige Absage:</strong> Dieser Termin liegt innerhalb von{' '}
-                  {profile?.minCancelNoticeHours ?? 24} Stunden vor Beginn. Bitte kontaktiere bei
-                  Bedarf zusätzlich direkt deinen Fahrlehrer.
+                  {profile?.schoolAutoSlotSwapEnabled ? (
+                    <>
+                      <strong>Kurzfristige Absage:</strong> Dein Termin liegt innerhalb der
+                      Stornofrist. Wir fragen automatisch passende Fahrschüler an
+                      {profile.schoolAutoSlotSwapWaiveFeeOnFill !== false
+                        ? ' – wird dein Termin übernommen, entfällt die Ausfallgebühr.'
+                        : '.'}
+                    </>
+                  ) : (
+                    <>
+                      <strong>Kurzfristige Absage:</strong> Dieser Termin liegt innerhalb von{' '}
+                      {profile?.minCancelNoticeHours ?? 24} Stunden vor Beginn. Bitte kontaktiere
+                      bei Bedarf zusätzlich direkt deinen Fahrlehrer.
+                    </>
+                  )}
                 </span>
               </div>
             )}

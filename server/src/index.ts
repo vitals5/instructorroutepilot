@@ -8,6 +8,7 @@ import { startNotificationWorker, stopNotificationWorker } from './services/noti
 import { bootstrapSystemSettingsAndAdmin } from './services/settings.js';
 import { bootstrapSystemPromptVersions } from './services/systemPrompts.js';
 import { startUnverifiedCleanupScheduler } from './services/unverifiedCleanup.js';
+import { startWeeklyBriefingScheduler } from './services/weeklyBriefing.js';
 
 async function main(): Promise<void> {
   const applied = await runMigrations();
@@ -25,6 +26,7 @@ async function main(): Promise<void> {
   const scheduler = startBackupScheduler();
   const cleanupScheduler = startUnverifiedCleanupScheduler();
   const availabilityReminderScheduler = startAvailabilityReminderScheduler();
+  const weeklyBriefingScheduler = startWeeklyBriefingScheduler();
   startNotificationWorker();
   startGeocodingWorker();
   startAiPlanJobCleanup();
@@ -35,6 +37,7 @@ async function main(): Promise<void> {
     scheduler.stop();
     cleanupScheduler.stop();
     availabilityReminderScheduler.stop();
+    weeklyBriefingScheduler.stop();
     stopNotificationWorker();
     stopGeocodingWorker();
     stopAiPlanJobCleanup();

@@ -103,8 +103,10 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { Modal } from '../common/Modal';
+import { CompetencyChecklistCard } from '../common/CompetencyChecklistCard';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
 import { TrainingProgressCard } from '../common/TrainingProgressCard';
+import { evaluateStudentCompetencySummary } from '../../domain/competencies';
 import { computeStudentTrainingProgress } from '../../domain/trainingProgress';
 import {
   MiniProgressBar,
@@ -159,6 +161,7 @@ export const StudentsView: React.FC = () => {
     createRideBuddy,
     deleteRideBuddy,
     updateStudentMilestones,
+    updateStudentCompetencies,
     reloadWorkspace,
   } = useInstructor();
   const { pushToast } = useToast();
@@ -237,6 +240,7 @@ export const StudentsView: React.FC = () => {
   const [newBuddyPartnerId, setNewBuddyPartnerId] = useState('');
   const [savingBuddy, setSavingBuddy] = useState(false);
   const [savingMilestones, setSavingMilestones] = useState(false);
+  const [savingCompetency, setSavingCompetency] = useState(false);
   const [sendInviteEmailOnSave, setSendInviteEmailOnSave] = useState(true);
   const [inviteToggleTouched, setInviteToggleTouched] = useState(false);
   const [homeAddress, setHomeAddress] = useState('');
@@ -1510,6 +1514,23 @@ export const StudentsView: React.FC = () => {
                         >
                           {prog.examReadinessApproved ? 'Prüfungsreif ✓' : 'In Ausbildung'}
                         </span>
+                        {(() => {
+                          const comp = evaluateStudentCompetencySummary(
+                            stu,
+                            workspace.school?.competencyAreas,
+                          );
+                          return (
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-semibold ${
+                                comp.allCompetenciesGreen
+                                  ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              Kompetenz {comp.greenCount}/{comp.totalCount}
+                            </span>
+                          );
+                        })()}
                         {stuBuddies.length > 0 && (
                           <span className="rounded-full bg-violet-50 px-2 py-0.5 font-semibold text-violet-800 ring-1 ring-violet-200">
                             🤝{' '}
@@ -2556,6 +2577,60 @@ export const StudentsView: React.FC = () => {
                       }
                     }}
                   />
+
+                  {editing && (
+                    <CompetencyChecklistCard
+                      student={{
+                        ...(workspace.students.find((s) => s.id === editing.id) ?? editing),
+                        licenseClass,
+                        completedOverlandUnits: Number(completedOverlandUnits) || 0,
+                        completedHighwayUnits: Number(completedHighwayUnits) || 0,
+                        completedNightUnits: Number(completedNightUnits) || 0,
+                        completedSpecialUnits: Number(completedSpecialUnits) || 0,
+                        examReadinessApproved,
+                      }}
+                      areas={workspace.school?.competencyAreas}
+                      editable
+                      saving={savingCompetency || savingMilestones}
+                      onChangeStatus={async (competencyKey, status) => {
+                        setSavingCompetency(true);
+                        try {
+                          await updateStudentCompetencies(editing.id, [
+                            { competencyKey, status },
+                          ]);
+                          pushToast('success', 'Kompetenz-Ampel gespeichert.');
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            err instanceof Error
+                              ? err.message
+                              : 'Kompetenz-Checkliste konnte nicht gespeichert werden.',
+                          );
+                        } finally {
+                          setSavingCompetency(false);
+                        }
+                      }}
+                      onApproveExamReadiness={async () => {
+                        setSavingMilestones(true);
+                        try {
+                          setExamReadinessApproved(true);
+                          await updateStudentMilestones(editing.id, {
+                            examReadinessApproved: true,
+                          });
+                          pushToast('success', 'Schüler als prüfungsreif freigegeben!');
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            err instanceof Error
+                              ? err.message
+                              : 'Freigabe fehlgeschlagen.',
+                          );
+                        } finally {
+                          setSavingMilestones(false);
+                        }
+                      }}
+                    />
+                  )}
                 </div>
               );
             })()}

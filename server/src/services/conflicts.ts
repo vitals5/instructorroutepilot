@@ -141,7 +141,7 @@ export async function checkRideConflictsTx(
        LEFT JOIN vehicles sv ON sv.id = r.secondary_vehicle_id
       WHERE (r.school_id = $1 OR (r.school_id IS NULL AND r.instructor_id = $1))
         AND r.lesson_date = ANY($2::date[])
-        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
+        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'cancelled_free', 'no_show')`,
     [params.schoolId, dates],
   );
 

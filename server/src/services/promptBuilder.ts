@@ -957,6 +957,15 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       already_locked_units_this_week: anchoredUnits,
       remaining_units_target: remainingTarget,
       lesson_duration_min: s.lessonDurationMin,
+      ...(Array.isArray(s.competencyChecks) && s.competencyChecks.length > 0
+        ? {
+            competency_green_count: s.competencyChecks.filter((c) => c.status === 'green').length,
+            competency_total: Math.max(6, s.competencyChecks.length),
+            open_competency_keys: s.competencyChecks
+              .filter((c) => c.status !== 'green')
+              .map((c) => c.competencyKey),
+          }
+        : {}),
       ...(s.practicalExamStatus === 'scheduled' && s.examCountdown
         ? {
             days_until_exam: s.examCountdown.daysUntilExam,

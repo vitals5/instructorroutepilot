@@ -62,3 +62,27 @@ export function extractShortNoticeOfferTokenFromUrl(): string | null {
   }
   return null;
 }
+
+/**
+ * Extracts an auto slot-swap offer token from query or hash parameters (`#/slot-swap-offer?token=...`).
+ */
+export function extractSlotSwapOfferTokenFromUrl(loc?: {
+  search?: string;
+  hash?: string;
+}): string | null {
+  const src = loc ?? (typeof window !== 'undefined' ? window.location : null);
+  if (!src) return null;
+  const searchTok = src.search
+    ? new URLSearchParams(src.search).get('slot_swap_offer')?.trim()
+    : '';
+  if (searchTok) return searchTok;
+  const hash = src.hash || '';
+  if (hash.includes('slot-swap-offer')) {
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
+      if (tok) return tok;
+    }
+  }
+  return null;
+}
