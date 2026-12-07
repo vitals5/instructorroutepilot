@@ -4,8 +4,6 @@ import {
   Bell,
   CalendarSync,
   CheckCircle2,
-  Copy,
-  ExternalLink,
   Home,
   Loader2,
   MapPin,
@@ -32,6 +30,7 @@ import type {
   StudentPortalProfile,
   StudentSavedLocationDto,
 } from '../../types/api';
+import { CalendarSubscribeActions } from '../common/CalendarFeedCard';
 import { Modal } from '../common/Modal';
 
 interface StudentOnboardingWizardProps {
@@ -695,28 +694,12 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                 Abonniere deinen persönlichen Kalender einmalig auf dem Smartphone — neue oder verschobene Fahrstunden aktualisieren sich automatisch.
               </p>
 
-              {feedSettings?.enabled && feedSettings.webcalUrl && (
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={feedSettings.webcalUrl}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    <span>Apple / Outlook öffnen</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!feedSettings.httpsUrl) return;
-                      await navigator.clipboard.writeText(feedSettings.httpsUrl);
-                      pushToast('success', 'Kalender-Link kopiert.');
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Copy className="h-3 w-3" />
-                    <span>Feed-Link kopieren</span>
-                  </button>
-                </div>
+              {feedSettings?.enabled && feedSettings.httpsUrl && (
+                <CalendarSubscribeActions
+                  httpsUrl={feedSettings.httpsUrl}
+                  webcalUrl={feedSettings.webcalUrl}
+                  compact
+                />
               )}
             </div>
 

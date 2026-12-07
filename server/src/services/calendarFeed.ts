@@ -190,9 +190,11 @@ export function resolvePublicApiBaseUrl(request?: FastifyRequest): string {
         lowerHost.startsWith('localhost:') ||
         lowerHost === '127.0.0.1' ||
         lowerHost.startsWith('127.0.0.1:');
-      const rawProto = firstHeaderToken(request.headers['x-forwarded-proto']).toLowerCase();
-      const proto = isLocalHost && rawProto !== 'https' ? 'http' : 'https';
-      return `${proto}://${rawHost}`.replace(/\/+$/, '');
+      if (!(isLocalHost && process.env.NODE_ENV === 'production')) {
+        const rawProto = firstHeaderToken(request.headers['x-forwarded-proto']).toLowerCase();
+        const proto = isLocalHost && rawProto !== 'https' ? 'http' : 'https';
+        return `${proto}://${rawHost}`.replace(/\/+$/, '');
+      }
     }
   }
   return DEFAULT_PUBLIC_API_URL;

@@ -113,10 +113,22 @@ function createWindow(): void {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) {
+    if (
+      url.startsWith('https://') ||
+      url.startsWith('http://') ||
+      /^webcal:/i.test(url) ||
+      /^mailto:/i.test(url)
+    ) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (/^(webcal|mailto):/i.test(url)) {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
   });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;

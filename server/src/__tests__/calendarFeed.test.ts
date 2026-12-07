@@ -501,6 +501,7 @@ import { signJwt } from '../services/crypto.js';
 import { addDays } from '../services/dateUtils.js';
 import { getBerlinTodayIso } from '../services/lessonStatus.js';
 import { resetAllRateLimitStoresForTest } from '../services/rateLimit.js';
+import { resolvePublicApiBaseUrl } from '../services/calendarFeed.js';
 import { cleanupExpiredArchivedStudentCalendarFeeds } from '../services/unverifiedCleanup.js';
 
 function unfoldIcs(icsText: string): string {
@@ -1480,6 +1481,44 @@ describe('v2.13.0 Live iCal / WebCal Calendar Feed (RFC 5545, Privacy, Office Sc
     expect(oldStu.ical_feed_enabled).toBe(false);
     expect(oldStu.ical_feed_token).toBeNull();
 
+    await app.close();
+  });
+
+  it('guards resolvePublicApiBaseUrl against localhost/127.0.0.1 in production and responds HTTP 200 to HEAD feed probes', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevPublicApi = process.env.PUBLIC_API_URL;
+    try {
+      delete process.env.PUBLIC_API_URL;
+      process.env.NODE_ENV = 'production';
+      expect(
+        resolvePublicApiBaseUrl({
+          headers: { host: '127.0.0.1:3000' },
+        } as any),
+      ).toBe('https://instructorroutepilot-api.vs-net.uk');
+      expect(
+        resolvePublicApiBaseUrl({
+          headers: { host: 'localhost:3000' },
+        } as any),
+      ).toBe('https://instructorroutepilot-api.vs-net.uk');
+      expect(
+        resolvePublicApiBaseUrl({
+          headers: { host: '127.0.0.1:3000', 'x-forwarded-host': 'instructorroutepilot-api.vs-net.uk' },
+        } as any),
+      ).toBe('https://instructorroutepilot-api.vs-net.uk');
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevPublicApi !== undefined) process.env.PUBLIC_API_URL = prevPublicApi;
+      else delete process.env.PUBLIC_API_URL;
+    }
+
+    const app = await createApp();
+    const stu = memDb.users.find((u) => u.id === STU_ARCHIVED_RECENT)!;
+    const headRes = await app.inject({
+      method: 'HEAD',
+      url: `/api/calendar/feed/${stu.ical_feed_token}.ics`,
+    });
+    expect(headRes.statusCode).toBe(200);
+    expect(String(headRes.headers['content-type'])).toContain('text/calendar');
     await app.close();
   });
 });

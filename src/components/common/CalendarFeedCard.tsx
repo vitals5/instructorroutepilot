@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Calendar,
   CalendarSync,
   Check,
   Clock,
@@ -11,9 +12,12 @@ import {
   RefreshCw,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import {
   GOOGLE_CALENDAR_REFRESH_NOTICE,
+  buildCalendarSubscribeLinks,
+  detectCalendarPlatform,
   formatCalendarFeedLastAccessedDe,
   getCalendarFeedClientGuides,
   toWebcalUrl,
@@ -38,13 +42,311 @@ interface CalendarFeedCardProps {
   embedded?: boolean;
 }
 
+export interface CalendarSubscribeActionsProps {
+  httpsUrl: string;
+  webcalUrl?: string | null;
+  compact?: boolean;
+  calendarName?: string;
+}
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const input = document.createElement('textarea');
+  input.value = text;
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  input.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(input);
+  if (!ok) {
+    throw new Error('Clipboard copy failed');
+  }
+}
+
+export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> = ({
+  httpsUrl,
+  webcalUrl,
+  compact = false,
+  calendarName = 'Fahrschulen RoutePilot',
+}) => {
+  const { pushToast } = useToast();
+  const [copiedHttps, setCopiedHttps] = useState(false);
+  const [webcalFallbackVisible, setWebcalFallbackVisible] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
+  const cleanupListenersRef = useRef<(() => void) | null>(null);
+
+  const platform = useMemo(() => detectCalendarPlatform(), []);
+  const links = useMemo(
+    () => buildCalendarSubscribeLinks(httpsUrl, webcalUrl, calendarName),
+    [httpsUrl, webcalUrl, calendarName],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      if (fallbackTimerRef.current !== null) {
+        window.clearTimeout(fallbackTimerRef.current);
+      }
+      if (cleanupListenersRef.current) {
+        cleanupListenersRef.current();
+      }
+    };
+  }, []);
+
+  const handleCopyHttps = async (toastMsg = 'HTTPS-Kalender-Link in die Zwischenablage kopiert.') => {
+    if (!links.httpsUrl) return;
+    try {
+      await copyTextToClipboard(links.httpsUrl);
+      setCopiedHttps(true);
+      pushToast('success', toastMsg);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedHttps(false), 2500);
+    } catch {
+      pushToast('error', 'Link konnte nicht kopiert werden. Bitte manuell aus dem Feld kopieren.');
+    }
+  };
+
+  const handleWebcalClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (platform === 'android') {
+      e.preventDefault();
+      setWebcalFallbackVisible(true);
+      void copyTextToClipboard(links.httpsUrl)
+        .then(() => {
+          setCopiedHttps(true);
+          if (copyTimerRef.current !== null) {
+            window.clearTimeout(copyTimerRef.current);
+          }
+          copyTimerRef.current = window.setTimeout(() => setCopiedHttps(false), 2500);
+        })
+        .catch(() => {});
+      pushToast(
+        'info',
+        'Android unterstützt webcal:// oft nicht direkt — nutze Google Calendar oder den kopierten HTTPS-Link.',
+      );
+      return;
+    }
+
+    if (cleanupListenersRef.current) {
+      cleanupListenersRef.current();
+    }
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current);
+    }
+
+    let appOpened = false;
+    const markOpened = () => {
+      appOpened = true;
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        appOpened = true;
+      }
+    };
+
+    window.addEventListener('blur', markOpened, { once: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const cleanup = () => {
+      window.removeEventListener('blur', markOpened);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      cleanupListenersRef.current = null;
+    };
+    cleanupListenersRef.current = cleanup;
+
+    fallbackTimerRef.current = window.setTimeout(() => {
+      cleanup();
+      if (!appOpened && document.visibilityState !== 'hidden' && document.hasFocus()) {
+        setWebcalFallbackVisible(true);
+      }
+    }, 1400);
+  };
+
+  const padCls = compact ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs';
+  const primaryCls = `inline-flex items-center gap-1.5 rounded-xl bg-teal-700 ${padCls} font-semibold text-white shadow-xs transition-colors hover:bg-teal-800`;
+  const secondaryCls = `inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white ${padCls} font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50`;
+
+  const webcalButton = (isPrimary: boolean, label: string) => (
+    <a
+      key="webcal"
+      href={links.webcalUrl}
+      onClick={handleWebcalClick}
+      className={isPrimary ? primaryCls : secondaryCls}
+    >
+      <ExternalLink className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+      <span>{label}</span>
+    </a>
+  );
+
+  const googleButton = (isPrimary: boolean, label = 'Google Calendar') => (
+    <a
+      key="google"
+      href={links.googleUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={isPrimary ? primaryCls : secondaryCls}
+    >
+      <Calendar className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+      <span>{label}</span>
+    </a>
+  );
+
+  const outlookLiveButton = (
+    <a
+      key="outlook-live"
+      href={links.outlookLiveUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={secondaryCls}
+    >
+      <ExternalLink className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+      <span>Outlook Web</span>
+    </a>
+  );
+
+  const outlookOfficeButton = !compact ? (
+    <a
+      key="outlook-office"
+      href={links.outlookOfficeUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={secondaryCls}
+    >
+      <ExternalLink className="h-3.5 w-3.5" />
+      <span>Microsoft 365</span>
+    </a>
+  ) : null;
+
+  const copyButton = (
+    <button
+      key="copy-https"
+      type="button"
+      onClick={() => void handleCopyHttps()}
+      className={secondaryCls}
+    >
+      {copiedHttps ? (
+        <Check className={`${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-emerald-600`} />
+      ) : (
+        <Copy className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+      )}
+      <span>{copiedHttps ? 'Link kopiert' : 'Link kopieren (HTTPS)'}</span>
+    </button>
+  );
+
+  const orderedButtons =
+    platform === 'ios' || platform === 'macos'
+      ? [
+          webcalButton(true, compact ? 'Apple Kalender (webcal://)' : 'Direkt in Apple Kalender öffnen (webcal://)'),
+          googleButton(false),
+          outlookLiveButton,
+          outlookOfficeButton,
+          copyButton,
+        ]
+      : platform === 'android'
+        ? [
+            googleButton(true, compact ? 'Google Calendar öffnen' : 'In Google Calendar öffnen'),
+            copyButton,
+            outlookLiveButton,
+            outlookOfficeButton,
+            webcalButton(false, 'webcal:// testen'),
+          ]
+        : [
+            googleButton(true),
+            outlookLiveButton,
+            outlookOfficeButton,
+            webcalButton(false, compact ? 'Kalender-App (webcal://)' : 'Lokale Kalender-App (webcal://)'),
+            copyButton,
+          ];
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-2">{orderedButtons}</div>
+
+      {webcalFallbackVisible && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50/95 p-3 text-xs text-amber-950 space-y-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div>
+                <div className="font-semibold">
+                  Keine lokale Kalender-App für <code className="font-mono">webcal://</code> verknüpft?
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-amber-900">
+                  Auf Android, Windows/Linux ohne lokal verknüpftes Outlook/Thunderbird oder in In-App-Browsern reagiert{' '}
+                  <code className="font-mono">webcal://</code> häufig nicht. Wähle einfach direkt deinen Web-Kalender oder nutze den HTTPS-Link:
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWebcalFallbackVisible(false)}
+              aria-label="Hinweis schließen"
+              className="rounded-md p-0.5 text-amber-800 hover:bg-amber-200/60"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <a
+              href={links.googleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-950"
+            >
+              <Calendar className="h-3 w-3" />
+              <span>Google Calendar öffnen</span>
+            </a>
+            <a
+              href={links.outlookLiveUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100/60"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>Outlook.com</span>
+            </a>
+            <a
+              href={links.outlookOfficeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100/60"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>Microsoft 365</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => void handleCopyHttps()}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100/60"
+            >
+              {copiedHttps ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
+              <span>{copiedHttps ? 'HTTPS-Link kopiert' : 'HTTPS-Link kopieren'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = false }) => {
   const { pushToast } = useToast();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [rotating, setRotating] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedWebcal, setCopiedWebcal] = useState(false);
   const [confirmRotateOpen, setConfirmRotateOpen] = useState(false);
   const [confirmDisableOpen, setConfirmDisableOpen] = useState(false);
   const [settings, setSettings] = useState<CalendarFeedSettingsDto | null>(null);
@@ -125,26 +427,15 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
     }
   };
 
-  const handleCopyHttpsUrl = async () => {
-    if (!settings?.httpsUrl) return;
+  const handleCopyWebcalUrl = async () => {
+    if (!webcalUrl) return;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(settings.httpsUrl);
-      } else {
-        const input = document.createElement('textarea');
-        input.value = settings.httpsUrl;
-        input.style.position = 'fixed';
-        input.style.opacity = '0';
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-      }
-      setCopiedUrl(true);
-      pushToast('success', 'HTTPS-Kalender-Link in die Zwischenablage kopiert.');
-      setTimeout(() => setCopiedUrl(false), 2500);
+      await copyTextToClipboard(webcalUrl);
+      setCopiedWebcal(true);
+      pushToast('success', 'WebCal-Link in die Zwischenablage kopiert.');
+      setTimeout(() => setCopiedWebcal(false), 2500);
     } catch {
-      pushToast('error', 'Link konnte nicht kopiert werden. Bitte manuell markieren.');
+      pushToast('error', 'WebCal-Link konnte nicht kopiert werden. Bitte manuell markieren.');
     }
   };
 
@@ -228,27 +519,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
 
           {settings.enabled && settings.httpsUrl && webcalUrl && (
             <div className="space-y-4 rounded-xl border border-teal-200/80 bg-teal-50/35 p-3.5 sm:p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={webcalUrl}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-teal-800"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Direkt in Kalender-App öffnen (webcal://)</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyHttpsUrl()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
-                >
-                  {copiedUrl ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  <span>{copiedUrl ? 'Link kopiert' : 'Link kopieren (HTTPS)'}</span>
-                </button>
-              </div>
+              <CalendarSubscribeActions httpsUrl={settings.httpsUrl} webcalUrl={webcalUrl} />
 
               <div className="space-y-2">
                 <div>
@@ -266,16 +537,31 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    WebCal-Link (iOS / macOS / Outlook)
+                    WebCal-Link (Apple Kalender / macOS / Outlook Desktop)
                   </label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={webcalUrl}
-                    onFocus={(e) => e.currentTarget.select()}
-                    aria-label="WebCal Kalender-Feed URL"
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] text-slate-600 select-all"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      value={webcalUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      aria-label="WebCal Kalender-Feed URL"
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] text-slate-600 select-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyWebcalUrl()}
+                      title="WebCal-Link kopieren"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      {copiedWebcal ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedWebcal ? 'Kopiert' : 'WebCal'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
