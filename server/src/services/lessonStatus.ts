@@ -7,6 +7,7 @@ export const INSTRUCTOR_LESSON_STATUSES = [
   'completed',
   'cancelled',
   'cancelled_by_student',
+  'cancelled_by_school',
   'cancelled_billable',
   'no_show',
 ] as const;
@@ -36,6 +37,7 @@ export function resolveStudentStatusChange(params: {
   | { ok: false; error: string } {
   if (
     params.currentStatus === 'completed' ||
+    params.currentStatus === 'cancelled_by_school' ||
     params.currentStatus === 'cancelled_billable' ||
     params.currentStatus === 'no_show'
   ) {

@@ -23,7 +23,8 @@ export type OutgoingEmailKind =
   | 'short_notice_offer'
   | 'practical_exam_reminder'
   | 'ride_cancelled_notice'
-  | 'weekly_plan_published';
+  | 'weekly_plan_published'
+  | 'ride_reassigned_notice';
 
 export interface OutgoingEmailAttachment {
   filename: string;
@@ -1464,6 +1465,7 @@ export async function sendRideCancelledEmail(params: {
   pickupLabel: string;
   pickupAddress: string;
   reason?: string | null;
+  isSchoolAbsence?: boolean;
   unsubscribeToken: string;
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
@@ -1471,13 +1473,21 @@ export async function sendRideCancelledEmail(params: {
   const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
   const portalUrl = `${getFrontendOrigin()}/`;
   const cleanReason =
-    params.reason?.trim() || 'Der Tourenplan wird neu abgestimmt (du erhältst in Kürze einen neuen Terminvorschlag).';
+    params.reason?.trim() ||
+    (params.isSchoolAbsence
+      ? 'Ausfallbedingte Absage durch die Fahrschule (für dich entstehen selbstverständlich keine Nachteile).'
+      : 'Der Tourenplan wird neu abgestimmt (du erhältst in Kürze einen neuen Terminvorschlag).');
 
-  const subject = `Terminabsage / Neuplanung: Fahrstunde am ${params.dateLabel} (${params.startTime} Uhr)`;
+  const subject = params.isSchoolAbsence
+    ? `Ausfallbedingte Terminabsage: Fahrstunde am ${params.dateLabel} (${params.startTime} Uhr)`
+    : `Terminabsage / Neuplanung: Fahrstunde am ${params.dateLabel} (${params.startTime} Uhr)`;
+  const introLine = params.isSchoolAbsence
+    ? `leider muss die folgende Fahrstunde bei ${params.instructorName} ausfallbedingt von der Fahrschule abgesagt werden (dir wird diese Absage selbstverständlich nicht angelastet):`
+    : `dein Fahrlehrer ${params.instructorName} musste folgende geplante Fahrstunde aus dem Tourenplan nehmen:`;
   const text = [
     `Hallo ${params.studentName},`,
     '',
-    `dein Fahrlehrer ${params.instructorName} musste folgende geplante Fahrstunde aus dem Tourenplan nehmen:`,
+    introLine,
     `- Datum: ${params.dateLabel}`,
     `- Uhrzeit: ${params.startTime} – ${params.endTime} Uhr (${params.durationMin} Min.)`,
     `- Kategorie: ${params.categoryLabel}`,
@@ -1493,10 +1503,18 @@ export async function sendRideCancelledEmail(params: {
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #be123c;">Fahrstunde abgesagt / in Neuplanung</h2>
+      <h2 style="margin: 0 0 12px; color: #be123c;">${
+        params.isSchoolAbsence
+          ? 'Ausfallbedingte Terminabsage durch deine Fahrschule'
+          : 'Fahrstunde abgesagt / in Neuplanung'
+      }</h2>
       <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.studentName)}</strong>,</p>
       <p style="font-size: 14px; line-height: 1.6;">
-        dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat folgende bereits vorgemerkte Fahrstunde zurückgezogen:
+        ${
+          params.isSchoolAbsence
+            ? `leider muss die folgende Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> ausfallbedingt von deiner Fahrschule abgesagt werden (dir entstehen dadurch selbstverständlich keine Nachteile):`
+            : `dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat folgende bereits vorgemerkte Fahrstunde zurückgezogen:`
+        }
       </p>
       <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
         <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
@@ -1533,6 +1551,133 @@ export async function sendRideCancelledEmail(params: {
       text,
       html,
       kind: 'ride_cancelled_notice',
+      meta: {
+        lessonId: params.lessonId,
+        studentId: params.studentId,
+        unsubscribeUrl,
+      },
+    },
+    cfg,
+  );
+}
+
+export async function sendRideReassignedEmail(params: {
+  to: string;
+  studentId: string;
+  lessonId: string;
+  studentName: string;
+  newInstructorName: string;
+  originalInstructorName: string;
+  lessonDate: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  categoryLabel: string;
+  vehicleLabel: string;
+  pickupLabel: string;
+  pickupAddress: string;
+  dropoffLabel: string;
+  dropoffAddress: string;
+  note?: string | null;
+  unsubscribeToken: string;
+  config?: EffectiveSmtpConfig;
+}): Promise<void> {
+  const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
+  const portalUrl = `${getFrontendOrigin()}/`;
+  const effectiveEndTime =
+    params.endTime ||
+    minutesToTime(timeToMinutes(params.startTime) + Math.max(15, params.durationMin));
+  const cleanNote = params.note?.trim() || null;
+
+  const icsParams: SingleLessonIcsParams = {
+    lessonId: params.lessonId,
+    lessonDate: params.lessonDate,
+    startTime: params.startTime,
+    endTime: effectiveEndTime,
+    durationMin: params.durationMin,
+    categoryLabel: params.categoryLabel,
+    instructorName: params.newInstructorName,
+    studentName: params.studentName,
+    vehicleLabel: params.vehicleLabel,
+    pickupLabel: params.pickupLabel,
+    pickupAddress: params.pickupAddress,
+    dropoffLabel: params.dropoffLabel,
+    dropoffAddress: params.dropoffAddress,
+  };
+  const icsAttachment: OutgoingEmailAttachment = buildSingleLessonIcs(icsParams);
+
+  const subject = `Vertretung für deine Fahrstunde: ${params.dateLabel}, ${params.startTime} Uhr · mit ${params.newInstructorName}`;
+  const pickupDisplay = params.pickupAddress
+    ? `${params.pickupLabel} (${params.pickupAddress})`
+    : params.pickupLabel;
+  const dropoffDisplay = params.dropoffAddress
+    ? `${params.dropoffLabel} (${params.dropoffAddress})`
+    : params.dropoffLabel;
+
+  const text = [
+    `Hallo ${params.studentName},`,
+    '',
+    `deine Fahrstunde am ${params.dateLabel} findet wie geplant statt — jedoch übernimmt als Vertretung dein Fahrlehrer ${params.newInstructorName} (statt ${params.originalInstructorName}):`,
+    `- Datum: ${params.dateLabel}`,
+    `- Uhrzeit: ${params.startTime} – ${effectiveEndTime} Uhr (${params.durationMin} Min.)`,
+    `- Vertretungsfahrlehrer: ${params.newInstructorName}`,
+    `- Fahrzeug: ${params.vehicleLabel}`,
+    `- Abholort: ${pickupDisplay}`,
+    `- Absetzort: ${dropoffDisplay}`,
+    ...(cleanNote ? [`- Hinweis der Fahrschule: ${cleanNote}`] : []),
+    '',
+    'Im Anhang findest du die aktualisierte Kalenderdatei (.ics).',
+    `Alle Details im Schüler-Portal: ${portalUrl}`,
+    '',
+    '---',
+    'Keine Termin-E-Mails mehr erhalten? 1-Klick-Abmeldung:',
+    unsubscribeUrl,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">Vertretungs-Info für deine Fahrstunde</h2>
+      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.studentName)}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        deine Fahrstunde findet zur geplanten Uhrzeit statt — als Vertretung übernimmt <strong>${escapeHtml(
+          params.newInstructorName,
+        )}</strong> (statt ${escapeHtml(params.originalInstructorName)}):
+      </p>
+      <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
+        <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
+        <div><strong>Uhrzeit:</strong> ${escapeHtml(params.startTime)} – ${escapeHtml(
+          effectiveEndTime,
+        )} Uhr (${params.durationMin} Min.)</div>
+        <div><strong>Vertretungsfahrlehrer:</strong> ${escapeHtml(params.newInstructorName)}</div>
+        <div><strong>Ausbildungsart:</strong> ${escapeHtml(params.categoryLabel)}</div>
+        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>Abholort:</strong> ${escapeHtml(pickupDisplay)}</div>
+        <div><strong>Absetzort:</strong> ${escapeHtml(dropoffDisplay)}</div>
+        ${cleanNote ? `<div><strong>Hinweis:</strong> ${escapeHtml(cleanNote)}</div>` : ''}
+      </div>
+      <p style="margin: 18px 0;">
+        <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
+          Schüler-Portal öffnen
+        </a>
+      </p>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+      <p style="font-size: 11px; color: #64748b; line-height: 1.5;">
+        Du möchtest keine automatischen Termin-E-Mails erhalten?<br/>
+        <a href="${escapeHtml(unsubscribeUrl)}" style="color: #0f766e;">Terminerinnerungen mit 1 Klick abbestellen</a>
+      </p>
+    </div>
+  `.trim();
+
+  await dispatchEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      kind: 'ride_reassigned_notice',
+      attachments: [icsAttachment],
       meta: {
         lessonId: params.lessonId,
         studentId: params.studentId,

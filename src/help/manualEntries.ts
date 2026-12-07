@@ -2457,4 +2457,86 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Zur Schüler-Übersicht',
     },
   },
+  {
+    id: 'instructor-absence-assistant',
+    title: 'Fahrlehrer-Vertretungs- & Krankheits-Assistent',
+    roles: ['instructor'],
+    category: 'calendar',
+    keywords: [
+      'Vertretung',
+      'Krankheit',
+      'Ausfall',
+      'Assistent',
+      'FahrlG',
+      'Umplanen',
+      'Absage',
+    ],
+    summary:
+      'Verteilt bereits geplante Fahrstunden bei Krankheit oder Ausfall eines Fahrlehrers in einem Schritt auf geeignete Kollegen oder sagt sie freundlich fahrschulseitig ab.',
+    steps: [
+      'Klicken Sie im Terminkalender in der Aktionsleiste auf „Ausfall / Vertretung“ und wählen Sie den betroffenen Fahrlehrer sowie Zeitraum (Datum und optional Uhrzeit).',
+      'Der Assistent prüft automatisch alle vier Kriterien für Kollegen: freie Zeitfenster inkl. Zeit- und Prüfungsblöcken, hinterlegte Fahrerlaubnisklassen („Team“), kompatibles Fahrzeug/Getriebe (z. B. B197/BE) und das § 28 FahrlG-Tageslimit (495 Min.).',
+      'Pro betroffener Fahrt wählen Sie „Vertretung zuweisen“, „Fahrschulseitig absagen“ oder „Behalten“. Nach „Ausfall & Vertretung anwenden“ werden auf Wunsch Schüler-E-Mails (.ics) sowie eine automatische Krank/Ausfall-Sperre (`absence_sick`) angelegt.',
+    ],
+    tip: 'Damit die Klassen-Prüfung optimal filtert, hinterlegen Sie in „Team“ pro Fahrlehrer dessen Fahrerlaubnisklassen.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Zum Terminkalender',
+    },
+  },
+  {
+    id: 'recurring-ride-series',
+    title: 'Wiederkehrende Stamm-Termine (Serientermine)',
+    roles: ['instructor'],
+    category: 'calendar',
+    keywords: [
+      'Serie',
+      'Serientermin',
+      'Stammtermin',
+      'Wöchentlich',
+      '14-tägig',
+      'Wiederholung',
+    ],
+    summary:
+      'Legt wöchentliche oder 14-tägige feste Stamm-Termine (bis zu 12 Termine vorab) inklusive automatischer Konfliktprüfung über alle sechs Konfliktquellen an.',
+    steps: [
+      'Aktivieren Sie im Termin-Dialog beim Anlegen einer Fahrstunde die Option „Als wöchentlichen Serientermin anlegen“ (Status wird standardmäßig auf „Fixiert“ gesetzt).',
+      'Wählen Sie Rhythmus (wöchentlich oder jede 2. Woche) sowie Anzahl (1–12) oder Enddatum und klicken Sie auf „Termine & Konflikte prüfen“.',
+      'Konfliktfreie Termine sind vorausgewählt; bei einzelnen Konflikten (z. B. Fahrzeug-Sperre, Theorieblock oder 495-Min.-Limit) können Sie einzelne Daten bequem abwählen.',
+      'Beim Bearbeiten oder Löschen/Absagen eines Serientermins entscheiden Sie zwischen „Nur diesen einzelnen Termin“ oder „Diesen und alle zukünftigen Termine der Serie“ (quittierte Termine bleiben stets geschützt).',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Terminkalender öffnen',
+    },
+  },
+  {
+    id: 'student-onboarding-wizard',
+    title: '3-Schritte-Start-Einrichtung für neue Fahrschüler',
+    roles: ['student', 'instructor'],
+    category: 'students',
+    keywords: [
+      'Onboarding',
+      'Start-Einrichtung',
+      'Assistent',
+      'Erste Schritte',
+      'Adresse',
+      'WebCal',
+      'Wunschzeiten',
+    ],
+    summary:
+      'Führt neue Fahrschüler direkt nach dem ersten Portal-Login mobiloptimiert durch Adresse, wöchentliche Wunschzeiten und Live-Kalender-Abo (WebCal).',
+    steps: [
+      'Beim ersten Login öffnet sich automatisch der 3-Schritte-Assistent: Schritt 1 prüft und speichert Wohnadresse und Zusatzorte (Schule/Arbeit), Schritt 2 erfasst wiederkehrende Wunschzeiten, Schritt 3 aktiviert WebCal und Benachrichtigungen.',
+      'Über den Button „Start-Einrichtung“ im Portal-Kopf können Schüler den Assistenten später jederzeit erneut aufrufen.',
+      'In „Fahrschüler“ sehen Fahrlehrer und Büro direkt am Status-Badge („Onboarding erledigt ✓“ vs. „Einrichtung noch offen“), welche aktivierten Schüler ihre Einrichtung bereits abgeschlossen haben.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'students',
+      label: 'Schülerstatus prüfen',
+    },
+  },
 ];

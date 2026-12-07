@@ -17,6 +17,7 @@ import {
   sendPracticalExamReminderEmail,
   sendRideCancelledEmail,
   sendRideCreatedEmail,
+  sendRideReassignedEmail,
   sendRideReminderEmail,
   sendShortNoticeOfferEmail,
   sendStudentCancellationAlertEmail,
@@ -557,6 +558,158 @@ export async function enqueueRideCancelledNoticeFromSnapshot(
       idempotencyKey,
       params.instructorId,
       params.studentId,
+      cleanEmail,
+      JSON.stringify(payload),
+      now.toISOString(),
+    ],
+  );
+  return { queued: true };
+}
+
+export async function enqueueRideReassignedNotice(
+  params: {
+    lessonId: string;
+    newInstructorId: string;
+    newInstructorName: string;
+    originalInstructorName: string;
+    studentId: string;
+    studentEmail: string | null | undefined;
+    studentName: string;
+    studentIsActive: boolean;
+    studentAccountStatus?: string | null;
+    reminderEmailsEnabled?: boolean;
+    lessonDate: string;
+    startTime: string;
+    endTime: string;
+    durationMin: number;
+    category: RideCategory;
+    vehicleLabel: string;
+    pickupLabel: string;
+    pickupAddress: string;
+    dropoffLabel: string;
+    dropoffAddress: string;
+    note?: string | null;
+  },
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<{ queued: boolean; reason?: string }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+  const cleanEmail = String(params.studentEmail ?? '').trim().toLowerCase();
+  if (!params.studentIsActive || params.studentAccountStatus === 'disabled') {
+    return { queued: false, reason: 'student_disabled' };
+  }
+  if (params.reminderEmailsEnabled === false || !cleanEmail) {
+    return { queued: false, reason: 'student_opted_out_or_no_email' };
+  }
+
+  const categoryLabel = RIDE_CATEGORY_LABELS[params.category] ?? 'Fahrstunde';
+  const idempotencyKey = `ride_reassigned:${params.lessonId}:${params.newInstructorId}:${now.getTime()}`;
+  const payload = {
+    lessonId: params.lessonId,
+    newInstructorId: params.newInstructorId,
+    newInstructorName: params.newInstructorName,
+    originalInstructorName: params.originalInstructorName,
+    studentName: params.studentName,
+    lessonDate: params.lessonDate,
+    dateLabel: formatWeekdayDateDe(params.lessonDate),
+    startTime: params.startTime,
+    endTime: params.endTime,
+    durationMin: params.durationMin,
+    category: params.category,
+    categoryLabel,
+    vehicleLabel: params.vehicleLabel,
+    pickupLabel: params.pickupLabel,
+    pickupAddress: params.pickupAddress,
+    dropoffLabel: params.dropoffLabel,
+    dropoffAddress: params.dropoffAddress,
+    note: params.note?.trim() || null,
+  };
+
+  await db.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('ride_reassigned_notice', $1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $7)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [
+      idempotencyKey,
+      params.newInstructorId,
+      params.studentId,
+      params.lessonId,
+      cleanEmail,
+      JSON.stringify(payload),
+      now.toISOString(),
+    ],
+  );
+  return { queued: true };
+}
+
+export async function enqueueSchoolAbsenceCancelledNotice(
+  params: {
+    lessonId: string;
+    instructorId: string;
+    studentId: string;
+    studentEmail: string | null | undefined;
+    studentName: string;
+    instructorName: string;
+    studentIsActive: boolean;
+    studentAccountStatus?: string | null;
+    reminderEmailsEnabled?: boolean;
+    lessonDate: string;
+    startTime: string;
+    endTime: string;
+    durationMin: number;
+    category: RideCategory;
+    vehicleLabel: string;
+    pickupLabel: string;
+    pickupAddress: string;
+    reason?: string | null;
+  },
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<{ queued: boolean; reason?: string }> {
+  const db = getDb(options?.db);
+  const now = options?.now ?? new Date();
+  const cleanEmail = String(params.studentEmail ?? '').trim().toLowerCase();
+  if (!params.studentIsActive || params.studentAccountStatus === 'disabled') {
+    return { queued: false, reason: 'student_disabled' };
+  }
+  if (params.reminderEmailsEnabled === false || !cleanEmail) {
+    return { queued: false, reason: 'student_opted_out_or_no_email' };
+  }
+
+  const idempotencyKey = `school_absence_cancel:${params.lessonId}:${cleanEmail}:${now.getTime()}`;
+  const categoryLabel = RIDE_CATEGORY_LABELS[params.category] ?? 'Fahrstunde';
+  const payload = {
+    lessonId: params.lessonId,
+    lessonDate: params.lessonDate,
+    dateLabel: formatWeekdayDateDe(params.lessonDate),
+    startTime: params.startTime,
+    endTime: params.endTime,
+    durationMin: params.durationMin,
+    category: params.category,
+    categoryLabel,
+    vehicleLabel: params.vehicleLabel,
+    pickupLabel: params.pickupLabel,
+    pickupAddress: params.pickupAddress,
+    studentName: params.studentName,
+    instructorName: params.instructorName,
+    reason: params.reason?.trim() || null,
+    isSchoolAbsence: true,
+  };
+
+  await db.query(
+    `INSERT INTO notification_jobs (
+       job_type, idempotency_key, instructor_id, student_id, lesson_id,
+       recipient_email, payload, scheduled_for, status, next_attempt_at
+     )
+     VALUES ('ride_cancelled_notice', $1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $7)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [
+      idempotencyKey,
+      params.instructorId,
+      params.studentId,
+      params.lessonId,
       cleanEmail,
       JSON.stringify(payload),
       now.toISOString(),
@@ -1400,6 +1553,7 @@ export async function processDueNotificationJobs(options?: {
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),
           reason: payload.reason ? String(payload.reason) : null,
+          isSchoolAbsence: Boolean(payload.isSchoolAbsence),
           unsubscribeToken,
           config: smtpConfig,
         });
@@ -1421,7 +1575,56 @@ export async function processDueNotificationJobs(options?: {
           details: {
             lessonId: cancelLessonId,
             batchId: payload.batchId ? String(payload.batchId) : null,
+            isSchoolAbsence: Boolean(payload.isSchoolAbsence),
             instructorId: String(job.instructor_id),
+          },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'ride_reassigned_notice') {
+        const studentEmail = String(job.recipient_email ?? '').trim().toLowerCase();
+        const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const reassignedLessonId = String(payload.lessonId ?? job.lesson_id ?? '');
+        const reassignedDate = String(payload.lessonDate ?? '');
+        await sendRideReassignedEmail({
+          to: studentEmail,
+          studentId: String(job.student_id),
+          lessonId: reassignedLessonId,
+          studentName: String(payload.studentName ?? 'Fahrschüler'),
+          newInstructorName: String(payload.newInstructorName ?? 'Vertretungsfahrlehrer'),
+          originalInstructorName: String(payload.originalInstructorName ?? 'Bisheriger Fahrlehrer'),
+          lessonDate: reassignedDate,
+          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(reassignedDate)),
+          startTime: String(payload.startTime ?? ''),
+          endTime: String(payload.endTime ?? ''),
+          durationMin: Math.max(15, Number(payload.durationMin ?? 45)),
+          categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
+          pickupLabel: String(payload.pickupLabel ?? ''),
+          pickupAddress: String(payload.pickupAddress ?? ''),
+          dropoffLabel: String(payload.dropoffLabel ?? ''),
+          dropoffAddress: String(payload.dropoffAddress ?? ''),
+          note: payload.note ? String(payload.note) : null,
+          unsubscribeToken,
+          config: smtpConfig,
+        });
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'RIDE_REASSIGNED_NOTICE_SENT',
+          userId: String(job.student_id),
+          email: studentEmail,
+          details: {
+            lessonId: reassignedLessonId,
+            newInstructorId: payload.newInstructorId ? String(payload.newInstructorId) : null,
           },
         });
         summary.sent += 1;
@@ -1467,7 +1670,7 @@ export async function processDueNotificationJobs(options?: {
              FROM planned_rides
             WHERE instructor_id = $1
               AND lesson_date = $2::date
-              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
           [String(job.instructor_id), offerDate],
         );
 

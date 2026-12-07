@@ -2114,7 +2114,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
            FROM planned_rides
           WHERE instructor_id = $1
             AND lesson_date = $2::date
-            AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
+            AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
         [offer.instructorId, offer.date],
       ),
       offer.filledCancelledRideId
@@ -2122,7 +2122,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
             `SELECT id
                FROM planned_rides
               WHERE filled_cancelled_ride_id = $1
-                AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+                AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
               LIMIT 1`,
             [offer.filledCancelledRideId],
           )
@@ -2236,7 +2236,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
             `SELECT id
                FROM planned_rides
               WHERE filled_cancelled_ride_id = $1
-                AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+                AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
               LIMIT 1`,
             [offer.filledCancelledRideId],
           );

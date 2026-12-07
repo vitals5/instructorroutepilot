@@ -31,6 +31,7 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   DrivingSchoolDto,
+  LicenseClass,
   SchoolStaffMemberDto,
   StaffInviteDto,
 } from '../../types/api';
@@ -72,9 +73,21 @@ export const SchoolTeamView: React.FC = () => {
 
   const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SchoolStaffMemberDto | null>(null);
+const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
+  'B',
+  'B197',
+  'B78',
+  'BE',
+  'A',
+  'A2',
+  'A1',
+  'AM',
+];
+
   const [editTarget, setEditTarget] = useState<SchoolStaffMemberDto | null>(null);
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState<'school_admin' | 'instructor' | 'dispatcher'>('instructor');
+  const [editTeachingLicenseClasses, setEditTeachingLicenseClasses] = useState<LicenseClass[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadSchoolData = useCallback(async () => {
@@ -267,6 +280,15 @@ export const SchoolTeamView: React.FC = () => {
     setEditTarget(member);
     setEditName(member.fullName);
     setEditRole(member.role);
+    setEditTeachingLicenseClasses(
+      Array.isArray(member.teachingLicenseClasses) ? member.teachingLicenseClasses : [],
+    );
+  };
+
+  const toggleTeachingLicenseClass = (cls: LicenseClass) => {
+    setEditTeachingLicenseClasses((prev) =>
+      prev.includes(cls) ? prev.filter((item) => item !== cls) : [...prev, cls],
+    );
   };
 
   const handleSaveStaffEdit = async (e: React.FormEvent) => {
@@ -281,6 +303,7 @@ export const SchoolTeamView: React.FC = () => {
     const payload: {
       fullName?: string;
       role?: 'school_admin' | 'instructor' | 'dispatcher';
+      teachingLicenseClasses?: LicenseClass[] | null;
     } = {};
     if (trimmedName !== editTarget.fullName) {
       payload.fullName = trimmedName;
@@ -288,7 +311,19 @@ export const SchoolTeamView: React.FC = () => {
     if (editRole !== editTarget.role) {
       payload.role = editRole;
     }
-    if (!payload.fullName && !payload.role) {
+    const prevClasses = Array.isArray(editTarget.teachingLicenseClasses)
+      ? [...editTarget.teachingLicenseClasses].sort()
+      : [];
+    const nextClasses = [...editTeachingLicenseClasses].sort();
+    if (editRole !== 'dispatcher' && JSON.stringify(prevClasses) !== JSON.stringify(nextClasses)) {
+      payload.teachingLicenseClasses =
+        editTeachingLicenseClasses.length > 0 ? editTeachingLicenseClasses : null;
+    }
+    if (
+      !payload.fullName &&
+      !payload.role &&
+      payload.teachingLicenseClasses === undefined
+    ) {
       setEditTarget(null);
       return;
     }
@@ -659,11 +694,32 @@ export const SchoolTeamView: React.FC = () => {
                 return (
                   <tr key={m.id} className="hover:bg-slate-50/70">
                     <td className="py-3 pr-3 font-semibold text-slate-900">
-                      {m.fullName}
-                      {isSelf && (
-                        <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] text-slate-700">
-                          Sie
-                        </span>
+                      <div>
+                        {m.fullName}
+                        {isSelf && (
+                          <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] text-slate-700">
+                            Sie
+                          </span>
+                        )}
+                      </div>
+                      {m.role !== 'dispatcher' && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {Array.isArray(m.teachingLicenseClasses) &&
+                          m.teachingLicenseClasses.length > 0 ? (
+                            m.teachingLicenseClasses.map((cls) => (
+                              <span
+                                key={cls}
+                                className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200"
+                              >
+                                Kl. {cls}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[10px] font-normal text-slate-500">
+                              Alle Klassen
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="py-3 pr-3 font-mono text-slate-600">{m.email ?? '—'}</td>
@@ -783,6 +839,46 @@ export const SchoolTeamView: React.FC = () => {
               <option value="dispatcher">Zuteiler / Büro</option>
             </select>
           </div>
+          {editRole !== 'dispatcher' && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-800">
+                  Fahrerlaubnisklassen (für Vertretungs-Assistent)
+                </label>
+                {editTeachingLicenseClasses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setEditTeachingLicenseClasses([])}
+                    className="text-[11px] font-semibold text-teal-700 hover:underline"
+                  >
+                    Alle erlauben
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {TEACHING_LICENSE_CLASS_OPTIONS.map((cls) => {
+                  const active = editTeachingLicenseClasses.includes(cls);
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() => toggleTeachingLicenseClass(cls)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'border-teal-600 bg-teal-700 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {cls}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-600">
+                Keine Auswahl = alle Klassen erlaubt. Gewählte Klassen beschränken z. B. Motorrad (A/A1/A2/AM) oder Anhänger (BE).
+              </p>
+            </div>
+          )}
           {editTarget && editTarget.role !== 'dispatcher' && editRole === 'dispatcher' && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               Hinweis: Bestehende Fahrstunden dieses Mitarbeiters bleiben im Kalender erhalten und

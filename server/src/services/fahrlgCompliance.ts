@@ -434,7 +434,7 @@ export async function checkFahrlgDailyLimitTx(
        LEFT JOIN users inst ON inst.id = r.instructor_id
       WHERE (r.school_id = $1 OR (r.school_id IS NULL AND r.instructor_id = $1))
         AND r.lesson_date = ANY($2::date[])
-        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
+        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
     [params.schoolId, dates],
   );
 
@@ -577,7 +577,7 @@ export async function loadFahrlgProtocolReportFromDb(
           AND pr.lesson_date >= $2::date
           AND pr.lesson_date <= $3::date
           AND ($4::uuid IS NULL OR pr.instructor_id = $4::uuid)
-          AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+          AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
         ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
       [params.schoolId, startDate, endDate, params.filterInstructorId ?? null],
     ),

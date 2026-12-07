@@ -15,7 +15,8 @@ import { describeSmtpError, sendStaffInviteEmail } from '../services/mailer.js';
 import { extractClientIp } from '../services/rateLimit.js';
 import { isInstructorCapableRole, isSchoolAdminRole } from '../services/roles.js';
 import { loadDrivingSchool } from '../services/workspace.js';
-import type { SchoolStaffMemberDto, StaffInviteDto } from '../types.js';
+import { ALL_LICENSE_CLASSES } from '../services/trainingRules.js';
+import type { LicenseClass, SchoolStaffMemberDto, StaffInviteDto } from '../types.js';
 
 const updateSchoolSchema = z.object({
   name: z.string().min(2, 'Bitte einen Fahrschulnamen mit mindestens 2 Zeichen angeben.').max(160),
@@ -74,6 +75,10 @@ const patchStaffSchema = z.object({
     .trim()
     .min(2, 'Name muss mindestens 2 Zeichen lang sein.')
     .max(120)
+    .optional(),
+  teachingLicenseClasses: z
+    .array(z.enum(ALL_LICENSE_CLASSES as ['B', ...LicenseClass[]]))
+    .nullable()
     .optional(),
 });
 
@@ -134,6 +139,31 @@ async function loadSchoolStaff(
     [schoolId],
   );
 
+  const teachingMap = new Map<string, LicenseClass[] | null>();
+  if (res.rows.length > 0) {
+    try {
+      const tcRes = await db.query<{
+        id: string;
+        teaching_license_classes: LicenseClass[] | null;
+      }>(
+        `SELECT id, teaching_license_classes
+           FROM users
+          WHERE id = ANY($1::uuid[])`,
+        [res.rows.map((r) => r.id)],
+      );
+      for (const tc of tcRes.rows) {
+        teachingMap.set(
+          tc.id,
+          Array.isArray(tc.teaching_license_classes) && tc.teaching_license_classes.length > 0
+            ? tc.teaching_license_classes
+            : null,
+        );
+      }
+    } catch {
+      // ignore pre-032 schemas / mocks without teaching_license_classes column
+    }
+  }
+
   return res.rows.map((r) => ({
     id: r.id,
     email: r.email,
@@ -143,6 +173,7 @@ async function loadSchoolStaff(
     emailVerified: Boolean(r.email_verified),
     createdAt:
       r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    teachingLicenseClasses: teachingMap.get(r.id) ?? null,
   }));
 }
 
@@ -560,18 +591,43 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       values.push(parsed.data.fullName.trim());
       fields.push(`full_name = $${values.length}`);
     }
-    if (fields.length === 0) {
+    if (fields.length === 0 && parsed.data.teachingLicenseClasses === undefined) {
       return reply.code(400).send({ error: 'Keine Änderungen angegeben.' });
     }
 
-    values.push(id, schoolId);
     await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${
-          values.length - 1
-        } AND school_id = $${values.length}`,
-        values,
-      );
+      if (fields.length > 0) {
+        const updateParams = [...values, id, schoolId];
+        await client.query(
+          `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${
+            updateParams.length - 1
+          } AND school_id = $${updateParams.length}`,
+          updateParams,
+        );
+      }
+      if (parsed.data.teachingLicenseClasses !== undefined) {
+        const normalizedClasses =
+          parsed.data.teachingLicenseClasses && parsed.data.teachingLicenseClasses.length > 0
+            ? Array.from(new Set(parsed.data.teachingLicenseClasses))
+            : null;
+        try {
+          await client.query('SAVEPOINT sp_staff_teaching_classes');
+          try {
+            await client.query(
+              `UPDATE users
+                  SET teaching_license_classes = $1::text[],
+                      updated_at = NOW()
+                WHERE id = $2 AND school_id = $3`,
+              [normalizedClasses, id, schoolId],
+            );
+            await client.query('RELEASE SAVEPOINT sp_staff_teaching_classes');
+          } catch {
+            await client.query('ROLLBACK TO SAVEPOINT sp_staff_teaching_classes').catch(() => {});
+          }
+        } catch {
+          // ignore on mock clients
+        }
+      }
       if (parsed.data.isActive === false || (roleChanged && id !== authUser.id)) {
         await client.query(
           'UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW()) WHERE user_id = $1',

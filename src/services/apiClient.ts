@@ -64,6 +64,10 @@ import type {
   GapFillerSearchResponseDto,
   HandoffAffectedStudentDto,
   InactiveStudentRetentionOverview,
+  InstructorAbsenceApplyPayload,
+  InstructorAbsenceApplyResponseDto,
+  InstructorAbsencePreviewPayload,
+  InstructorAbsencePreviewResponseDto,
   InstructorProfileDto,
   InstructorWorkspaceDto,
   IntensiveDropoffLocationType,
@@ -86,6 +90,11 @@ import type {
   RecordExamResultResponse,
   RegisterInstructorResponseDto,
   RideCategory,
+  RideSeriesCreateResponseDto,
+  RideSeriesFutureMutationResponseDto,
+  RideSeriesFutureUpdatePayload,
+  RideSeriesPayload,
+  RideSeriesPreviewResponseDto,
   ScheduleTimeBlockConflictRideDto,
   ScheduleTimeBlockDto,
   ScheduleTimeBlockMutationResponseDto,
@@ -1301,6 +1310,7 @@ export const apiUpdateSchoolStaff = (
     role?: 'school_admin' | 'instructor' | 'dispatcher';
     isActive?: boolean;
     fullName?: string;
+    teachingLicenseClasses?: LicenseClass[] | null;
   },
 ) =>
   apiRequest<{ staff: SchoolStaffMemberDto[]; upcomingRidesCount?: number }>(
@@ -2966,4 +2976,100 @@ export const apiUpdateStudentMilestones = (
   }>(`/api/instructor/students/${encodeURIComponent(studentId)}/milestones`, {
     method: 'PATCH',
     body: payload,
+  });
+
+// --- Fahrlehrer-Vertretungs- & Krankheits-Assistent ---
+export const apiPreviewInstructorAbsence = (
+  instructorId: string,
+  payload: InstructorAbsencePreviewPayload,
+) =>
+  apiRequest<InstructorAbsencePreviewResponseDto>(
+    `/api/instructors/${encodeURIComponent(instructorId)}/absence-preview`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiApplyInstructorAbsence = (
+  instructorId: string,
+  payload: InstructorAbsenceApplyPayload,
+) =>
+  apiRequest<InstructorAbsenceApplyResponseDto>(
+    `/api/instructors/${encodeURIComponent(instructorId)}/absence-apply`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+// --- Wiederkehrende Serientermine ---
+export const apiPreviewRideSeries = (payload: RideSeriesPayload) =>
+  apiRequest<RideSeriesPreviewResponseDto>('/api/rides/series/preview', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiCreateRideSeries = (payload: RideSeriesPayload) =>
+  apiRequest<RideSeriesCreateResponseDto>('/api/rides/series', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUpdateRideSeriesFuture = (
+  seriesId: string,
+  payload: RideSeriesFutureUpdatePayload,
+) =>
+  apiRequest<RideSeriesFutureMutationResponseDto>(
+    `/api/rides/series/${encodeURIComponent(seriesId)}/future`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiCancelRideSeriesFuture = (
+  seriesId: string,
+  payload: {
+    anchorRideId: string;
+    mode?: 'cancel' | 'delete';
+    cancelStatus?: 'cancelled' | 'cancelled_by_school';
+    reason?: string | null;
+    notifyStudent?: boolean;
+  },
+) =>
+  apiRequest<RideSeriesFutureMutationResponseDto>(
+    `/api/rides/series/${encodeURIComponent(seriesId)}/cancel-future`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+// --- Schüler-Onboarding (Wohnadresse & Abschluss) ---
+export const apiUpdateStudentHomeAddress = (payload: {
+  address?: string;
+  street?: string;
+  postalCode?: string;
+  city?: string;
+}) =>
+  apiRequest<{
+    homeAddress: {
+      street: string;
+      postalCode: string;
+      city: string;
+      lat: number | null;
+      lng: number | null;
+    };
+    savedLocations: StudentSavedLocationDto[];
+    geocodingWarning: string | null;
+  }>('/api/student/home-address', {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiCompleteStudentOnboarding = () =>
+  apiRequest<{ onboardingCompletedAt: string }>('/api/student/onboarding/complete', {
+    method: 'POST',
+    body: {},
   });

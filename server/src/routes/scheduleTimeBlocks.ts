@@ -19,6 +19,7 @@ const blockCategorySchema = z.enum([
   'theory_class',
   'team_meeting',
   'admin_office',
+  'absence_sick',
   'other',
 ]);
 

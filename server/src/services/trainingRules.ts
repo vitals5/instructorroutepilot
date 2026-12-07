@@ -98,6 +98,7 @@ export function isRideActiveStatus(status: LessonStatus): boolean {
   return (
     status !== 'cancelled' &&
     status !== 'cancelled_by_student' &&
+    status !== 'cancelled_by_school' &&
     status !== 'cancelled_billable' &&
     status !== 'no_show'
   );

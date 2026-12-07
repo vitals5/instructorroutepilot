@@ -34,6 +34,7 @@ export type LessonStatus =
   | 'completed'
   | 'cancelled'
   | 'cancelled_by_student'
+  | 'cancelled_by_school'
   | 'cancelled_billable'
   | 'no_show';
 export type BillingSyncStatus = 'pending' | 'exported' | 'synced' | 'ignored';
@@ -236,6 +237,7 @@ export interface SchoolInstructorSummaryDto {
   currentStatus: InstructorLiveStatus;
   currentBlockLabel: string | null;
   favoriteStudentsCount: number;
+  teachingLicenseClasses?: LicenseClass[] | null;
 }
 
 export interface SchoolStaffMemberDto {
@@ -246,6 +248,7 @@ export interface SchoolStaffMemberDto {
   isActive: boolean;
   emailVerified: boolean;
   createdAt: string;
+  teachingLicenseClasses?: LicenseClass[] | null;
 }
 
 export interface StaffInviteDto {
@@ -572,6 +575,7 @@ export interface StudentDto {
   examReadinessApproved?: boolean;
   b197ManualUnitsCompleted?: number;
   b197ManualUnitsTarget?: number;
+  onboardingCompletedAt?: string | null;
 }
 
 export interface LessonTopicTemplateDto {
@@ -648,6 +652,9 @@ export interface PlannedRideDto {
   publishedAt?: string | null;
   buddyHandoverRideId?: string | null;
   buddyHandoverFirstName?: string | null;
+  seriesId?: string | null;
+  originalInstructorId?: string | null;
+  originalInstructorName?: string | null;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -742,6 +749,9 @@ export interface BillingSyncRideDto {
   publishedAt?: string | null;
   buddyHandoverRideId?: string | null;
   buddyHandoverFirstName?: string | null;
+  seriesId?: string | null;
+  originalInstructorId?: string | null;
+  originalInstructorName?: string | null;
 }
 
 export interface BillingSyncCategoryBreakdownDto {
@@ -2075,6 +2085,7 @@ export type ScheduleTimeBlockCategory =
   | 'theory_class'
   | 'team_meeting'
   | 'admin_office'
+  | 'absence_sick'
   | 'other';
 
 export interface ScheduleTimeBlockDto {
@@ -2421,4 +2432,178 @@ export interface UpdateStudentMilestonesPayload {
   basicTrainingCompleted?: boolean;
   examReadinessApproved?: boolean;
   estimatedRemainingRegularUnits?: number;
+}
+
+export interface AbsenceCandidateVehicleDto {
+  vehicleId: string;
+  vehicleCode: string;
+  vehicleLabel: string;
+  vehicleType: VehicleType;
+  transmission: TransmissionType;
+  isOriginalRideVehicle: boolean;
+  isInstructorDefaultVehicle: boolean;
+  secondaryVehicleId: string | null;
+  secondaryVehicleCode: string | null;
+  secondaryVehicleLabel: string | null;
+}
+
+export interface AbsenceCandidateInstructorDto {
+  instructorId: string;
+  instructorName: string;
+  role: 'school_admin' | 'instructor';
+  eligible: boolean;
+  ineligibleReasons: string[];
+  timeAvailable: boolean;
+  licenseClassCompatible: boolean;
+  teachingLicenseClasses: LicenseClass[] | null;
+  vehicleCompatible: boolean;
+  fahrlgOk: boolean;
+  dailyMinutesBefore: number;
+  dailyMinutesAfter: number;
+  maxDailyPracticalMinutes: number;
+  fahrlgLimitExceeded: boolean;
+  fahrlgBreakViolation: boolean;
+  fahrlgWarnings: string[];
+  isPrimaryOrFavorite: boolean;
+  compatibleVehicles: AbsenceCandidateVehicleDto[];
+  recommendedVehicleId: string | null;
+  recommendedSecondaryVehicleId: string | null;
+}
+
+export interface AbsenceAffectedRidePreviewDto {
+  rideId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  category: RideCategory;
+  status: LessonStatus;
+  isPublished: boolean;
+  studentId: string;
+  studentName: string;
+  licenseClass: LicenseClass;
+  vehicleId: string | null;
+  secondaryVehicleId: string | null;
+  vehicleCode: string;
+  vehicleLabel: string;
+  transmission: RideTransmissionType;
+  pickupLabel: string;
+  pickupAddress: string;
+  dropoffLabel: string;
+  dropoffAddress: string;
+  candidates: AbsenceCandidateInstructorDto[];
+  recommendedSubstituteId: string | null;
+  recommendedVehicleId: string | null;
+  recommendedSecondaryVehicleId: string | null;
+}
+
+export interface InstructorAbsencePreviewResponseDto {
+  absentInstructorId: string;
+  absentInstructorName: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  affectedRides: AbsenceAffectedRidePreviewDto[];
+  summary: {
+    totalAffectedCount: number;
+    reassignableCount: number;
+    withoutCandidateCount: number;
+  };
+}
+
+export interface AbsenceApplyDecisionItem {
+  rideId: string;
+  action: 'reassign' | 'cancel_by_school' | 'keep';
+  substituteInstructorId?: string | null;
+  vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
+}
+
+export interface InstructorAbsenceApplyPayload {
+  startDate?: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  startDatetime?: string;
+  endDatetime?: string;
+  studentNote?: string | null;
+  blockTitle?: string | null;
+  createAbsenceBlock?: boolean;
+  notifyStudents?: boolean;
+  confirmFahrlgOverride?: boolean;
+  decisions: AbsenceApplyDecisionItem[];
+}
+
+export interface InstructorAbsenceApplyResponseDto {
+  ok: true;
+  reassignedCount: number;
+  cancelledCount: number;
+  keptCount: number;
+  createdAbsenceBlocksCount: number;
+  notificationsQueued: number;
+  warnings: string[];
+  lessons: PlannedRideDto[];
+  schoolLessons: PlannedRideDto[];
+  scheduleTimeBlocks: ScheduleTimeBlockDto[];
+}
+
+export interface RideSeriesDto {
+  id: string;
+  schoolId: string;
+  instructorId: string;
+  studentId: string;
+  vehicleId: string | null;
+  recurrenceIntervalWeeks: 1 | 2;
+  weekday: number;
+  startTime: string;
+  durationMin: number;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
+export interface RideSeriesPreviewOccurrenceDto {
+  date: string;
+  startTime: string;
+  endTime: string;
+  hasConflict: boolean;
+  conflicts: string[];
+  warnings: string[];
+  fahrlgStatus?: FahrlgDailyStatusDto;
+}
+
+export interface RideSeriesPreviewResponseDto {
+  recurrenceIntervalWeeks: 1 | 2;
+  weekday: number;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  occurrences: RideSeriesPreviewOccurrenceDto[];
+  conflictFreeCount: number;
+  totalCount: number;
+  summaryText: string;
+}
+
+export interface RideSeriesCreateResponseDto {
+  series: RideSeriesDto;
+  createdCount: number;
+  createdRideIds: string[];
+  notificationsQueued: number;
+  warnings: string[];
+  lessons: PlannedRideDto[];
+  schoolLessons: PlannedRideDto[];
+  students: StudentDto[];
+}
+
+export interface RideSeriesFutureMutationResponseDto {
+  seriesId: string;
+  updatedCount?: number;
+  cancelledCount?: number;
+  deletedCount?: number;
+  skippedSignedCount?: number;
+  notificationsQueued: number;
+  warnings: string[];
+  lessons: PlannedRideDto[];
+  schoolLessons: PlannedRideDto[];
+  students: StudentDto[];
 }

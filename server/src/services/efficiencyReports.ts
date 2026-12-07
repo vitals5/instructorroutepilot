@@ -135,6 +135,7 @@ const PRODUCTIVE_STATUSES = new Set<LessonStatus>(['completed', 'draft', 'confir
 const CANCELLED_STATUSES = new Set<LessonStatus>([
   'cancelled',
   'cancelled_by_student',
+  'cancelled_by_school',
   'cancelled_billable',
   'no_show',
 ]);

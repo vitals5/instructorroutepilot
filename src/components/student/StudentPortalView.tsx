@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellOff,
@@ -21,11 +21,14 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Repeat,
   Route,
   Save,
   ShieldAlert,
+  Sparkles,
   Trash2,
   User,
+  UserCheck,
   XCircle,
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
@@ -80,6 +83,7 @@ import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
 import { TrainingProgressCard } from '../common/TrainingProgressCard';
 import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
+import { StudentOnboardingWizard } from './StudentOnboardingWizard';
 import {
   MiniProgressBar,
   SectionCard,
@@ -194,6 +198,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [vacationReason, setVacationReason] = useState('Urlaub / Verreist');
   const [savingVacation, setSavingVacation] = useState(false);
   const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const onboardingAutoOpenedRef = useRef(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -219,6 +225,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (profile && !profile.onboardingCompletedAt && !onboardingAutoOpenedRef.current) {
+      onboardingAutoOpenedRef.current = true;
+      setOnboardingOpen(true);
+    }
+  }, [profile]);
 
   const addSlot = (mode: 'weekly' | 'date' | 'exclusion') => {
     setSlots((prev) => [
@@ -546,6 +559,21 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 </button>
               )
             )}
+            {profile && (
+              <button
+                type="button"
+                onClick={() => setOnboardingOpen(true)}
+                title="3-Schritte-Start-Einrichtung öffnen"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                  !profile.onboardingCompletedAt
+                    ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                <span>Start-Einrichtung</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openQuickHelp()}
@@ -843,6 +871,18 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                 Fahrlehrer: {lesson.instructorName}
                               </span>
                             )}
+                            {lesson.originalInstructorName && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                                <UserCheck className="h-3 w-3" />
+                                Vertretung für {lesson.originalInstructorName}
+                              </span>
+                            )}
+                            {lesson.seriesId && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                                <Repeat className="h-3 w-3" />
+                                Serientermin
+                              </span>
+                            )}
                             {isOneWayRide(lesson) && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
                                 <Route className="h-3 w-3" />
@@ -957,19 +997,44 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             <span className="rounded-lg bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold text-slate-600 line-through">
                               {lesson.startTime}–{lesson.endTime}
                             </span>
-                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                lesson.status === 'cancelled_by_school'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
                               {lesson.status === 'no_show'
                                 ? 'Nicht erschienen'
                                 : lesson.status === 'cancelled_by_student'
                                   ? 'Von dir abgesagt'
-                                  : lesson.status === 'cancelled_billable'
-                                    ? 'Kostenpflichtig abgesagt'
-                                    : 'Abgesagt'}
+                                  : lesson.status === 'cancelled_by_school'
+                                    ? 'Fahrschulseitig abgesagt'
+                                    : lesson.status === 'cancelled_billable'
+                                      ? 'Kostenpflichtig abgesagt'
+                                      : 'Abgesagt'}
                             </span>
+                            {lesson.originalInstructorName && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                                Vertretung für {lesson.originalInstructorName}
+                              </span>
+                            )}
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.instructorName && (
                               <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
                                 Fahrlehrer: {lesson.instructorName}
+                              </span>
+                            )}
+                            {lesson.originalInstructorName && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                                <UserCheck className="h-3 w-3" />
+                                Vertretung für {lesson.originalInstructorName}
+                              </span>
+                            )}
+                            {lesson.seriesId && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                                <Repeat className="h-3 w-3" />
+                                Serientermin
                               </span>
                             )}
                             {isOneWayRide(lesson) && (
@@ -996,6 +1061,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         {lesson.cancellationReason && (
                           <div className="mt-1.5 text-xs text-slate-600">
                             <strong>Grund:</strong> {lesson.cancellationReason}
+                          </div>
+                        )}
+                        {lesson.status === 'cancelled_by_school' && (
+                          <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                            Hinweis: Dieser Termin wurde fahrschulseitig abgesagt (kostenfrei – dein Fahrlehrer meldet sich ggf. für einen Ersatztermin).
                           </div>
                         )}
                       </div>
@@ -1812,6 +1882,16 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         isOpen={calendarFeedModalOpen}
         onClose={() => setCalendarFeedModalOpen(false)}
       />
+
+      {profile && (
+        <StudentOnboardingWizard
+          isOpen={onboardingOpen}
+          profile={profile}
+          availabilities={slots}
+          onClose={() => setOnboardingOpen(false)}
+          onRefreshAll={loadData}
+        />
+      )}
     </div>
   );
 };

@@ -6,6 +6,7 @@ import {
   Lock,
   Navigation,
   PenTool,
+  Repeat,
   RotateCcw,
   Route,
   ShieldAlert,
@@ -23,6 +24,12 @@ import {
 } from '../../domain/fahrlgCompliance';
 import { evaluateExamMilestoneWarnings } from '../../domain/examSessions';
 import { ApiError } from '../../services/apiClient';
+import {
+  generateSeriesOccurrenceDates,
+  MAX_SERIES_OCCURRENCES,
+  SERIES_INTERVAL_LABELS,
+} from '../../domain/rideSeries';
+import type { RideSeriesPreviewResponseDto } from '../../types/api';
 import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import {
   estimateHaversineMinutes,
@@ -86,6 +93,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     updateLesson,
     publishRides,
     deleteLesson,
+    previewRideSeries,
+    createRideSeries,
+    updateRideSeriesFuture,
+    cancelRideSeriesFuture,
     createTopicTemplate,
     resetLessonSignature,
   } = useInstructor();
@@ -120,6 +131,16 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [sendCreationEmail, setSendCreationEmail] = useState(false);
   const [saveAsDraft, setSaveAsDraft] = useState(false);
   const [publishingDraft, setPublishingDraft] = useState(false);
+  const [seriesEnabled, setSeriesEnabled] = useState(false);
+  const [seriesIntervalWeeks, setSeriesIntervalWeeks] = useState<1 | 2>(1);
+  const [seriesEndMode, setSeriesEndMode] = useState<'count' | 'until'>('count');
+  const [seriesCount, setSeriesCount] = useState<number>(6);
+  const [seriesUntilDate, setSeriesUntilDate] = useState('');
+  const [seriesPreview, setSeriesPreview] = useState<RideSeriesPreviewResponseDto | null>(null);
+  const [seriesLoadingPreview, setSeriesLoadingPreview] = useState(false);
+  const [selectedSeriesDates, setSelectedSeriesDates] = useState<string[]>([]);
+  const [seriesEditScope, setSeriesEditScope] = useState<'single' | 'this_and_future'>('single');
+  const [seriesCancellingFuture, setSeriesCancellingFuture] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmFahrlgOverride, setConfirmFahrlgOverride] = useState(false);
@@ -164,6 +185,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setAiNote(initialLesson.aiNote ?? '');
       setSaveAsDraft(initialLesson.isPublished === false);
       setSendCreationEmail(false);
+      setSeriesEnabled(false);
+      setSeriesPreview(null);
+      setSelectedSeriesDates([]);
+      setSeriesEditScope('single');
     } else {
       const sorted = workspace.students
         .slice()
@@ -203,6 +228,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setAiNote('');
       setSaveAsDraft(false);
       setSendCreationEmail(Boolean(workspace.instructorProfile.notifyStudentOnLessonCreated));
+      setSeriesEnabled(false);
+      setSeriesIntervalWeeks(1);
+      setSeriesEndMode('count');
+      setSeriesCount(6);
+      setSeriesUntilDate('');
+      setSeriesPreview(null);
+      setSelectedSeriesDates([]);
+      setSeriesEditScope('single');
     }
   }, [isOpen, initialLesson, prefillDate, prefillStartTime, prefillStudentId, workspace]);
 
@@ -501,10 +534,150 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     }
   };
 
+  const plannedSeriesDates = useMemo(() => {
+    if (initialLesson || !seriesEnabled) return [];
+    return generateSeriesOccurrenceDates({
+      startDate: date,
+      recurrenceIntervalWeeks: seriesIntervalWeeks,
+      occurrencesCount: seriesEndMode === 'count' ? seriesCount : undefined,
+      untilDate: seriesEndMode === 'until' ? seriesUntilDate || null : undefined,
+    });
+  }, [
+    initialLesson,
+    seriesEnabled,
+    date,
+    seriesIntervalWeeks,
+    seriesEndMode,
+    seriesCount,
+    seriesUntilDate,
+  ]);
+
+  useEffect(() => {
+    setSeriesPreview(null);
+    setSelectedSeriesDates([]);
+  }, [
+    studentId,
+    branchId,
+    vehicleOverrideId,
+    secondaryVehicleId,
+    category,
+    date,
+    startTime,
+    endTime,
+    seriesEnabled,
+    seriesIntervalWeeks,
+    seriesEndMode,
+    seriesCount,
+    seriesUntilDate,
+  ]);
+
+  const buildSeriesPayload = () => {
+    const isPickupFree = pickupType === 'custom' || pickupType === 'meeting_point';
+    const isDropoffFree = dropoffType === 'custom' || dropoffType === 'meeting_point';
+    return {
+      studentId,
+      branchId: branchId || null,
+      vehicleId: vehicleOverrideId || null,
+      secondaryVehicleId: secondaryVehicleId || null,
+      transmission: selectedVehicle?.transmission,
+      category,
+      startDate: date,
+      startTime,
+      endTime,
+      recurrenceIntervalWeeks: seriesIntervalWeeks,
+      ...(seriesEndMode === 'count'
+        ? { occurrencesCount: seriesCount }
+        : { untilDate: seriesUntilDate || null }),
+      pickupType,
+      pickupLabel:
+        pickupLabel.trim() ||
+        (isPickupFree
+          ? pickupAddress.trim() ||
+            (pickupType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Abholort')
+          : ''),
+      pickupAddress: pickupAddress.trim(),
+      pickupLat,
+      pickupLng,
+      dropoffType,
+      dropoffLabel:
+        dropoffLabel.trim() ||
+        (isDropoffFree
+          ? dropoffAddress.trim() ||
+            (dropoffType === 'meeting_point' ? 'Treffpunkt' : 'Abweichender Zielort')
+          : ''),
+      dropoffAddress: dropoffAddress.trim(),
+      dropoffLat,
+      dropoffLng,
+      lessonTopic: lessonTopic.trim() || null,
+      internalNotes: internalNotes.trim() || null,
+      aiNote: aiNote.trim() || null,
+      isLocked: status === 'locked',
+      status,
+      isPublished: !saveAsDraft,
+      ...(confirmFahrlgOverride ? { confirmFahrlgOverride: true } : {}),
+      sendCreationEmail: !saveAsDraft && canSendCreationEmail && sendCreationEmail,
+    };
+  };
+
+  const handleLoadSeriesPreview = async () => {
+    if (!studentId) {
+      pushToast('error', 'Bitte zuerst einen Fahrschüler auswählen.');
+      return;
+    }
+    setSeriesLoadingPreview(true);
+    setSaveError(null);
+    try {
+      const res = await previewRideSeries(buildSeriesPayload());
+      setSeriesPreview(res);
+      setSelectedSeriesDates(res.occurrences.filter((o) => !o.hasConflict).map((o) => o.date));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Serienprüfung fehlgeschlagen.';
+      setSaveError(msg);
+      pushToast('error', msg);
+    } finally {
+      setSeriesLoadingPreview(false);
+    }
+  };
+
+  const toggleSeriesDate = (isoDate: string) => {
+    setSelectedSeriesDates((prev) =>
+      prev.includes(isoDate) ? prev.filter((d) => d !== isoDate) : [...prev, isoDate].sort(),
+    );
+  };
+
+  const handleCancelFutureSeries = async () => {
+    if (!initialLesson?.seriesId) return;
+    setSeriesCancellingFuture(true);
+    try {
+      const res = await cancelRideSeriesFuture(initialLesson.seriesId, {
+        anchorRideId: initialLesson.id,
+        mode: 'cancel',
+        cancelStatus: 'cancelled_by_school',
+        notifyStudent: true,
+      });
+      pushToast(
+        'info',
+        `${res.cancelledCount ?? 0} zukünftige Serientermine fahrschulseitig abgesagt.`,
+      );
+      onClose();
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Absage der Serie fehlgeschlagen.',
+      );
+    } finally {
+      setSeriesCancellingFuture(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentId) {
       pushToast('error', 'Bitte zuerst einen Fahrschüler auswählen.');
+      return;
+    }
+    if (!initialLesson && seriesEnabled && seriesPreview && selectedSeriesDates.length === 0) {
+      pushToast('error', 'Bitte mindestens einen konfliktfreien Serientermin auswählen.');
       return;
     }
     setSaving(true);
@@ -555,8 +728,30 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       };
 
       if (initialLesson) {
-        await updateLesson(initialLesson.id, payload);
-        pushToast('success', 'Fahrstunde aktualisiert.');
+        if (initialLesson.seriesId && seriesEditScope === 'this_and_future') {
+          const res = await updateRideSeriesFuture(initialLesson.seriesId, {
+            anchorRideId: initialLesson.id,
+            ...payload,
+          });
+          pushToast(
+            'success',
+            `${res.updatedCount ?? 0} Serientermine (dieser & zukünftige) aktualisiert.`,
+          );
+        } else {
+          await updateLesson(initialLesson.id, payload);
+          pushToast('success', 'Fahrstunde aktualisiert.');
+        }
+      } else if (seriesEnabled) {
+        const res = await createRideSeries({
+          ...buildSeriesPayload(),
+          ...(seriesPreview ? { selectedDates: selectedSeriesDates } : {}),
+        });
+        pushToast(
+          'success',
+          res.notificationsQueued > 0
+            ? `${res.createdCount} Serientermine angelegt (${res.notificationsQueued} Benachrichtigungen eingereiht).`
+            : `${res.createdCount} Serientermine angelegt.`,
+        );
       } else {
         const res = await createLesson(payload);
         pushToast(
@@ -587,8 +782,19 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const handleDelete = async () => {
     if (!initialLesson) return;
     try {
-      await deleteLesson(initialLesson.id);
-      pushToast('info', 'Fahrstunde gelöscht.');
+      if (initialLesson.seriesId && seriesEditScope === 'this_and_future') {
+        const res = await cancelRideSeriesFuture(initialLesson.seriesId, {
+          anchorRideId: initialLesson.id,
+          mode: 'delete',
+        });
+        pushToast(
+          'info',
+          `${res.deletedCount ?? 0} zukünftige Serientermine gelöscht.`,
+        );
+      } else {
+        await deleteLesson(initialLesson.id);
+        pushToast('info', 'Fahrstunde gelöscht.');
+      }
       onClose();
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
@@ -706,6 +912,51 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        {initialLesson?.seriesId && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/75 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-indigo-950">
+                <Repeat className="h-4 w-4 text-indigo-700" />
+                <span>Serientermin bearbeiten oder stornieren</span>
+              </div>
+              {!isSigned && seriesEditScope === 'this_and_future' && (
+                <button
+                  type="button"
+                  disabled={seriesCancellingFuture}
+                  onClick={() => void handleCancelFutureSeries()}
+                  className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  {seriesCancellingFuture
+                    ? 'Sage ab…'
+                    : 'Zukünftige Serientermine absagen'}
+                </button>
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-3 text-slate-800">
+              <label className="flex cursor-pointer items-center gap-1.5 font-medium">
+                <input
+                  type="radio"
+                  name="seriesEditScope"
+                  checked={seriesEditScope === 'single'}
+                  onChange={() => setSeriesEditScope('single')}
+                />
+                <span>Nur diesen einzelnen Termin</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 font-medium">
+                <input
+                  type="radio"
+                  name="seriesEditScope"
+                  checked={seriesEditScope === 'this_and_future'}
+                  onChange={() => setSeriesEditScope('this_and_future')}
+                />
+                <span>Diesen und alle zukünftigen Termine der Serie</span>
+              </label>
+            </div>
+            <p className="mt-1 text-[11px] text-indigo-900">
+              Quittierte Termine bleiben immer geschützt und werden nicht überschrieben.
+            </p>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -1377,6 +1628,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <option value="cancelled_by_student">
                 Vom Schüler abgesagt (kostenfrei · blockiert nichts)
               </option>
+              <option value="cancelled_by_school">
+                Fahrschulseitig abgesagt / Ausfall (kostenfrei)
+              </option>
               <option value="cancelled_billable">
                 Kostenpflichtig abgesagt (Abrechnung · blockiert nichts)
               </option>
@@ -1489,6 +1743,199 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 • {w.message}
               </p>
             ))}
+          </div>
+        )}
+
+        {!initialLesson && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/55 p-3 text-xs">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={seriesEnabled}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setSeriesEnabled(next);
+                  if (next && status === 'confirmed') {
+                    setStatus('locked');
+                  }
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-indigo-400 text-indigo-700 focus:ring-indigo-500"
+              />
+              <span>
+                <strong className="flex items-center gap-1.5 text-slate-900">
+                  <Repeat className="h-3.5 w-3.5 text-indigo-700" />
+                  <span>Als wöchentlichen Serientermin anlegen</span>
+                </strong>
+                <span className="text-slate-600">
+                  Plant bis zu {MAX_SERIES_OCCURRENCES} feste Stamm-Termine im gleichen Zeitslot (standardmäßig fixiert für den KI-Planer).
+                </span>
+              </span>
+            </label>
+
+            {seriesEnabled && (
+              <div className="mt-3 space-y-3 border-t border-indigo-200/80 pt-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Rhythmus
+                    </label>
+                    <select
+                      value={seriesIntervalWeeks}
+                      onChange={(e) =>
+                        setSeriesIntervalWeeks(Number(e.target.value) === 2 ? 2 : 1)
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <option value={1}>{SERIES_INTERVAL_LABELS[1]}</option>
+                      <option value={2}>{SERIES_INTERVAL_LABELS[2]}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Laufzeit
+                    </label>
+                    <select
+                      value={seriesEndMode}
+                      onChange={(e) =>
+                        setSeriesEndMode(e.target.value === 'until' ? 'until' : 'count')
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="count">Anzahl Termine (1–12)</option>
+                      <option value="until">Enddatum festlegen</option>
+                    </select>
+                  </div>
+                  <div>
+                    {seriesEndMode === 'count' ? (
+                      <>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Anzahl ({plannedSeriesDates.length} Termine)
+                        </label>
+                        <div className="flex items-center gap-1">
+                          {[4, 6, 8, 12].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => setSeriesCount(n)}
+                              className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                                seriesCount === n
+                                  ? 'border-indigo-600 bg-indigo-700 text-white'
+                                  : 'border-slate-300 bg-white text-slate-700'
+                              }`}
+                            >
+                              {n}×
+                            </button>
+                          ))}
+                          <input
+                            type="number"
+                            min={1}
+                            max={MAX_SERIES_OCCURRENCES}
+                            value={seriesCount}
+                            onChange={(e) =>
+                              setSeriesCount(
+                                Math.max(
+                                  1,
+                                  Math.min(MAX_SERIES_OCCURRENCES, Number(e.target.value) || 1),
+                                ),
+                              )
+                            }
+                            className="w-14 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Enddatum (max. {MAX_SERIES_OCCURRENCES})
+                        </label>
+                        <input
+                          type="date"
+                          value={seriesUntilDate}
+                          min={date}
+                          onChange={(e) => setSeriesUntilDate(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-600">
+                    Vorgeschlagene Daten: {plannedSeriesDates.map(formatDateDe).join(', ') || '—'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={seriesLoadingPreview || !studentId}
+                    onClick={() => void handleLoadSeriesPreview()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    {seriesLoadingPreview ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>Termine &amp; Konflikte prüfen</span>
+                  </button>
+                </div>
+
+                {seriesPreview && (
+                  <div className="space-y-2 rounded-lg border border-indigo-200 bg-white p-2.5">
+                    <div className="font-semibold text-slate-900">
+                      {seriesPreview.summaryText} · Ausgewählt: {selectedSeriesDates.length}
+                    </div>
+                    <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                      {seriesPreview.occurrences.map((occ) => {
+                        const checked = selectedSeriesDates.includes(occ.date);
+                        return (
+                          <label
+                            key={occ.date}
+                            className={`flex cursor-pointer items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                              occ.hasConflict
+                                ? 'border-amber-300 bg-amber-50/70'
+                                : 'border-emerald-200 bg-emerald-50/50'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleSeriesDate(occ.date)}
+                                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-700"
+                              />
+                              <div>
+                                <div className="font-semibold text-slate-900">
+                                  {formatDateDe(occ.date)} · {occ.startTime}–{occ.endTime}
+                                </div>
+                                {occ.conflicts.length > 0 && (
+                                  <div className="text-[11px] text-amber-900">
+                                    Konflikt: {occ.conflicts.join(' · ')}
+                                  </div>
+                                )}
+                                {occ.warnings.length > 0 && (
+                                  <div className="text-[11px] text-slate-600">
+                                    Hinweis: {occ.warnings.join(' · ')}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                occ.hasConflict
+                                  ? 'bg-amber-200 text-amber-950'
+                                  : 'bg-emerald-200 text-emerald-950'
+                              }`}
+                            >
+                              {occ.hasConflict ? 'Konflikt' : 'Frei'}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

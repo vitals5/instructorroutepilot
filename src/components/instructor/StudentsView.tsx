@@ -1261,12 +1261,29 @@ export const StudentsView: React.FC = () => {
                             </span>
                           )}
                         {portalState === 'active' ? (
-                          <span
-                            title={`Portal aktiv: ${stu.email}`}
-                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
-                          >
-                            <UserCheck className="h-3 w-3" /> Portal aktiv
-                          </span>
+                          <>
+                            <span
+                              title={`Portal aktiv: ${stu.email}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
+                            >
+                              <UserCheck className="h-3 w-3" /> Portal aktiv
+                            </span>
+                            {stu.onboardingCompletedAt ? (
+                              <span
+                                title={`Start-Einrichtung abgeschlossen (${formatDateDe(stu.onboardingCompletedAt.slice(0, 10))})`}
+                                className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                              >
+                                Onboarding erledigt ✓
+                              </span>
+                            ) : (
+                              <span
+                                title="Schüler hat die 3-Schritte-Start-Einrichtung noch nicht abgeschlossen"
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200"
+                              >
+                                Einrichtung noch offen
+                              </span>
+                            )}
+                          </>
                         ) : portalState === 'disabled' ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                             Deaktiviert

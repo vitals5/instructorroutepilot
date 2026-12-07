@@ -5,6 +5,7 @@ import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import { verifyPassword } from '../services/crypto.js';
 import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
+import { parseSingleLineAddress } from '../services/distance.js';
 import {
   computeStudentExamCountdown,
   extractBerlinDateAndTime,
@@ -22,6 +23,7 @@ import {
 } from '../services/notifications.js';
 import { MAX_PASSWORD_LENGTH } from '../services/passwordPolicy.js';
 import { extractClientIp } from '../services/rateLimit.js';
+import { geocodeAddressServer } from '../services/routing.js';
 import {
   getBerlinTodayIso,
   resolveStudentStatusChange,
@@ -29,10 +31,12 @@ import {
 } from '../services/lessonStatus.js';
 import { getRequiredSpecialUnits } from '../services/trainingRules.js';
 import {
+  GEOCODING_FAILED_WARNING,
   loadSchoolSpecialLocations,
   loadStudentSavedLocations,
   normalizeIncomingAvailabilitySlot,
   resolveAvailabilityAdhocCoords,
+  syncStudentDefaultHomeLocation,
 } from '../services/studentLocations.js';
 import { resolveRequiredVehicle } from '../services/vehicles.js';
 import {
@@ -109,6 +113,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       home_street: string | null;
       home_postal_code: string | null;
       home_city: string | null;
+      home_lat?: number | null;
+      home_lng?: number | null;
       default_branch_id: string | null;
       branch_name: string | null;
       branch_street: string | null;
@@ -147,6 +153,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       theory_exam_passed_date?: Date | string | null;
       basic_training_completed?: boolean | null;
       exam_readiness_approved?: boolean | null;
+      onboarding_completed_at?: Date | string | null;
     }>(
       `SELECT
          u.id, u.email, u.full_name, u.phone, u.school_id,
@@ -155,7 +162,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          COALESCE(prim.full_name, inst.full_name) AS instructor_name,
          COALESCE(prim.reminders_master_enabled, inst.reminders_master_enabled) AS instructor_reminders_enabled,
          COALESCE(prim.min_cancel_notice_hours, inst.min_cancel_notice_hours) AS min_cancel_notice_hours,
-         u.home_street, u.home_postal_code, u.home_city,
+         u.home_street, u.home_postal_code, u.home_city, u.home_lat, u.home_lng,
          u.default_branch_id,
          b.name AS branch_name, b.street AS branch_street, b.postal_code AS branch_postal_code, b.city AS branch_city,
          u.license_class, u.completed_lessons_count,
@@ -173,7 +180,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
          COALESCE(u.theory_exam_passed, FALSE) AS theory_exam_passed,
          u.theory_exam_passed_date,
          COALESCE(u.basic_training_completed, FALSE) AS basic_training_completed,
-         COALESCE(u.exam_readiness_approved, FALSE) AS exam_readiness_approved
+         COALESCE(u.exam_readiness_approved, FALSE) AS exam_readiness_approved,
+         u.onboarding_completed_at
        FROM users u
        LEFT JOIN driving_schools ds ON ds.id = u.school_id
        LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -332,6 +340,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
           street: row.home_street ?? '',
           postalCode: row.home_postal_code ?? '',
           city: row.home_city ?? '',
+          lat: row.home_lat ?? null,
+          lng: row.home_lng ?? null,
         },
         defaultBranch: row.default_branch_id
           ? {
@@ -402,6 +412,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         savedLocations,
         schoolBranches,
         schoolSpecialLocations: activeSpecialLocations,
+        onboardingCompletedAt: row.onboarding_completed_at
+          ? new Date(row.onboarding_completed_at).toISOString()
+          : null,
       },
     };
   });
@@ -484,6 +497,123 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       ...(availabilityReminderOptIn !== undefined ? { availabilityReminderOptIn } : {}),
       ...(allowRideBuddy !== undefined ? { allowRideBuddy } : {}),
     });
+  });
+
+  app.patch('/api/student/home-address', { preHandler: studentGuard }, async (request, reply) => {
+    const schema = z
+      .object({
+        address: z.string().max(300).optional(),
+        street: z.string().max(200).default(''),
+        postalCode: z.string().max(20).default(''),
+        city: z.string().max(120).default(''),
+      })
+      .refine(
+        (d) => Boolean(d.address?.trim() || d.street.trim() || d.postalCode.trim() || d.city.trim()),
+        { message: 'Bitte eine gültige Wohnadresse eingeben.' },
+      );
+    const parsed = schema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message || 'Ungültige Wohnadresse.',
+      });
+    }
+
+    const d = parsed.data;
+    const addr = d.address?.trim()
+      ? parseSingleLineAddress(d.address)
+      : !d.postalCode.trim() && !d.city.trim() && d.street.trim()
+        ? parseSingleLineAddress(d.street)
+        : { street: d.street.trim(), postalCode: d.postalCode.trim(), city: d.city.trim() };
+
+    const studentId = request.authUser!.id;
+    let geocodingMode: 'address' | 'postal_only' = 'address';
+    if (request.authUser!.instructorId) {
+      try {
+        const rules = await loadInstructorWorkRules(request.authUser!.instructorId);
+        geocodingMode = rules.routingSettings.geocodingMode;
+      } catch {
+        // ignore
+      }
+    }
+    const geo = await geocodeAddressServer(addr, geocodingMode);
+    const lat = geo?.lat ?? null;
+    const lng = geo?.lng ?? null;
+
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE users
+            SET home_street = $1,
+                home_postal_code = $2,
+                home_city = $3,
+                home_lat = $4,
+                home_lng = $5,
+                geocoding_status = $6,
+                updated_at = NOW()
+          WHERE id = $7 AND role = 'student'`,
+        [
+          addr.street,
+          addr.postalCode,
+          addr.city,
+          lat,
+          lng,
+          geo ? 'resolved' : 'failed',
+          studentId,
+        ],
+      );
+      await syncStudentDefaultHomeLocation({
+        studentId,
+        street: addr.street,
+        postalCode: addr.postalCode,
+        city: addr.city,
+        lat,
+        lng,
+        db: client,
+      });
+    });
+
+    await recordSecurityAuditEvent({
+      eventType: 'STUDENT_HOME_ADDRESS_UPDATED',
+      userId: studentId,
+      ip: extractClientIp(request),
+      details: { resolvedCoords: Boolean(geo) },
+    });
+
+    const savedLocations = await loadStudentSavedLocations(studentId).catch(() => []);
+    return reply.send({
+      homeAddress: {
+        street: addr.street,
+        postalCode: addr.postalCode,
+        city: addr.city,
+        lat,
+        lng,
+      },
+      savedLocations,
+      geocodingWarning: geo ? null : GEOCODING_FAILED_WARNING,
+    });
+  });
+
+  app.post('/api/student/onboarding/complete', { preHandler: studentGuard }, async (request, reply) => {
+    const studentId = request.authUser!.id;
+    const nowIso = new Date().toISOString();
+    const res = await getPool().query<{ onboarding_completed_at: Date | string }>(
+      `UPDATE users
+          SET onboarding_completed_at = COALESCE(onboarding_completed_at, NOW()),
+              updated_at = NOW()
+        WHERE id = $1 AND role = 'student'
+        RETURNING onboarding_completed_at`,
+      [studentId],
+    );
+    const completedAt = res.rows[0]?.onboarding_completed_at
+      ? new Date(res.rows[0].onboarding_completed_at).toISOString()
+      : nowIso;
+
+    await recordSecurityAuditEvent({
+      eventType: 'STUDENT_ONBOARDING_COMPLETED',
+      userId: studentId,
+      ip: extractClientIp(request),
+    });
+
+    return reply.send({ onboardingCompletedAt: completedAt });
   });
 
   app.patch('/api/student/lessons/:id/status', { preHandler: studentGuard }, async (request, reply) => {

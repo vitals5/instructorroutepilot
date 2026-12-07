@@ -21,6 +21,7 @@ export const SCHEDULE_TIME_BLOCK_CATEGORY_LABELS: Record<ScheduleTimeBlockCatego
   theory_class: 'Theorieunterricht',
   team_meeting: 'Dienstbesprechung / Team',
   admin_office: 'Büro / Verwaltung / Pflege',
+  absence_sick: 'Krankheit / Ausfall',
   other: 'Sonstiger Blocker',
 };
 
@@ -239,7 +240,7 @@ export async function findRidesConflictingWithScheduleTimeBlock(params: {
        LEFT JOIN vehicles v ON v.id = r.vehicle_id
       WHERE (r.school_id = $1 OR (r.school_id IS NULL AND r.instructor_id = $1))
         AND r.lesson_date = $2::date
-        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+        AND r.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
         AND ($3::uuid IS NULL OR r.instructor_id = $3::uuid)
       ORDER BY r.start_time ASC`,
     [params.schoolId, params.blockDate, params.instructorId],

@@ -908,7 +908,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         await client.query(
           `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
            WHERE (school_id = $3 OR instructor_id = $3) AND branch_id = $4 AND pickup_type = 'branch'
-             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
+             AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')))`,
           [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
         );
         await client.query(
@@ -1640,7 +1640,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           AND (school_id = $2 OR instructor_id = $2)
           AND category = 'practical_exam'
           AND lesson_date >= $3::date
-          AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+          AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
         ORDER BY lesson_date ASC`,
       [params.studentId, params.schoolId, today],
     );
@@ -2574,13 +2574,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           await client.query(
             `UPDATE planned_rides SET pickup_lat = $1, pickup_lng = $2, updated_at = NOW()
              WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND pickup_type = 'home'
-               AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
+               AND (pickup_lat IS NULL OR pickup_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')))`,
             [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
           );
           await client.query(
             `UPDATE planned_rides SET dropoff_lat = $1, dropoff_lng = $2, updated_at = NOW()
              WHERE (school_id = $3 OR instructor_id = $3) AND student_id = $4 AND dropoff_type = 'home'
-               AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')))`,
+               AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')))`,
             [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
           );
         }
@@ -3310,7 +3310,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               WHERE student_id = $1
                 AND (school_id = $2 OR instructor_id = $2)
                 AND lesson_date >= $3::date
-                AND status NOT IN ('completed', 'cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+                AND status NOT IN ('completed', 'cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
               RETURNING id`,
             [id, ctx.schoolId, today],
           );
@@ -3422,7 +3422,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
              FROM planned_rides
             WHERE school_id = $1
               AND lesson_date = $2::date
-              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
+              AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
           [schoolId, d.date],
         )
         .catch(() => ({

@@ -1198,7 +1198,7 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
                 lesson_date > $4::date
                 OR (lesson_date = $4::date AND LEFT(start_time, 5) > $5)
               )
-              AND status NOT IN ('completed', 'cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+              AND status NOT IN ('completed', 'cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
             ORDER BY lesson_date ASC, start_time ASC`,
           [row.student_id, ctx.schoolId, row.id, examDate, examStartTime],
         );

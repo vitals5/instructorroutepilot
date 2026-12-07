@@ -13,6 +13,7 @@ import { registerBillingSyncRoutes } from './routes/billingSync.js';
 import { registerCalendarFeedRoutes } from './routes/calendarFeed.js';
 import { registerExamSessionRoutes } from './routes/examSessions.js';
 import { registerInstructorRoutes } from './routes/instructor.js';
+import { registerInstructorAbsenceRoutes } from './routes/instructorAbsence.js';
 import { registerIntensivePeriodRoutes } from './routes/intensivePeriods.js';
 import { registerLegalRoutes } from './routes/legal.js';
 import { registerLocationRoutes } from './routes/locations.js';
@@ -20,6 +21,7 @@ import { registerPushRoutes } from './routes/push.js';
 import { registerReportRoutes } from './routes/reports.js';
 import { registerRideBuddyRoutes } from './routes/rideBuddies.js';
 import { registerRidePublishRoutes } from './routes/ridePublish.js';
+import { registerRideSeriesRoutes } from './routes/rideSeries.js';
 import { registerScheduleTimeBlockRoutes } from './routes/scheduleTimeBlocks.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerStudentRoutes } from './routes/student.js';
@@ -29,7 +31,7 @@ import { registerVehicleAvailabilityRoutes } from './routes/vehicleAvailability.
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.14.0';
+export const APP_VERSION = '2.15.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -193,6 +195,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerAdminBackupRoutes(app);
   await registerAdminSystemPromptRoutes(app);
   await registerInstructorRoutes(app);
+  await registerInstructorAbsenceRoutes(app);
   await registerLocationRoutes(app);
   await registerSchoolRoutes(app);
   await registerStudentRoutes(app);
@@ -209,6 +212,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerReportRoutes(app);
   await registerRideBuddyRoutes(app);
   await registerRidePublishRoutes(app);
+  await registerRideSeriesRoutes(app);
   await registerScheduleTimeBlockRoutes(app);
   await registerTrainingProofRoutes(app);
   await registerVehicleAvailabilityRoutes(app);

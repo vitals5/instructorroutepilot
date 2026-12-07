@@ -243,7 +243,7 @@ async function loadBatchRidesDetailed(
         `SELECT filled_cancelled_ride_id
            FROM planned_rides
           WHERE filled_cancelled_ride_id = ANY($1::uuid[])
-            AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')`,
+            AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')`,
         [rideIds],
       )
       .catch(() => ({

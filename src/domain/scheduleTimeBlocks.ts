@@ -12,6 +12,7 @@ export const SCHEDULE_TIME_BLOCK_CATEGORY_LABELS: Record<ScheduleTimeBlockCatego
   theory_class: 'Theorieunterricht',
   team_meeting: 'Dienstbesprechung / Team',
   admin_office: 'Büro / Verwaltung / Pflege',
+  absence_sick: 'Krankheit / Ausfall',
   other: 'Sonstiger Blocker',
 };
 
@@ -19,6 +20,7 @@ export const SCHEDULE_TIME_BLOCK_CATEGORY_SHORT: Record<ScheduleTimeBlockCategor
   theory_class: 'Theorie',
   team_meeting: 'Besprechung',
   admin_office: 'Büro / Pflege',
+  absence_sick: 'Ausfall',
   other: 'Sonstiges',
 };
 
@@ -26,6 +28,7 @@ export const SCHEDULE_TIME_BLOCK_BADGE_CLASSES: Record<ScheduleTimeBlockCategory
   theory_class: 'border-violet-300 bg-violet-50 text-violet-950',
   team_meeting: 'border-purple-300 bg-purple-50 text-purple-950',
   admin_office: 'border-slate-300 bg-slate-100 text-slate-800',
+  absence_sick: 'border-rose-300 bg-rose-50 text-rose-950',
   other: 'border-fuchsia-300 bg-fuchsia-50 text-fuchsia-950',
 };
 

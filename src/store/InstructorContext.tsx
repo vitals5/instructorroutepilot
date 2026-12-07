@@ -10,10 +10,12 @@ import {
   ApiError,
   apiAnonymizeStudent,
   apiApplyHandoff,
+  apiApplyInstructorAbsence,
   apiArchiveStudent,
   apiBatchCreateLessons,
   apiBulkSetStudentFavorites,
   apiCancelAiPlanJob,
+  apiCancelRideSeriesFuture,
   apiCheckScheduleTimeBlockConflicts,
   apiCheckVehicleBlockerConflicts,
   apiCopyPrevWeekScheduleTimeBlocks,
@@ -23,6 +25,7 @@ import {
   apiCreateInstructorStudentLocation,
   apiCreateLesson,
   apiCreateRideBuddy,
+  apiCreateRideSeries,
   apiCreateScheduleTimeBlock,
   apiCreateSpecialLocation,
   apiCreateStudent,
@@ -48,6 +51,8 @@ import {
   apiPatchRideDetails,
   apiPollAiPlanJob,
   apiPreviewAiPlanRollback,
+  apiPreviewInstructorAbsence,
+  apiPreviewRideSeries,
   apiPublishRides,
   apiQuickCreateStudent,
   apiRecordExamResult,
@@ -69,6 +74,7 @@ import {
   apiUpdateInstructorStudentLocation,
   apiUpdateLesson,
   apiUpdateLessonStatus,
+  apiUpdateRideSeriesFuture,
   apiUpdateScheduleTimeBlock,
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSpecialLocation,
@@ -129,6 +135,10 @@ import type {
   FahrlgComplianceConfig,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
+  InstructorAbsenceApplyPayload,
+  InstructorAbsenceApplyResponseDto,
+  InstructorAbsencePreviewPayload,
+  InstructorAbsencePreviewResponseDto,
   InstructorWorkspaceDto,
   LessonStatus,
   LessonTopicTemplateDto,
@@ -138,6 +148,11 @@ import type {
   RecordExamResultPayload,
   RecordExamResultResponse,
   RideCategory,
+  RideSeriesCreateResponseDto,
+  RideSeriesFutureMutationResponseDto,
+  RideSeriesFutureUpdatePayload,
+  RideSeriesPayload,
+  RideSeriesPreviewResponseDto,
   ScheduleTimeBlockConflictRideDto,
   ScheduleTimeBlockMutationResponseDto,
   SpecialLocationDto,
@@ -448,6 +463,28 @@ interface InstructorContextValue {
     batchId: string,
     payload?: AiPlanRollbackPayload,
   ) => Promise<AiPlanRollbackResponseDto>;
+  previewInstructorAbsence: (
+    instructorId: string,
+    payload: InstructorAbsencePreviewPayload,
+  ) => Promise<InstructorAbsencePreviewResponseDto>;
+  applyInstructorAbsence: (
+    instructorId: string,
+    payload: InstructorAbsenceApplyPayload,
+  ) => Promise<InstructorAbsenceApplyResponseDto>;
+  previewRideSeries: (
+    payload: RideSeriesPayload,
+  ) => Promise<RideSeriesPreviewResponseDto>;
+  createRideSeries: (
+    payload: RideSeriesPayload,
+  ) => Promise<RideSeriesCreateResponseDto>;
+  updateRideSeriesFuture: (
+    seriesId: string,
+    payload: RideSeriesFutureUpdatePayload,
+  ) => Promise<RideSeriesFutureMutationResponseDto>;
+  cancelRideSeriesFuture: (
+    seriesId: string,
+    payload: Parameters<typeof apiCancelRideSeriesFuture>[1],
+  ) => Promise<RideSeriesFutureMutationResponseDto>;
 }
 
 const InstructorContext = createContext<InstructorContextValue | null>(null);
@@ -2025,6 +2062,102 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const previewInstructorAbsence = useCallback(
+    async (
+      instructorId: string,
+      payload: InstructorAbsencePreviewPayload,
+    ): Promise<InstructorAbsencePreviewResponseDto> =>
+      apiPreviewInstructorAbsence(instructorId, payload),
+    [],
+  );
+
+  const applyInstructorAbsence = useCallback(
+    async (
+      instructorId: string,
+      payload: InstructorAbsenceApplyPayload,
+    ): Promise<InstructorAbsenceApplyResponseDto> => {
+      const res = await apiApplyInstructorAbsence(instructorId, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              scheduleTimeBlocks: res.scheduleTimeBlocks ?? prev.scheduleTimeBlocks,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const previewRideSeries = useCallback(
+    async (payload: RideSeriesPayload): Promise<RideSeriesPreviewResponseDto> =>
+      apiPreviewRideSeries(payload),
+    [],
+  );
+
+  const createRideSeries = useCallback(
+    async (payload: RideSeriesPayload): Promise<RideSeriesCreateResponseDto> => {
+      const res = await apiCreateRideSeries(payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const updateRideSeriesFuture = useCallback(
+    async (
+      seriesId: string,
+      payload: RideSeriesFutureUpdatePayload,
+    ): Promise<RideSeriesFutureMutationResponseDto> => {
+      const res = await apiUpdateRideSeriesFuture(seriesId, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const cancelRideSeriesFuture = useCallback(
+    async (
+      seriesId: string,
+      payload: Parameters<typeof apiCancelRideSeriesFuture>[1],
+    ): Promise<RideSeriesFutureMutationResponseDto> => {
+      const res = await apiCancelRideSeriesFuture(seriesId, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              lessons: res.lessons,
+              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+              students: res.students ?? prev.students,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
   return (
     <InstructorContext.Provider
       value={{
@@ -2124,6 +2257,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         listAiPlanBatches,
         previewAiPlanRollback,
         executeAiPlanRollback,
+        previewInstructorAbsence,
+        applyInstructorAbsence,
+        previewRideSeries,
+        createRideSeries,
+        updateRideSeriesFuture,
+        cancelRideSeriesFuture,
       }}
     >
       {children}

@@ -7,6 +7,7 @@ import {
   Building2,
   CalendarDays,
   CalendarSync,
+  CalendarX2,
   CarFront,
   CheckCircle2,
   ChevronLeft,
@@ -109,6 +110,7 @@ import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { ExamRunSheetModal } from './ExamRunSheetModal';
 import { ExamSessionModal } from './ExamSessionModal';
 import { GapFillerDrawer } from './GapFillerDrawer';
+import { InstructorAbsenceModal } from './InstructorAbsenceModal';
 import { LessonTopicPicker } from './LessonTopicPicker';
 import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
@@ -195,6 +197,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     batchId?: string | null;
   }>({ isOpen: false, initialMode: 'history' });
   const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
+  const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
 
   useEffect(() => {
     if (!pendingGapFillerTarget || !workspace) return;
@@ -859,6 +862,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           })()}
           <button
             type="button"
+            onClick={() => setAbsenceModalOpen(true)}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/75 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+            title="Fahrlehrer-Ausfall / Krankheits-Vertretungsassistent öffnen"
+          >
+            <CalendarX2 className="h-3.5 w-3.5 text-rose-700" />
+            <span>Ausfall / Vertretung</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setCalendarFeedModalOpen(true)}
             className="no-print inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
             title="Live-Kalender-Abo (iCal / WebCal) für Apple Kalender, Google Calendar & Outlook"
@@ -1372,7 +1384,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs ${SCHEDULE_TIME_BLOCK_BADGE_CLASSES[tb.blockCategory]}`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <BookOpen className="h-4 w-4 shrink-0 text-violet-700" />
+                      {tb.blockCategory === 'absence_sick' ? (
+                        <CalendarX2 className="h-4 w-4 shrink-0 text-rose-700" />
+                      ) : (
+                        <BookOpen className="h-4 w-4 shrink-0 text-violet-700" />
+                      )}
                       <span className="rounded bg-white/85 px-2 py-0.5 font-mono font-bold text-slate-900">
                         {tb.startTime}–{tb.endTime}
                       </span>
@@ -1657,6 +1673,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   : 'Bestätigt'}
                           </span>
                           <CategoryBadge category={lesson.category ?? 'regular'} />
+                          {lesson.seriesId && (
+                            <span
+                              title="Bestandteil eines wiederkehrenden Serientermins"
+                              className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900"
+                            >
+                              <Repeat className="h-3 w-3" />
+                              Serie
+                            </span>
+                          )}
+                          {lesson.originalInstructorName && (
+                            <span
+                              title={`Ursprünglich bei ${lesson.originalInstructorName} geplant`}
+                              className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900"
+                            >
+                              <UserCheck className="h-3 w-3" />
+                              Vertretung für {lesson.originalInstructorName}
+                            </span>
+                          )}
                           {lesson.isPublished === false && (
                             <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
                               Entwurf (unsichtbar)
@@ -2140,15 +2174,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <span className="text-sm font-semibold text-slate-700">
                               {student?.fullName ?? 'Fahrschüler'}
                             </span>
-                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                lesson.status === 'cancelled_by_school'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
                               {lesson.status === 'no_show'
                                 ? 'Nicht erschienen'
                                 : lesson.status === 'cancelled_by_student'
                                   ? 'Vom Schüler abgesagt'
-                                  : lesson.status === 'cancelled_billable'
-                                    ? 'Kostenpflichtig abgesagt (Abrechnung)'
-                                    : 'Abgesagt (kostenfrei)'}
+                                  : lesson.status === 'cancelled_by_school'
+                                    ? 'Fahrschulseitig abgesagt'
+                                    : lesson.status === 'cancelled_billable'
+                                      ? 'Kostenpflichtig abgesagt (Abrechnung)'
+                                      : 'Abgesagt (kostenfrei)'}
                             </span>
+                            {lesson.seriesId && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                                <Repeat className="h-3 w-3" />
+                                Serie
+                              </span>
+                            )}
+                            {lesson.originalInstructorName && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                                Vertretung für {lesson.originalInstructorName}
+                              </span>
+                            )}
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.cancellationReason && (
                               <span className="rounded-md bg-rose-50 px-2 py-0.5 text-xs text-rose-800">
@@ -2435,6 +2488,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 Entwurf
                               </span>
                             )}
+                            {l.seriesId && (
+                              <span title="Serientermin" className="text-indigo-600">
+                                <Repeat className="h-3 w-3 shrink-0" />
+                              </span>
+                            )}
                             {l.status === 'locked' && (
                               <Lock className="h-3 w-3 shrink-0 text-emerald-700" />
                             )}
@@ -2443,6 +2501,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <div className="truncate font-semibold text-slate-800">
                           {stu?.fullName ?? 'Schüler'}
                         </div>
+                        {l.originalInstructorName && (
+                          <div className="truncate text-[10px] font-semibold text-sky-800">
+                            Vertretung ({l.originalInstructorName})
+                          </div>
+                        )}
                         {l.buddyHandoverFirstName && (
                           <div className="truncate text-[10px] font-semibold text-violet-800">
                             🤝 Übergabe: {l.buddyHandoverFirstName}
@@ -2890,6 +2953,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         onClose={() =>
           setRollbackModalState({ isOpen: false, initialMode: 'history', batchId: null })
         }
+      />
+
+      <InstructorAbsenceModal
+        isOpen={absenceModalOpen}
+        initialInstructorId={workspace?.targetInstructorId ?? workspace?.instructorProfile.id}
+        initialDate={selectedDate}
+        onClose={() => setAbsenceModalOpen(false)}
       />
     </div>
   );

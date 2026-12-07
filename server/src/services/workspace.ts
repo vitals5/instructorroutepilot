@@ -246,7 +246,7 @@ export async function loadSchoolInstructors(
     const todayIso = getBerlinTodayIso();
     const instructorIds = res.rows.map((r) => r.id);
 
-    const [blocksRes, favRes] = await Promise.all([
+    const [blocksRes, favRes, teachingRes] = await Promise.all([
       db
         .query<{
           instructor_id: string;
@@ -270,6 +270,16 @@ export async function loadSchoolInstructors(
           [instructorIds],
         )
         .catch(() => ({ rows: [] as Array<{ instructor_id: string; count: string }> })),
+      db
+        .query<{ id: string; teaching_license_classes: LicenseClass[] | null }>(
+          `SELECT id, teaching_license_classes
+             FROM users
+            WHERE id = ANY($1::uuid[])`,
+          [instructorIds],
+        )
+        .catch(() => ({
+          rows: [] as Array<{ id: string; teaching_license_classes: LicenseClass[] | null }>,
+        })),
     ]);
 
     const blockMap = new Map<
@@ -290,6 +300,16 @@ export async function loadSchoolInstructors(
       favCountMap.set(f.instructor_id, Number(f.count ?? '0'));
     }
 
+    const teachingClassesMap = new Map<string, LicenseClass[] | null>();
+    for (const tc of teachingRes.rows) {
+      teachingClassesMap.set(
+        tc.id,
+        Array.isArray(tc.teaching_license_classes) && tc.teaching_license_classes.length > 0
+          ? tc.teaching_license_classes
+          : null,
+      );
+    }
+
     return res.rows.map((r) => {
       const blk = blockMap.get(r.id);
       return {
@@ -301,6 +321,7 @@ export async function loadSchoolInstructors(
         currentStatus: blk?.status ?? 'active',
         currentBlockLabel: blk?.label ?? null,
         favoriteStudentsCount: favCountMap.get(r.id) ?? 0,
+        teachingLicenseClasses: teachingClassesMap.get(r.id) ?? null,
       };
     });
   } catch {
@@ -614,6 +635,7 @@ export async function loadInstructorStudents(
     theory_exam_passed_date?: Date | string | null;
     basic_training_completed?: boolean | null;
     exam_readiness_approved?: boolean | null;
+    onboarding_completed_at?: Date | string | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -855,6 +877,9 @@ export async function loadInstructorStudents(
         : null,
       basicTrainingCompleted: Boolean(r.basic_training_completed),
       examReadinessApproved: Boolean(r.exam_readiness_approved),
+      onboardingCompletedAt: r.onboarding_completed_at
+        ? new Date(r.onboarding_completed_at).toISOString()
+        : null,
     };
   });
 }
@@ -958,6 +983,9 @@ interface RawRideRow {
   published_at?: Date | string | null;
   buddy_handover_ride_id?: string | null;
   buddy_student_full_name?: string | null;
+  series_id?: string | null;
+  original_instructor_id?: string | null;
+  original_instructor_name?: string | null;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -1029,6 +1057,9 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       buddyHandoverFirstName: r.buddy_student_full_name
         ? extractFirstName(r.buddy_student_full_name)
         : null,
+      seriesId: r.series_id ?? null,
+      originalInstructorId: r.original_instructor_id ?? null,
+      originalInstructorName: r.original_instructor_name ?? null,
     };
   });
 }
@@ -1045,12 +1076,14 @@ export async function loadInstructorLessons(
     `SELECT pr.*,
             inst.full_name AS instructor_name,
             creator.full_name AS created_by_user_name,
-            bstu.full_name AS buddy_student_full_name
+            bstu.full_name AS buddy_student_full_name,
+            orig_inst.full_name AS original_instructor_name
        FROM planned_rides pr
        LEFT JOIN users inst ON inst.id = pr.instructor_id
        LEFT JOIN users creator ON creator.id = pr.created_by_user_id
        LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
        LEFT JOIN users bstu ON bstu.id = br.student_id
+       LEFT JOIN users orig_inst ON orig_inst.id = pr.original_instructor_id
       WHERE pr.instructor_id = $1
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [instructorId],
@@ -1070,12 +1103,14 @@ export async function loadSchoolLessons(
     `SELECT pr.*,
             inst.full_name AS instructor_name,
             creator.full_name AS created_by_user_name,
-            bstu.full_name AS buddy_student_full_name
+            bstu.full_name AS buddy_student_full_name,
+            orig_inst.full_name AS original_instructor_name
        FROM planned_rides pr
        LEFT JOIN users inst ON inst.id = pr.instructor_id
        LEFT JOIN users creator ON creator.id = pr.created_by_user_id
        LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
        LEFT JOIN users bstu ON bstu.id = br.student_id
+       LEFT JOIN users orig_inst ON orig_inst.id = pr.original_instructor_id
       WHERE (pr.school_id = $1 OR (pr.school_id IS NULL AND pr.instructor_id = $1))
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [schoolId],
@@ -1139,7 +1174,7 @@ export async function loadExternalBusySlots(params: {
         AND pr.instructor_id <> $2
         AND pr.lesson_date >= $3::date
         AND pr.lesson_date <= $4::date
-        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_billable', 'no_show')
+        AND pr.status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'no_show')
       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
     [params.schoolId, params.targetInstructorId, weekStart, weekEnd],
   );
@@ -1626,6 +1661,9 @@ export async function loadStudentLessonsForPortal(
     is_warm_up?: boolean;
     buddy_handover_ride_id?: string | null;
     buddy_student_full_name?: string | null;
+    series_id?: string | null;
+    original_instructor_id?: string | null;
+    original_instructor_name?: string | null;
   }>(
     `SELECT
        pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
@@ -1641,7 +1679,10 @@ export async function loadStudentLessonsForPortal(
        pr.signature_status, pr.signed_at, pr.student_signature_data,
        COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
        pr.buddy_handover_ride_id,
-       bstu.full_name AS buddy_student_full_name
+       bstu.full_name AS buddy_student_full_name,
+       pr.series_id,
+       pr.original_instructor_id,
+       orig_inst.full_name AS original_instructor_name
      FROM planned_rides pr
      LEFT JOIN vehicles v ON v.id = pr.vehicle_id
      LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
@@ -1649,6 +1690,7 @@ export async function loadStudentLessonsForPortal(
      LEFT JOIN users inst ON inst.id = pr.instructor_id
      LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
      LEFT JOIN users bstu ON bstu.id = br.student_id
+     LEFT JOIN users orig_inst ON orig_inst.id = pr.original_instructor_id
      WHERE pr.student_id = $1
        AND COALESCE(pr.is_published, TRUE) = TRUE
      ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
@@ -1697,6 +1739,9 @@ export async function loadStudentLessonsForPortal(
       buddyHandoverFirstName: r.buddy_student_full_name
         ? extractFirstName(r.buddy_student_full_name)
         : null,
+      seriesId: r.series_id ?? null,
+      originalInstructorId: r.original_instructor_id ?? null,
+      originalInstructorName: r.original_instructor_name ?? null,
     };
   });
 }
