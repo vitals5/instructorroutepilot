@@ -3073,3 +3073,10 @@ export const apiCompleteStudentOnboarding = () =>
     method: 'POST',
     body: {},
   });
+
+// --- Konto-übergreifender Onboarding-Abschluss (Fahrschulleitung, Fahrlehrer, Zuteiler, Admin) ---
+export const apiCompleteAccountOnboarding = () =>
+  apiRequest<{ onboardingCompletedAt: string }>('/api/auth/onboarding/complete', {
+    method: 'POST',
+    body: {},
+  });

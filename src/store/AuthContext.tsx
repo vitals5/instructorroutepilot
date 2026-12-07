@@ -44,6 +44,7 @@ interface AuthContextValue {
   }) => Promise<AuthUser>;
   logout: () => void;
   refreshMe: () => Promise<void>;
+  markOnboardingCompleted: (completedAt: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -157,6 +158,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistSession],
   );
 
+  const markOnboardingCompleted = useCallback((completedAt: string) => {
+    setUser((prev) => (prev ? { ...prev, onboardingCompletedAt: completedAt } : prev));
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -168,6 +173,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         acceptStaffInvite,
         logout,
         refreshMe,
+        markOnboardingCompleted,
       }}
     >
       {children}

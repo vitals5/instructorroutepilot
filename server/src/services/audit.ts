@@ -112,6 +112,7 @@ export type SecurityAuditEventType =
   | 'RIDE_SERIES_UPDATED'
   | 'RIDE_SERIES_CANCELLED'
   | 'STUDENT_ONBOARDING_COMPLETED'
+  | 'USER_ONBOARDING_COMPLETED'
   | 'STUDENT_HOME_ADDRESS_UPDATED';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;

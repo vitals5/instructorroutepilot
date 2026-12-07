@@ -272,7 +272,7 @@ async function runMockQuery(
     return { rows: [], rowCount: 0 };
   }
 
-  if (sql.includes('INSERT INTO security_audit_events')) {
+  if (sql.includes('INSERT INTO security_audit_logs')) {
     memDb.auditEvents.push(String(params[0]));
     return { rows: [], rowCount: 1 };
   }
@@ -426,14 +426,26 @@ async function runMockQuery(
     return { rows: [], rowCount: stu ? 1 : 0 };
   }
 
+  if (sql.startsWith('SELECT onboarding_completed_at FROM users WHERE id = $1')) {
+    const u = memDb.users.find((x) => x.id === String(params[0]));
+    return {
+      rows: u ? [{ onboarding_completed_at: u.onboarding_completed_at }] : [],
+      rowCount: u ? 1 : 0,
+    };
+  }
+
   if (sql.startsWith('UPDATE users SET onboarding_completed_at =')) {
-    const stu = memDb.users.find((u) => u.id === String(params[0]) && u.role === 'student');
-    if (!stu) return { rows: [], rowCount: 0 };
-    if (!stu.onboarding_completed_at) {
-      stu.onboarding_completed_at = new Date();
+    const u = memDb.users.find(
+      (x) =>
+        x.id === String(params[0]) &&
+        (!sql.includes("role = 'student'") || x.role === 'student'),
+    );
+    if (!u) return { rows: [], rowCount: 0 };
+    if (!u.onboarding_completed_at) {
+      u.onboarding_completed_at = new Date();
     }
     return {
-      rows: [{ onboarding_completed_at: stu.onboarding_completed_at }],
+      rows: [{ onboarding_completed_at: u.onboarding_completed_at }],
       rowCount: 1,
     };
   }
@@ -1638,6 +1650,53 @@ describe('v2.15.0 Absence Reassignment, Recurring Ride Series & Student Onboardi
     expect(wsRes.statusCode).toBe(200);
     const ben = wsRes.json().students.find((s: any) => s.id === STU_B);
     expect(ben.onboardingCompletedAt).toBeTruthy();
+
+    await app.close();
+  });
+
+  it('exposes and completes universal onboardingCompletedAt via /api/auth/me and /api/auth/onboarding/complete for school_admin and instructor', async () => {
+    const app = await createApp();
+    const adminToken = signJwt({ sub: INSTR_A1, role: 'school_admin', email: 'max@fahrschule.de' });
+    const instToken = signJwt({ sub: INSTR_A2, role: 'instructor', email: 'lisa@fahrschule.de' });
+
+    const initialAdminMe = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(initialAdminMe.statusCode).toBe(200);
+    expect(initialAdminMe.json().user.onboardingCompletedAt).toBeNull();
+
+    const initialInstMe = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${instToken}` },
+    });
+    expect(initialInstMe.statusCode).toBe(200);
+    expect(initialInstMe.json().user.onboardingCompletedAt).toBeNull();
+
+    const completeAdmin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/onboarding/complete',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(completeAdmin.statusCode).toBe(200);
+    expect(typeof completeAdmin.json().onboardingCompletedAt).toBe('string');
+    expect(memDb.auditEvents).toContain('USER_ONBOARDING_COMPLETED');
+
+    const updatedAdminMe = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(updatedAdminMe.json().user.onboardingCompletedAt).toBeTruthy();
+
+    const stillOpenInstMe = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${instToken}` },
+    });
+    expect(stillOpenInstMe.json().user.onboardingCompletedAt).toBeNull();
 
     await app.close();
   });

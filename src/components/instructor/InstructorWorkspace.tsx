@@ -1,5 +1,6 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
+import { useAuth } from '../../store/AuthContext';
 import { HelpProvider } from '../../store/HelpContext';
 import { InstructorProvider, useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -41,12 +42,16 @@ const LessonSignatureModal = lazyComponent(() =>
 const HelpQuickDrawer = lazyComponent(() =>
   import('../help/HelpQuickDrawer').then((m) => m.HelpQuickDrawer),
 );
+const StaffOnboardingWizard = lazyComponent(() =>
+  import('./StaffOnboardingWizard').then((m) => m.StaffOnboardingWizard),
+);
 
 const TabLoadingFallback: React.FC = () => (
   <div className="py-12 text-center text-sm font-medium text-slate-500">Ansicht wird geladen…</div>
 );
 
 const InstructorShell: React.FC = () => {
+  const { user } = useAuth();
   const {
     workspace,
     isLoading,
@@ -63,6 +68,20 @@ const InstructorShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signatureModalRideId, setSignatureModalRideId] = useState<string | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const onboardingAutoOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      user &&
+      workspace &&
+      user.onboardingCompletedAt === null &&
+      !onboardingAutoOpenedRef.current
+    ) {
+      onboardingAutoOpenedRef.current = true;
+      setOnboardingOpen(true);
+    }
+  }, [user, workspace]);
   const [lessonModalState, setLessonModalState] = useState<{
     isOpen: boolean;
     lesson: PlannedRideDto | null;
@@ -141,6 +160,8 @@ const InstructorShell: React.FC = () => {
             onQuickNewLesson={() =>
               openLessonModal(null, { date: selectedDate, startTime: '09:00' })
             }
+            onOpenOnboarding={() => setOnboardingOpen(true)}
+            onboardingPending={user?.onboardingCompletedAt === null}
           />
 
           <main className="print-overflow-visible flex-1 overflow-y-auto p-4 sm:p-6">
@@ -239,6 +260,19 @@ const InstructorShell: React.FC = () => {
         <Suspense fallback={null}>
           <HelpQuickDrawer />
         </Suspense>
+
+        {onboardingOpen && (
+          <Suspense fallback={null}>
+            <StaffOnboardingWizard
+              isOpen={onboardingOpen}
+              onClose={() => setOnboardingOpen(false)}
+              onJumpToTab={(nextTab) => {
+                setActiveTab(nextTab);
+                setOnboardingOpen(false);
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     </HelpProvider>
   );

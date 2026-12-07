@@ -2539,4 +2539,34 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Schülerstatus prüfen',
     },
   },
+  {
+    id: 'account-onboarding-wizards',
+    title: 'Geführte Start-Einrichtung für alle Konto-Rollen',
+    roles: ['instructor', 'admin', 'student'],
+    category: 'quickstart',
+    keywords: [
+      'Onboarding',
+      'Start-Einrichtung',
+      'Ersteinrichtung',
+      'Fahrschulleitung',
+      'Fahrlehrer',
+      'Zuteiler',
+      'Admin',
+      'Assistent',
+    ],
+    summary:
+      'Begleitet Fahrschulleitung, Fahrlehrer, Zuteiler, Admins und Fahrschüler beim ersten Login Schritt für Schritt durch alle wichtigen Grundeinstellungen.',
+    steps: [
+      'Fahrschulleitung (5 Schritte): Fahrschule & Hauptfiliale, Fuhrpark, Arbeitszeiten & § 28 FahrlG, Fahrerlaubnisklassen & Team-Einladung sowie Benachrichtigungen & Live-Kalender-Abo.',
+      'Fahrlehrer (4 Schritte): Start-/Heimatadresse, eigene Arbeitszeiten & B197-Schwelle, Schüler-Erinnerungen/Stornofrist sowie persönliches WebCal-Kalender-Abo.',
+      'Zuteiler / Büro (3 Schritte): Schul- & Fahrlehrer-Auswahl, Büro-Kalender-Abo (Gesamt/Filiale) inkl. Datenschutzmodus und Schnellstart-Checkliste.',
+      'Admin (4 Schritte): OpenRouter KI-Key & Modell-Test, SMTP-E-Mail-Server & Testmail, Betreiberangaben (§ 5 DDG / AVV) sowie automatische PostgreSQL-Backups.',
+    ],
+    tip: 'Über „Start-Einrichtung“ in der oberen Kopfleiste lässt sich der Assistent in jedem Konto jederzeit erneut öffnen.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'settings',
+      label: 'Zu den Einstellungen',
+    },
+  },
 ];

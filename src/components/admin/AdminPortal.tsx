@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -86,6 +86,7 @@ import { AdminAiDiagnosticsTab } from './AdminAiDiagnosticsTab';
 import { AdminAiUsageTab } from './AdminAiUsageTab';
 import { AdminBackupTab } from './AdminBackupTab';
 import { AdminLegalTab } from './AdminLegalTab';
+import { AdminOnboardingWizard } from './AdminOnboardingWizard';
 import { AdminSmtpTab } from './AdminSmtpTab';
 import { AdminSystemPromptTab } from './AdminSystemPromptTab';
 
@@ -183,6 +184,20 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const [editRole, setEditRole] = useState<'school_admin' | 'instructor' | 'dispatcher'>('instructor');
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const onboardingAutoOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      user &&
+      !loading &&
+      user.onboardingCompletedAt === null &&
+      !onboardingAutoOpenedRef.current
+    ) {
+      onboardingAutoOpenedRef.current = true;
+      setOnboardingOpen(true);
+    }
+  }, [user, loading]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -525,6 +540,19 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOnboardingOpen(true)}
+              title="Schritt-für-Schritt Admin-Start-Einrichtung öffnen"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                user?.onboardingCompletedAt === null
+                  ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+              <span>Start-Einrichtung</span>
+            </button>
             <button
               type="button"
               onClick={() => openQuickHelp()}
@@ -1653,6 +1681,19 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         destructive
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <AdminOnboardingWizard
+        isOpen={onboardingOpen}
+        settings={settings}
+        stats={stats}
+        pendingUsersCount={users.filter((u) => u.adminApproved === false).length}
+        onClose={() => setOnboardingOpen(false)}
+        onJumpToTab={(nextTab) => {
+          setTab(nextTab);
+          setOnboardingOpen(false);
+        }}
+        onRefreshAll={loadAll}
       />
     </div>
   );

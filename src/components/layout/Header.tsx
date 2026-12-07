@@ -91,6 +91,8 @@ function getInstructorStatusMeta(
 interface HeaderProps {
   onOpenMobileMenu: () => void;
   onQuickNewLesson: () => void;
+  onOpenOnboarding?: () => void;
+  onboardingPending?: boolean;
 }
 
 const TAB_TITLES: Record<
@@ -162,6 +164,8 @@ const TAB_TITLES: Record<
 export const Header: React.FC<HeaderProps> = ({
   onOpenMobileMenu,
   onQuickNewLesson,
+  onOpenOnboarding,
+  onboardingPending = false,
 }) => {
   const { user } = useAuth();
   const {
@@ -447,6 +451,22 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="hidden rounded-xl border border-teal-200/70 bg-teal-50/65 px-3 py-1.5 text-xs font-semibold text-teal-800 md:inline-flex">
             KW {getIsoWeekNumber(selectedDate)} · {formatDateDe(selectedDate)}
           </span>
+
+          {onOpenOnboarding && (
+            <button
+              type="button"
+              onClick={onOpenOnboarding}
+              title="Schritt-für-Schritt Start-Einrichtung öffnen"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold sm:text-sm ${
+                onboardingPending
+                  ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="h-4 w-4 text-teal-700" />
+              <span>Start-Einrichtung</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -107,6 +107,7 @@ export interface AuthUser {
   instructorId: string | null;
   licenseClass: LicenseClass;
   isActive: boolean;
+  onboardingCompletedAt?: string | null;
 }
 
 export type FahrlgEnforcementMode = 'strict_block' | 'warn_only';

@@ -184,6 +184,22 @@ function formatAuthUser(row: AuthUserRow): AuthUser {
   };
 }
 
+async function loadUserOnboardingCompletedAt(
+  db: pg.Pool | pg.PoolClient,
+  userId: string,
+): Promise<string | null> {
+  try {
+    const res = await db.query<{ onboarding_completed_at?: Date | string | null }>(
+      'SELECT onboarding_completed_at FROM users WHERE id = $1 LIMIT 1',
+      [userId],
+    );
+    const raw = res.rows[0]?.onboarding_completed_at;
+    return raw ? new Date(raw).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function issueSessionTokens(
   db: pg.Pool | pg.PoolClient,
   user: AuthUser,
@@ -194,13 +210,18 @@ async function issueSessionTokens(
   expiresIn: number;
   user: AuthUser;
 }> {
+  const onboardingCompletedAt =
+    user.onboardingCompletedAt !== undefined
+      ? user.onboardingCompletedAt
+      : await loadUserOnboardingCompletedAt(db, user.id);
+  const enrichedUser: AuthUser = { ...user, onboardingCompletedAt };
   const expiresIn = getAccessTokenTtlSeconds();
   const accessToken = signJwt(
     {
-      sub: user.id,
-      role: user.role,
-      instructorId: user.instructorId,
-      schoolId: user.schoolId ?? null,
+      sub: enrichedUser.id,
+      role: enrichedUser.role,
+      instructorId: enrichedUser.instructorId,
+      schoolId: enrichedUser.schoolId ?? null,
     },
     expiresIn,
   );
@@ -212,7 +233,7 @@ async function issueSessionTokens(
   await db.query(
     `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
      VALUES ($1, $2, $3, $4)`,
-    [user.id, familyId, tokenHash, expiresAt.toISOString()],
+    [enrichedUser.id, familyId, tokenHash, expiresAt.toISOString()],
   );
 
   return {
@@ -220,7 +241,7 @@ async function issueSessionTokens(
     accessToken,
     refreshToken,
     expiresIn,
-    user,
+    user: enrichedUser,
   };
 }
 
@@ -1298,7 +1319,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         "DELETE FROM refresh_tokens WHERE expires_at < NOW() - INTERVAL '7 days'",
       );
 
-      const user = formatAuthUser(userRow);
+      const baseUser = formatAuthUser(userRow);
+      const onboardingCompletedAt = await loadUserOnboardingCompletedAt(client, baseUser.id);
+      const user: AuthUser = { ...baseUser, onboardingCompletedAt };
       const expiresIn = getAccessTokenTtlSeconds();
       const accessToken = signJwt(
         {
@@ -1399,7 +1422,41 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/me', { preHandler: authenticateRequest }, async (request) => {
-    return { user: request.authUser };
+    const onboardingCompletedAt = await loadUserOnboardingCompletedAt(
+      getPool(),
+      request.authUser!.id,
+    );
+    return {
+      user: {
+        ...request.authUser!,
+        onboardingCompletedAt,
+      },
+    };
+  });
+
+  app.post('/api/auth/onboarding/complete', { preHandler: authenticateRequest }, async (request, reply) => {
+    const authUser = request.authUser!;
+    const nowIso = new Date().toISOString();
+    const res = await getPool().query<{ onboarding_completed_at: Date | string }>(
+      `UPDATE users
+          SET onboarding_completed_at = COALESCE(onboarding_completed_at, NOW()),
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING onboarding_completed_at`,
+      [authUser.id],
+    );
+    const completedAt = res.rows[0]?.onboarding_completed_at
+      ? new Date(res.rows[0].onboarding_completed_at).toISOString()
+      : nowIso;
+
+    await recordSecurityAuditEvent({
+      eventType: authUser.role === 'student' ? 'STUDENT_ONBOARDING_COMPLETED' : 'USER_ONBOARDING_COMPLETED',
+      userId: authUser.id,
+      ip: extractClientIp(request),
+      details: { role: authUser.role },
+    });
+
+    return reply.send({ onboardingCompletedAt: completedAt });
   });
 
   app.post(
