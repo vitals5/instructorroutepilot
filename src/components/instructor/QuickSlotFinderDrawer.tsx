@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   CalendarPlus,
   Clock3,
   Link2,
@@ -21,6 +22,12 @@ import {
   WEEKDAYS,
 } from '../../domain/dateUtils';
 import { isStudentTrainingActive } from '../../domain/fahrlgCompliance';
+import {
+  resolveInitialSlotFinderDate,
+  resolveSyncedStudentId,
+  shouldAutoIncludeWithoutAvailability,
+  validateSlotFinderInput,
+} from '../../domain/slotFinderHelpers';
 import { ALL_RIDE_CATEGORIES, RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -78,27 +85,60 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
   const [includeWithoutAvailability, setIncludeWithoutAvailability] = useState(false);
 
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [lastSearchedAt, setLastSearchedAt] = useState<string | null>(null);
   const [result, setResult] = useState<FindBestSlotsResponse | null>(null);
   const [bookingSlotKey, setBookingSlotKey] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+  const justInitializedStudentRef = useRef(false);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const errorRef = useRef<HTMLDivElement | null>(null);
+
+  const applyStudentDefaults = (stu: (typeof activeStudents)[number] | undefined) => {
+    if (stu?.lessonDurationMin) {
+      setDurationMin(stu.lessonDurationMin);
+    }
+    setIncludeWithoutAvailability(shouldAutoIncludeWithoutAvailability(stu));
+  };
+
   useEffect(() => {
-    if (!isOpen) return;
-    const baseDate = initialDate || todayIso();
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      justInitializedStudentRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+    justInitializedStudentRef.current = true;
+
+    const baseDate = resolveInitialSlotFinderDate(initialDate);
     setDateFrom(baseDate);
     setDateTo(addDays(baseDate, 13));
     setResult(null);
+    setSearchError(null);
+    setLastSearchedAt(null);
     setStudentQuery('');
     const nextStuId =
       (initialStudentId && activeStudents.some((s) => s.id === initialStudentId)
         ? initialStudentId
         : activeStudents[0]?.id) ?? '';
     setStudentId(nextStuId);
-    const stuObj = activeStudents.find((s) => s.id === nextStuId);
-    if (stuObj?.lessonDurationMin) {
-      setDurationMin(stuObj.lessonDurationMin);
-    }
+    applyStudentDefaults(activeStudents.find((s) => s.id === nextStuId));
     setInstructorFilterId(canSwitchInstructor ? '' : targetInstructorId ?? '');
   }, [isOpen, initialStudentId, initialDate, activeStudents, canSwitchInstructor, targetInstructorId]);
+
+  useEffect(() => {
+    if (!isOpen || studentId || studentQuery.trim() !== '' || activeStudents.length === 0) return;
+    const nextStuId =
+      (initialStudentId && activeStudents.some((s) => s.id === initialStudentId)
+        ? initialStudentId
+        : activeStudents[0]?.id) ?? '';
+    if (!nextStuId) return;
+    justInitializedStudentRef.current = true;
+    setStudentId(nextStuId);
+    applyStudentDefaults(activeStudents.find((s) => s.id === nextStuId));
+  }, [isOpen, studentId, studentQuery, activeStudents, initialStudentId]);
 
   const filteredStudents = useMemo(() => {
     const q = studentQuery.trim().toLowerCase();
@@ -110,6 +150,22 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
         (s.phone ?? '').toLowerCase().includes(q),
     );
   }, [activeStudents, studentQuery]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (justInitializedStudentRef.current) {
+      justInitializedStudentRef.current = false;
+      return;
+    }
+    const syncedId = resolveSyncedStudentId(filteredStudents, studentId);
+    if (syncedId === studentId) return;
+    setStudentId(syncedId);
+    setPickupSavedLocId('');
+    setSearchError(null);
+    applyStudentDefaults(
+      syncedId ? activeStudents.find((s) => s.id === syncedId) : undefined,
+    );
+  }, [isOpen, filteredStudents, studentId, activeStudents]);
 
   const selectedStudent = activeStudents.find((s) => s.id === studentId) ?? null;
 
@@ -129,12 +185,30 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
     setDateTo(addDays(base, days));
   };
 
-  const handleSearch = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!studentId) {
-      pushToast('error', 'Bitte zuerst einen Fahrschüler auswählen.');
+  const runSearch = async (overrides?: {
+    includeWithoutAvailability?: boolean;
+    studentId?: string;
+  }) => {
+    const effectiveStudentId = overrides?.studentId ?? studentId;
+    const effectiveIncludeWithoutAvailability =
+      overrides?.includeWithoutAvailability ?? includeWithoutAvailability;
+
+    const validationError = validateSlotFinderInput({
+      studentId: effectiveStudentId,
+      dateFrom,
+      dateTo,
+      weekdays: selectedWeekdays,
+    });
+    if (validationError) {
+      setSearchError(validationError);
+      pushToast('error', validationError);
+      requestAnimationFrame(() =>
+        errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
+      );
       return;
     }
+
+    setSearchError(null);
     setSearching(true);
     try {
       let pickupLocation: NonNullable<Parameters<typeof findBestSlots>[0]['pickupLocation']> | null =
@@ -154,7 +228,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
       }
 
       const res = await findBestSlots({
-        studentId,
+        studentId: effectiveStudentId,
         dateFrom,
         dateTo,
         weekdays: selectedWeekdays,
@@ -162,18 +236,35 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
         category,
         instructorId: canSwitchInstructor ? instructorFilterId || null : undefined,
         pickupLocation,
-        includeWithoutAvailability,
+        includeWithoutAvailability: effectiveIncludeWithoutAvailability,
         maxResults: 8,
       });
       setResult(res);
+      setLastSearchedAt(
+        new Date().toLocaleTimeString('de-DE', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
+      requestAnimationFrame(() =>
+        resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      );
     } catch (err) {
-      pushToast(
-        'error',
-        err instanceof Error ? err.message : 'Terminsuche fehlgeschlagen.',
+      const msg = err instanceof Error ? err.message : 'Terminsuche fehlgeschlagen.';
+      setSearchError(msg);
+      pushToast('error', msg);
+      requestAnimationFrame(() =>
+        errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
       );
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runSearch();
   };
 
   const handleBookSlot = async (c: BestSlotCandidateDto) => {
@@ -214,10 +305,9 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
       onBooked?.(c);
       onClose();
     } catch (err) {
-      pushToast(
-        'error',
-        err instanceof Error ? err.message : 'Slot konnte nicht gebucht werden.',
-      );
+      const msg = err instanceof Error ? err.message : 'Slot konnte nicht gebucht werden.';
+      setSearchError(msg);
+      pushToast('error', msg);
     } finally {
       setBookingSlotKey(null);
     }
@@ -239,7 +329,8 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
     >
       <div className="space-y-4">
         <form
-          onSubmit={(e) => void handleSearch(e)}
+          noValidate
+          onSubmit={handleFormSubmit}
           className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/75 p-3.5"
         >
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -264,8 +355,8 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                   const id = e.target.value;
                   setStudentId(id);
                   setPickupSavedLocId('');
-                  const stu = activeStudents.find((s) => s.id === id);
-                  if (stu?.lessonDurationMin) setDurationMin(stu.lessonDurationMin);
+                  setSearchError(null);
+                  applyStudentDefaults(activeStudents.find((s) => s.id === id));
                 }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900"
               >
@@ -275,7 +366,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                   filteredStudents.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.fullName} · Klasse {s.licenseClass}
-                      {s.availabilities.length === 0 ? ' (ohne Zeitfenster)' : ''}
+                      {(s.availabilities ?? []).length === 0 ? ' (ohne Zeitfenster)' : ''}
                     </option>
                   ))
                 )}
@@ -492,35 +583,81 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-              <input
-                type="checkbox"
-                checked={includeWithoutAvailability}
-                onChange={(e) => setIncludeWithoutAvailability(e.target.checked)}
-                className="rounded border-slate-300 text-teal-700"
-              />
-              <span>
-                Auch freie Slots außerhalb hinterlegter Schüler-Zeitfenster berücksichtigen (z. B. nach mündlicher Absprache am Telefon)
-              </span>
-            </label>
-
-            <button
-              type="submit"
-              disabled={searching || !studentId}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
-            >
-              {searching ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Search className="h-3.5 w-3.5" />
+            <div className="flex-1 space-y-1">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={includeWithoutAvailability}
+                  onChange={(e) => setIncludeWithoutAvailability(e.target.checked)}
+                  className="rounded border-slate-300 text-teal-700"
+                />
+                <span>
+                  Auch freie Slots außerhalb hinterlegter Schüler-Zeitfenster berücksichtigen (z. B. nach mündlicher Absprache am Telefon)
+                </span>
+              </label>
+              {selectedStudent && shouldAutoIncludeWithoutAvailability(selectedStudent) && (
+                <p className="pl-6 text-[11px] text-teal-800">
+                  Für diesen Schüler sind noch keine Wunsch-Zeitfenster hinterlegt – die Suche prüft automatisch alle freien Arbeitszeiten.
+                </p>
               )}
-              <span>{searching ? 'Suche beste Termine…' : 'Beste Termine finden'}</span>
-            </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!searching && result && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    result.candidates.length > 0
+                      ? 'bg-emerald-100 text-emerald-900 hover:bg-emerald-200'
+                      : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                  }`}
+                >
+                  <span>
+                    {result.candidates.length > 0
+                      ? `${result.candidates.length} Vorschläge gefunden`
+                      : '0 passende Slots — Hinweise unten'}
+                  </span>
+                  <ArrowDown className="h-3 w-3" />
+                  {lastSearchedAt && (
+                    <span className="ml-0.5 text-[10px] font-normal opacity-75">
+                      ({lastSearchedAt})
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={searching}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
+              >
+                {searching ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" />
+                )}
+                <span>{searching ? 'Suche beste Termine…' : 'Beste Termine finden'}</span>
+              </button>
+            </div>
           </div>
         </form>
 
+        {searchError && (
+          <div
+            ref={errorRef}
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+            <span>{searchError}</span>
+          </div>
+        )}
+
         {result && (
-          <div className="space-y-3">
+          <div ref={resultsRef} className="scroll-mt-2 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="font-semibold text-slate-800">
                 {result.candidates.length > 0
@@ -572,10 +709,26 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                     </span>
                   )}
                 </div>
-                {!includeWithoutAvailability && result.excludedSummary.noAvailabilityCount > 0 && (
-                  <p className="text-[11px]">
-                    Tipp: Aktiviere oben „Auch freie Slots außerhalb hinterlegter Schüler-Zeitfenster berücksichtigen“, wenn der Schüler am Telefon neue Zeiten anbietet.
+                {result.excludedSummary.vehicleUnavailableCount > 0 && (
+                  <p className="text-[11px] text-amber-900">
+                    Tipp: Prüfe im Fuhrpark die Fahrzeug-Verfügbarkeitsregeln oder die Getriebe-Zuweisung (Schalt-/Automatikwagen) für diese Führerscheinklasse.
                   </p>
+                )}
+                {!includeWithoutAvailability && result.excludedSummary.noAvailabilityCount > 0 && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      disabled={searching}
+                      onClick={() => {
+                        setIncludeWithoutAvailability(true);
+                        void runSearch({ includeWithoutAvailability: true });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-amber-800 disabled:opacity-50"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      <span>Jetzt auch außerhalb Schüler-Zeitfenster suchen</span>
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (

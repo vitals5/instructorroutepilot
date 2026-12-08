@@ -4,6 +4,12 @@ import {
   evaluateNightRideDarknessWarning,
   resolveSchoolDarknessOptions,
 } from '../domain/darkness';
+import {
+  resolveInitialSlotFinderDate,
+  resolveSyncedStudentId,
+  shouldAutoIncludeWithoutAvailability,
+  validateSlotFinderInput,
+} from '../domain/slotFinderHelpers';
 import type { BranchDto } from '../types/api';
 
 const BRANCHES: BranchDto[] = [
@@ -81,5 +87,80 @@ describe('v2.18.0 Frontend Darkness Rules (#6)', () => {
       mode: 'after_civil_dusk',
       offsetMinutes: 0,
     });
+  });
+});
+
+describe('QuickSlotFinderDrawer Helpers', () => {
+  it('resolveInitialSlotFinderDate clamps past dates to today and preserves valid future dates', () => {
+    expect(resolveInitialSlotFinderDate('2026-12-01', '2026-12-08')).toBe('2026-12-08');
+    expect(resolveInitialSlotFinderDate('2026-12-08', '2026-12-08')).toBe('2026-12-08');
+    expect(resolveInitialSlotFinderDate('2026-12-12', '2026-12-08')).toBe('2026-12-12');
+    expect(resolveInitialSlotFinderDate('invalid-date', '2026-12-08')).toBe('2026-12-08');
+    expect(resolveInitialSlotFinderDate(undefined, '2026-12-08')).toBe('2026-12-08');
+  });
+
+  it('resolveSyncedStudentId retains matching ID, falls back to first filtered student, or returns empty string', () => {
+    const filtered = [{ id: 'stu-2' }, { id: 'stu-3' }];
+    expect(resolveSyncedStudentId(filtered, 'stu-3')).toBe('stu-3');
+    expect(resolveSyncedStudentId(filtered, 'stu-1')).toBe('stu-2');
+    expect(resolveSyncedStudentId(filtered, '')).toBe('stu-2');
+    expect(resolveSyncedStudentId([], 'stu-2')).toBe('');
+  });
+
+  it('shouldAutoIncludeWithoutAvailability enables fallback when student has no saved slots', () => {
+    expect(shouldAutoIncludeWithoutAvailability({ availabilities: [] })).toBe(true);
+    expect(shouldAutoIncludeWithoutAvailability({})).toBe(true);
+    expect(shouldAutoIncludeWithoutAvailability({ availabilities: [{ weekday: 'mon' }] })).toBe(
+      false,
+    );
+    expect(shouldAutoIncludeWithoutAvailability(null)).toBe(false);
+    expect(shouldAutoIncludeWithoutAvailability(undefined)).toBe(false);
+  });
+
+  it('validateSlotFinderInput checks student, dates, date order, and weekdays', () => {
+    expect(
+      validateSlotFinderInput({
+        studentId: '',
+        dateFrom: '2026-12-08',
+        dateTo: '2026-12-21',
+        weekdays: [1, 2],
+      }),
+    ).toBe('Bitte zuerst einen Fahrschüler auswählen.');
+
+    expect(
+      validateSlotFinderInput({
+        studentId: 'stu-1',
+        dateFrom: '2026-02-30',
+        dateTo: '2026-12-21',
+        weekdays: [1, 2],
+      }),
+    ).toBe('Bitte ein gültiges Start- und Enddatum angeben.');
+
+    expect(
+      validateSlotFinderInput({
+        studentId: 'stu-1',
+        dateFrom: '2026-12-15',
+        dateTo: '2026-12-10',
+        weekdays: [1, 2],
+      }),
+    ).toBe('Das Enddatum muss am oder nach dem Startdatum liegen.');
+
+    expect(
+      validateSlotFinderInput({
+        studentId: 'stu-1',
+        dateFrom: '2026-12-08',
+        dateTo: '2026-12-21',
+        weekdays: [],
+      }),
+    ).toBe('Bitte mindestens einen Wochentag auswählen.');
+
+    expect(
+      validateSlotFinderInput({
+        studentId: 'stu-1',
+        dateFrom: '2026-12-08',
+        dateTo: '2026-12-21',
+        weekdays: [1, 2, 3],
+      }),
+    ).toBeNull();
   });
 });
