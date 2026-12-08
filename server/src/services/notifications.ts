@@ -115,7 +115,8 @@ export async function cancelRideReminderJobs(
   reason = 'Termin geändert oder storniert',
   db?: QueryRunner,
 ): Promise<void> {
-  await getDb(db).query(
+  const runner = getDb(db);
+  await runner.query(
     `UPDATE notification_jobs
         SET status = 'cancelled',
             last_error = $2,
@@ -125,6 +126,18 @@ export async function cancelRideReminderJobs(
         AND status = 'pending'`,
     [lessonId, reason],
   );
+  await runner
+    .query(
+      `UPDATE notification_jobs
+          SET status = 'cancelled',
+              last_error = $2,
+              updated_at = NOW()
+        WHERE lesson_id = $1
+          AND job_type IN ('ride_reminder_24h', 'ride_reminder_2h')
+          AND status = 'pending'`,
+      [lessonId, reason],
+    )
+    .catch(() => {});
 }
 
 export async function cancelPendingRemindersForStudent(
@@ -132,7 +145,8 @@ export async function cancelPendingRemindersForStudent(
   reason = 'Terminerinnerungen für Fahrschüler deaktiviert',
   db?: QueryRunner,
 ): Promise<void> {
-  await getDb(db).query(
+  const runner = getDb(db);
+  await runner.query(
     `UPDATE notification_jobs
         SET status = 'cancelled',
             last_error = $2,
@@ -142,6 +156,18 @@ export async function cancelPendingRemindersForStudent(
         AND status = 'pending'`,
     [studentId, reason],
   );
+  await runner
+    .query(
+      `UPDATE notification_jobs
+          SET status = 'cancelled',
+              last_error = $2,
+              updated_at = NOW()
+        WHERE student_id = $1
+          AND job_type IN ('ride_reminder_24h', 'ride_reminder_2h')
+          AND status = 'pending'`,
+      [studentId, reason],
+    )
+    .catch(() => {});
 }
 
 export async function cancelPracticalExamReminderJobs(
@@ -351,6 +377,197 @@ export async function syncRideReminderJob(
     await cancelRideReminderJobs(lessonId, 'Schülerkonto deaktiviert', db);
     return { action: 'cancelled', reason: 'student_disabled' };
   }
+
+  // Check v2.18.0 stage preferences (24h & 2h email + web push) with safe fallback to legacy single ride_reminder
+  const stageRes = await db
+    .query(
+      `SELECT u.reminder_24h_enabled, u.reminder_2h_enabled, u.reminder_push_enabled,
+              ds.reminder_24h_default_enabled, ds.reminder_2h_default_enabled,
+              r.pickup_lat, r.pickup_lng
+         FROM planned_rides r
+         JOIN users u ON u.id = r.student_id
+         LEFT JOIN driving_schools ds ON ds.id = COALESCE(r.school_id, u.school_id)
+        WHERE r.id = $1
+        LIMIT 1`,
+      [lessonId],
+    )
+    .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+  const stageRow = stageRes.rows[0] as
+    | {
+        reminder_24h_enabled?: boolean | null;
+        reminder_2h_enabled?: boolean | null;
+        reminder_push_enabled?: boolean | null;
+        reminder_24h_default_enabled?: boolean | null;
+        reminder_2h_default_enabled?: boolean | null;
+        pickup_lat?: number | null;
+        pickup_lng?: number | null;
+      }
+    | undefined;
+  if (stageRow) {
+    const startTime = normalizePgTime(String(row.start_time));
+    const lessonStartUtc = berlinLocalToUtcDate(String(row.lesson_date), startTime);
+    if (!lessonStartUtc) {
+      await cancelRideReminderJobs(lessonId, 'Ungültige Startzeit', db);
+      return { action: 'skipped', reason: 'invalid_time' };
+    }
+
+    const wantEmail = Boolean(row.reminder_emails_enabled) && Boolean(studentEmail);
+    const wantPush = Boolean(stageRow.reminder_push_enabled ?? true);
+    if (!row.reminders_master_enabled || (!wantEmail && !wantPush)) {
+      await cancelRideReminderJobs(lessonId, 'Erinnerungen deaktiviert oder kein Zustellkanal', db);
+      return { action: 'cancelled', reason: 'reminders_disabled_or_no_channel' };
+    }
+
+    const enable24h = Boolean(
+      stageRow.reminder_24h_enabled ?? stageRow.reminder_24h_default_enabled ?? true,
+    );
+    const enable2h = Boolean(
+      stageRow.reminder_2h_enabled ?? stageRow.reminder_2h_default_enabled ?? false,
+    );
+
+    const msUntilLesson = lessonStartUtc.getTime() - now.getTime();
+    if (msUntilLesson < 30 * 60 * 1000) {
+      await cancelRideReminderJobs(lessonId, 'Weniger als 30 Minuten bis Terminbeginn', db);
+      return { action: 'skipped', reason: 'short_notice' };
+    }
+
+    // Replace legacy single-reminder jobs so no duplicate mail fires alongside 24h/2h jobs
+    await db
+      .query(
+        `UPDATE notification_jobs
+            SET status = 'cancelled',
+                last_error = 'Durch 24h/2h Erinnerungsstufen ersetzt',
+                updated_at = NOW()
+          WHERE lesson_id = $1
+            AND job_type = 'ride_reminder'
+            AND status = 'pending'`,
+        [lessonId],
+      )
+      .catch(() => {});
+
+    const pickupLat = stageRow.pickup_lat ?? null;
+    const pickupLng = stageRow.pickup_lng ?? null;
+    const pickupAddrStr = String(row.pickup_address ?? '').trim();
+    const pickupNavUrl =
+      typeof pickupLat === 'number' &&
+      typeof pickupLng === 'number' &&
+      Number.isFinite(pickupLat) &&
+      Number.isFinite(pickupLng)
+        ? `https://www.google.com/maps/search/?api=1&query=${pickupLat},${pickupLng}`
+        : pickupAddrStr
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupAddrStr)}`
+          : null;
+    const buddyFirstName = await loadBuddyFirstNameForRideSafe(String(row.lesson_id), db);
+    const basePayload = {
+      ...buildStudentLessonEmailPayload(row),
+      pickupLat,
+      pickupLng,
+      pickupNavUrl,
+      wantEmail,
+      wantPush,
+      ...(buddyFirstName ? { buddyFirstName } : {}),
+    };
+
+    const recipientKey = studentEmail || `push-only:${row.student_id}`;
+    const stages: Array<{
+      jobType: 'ride_reminder_24h' | 'ride_reminder_2h';
+      stageLabel: '24h' | '2h';
+      enabled: boolean;
+      leadMs: number;
+      minRemainingMs: number;
+    }> = [
+      {
+        jobType: 'ride_reminder_24h',
+        stageLabel: '24h',
+        enabled: enable24h,
+        leadMs: 24 * 3600 * 1000,
+        minRemainingMs: 180 * 60 * 1000,
+      },
+      {
+        jobType: 'ride_reminder_2h',
+        stageLabel: '2h',
+        enabled: enable2h,
+        leadMs: 2 * 3600 * 1000,
+        minRemainingMs: 30 * 60 * 1000,
+      },
+    ];
+
+    let scheduledAny: string | undefined;
+    for (const st of stages) {
+      const targetAt = new Date(lessonStartUtc.getTime() - st.leadMs);
+      const canSchedule =
+        st.enabled &&
+        msUntilLesson >= st.minRemainingMs &&
+        targetAt.getTime() >= now.getTime() - PAST_LEAD_GRACE_MS;
+
+      if (!canSchedule) {
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'cancelled',
+                  last_error = $3,
+                  updated_at = NOW()
+            WHERE lesson_id = $1
+              AND job_type = $2
+              AND status = 'pending'`,
+          [
+            lessonId,
+            st.jobType,
+            !st.enabled ? 'Stufe deaktiviert' : 'Vorlaufzeitfenster bereits verstrichen',
+          ],
+        );
+        continue;
+      }
+
+      const effectiveAt = targetAt.getTime() < now.getTime() ? now : targetAt;
+      const idempotencyKey = `${st.jobType}:${String(row.lesson_id)}:${String(row.lesson_date)}:${startTime}:${recipientKey}`;
+      await db.query(
+        `UPDATE notification_jobs
+            SET status = 'cancelled',
+                last_error = 'Durch aktualisierte Terminplanung ersetzt',
+                updated_at = NOW()
+          WHERE lesson_id = $1
+            AND job_type = $2
+            AND status = 'pending'
+            AND idempotency_key <> $3`,
+        [lessonId, st.jobType, idempotencyKey],
+      );
+      await db.query(
+        `INSERT INTO notification_jobs (
+           job_type, idempotency_key, instructor_id, student_id, lesson_id,
+           recipient_email, payload, scheduled_for, status, next_attempt_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'pending', $8)
+         ON CONFLICT (idempotency_key) DO UPDATE
+           SET status = 'pending',
+               payload = EXCLUDED.payload,
+               scheduled_for = EXCLUDED.scheduled_for,
+               next_attempt_at = EXCLUDED.next_attempt_at,
+               last_error = NULL,
+               updated_at = NOW()
+         WHERE notification_jobs.status = 'cancelled'`,
+        [
+          st.jobType,
+          idempotencyKey,
+          row.instructor_id,
+          row.student_id,
+          row.lesson_id,
+          recipientKey,
+          JSON.stringify({ ...basePayload, reminderStage: st.stageLabel }),
+          effectiveAt.toISOString(),
+        ],
+      );
+      if (!scheduledAny) {
+        scheduledAny = effectiveAt.toISOString();
+      }
+    }
+
+    if (scheduledAny) {
+      return { action: 'scheduled', scheduledFor: scheduledAny };
+    }
+    return { action: 'cancelled', reason: 'no_active_stage_in_window' };
+  }
+
   if (!row.reminders_master_enabled || !row.reminder_emails_enabled || !studentEmail) {
     await cancelRideReminderJobs(lessonId, 'E-Mail-Erinnerung deaktiviert oder keine E-Mail-Adresse', db);
     return { action: 'cancelled', reason: 'reminders_disabled_or_no_email' };
@@ -983,6 +1200,25 @@ export async function resyncUpcomingRemindersForInstructor(
   return rows.length;
 }
 
+export async function resyncUpcomingRemindersForSchool(
+  schoolId: string,
+  options?: { db?: QueryRunner; now?: Date },
+): Promise<number> {
+  const db = getDb(options?.db);
+  const todayIso = getBerlinTodayIso();
+  const { rows } = await db.query(
+    `SELECT id
+       FROM planned_rides
+      WHERE school_id = $1
+        AND lesson_date >= $2::date`,
+    [schoolId, todayIso],
+  );
+  for (const row of rows) {
+    await syncRideReminderJob(String(row.id), options);
+  }
+  return rows.length;
+}
+
 export async function resyncUpcomingRemindersForStudent(
   studentId: string,
   options?: { db?: QueryRunner; now?: Date },
@@ -1433,6 +1669,209 @@ export async function processDueNotificationJobs(options?: {
           userId: String(job.student_id),
           email: String(live.student_email).trim().toLowerCase(),
           details: { lessonId, instructorId: String(job.instructor_id) },
+        });
+        summary.sent += 1;
+      } else if (jobType === 'ride_reminder_24h' || jobType === 'ride_reminder_2h') {
+        const lessonId = String(job.lesson_id ?? payload.lessonId ?? '');
+        const stage: '24h' | '2h' = jobType === 'ride_reminder_2h' ? '2h' : '24h';
+        const check = await db.query(
+          `SELECT r.status AS lesson_status,
+                  to_char(r.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  r.start_time,
+                  r.lesson_topic,
+                  COALESCE(r.is_published, TRUE) AS is_published,
+                  r.pickup_lat,
+                  r.pickup_lng,
+                  s.email AS student_email,
+                  s.is_active AS student_is_active,
+                  s.account_status AS student_account_status,
+                  s.reminder_emails_enabled,
+                  COALESCE(s.reminder_24h_enabled, TRUE) AS reminder_24h_enabled,
+                  COALESCE(s.reminder_2h_enabled, FALSE) AS reminder_2h_enabled,
+                  COALESCE(s.reminder_push_enabled, TRUE) AS reminder_push_enabled,
+                  i.reminders_master_enabled
+             FROM planned_rides r
+             JOIN users s ON s.id = r.student_id
+             JOIN users i ON i.id = r.instructor_id
+            WHERE r.id = $1
+            LIMIT 1`,
+          [lessonId],
+        );
+
+        const live = check.rows[0];
+        if (!live) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Termin gelöscht', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+        const stageStillEnabled =
+          stage === '2h' ? Boolean(live.reminder_2h_enabled) : Boolean(live.reminder_24h_enabled);
+        if (
+          !isRideActiveStatus(live.lesson_status as LessonStatus) ||
+          live.is_published === false ||
+          !live.student_is_active ||
+          live.student_account_status === 'disabled' ||
+          !live.reminders_master_enabled ||
+          !stageStillEnabled
+        ) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Deaktiviert oder abgesagt', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const lessonStartUtc = berlinLocalToUtcDate(
+          String(live.lesson_date),
+          normalizePgTime(String(live.start_time)),
+        );
+        if (!lessonStartUtc || lessonStartUtc.getTime() - now.getTime() < 20 * 60 * 1000) {
+          await db.query(
+            `UPDATE notification_jobs SET status = 'cancelled', last_error = 'Weniger als 20 Minuten bis Fahrbeginn', updated_at = NOW() WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const liveEmail = String(live.student_email ?? '').trim().toLowerCase();
+        const shouldSendEmail = Boolean(live.reminder_emails_enabled) && Boolean(liveEmail);
+        const shouldSendPush = Boolean(live.reminder_push_enabled);
+
+        const effectiveLessonDate = String(payload.lessonDate ?? live.lesson_date ?? '');
+        const effectiveStartTime = String(
+          payload.startTime ?? normalizePgTime(String(live.start_time)),
+        );
+        const effectiveDurationMin = Number(payload.durationMin ?? 45);
+        const effectiveEndTime =
+          String(payload.endTime ?? '').trim() ||
+          minutesToTime(timeToMinutes(effectiveStartTime) + effectiveDurationMin);
+
+        let deliveredEmail = false;
+        let deliveredPushCount = 0;
+
+        if (shouldSendEmail) {
+          const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+          await sendRideReminderEmail({
+            to: liveEmail,
+            studentId: String(job.student_id),
+            lessonId,
+            studentName: String(payload.studentName ?? 'Fahrschüler'),
+            instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+            lessonDate: effectiveLessonDate,
+            dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(effectiveLessonDate)),
+            startTime: effectiveStartTime,
+            endTime: effectiveEndTime,
+            durationMin: effectiveDurationMin,
+            categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+            lessonTopic:
+              live.lesson_topic !== undefined
+                ? live.lesson_topic
+                  ? String(live.lesson_topic).trim()
+                  : null
+                : payload.lessonTopic
+                  ? String(payload.lessonTopic).trim()
+                  : null,
+            vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
+            pickupLabel: String(payload.pickupLabel ?? ''),
+            pickupAddress: String(payload.pickupAddress ?? ''),
+            pickupLat:
+              (live.pickup_lat as number | null | undefined) ??
+              (payload.pickupLat as number | null | undefined) ??
+              null,
+            pickupLng:
+              (live.pickup_lng as number | null | undefined) ??
+              (payload.pickupLng as number | null | undefined) ??
+              null,
+            pickupNavUrl: payload.pickupNavUrl ? String(payload.pickupNavUrl) : null,
+            dropoffLabel: String(payload.dropoffLabel ?? ''),
+            dropoffAddress: String(payload.dropoffAddress ?? ''),
+            buddyFirstName: payload.buddyFirstName ? String(payload.buddyFirstName) : null,
+            unsubscribeToken,
+            reminderStage: stage,
+            config: smtpConfig,
+          });
+          deliveredEmail = true;
+        }
+
+        if (shouldSendPush) {
+          const vapid = getVapidConfig();
+          if (vapid.configured) {
+            const pickupShort =
+              String(payload.pickupLabel ?? '').trim() ||
+              String(payload.pickupAddress ?? '').trim() ||
+              'Treffpunkt laut Portal';
+            const pushRes = await dispatchPushToUserSubscriptions({
+              userId: String(job.student_id),
+              payload: {
+                title:
+                  stage === '2h'
+                    ? `Fahrstunde in 2 Std. (${effectiveStartTime} Uhr)`
+                    : `Erinnerung: Fahrstunde morgen (${effectiveStartTime} Uhr)`,
+                body: `${String(payload.dateLabel ?? effectiveLessonDate)} · ${String(
+                  payload.instructorName ?? 'Fahrlehrer',
+                )} · Abholort: ${pickupShort}`,
+                icon: './icons/icon-192-v2.png',
+                badge: './icons/icon-192-v2.png',
+                tag: `irp-${jobType}-${lessonId}`,
+                data: {
+                  type: jobType,
+                  ride_id: lessonId,
+                  date: effectiveLessonDate,
+                  target_url: '#/student',
+                },
+              },
+              vapidConfig: vapid,
+              db,
+            }).catch(() => ({
+              totalDevices: 0,
+              sentCount: 0,
+              expiredCleanedCount: 0,
+              failedCount: 0,
+              lastError: null,
+            }));
+            deliveredPushCount = pushRes.sentCount;
+          }
+        }
+
+        if (!deliveredEmail && deliveredPushCount === 0) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Weder E-Mail noch aktives Web-Push-Gerät zustellbar',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
+        await recordSecurityAuditEvent({
+          eventType: 'REMINDER_SENT',
+          userId: String(job.student_id),
+          email: liveEmail || undefined,
+          details: {
+            lessonId,
+            instructorId: String(job.instructor_id),
+            stage,
+            deliveredEmail,
+            deliveredPushCount,
+          },
         });
         summary.sent += 1;
       } else if (jobType === 'ride_created_notice') {

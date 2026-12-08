@@ -24,6 +24,10 @@ import {
   todayBerlinIso,
 } from '../services/dateUtils.js';
 import { formatAddress, parseSingleLineAddress } from '../services/distance.js';
+import {
+  evaluateNightRideDarknessWarning,
+  resolveSchoolDarknessOptions,
+} from '../services/darkness.js';
 import { parseBerlinExamDateTime } from '../services/examCountdown.js';
 import {
   evaluateExamMilestoneWarnings,
@@ -110,13 +114,20 @@ import {
   isRideActiveStatus,
   isStudentTrainingActive,
 } from '../services/trainingRules.js';
-import { getRideUnitsCount, resolveRequiredVehicle } from '../services/vehicles.js';
+import {
+  combineTransmissions,
+  getRideUnitsCount,
+  matchesPairedVehicleCategory,
+  resolvePairedVehicleForPrimary,
+  resolveRequiredVehicle,
+} from '../services/vehicles.js';
 import {
   checkVehicleSlotAvailability,
   loadSchoolVehicleAvailabilityRules,
 } from '../services/vehicleAvailability.js';
 import { loadSchoolVehicleBlockedPeriods } from '../services/vehicleBlockers.js';
 import {
+  loadDrivingSchool,
   loadExternalBusySlots,
   loadHydratedSchoolStudents,
   loadInstructorBlockedPeriods,
@@ -196,6 +207,12 @@ const vehicleSchema = z.object({
     .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(''), z.null()])
     .optional(),
   availabilityMode: z.enum(['unrestricted', 'scheduled_windows']).optional(),
+  requiresPairedVehicle: z.boolean().optional(),
+  pairedVehicleCategory: z
+    .enum(['car', 'car_manual', 'car_automatic', 'motorcycle_chase', 'support_vehicle', 'trailer'])
+    .nullable()
+    .optional(),
+  pairedVehicleId: z.string().uuid().nullable().optional(),
 });
 
 const instructorProfileSchema = z.object({
@@ -210,6 +227,15 @@ const instructorProfileSchema = z.object({
   notifyOnStudentCancel: z.boolean().optional(),
   minCancelNoticeHours: z.number().int().min(0).max(168).optional(),
   notifyStudentOnLessonCreated: z.boolean().optional(),
+  endOfDayAnchorEnabled: z.boolean().optional(),
+  endOfDayAnchorType: z
+    .enum(['instructor_home', 'branch', 'vehicle_home', 'custom', 'none'])
+    .optional(),
+  endOfDayAnchorBranchId: z.string().uuid().nullable().optional(),
+  endOfDayAnchorAddress: z.string().max(300).nullable().optional(),
+  endOfDayAnchorLat: z.number().finite().nullable().optional(),
+  endOfDayAnchorLng: z.number().finite().nullable().optional(),
+  endOfDayWeight: z.enum(['low', 'medium', 'high']).optional(),
 });
 
 const notificationSettingsSchema = z.object({
@@ -712,6 +738,69 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       await resyncUpcomingRemindersForInstructor(instructorId).catch(() => {});
     }
 
+    if (
+      d.endOfDayAnchorEnabled !== undefined ||
+      d.endOfDayAnchorType !== undefined ||
+      d.endOfDayAnchorBranchId !== undefined ||
+      d.endOfDayAnchorAddress !== undefined ||
+      d.endOfDayWeight !== undefined
+    ) {
+      const eodEnabled = d.endOfDayAnchorEnabled ?? true;
+      const eodType = !eodEnabled ? 'none' : d.endOfDayAnchorType ?? 'instructor_home';
+      const eodWeight = d.endOfDayWeight ?? 'medium';
+      const eodBranchId = eodType === 'branch' ? d.endOfDayAnchorBranchId ?? null : null;
+      const eodAddress = eodType === 'custom' ? d.endOfDayAnchorAddress?.trim() || null : null;
+      let eodLat: number | null = eodType === 'custom' ? d.endOfDayAnchorLat ?? null : null;
+      let eodLng: number | null = eodType === 'custom' ? d.endOfDayAnchorLng ?? null : null;
+
+      if (eodType === 'custom' && eodAddress && (eodLat == null || eodLng == null)) {
+        const geo = await geocodeFreeformAddressServer(eodAddress).catch(() => ({
+          lat: null,
+          lng: null,
+        }));
+        eodLat = geo?.lat ?? null;
+        eodLng = geo?.lng ?? null;
+      }
+
+      await getPool()
+        .query(
+          `UPDATE users
+              SET end_of_day_anchor_enabled = $1,
+                  end_of_day_anchor_type = $2,
+                  end_of_day_anchor_branch_id = $3,
+                  end_of_day_anchor_address = $4,
+                  end_of_day_anchor_lat = $5,
+                  end_of_day_anchor_lng = $6,
+                  end_of_day_weight = $7,
+                  updated_at = NOW()
+            WHERE id = $8 AND role IN ('instructor', 'school_admin')`,
+          [
+            eodEnabled,
+            eodType,
+            eodBranchId,
+            eodAddress,
+            eodLat,
+            eodLng,
+            eodWeight,
+            instructorId,
+          ],
+        )
+        .catch(() => undefined);
+
+      await recordSecurityAuditEvent({
+        eventType: 'END_OF_DAY_ANCHOR_UPDATED',
+        userId: ctx.authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId: ctx.schoolId,
+          instructorId,
+          enabled: eodEnabled,
+          anchorType: eodType,
+          weight: eodWeight,
+        },
+      });
+    }
+
     const instructorProfile = await loadInstructorProfile(instructorId);
     return reply.send({ instructorProfile });
   });
@@ -968,6 +1057,19 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         error: 'Bevorzugter Stamm-Fahrlehrer gehört nicht zu dieser Fahrschule.',
       });
     }
+    if (d.pairedVehicleId) {
+      const partnerRes = await getPool()
+        .query<{ id: string }>(
+          `SELECT id FROM vehicles WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) LIMIT 1`,
+          [d.pairedVehicleId, ctx.schoolId],
+        )
+        .catch(() => ({ rows: [] as Array<{ id: string }> }));
+      if (partnerRes.rows.length === 0) {
+        return reply.code(400).send({
+          error: 'Ausgewähltes gekoppeltes Partnerfahrzeug gehört nicht zu dieser Fahrschule.',
+        });
+      }
+    }
 
     await withTransaction(async (client) => {
       if (d.isDefaultForTransmission) {
@@ -1018,6 +1120,30 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           )
           .catch(() => undefined);
       }
+      if (
+        d.requiresPairedVehicle !== undefined ||
+        d.pairedVehicleCategory !== undefined ||
+        d.pairedVehicleId !== undefined
+      ) {
+        const reqPaired = Boolean(d.requiresPairedVehicle);
+        await client
+          .query(
+            `UPDATE vehicles
+                SET requires_paired_vehicle = $1,
+                    paired_vehicle_category = $2,
+                    paired_vehicle_id = $3
+              WHERE (school_id = $4 OR instructor_id = $4)
+                AND code = $5`,
+            [
+              reqPaired,
+              reqPaired ? d.pairedVehicleCategory ?? null : null,
+              reqPaired ? d.pairedVehicleId ?? null : null,
+              ctx.schoolId,
+              d.code.trim(),
+            ],
+          )
+          .catch(() => undefined);
+      }
     });
     return reply.code(201).send({ vehicles: await loadInstructorVehicles(ctx.schoolId) });
   });
@@ -1041,6 +1167,24 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return reply.code(400).send({
         error: 'Bevorzugter Stamm-Fahrlehrer gehört nicht zu dieser Fahrschule.',
       });
+    }
+    if (d.pairedVehicleId) {
+      if (d.pairedVehicleId === id) {
+        return reply.code(400).send({
+          error: 'Ein Fahrzeug kann nicht mit sich selbst gekoppelt werden.',
+        });
+      }
+      const partnerRes = await getPool()
+        .query<{ id: string }>(
+          `SELECT id FROM vehicles WHERE id = $1 AND (school_id = $2 OR instructor_id = $2) LIMIT 1`,
+          [d.pairedVehicleId, ctx.schoolId],
+        )
+        .catch(() => ({ rows: [] as Array<{ id: string }> }));
+      if (partnerRes.rows.length === 0) {
+        return reply.code(400).send({
+          error: 'Ausgewähltes gekoppeltes Partnerfahrzeug gehört nicht zu dieser Fahrschule.',
+        });
+      }
     }
 
     const ok = await withTransaction(async (client) => {
@@ -1089,6 +1233,31 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
               WHERE id = $2
                 AND (school_id = $3 OR instructor_id = $3)`,
             [d.availabilityMode, id, ctx.schoolId],
+          )
+          .catch(() => undefined);
+      }
+      if (
+        (res.rowCount ?? 0) > 0 &&
+        (d.requiresPairedVehicle !== undefined ||
+          d.pairedVehicleCategory !== undefined ||
+          d.pairedVehicleId !== undefined)
+      ) {
+        const reqPaired = Boolean(d.requiresPairedVehicle);
+        await client
+          .query(
+            `UPDATE vehicles
+                SET requires_paired_vehicle = $1,
+                    paired_vehicle_category = $2,
+                    paired_vehicle_id = $3
+              WHERE id = $4
+                AND (school_id = $5 OR instructor_id = $5)`,
+            [
+              reqPaired,
+              reqPaired ? d.pairedVehicleCategory ?? null : null,
+              reqPaired ? d.pairedVehicleId ?? null : null,
+              id,
+              ctx.schoolId,
+            ],
           )
           .catch(() => undefined);
       }
@@ -2176,6 +2345,37 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           } catch {
             // Pre-031 schema or strict test mock without SAVEPOINT support
           }
+        }
+        try {
+          await client.query('SAVEPOINT sp_init_student_reminder_stages');
+          try {
+            const schDef = await client.query<{
+              reminder_24h_default_enabled?: boolean | null;
+              reminder_2h_default_enabled?: boolean | null;
+            }>(
+              `SELECT reminder_24h_default_enabled, reminder_2h_default_enabled
+                 FROM driving_schools
+                WHERE id = $1
+                LIMIT 1`,
+              [ctx.schoolId],
+            );
+            const r24 = schDef.rows[0]?.reminder_24h_default_enabled ?? true;
+            const r2 = schDef.rows[0]?.reminder_2h_default_enabled ?? false;
+            await client.query(
+              `UPDATE users
+                  SET reminder_24h_enabled = $1,
+                      reminder_2h_enabled = $2
+                WHERE id = $3`,
+              [Boolean(r24), Boolean(r2), studentId],
+            );
+            await client.query('RELEASE SAVEPOINT sp_init_student_reminder_stages');
+          } catch {
+            await client
+              .query('ROLLBACK TO SAVEPOINT sp_init_student_reminder_stages')
+              .catch(() => {});
+          }
+        } catch {
+          // Pre-034 schema or mock without SAVEPOINT
         }
         return studentId;
       });
@@ -3403,8 +3603,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     schoolId: string,
     instructorId: string,
     d: z.infer<typeof lessonSchema>,
+    excludeLessonId?: string,
   ) => {
-    const [branches, vehicles, workRules, students, busyVehRes] = await Promise.all([
+    const [branches, vehicles, workRules, students, busyVehRes, availRules] = await Promise.all([
       loadInstructorBranches(schoolId),
       loadInstructorVehicles(schoolId),
       loadInstructorWorkRules(instructorId),
@@ -3413,12 +3614,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }),
       getPool()
         .query<{
+          id?: string;
           vehicle_id: string | null;
           secondary_vehicle_id: string | null;
           start_time: string;
           end_time: string;
         }>(
-          `SELECT vehicle_id, secondary_vehicle_id, start_time, end_time
+          `SELECT id, vehicle_id, secondary_vehicle_id, start_time, end_time
              FROM planned_rides
             WHERE school_id = $1
               AND lesson_date = $2::date
@@ -3427,12 +3629,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         )
         .catch(() => ({
           rows: [] as Array<{
+            id?: string;
             vehicle_id: string | null;
             secondary_vehicle_id: string | null;
             start_time: string;
             end_time: string;
           }>,
         })),
+      loadSchoolVehicleAvailabilityRules(schoolId).catch(() => []),
     ]);
     const student = students.find((s) => s.id === d.studentId);
     if (!student) return null;
@@ -3441,6 +3645,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     const reqStart = timeToMinutes(d.startTime);
     const reqEnd = timeToMinutes(d.endTime);
     for (const r of busyVehRes.rows) {
+      if (excludeLessonId && r.id === excludeLessonId) continue;
       const sMin = timeToMinutes(normalizePgTime(r.start_time));
       const eMin = timeToMinutes(normalizePgTime(r.end_time));
       if (rangesOverlap(reqStart, reqEnd, sMin, eMin)) {
@@ -3463,6 +3668,22 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         }
       }
     }
+    if (availRules.length > 0) {
+      for (const v of vehicles) {
+        if (v.availabilityMode !== 'scheduled_windows') continue;
+        const av = checkVehicleSlotAvailability({
+          vehicle: v,
+          rules: availRules,
+          instructorId,
+          dateIso: d.date,
+          startTime: d.startTime,
+          endTime: d.endTime,
+        });
+        if (!av.available) {
+          busyVehicleIds.add(v.id);
+        }
+      }
+    }
 
     const resolvedVeh = resolveRequiredVehicle({
       student,
@@ -3480,12 +3701,87 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       return null;
     }
 
+    const primaryVehicleObj = resolvedVeh.vehicleId
+      ? vehicles.find((v) => v.id === resolvedVeh.vehicleId) ?? null
+      : null;
+
     let secondaryVehicleId = resolvedVeh.secondaryVehicleId ?? null;
-    if (d.secondaryVehicleId === null) {
+    if (d.secondaryVehicleId === null && !primaryVehicleObj?.requiresPairedVehicle) {
       secondaryVehicleId = null;
     } else if (d.secondaryVehicleId && d.secondaryVehicleId !== secondaryVehicleId) {
       const manualSec = vehicles.find((v) => v.id === d.secondaryVehicleId);
       if (manualSec) secondaryVehicleId = manualSec.id;
+    }
+
+    let finalTransmission: RideTransmissionType = resolvedVeh.transmission;
+    if (primaryVehicleObj?.requiresPairedVehicle) {
+      if (!secondaryVehicleId && resolvedVeh.warning) {
+        throw new ScheduleConflictError('PAIRED_VEHICLE_UNAVAILABLE', resolvedVeh.warning);
+      }
+      const pairedCheck = resolvePairedVehicleForPrimary({
+        primaryVehicle: primaryVehicleObj,
+        vehicles,
+        busyVehicleIds,
+        preferredSecondaryId: secondaryVehicleId,
+        preferredInstructorId: instructorId,
+      });
+      if (!secondaryVehicleId) {
+        if (!pairedCheck.pairedVehicle) {
+          throw new ScheduleConflictError(
+            'PAIRED_VEHICLE_UNAVAILABLE',
+            pairedCheck.reason ||
+              `Fahrzeug ${primaryVehicleObj.code} erfordert ein freies gekoppeltes Partnerfahrzeug.`,
+          );
+        }
+        secondaryVehicleId = pairedCheck.pairedVehicle.id;
+      } else {
+        const chosenSec = vehicles.find((v) => v.id === secondaryVehicleId) ?? null;
+        if (!chosenSec || !chosenSec.isActive || chosenSec.id === primaryVehicleObj.id) {
+          throw new ScheduleConflictError(
+            'PAIRED_VEHICLE_UNAVAILABLE',
+            `Gekoppeltes Partnerfahrzeug für ${primaryVehicleObj.code} ist ungültig.`,
+          );
+        }
+        if (
+          primaryVehicleObj.pairedVehicleId &&
+          chosenSec.id !== primaryVehicleObj.pairedVehicleId
+        ) {
+          throw new ScheduleConflictError(
+            'PAIRED_VEHICLE_UNAVAILABLE',
+            `${primaryVehicleObj.code} ist fest an ein bestimmtes Partnerfahrzeug gekoppelt.`,
+          );
+        }
+        if (
+          !primaryVehicleObj.pairedVehicleId &&
+          primaryVehicleObj.pairedVehicleCategory &&
+          !matchesPairedVehicleCategory(
+            chosenSec,
+            primaryVehicleObj.pairedVehicleCategory,
+            primaryVehicleObj,
+          )
+        ) {
+          throw new ScheduleConflictError(
+            'PAIRED_VEHICLE_UNAVAILABLE',
+            `Fahrzeug ${chosenSec.code} passt nicht zur Partnerfahrzeug-Kategorie für ${primaryVehicleObj.code}.`,
+          );
+        }
+        if (busyVehicleIds.has(chosenSec.id)) {
+          throw new ScheduleConflictError(
+            'PAIRED_VEHICLE_UNAVAILABLE',
+            `Gekoppeltes Partnerfahrzeug ${chosenSec.code} für ${primaryVehicleObj.code} ist im gewählten Zeitraum bereits belegt oder blockiert.`,
+          );
+        }
+      }
+    }
+
+    if (primaryVehicleObj) {
+      const secObj = secondaryVehicleId
+        ? vehicles.find((v) => v.id === secondaryVehicleId) ?? null
+        : null;
+      finalTransmission = combineTransmissions(
+        d.transmission ?? primaryVehicleObj.transmission,
+        secObj?.transmission,
+      );
     }
 
     const branch =
@@ -3596,7 +3892,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       branchId: branch?.id ?? null,
       vehicleId: resolvedVeh.vehicleId,
       secondaryVehicleId,
-      transmission: resolvedVeh.transmission,
+      transmission: finalTransmission,
       category: d.category,
       durationMin,
       unitsCount,
@@ -3754,7 +4050,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (d.endTime <= d.startTime) {
       return reply.code(400).send({ error: 'Endzeit muss nach Startzeit liegen.' });
     }
-    const hydrated = await resolveLessonPayload(ctx.schoolId, instructorId, d);
+    let hydrated: HydratedLesson | null;
+    try {
+      hydrated = await resolveLessonPayload(ctx.schoolId, instructorId, d);
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
     if (!hydrated) {
       return reply.code(400).send({
         error: 'Fahrschüler oder Fahrzeug gehört nicht zu dieser Fahrschule.',
@@ -3766,6 +4068,19 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     let fahrlgOverrideConfirmed = false;
     let fahrlgBreakWarnings: string[] = [];
     try {
+      const [schoolInfo, schoolBranches] = await Promise.all([
+        loadDrivingSchool(ctx.schoolId).catch(() => null),
+        loadInstructorBranches(ctx.schoolId).catch(() => []),
+      ]);
+      const darknessCheck = evaluateNightRideDarknessWarning({
+        date: d.date,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        category: hydrated.category,
+        branches: schoolBranches,
+        school: schoolInfo,
+      });
+
       insertedId = await withTransaction(async (client) => {
         await checkRideConflictsTx(client, {
           schoolId: ctx.schoolId,
@@ -3799,6 +4114,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         });
         complianceWarnings = [
           ...fahrlgCheck.warnings,
+          ...(darknessCheck.warningMessage ? [darknessCheck.warningMessage] : []),
           ...(await buildVehicleAvailabilityBookingWarnings(client, {
             schoolId: ctx.schoolId,
             instructorId,
@@ -4189,7 +4505,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     if (d.endTime <= d.startTime) {
       return reply.code(400).send({ error: 'Endzeit muss nach Startzeit liegen.' });
     }
-    const h = await resolveLessonPayload(ctx.schoolId, instructorId, d);
+    let h: HydratedLesson | null;
+    try {
+      h = await resolveLessonPayload(ctx.schoolId, instructorId, d, id);
+    } catch (err) {
+      if (sendConflictIfAny(err, reply)) return;
+      throw err;
+    }
     if (!h) {
       return reply.code(400).send({
         error: 'Fahrschüler oder Fahrzeug nicht gefunden.',
@@ -4203,6 +4525,19 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     let putPrevPublished = true;
     let putNextPublished = true;
     try {
+      const [schoolInfo, schoolBranches] = await Promise.all([
+        loadDrivingSchool(ctx.schoolId).catch(() => null),
+        loadInstructorBranches(ctx.schoolId).catch(() => []),
+      ]);
+      const putDarknessCheck = evaluateNightRideDarknessWarning({
+        date: d.date,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        category: h.category,
+        branches: schoolBranches,
+        school: schoolInfo,
+      });
+
       found = await withTransaction(async (client) => {
         const curRes = await client.query<{
           student_id: string;
@@ -4302,6 +4637,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         });
         complianceWarnings = [
           ...fahrlgCheck.warnings,
+          ...(putDarknessCheck.warningMessage ? [putDarknessCheck.warningMessage] : []),
           ...(await buildVehicleAvailabilityBookingWarnings(client, {
             schoolId: ctx.schoolId,
             instructorId,
@@ -4642,6 +4978,38 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           throw new SignatureLockedError();
         }
 
+        const [schoolInfo, schoolBranches, schoolVehicles] = await Promise.all([
+          loadDrivingSchool(ctx.schoolId, client).catch(() => null),
+          loadInstructorBranches(ctx.schoolId, client).catch(() => []),
+          loadInstructorVehicles(ctx.schoolId, client).catch(() => []),
+        ]);
+        const curPrimaryVeh = cur.vehicle_id
+          ? schoolVehicles.find((v) => v.id === cur.vehicle_id) ?? null
+          : null;
+        if (curPrimaryVeh?.requiresPairedVehicle && isRideActiveStatus(nextStatus)) {
+          if (!cur.secondary_vehicle_id) {
+            throw new ScheduleConflictError(
+              'PAIRED_VEHICLE_UNAVAILABLE',
+              `Fahrzeug ${curPrimaryVeh.code} erfordert ein gekoppeltes Partnerfahrzeug.`,
+            );
+          }
+          const secVehObj = schoolVehicles.find((v) => v.id === cur.secondary_vehicle_id) ?? null;
+          if (!secVehObj || !secVehObj.isActive) {
+            throw new ScheduleConflictError(
+              'PAIRED_VEHICLE_UNAVAILABLE',
+              `Gekoppeltes Partnerfahrzeug für ${curPrimaryVeh.code} ist nicht mehr aktiv.`,
+            );
+          }
+        }
+        const patchDarknessCheck = evaluateNightRideDarknessWarning({
+          date: nextDate,
+          startTime: nextStart,
+          endTime: nextEnd,
+          category: normalizeRideCategory(cur.category),
+          branches: schoolBranches,
+          school: schoolInfo,
+        });
+
         await checkRideConflictsTx(client, {
           schoolId: ctx.schoolId,
           excludeLessonId: id,
@@ -4679,6 +5047,9 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         });
         complianceWarnings = [
           ...fahrlgCheck.warnings,
+          ...(patchDarknessCheck.warningMessage && isRideActiveStatus(nextStatus)
+            ? [patchDarknessCheck.warningMessage]
+            : []),
           ...(await buildVehicleAvailabilityBookingWarnings(client, {
             schoolId: ctx.schoolId,
             instructorId: cur.instructor_id,
@@ -5390,6 +5761,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       customInstruction: parsed.data.customInstruction,
       planningOptions: normalizedPlanningOptions,
       fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
+      darknessOptions: resolveSchoolDarknessOptions(ws.school),
     });
 
     return reply.send(proposal);

@@ -1,4 +1,11 @@
-import type { BranchDto, InstructorProfileDto, StudentDto, VehicleDto } from '../types.js';
+import type {
+  BranchDto,
+  EndOfDayAnchorType,
+  EndOfDayWeight,
+  InstructorProfileDto,
+  StudentDto,
+  VehicleDto,
+} from '../types.js';
 
 export interface LatLng {
   lat: number;
@@ -350,5 +357,134 @@ export function resolveVehicleDayAnchorLocation(params: {
       lat: null,
       lng: null,
     },
+  };
+}
+
+export interface EndOfDayAnchorResolution {
+  enabled: boolean;
+  anchorType: EndOfDayAnchorType;
+  weight: EndOfDayWeight;
+  branchId: string | null;
+  label: string;
+  location: LocationDescriptor | null;
+}
+
+export function getEndOfDayWeightMultiplier(
+  weight?: EndOfDayWeight | null,
+): { minutesFactor: number; kmFactor: number } {
+  if (weight === 'low') return { minutesFactor: 0.8, kmFactor: 0.2 };
+  if (weight === 'high') return { minutesFactor: 3.5, kmFactor: 1.0 };
+  return { minutesFactor: 1.8, kmFactor: 0.5 };
+}
+
+/**
+ * Resolves the instructor's configured End-of-Day anchor location (#1 End-of-Day Home-Routing).
+ */
+export function resolveEndOfDayAnchorLocation(params: {
+  instructorProfile?: InstructorProfileDto | null;
+  vehicle?: VehicleDto | null;
+  secondaryVehicle?: VehicleDto | null;
+  branches: BranchDto[];
+}): EndOfDayAnchorResolution {
+  const profile = params.instructorProfile;
+  const enabled = profile?.endOfDayAnchorEnabled !== false;
+  const anchorType: EndOfDayAnchorType = !enabled
+    ? 'none'
+    : profile?.endOfDayAnchorType ?? 'instructor_home';
+  const weight: EndOfDayWeight = profile?.endOfDayWeight ?? 'medium';
+
+  if (!enabled || anchorType === 'none') {
+    return {
+      enabled: false,
+      anchorType: 'none',
+      weight,
+      branchId: null,
+      label: 'Deaktiviert',
+      location: null,
+    };
+  }
+
+  const activeBranches = params.branches.filter((b) => b.isActive);
+  const findBranch = (id: string | null | undefined): BranchDto | null =>
+    id
+      ? activeBranches.find((b) => b.id === id) ??
+        params.branches.find((b) => b.id === id) ??
+        null
+      : null;
+
+  if (anchorType === 'custom' && profile?.endOfDayAnchorAddress?.trim()) {
+    const addr = profile.endOfDayAnchorAddress.trim();
+    return {
+      enabled: true,
+      anchorType: 'custom',
+      weight,
+      branchId: null,
+      label: addr,
+      location: {
+        label: 'Feierabend-Anker',
+        addressText: addr,
+        lat: profile.endOfDayAnchorLat ?? null,
+        lng: profile.endOfDayAnchorLng ?? null,
+      },
+    };
+  }
+
+  if (anchorType === 'branch') {
+    const chosenBranch =
+      findBranch(profile?.endOfDayAnchorBranchId) ??
+      activeBranches.find((b) => b.isDefaultEnd) ??
+      activeBranches.find((b) => b.isDefaultStart) ??
+      activeBranches[0] ??
+      params.branches[0] ??
+      null;
+    if (chosenBranch) {
+      return {
+        enabled: true,
+        anchorType: 'branch',
+        weight,
+        branchId: chosenBranch.id,
+        label: chosenBranch.name,
+        location: branchToLocation(chosenBranch),
+      };
+    }
+  }
+
+  if (anchorType === 'instructor_home' && hasInstructorHomeAddress(profile)) {
+    return {
+      enabled: true,
+      anchorType: 'instructor_home',
+      weight,
+      branchId: null,
+      label: 'Wohnort Fahrlehrer',
+      location: instructorHomeToLocation(profile!),
+    };
+  }
+
+  const vehAnchor = resolveVehicleDayAnchorLocation({
+    vehicle: params.vehicle ?? null,
+    secondaryVehicle: params.secondaryVehicle ?? null,
+    branches: params.branches,
+    instructorProfile: profile,
+    role: 'end',
+  });
+
+  if (!vehAnchor.location.addressText && vehAnchor.location.lat == null) {
+    return {
+      enabled: false,
+      anchorType,
+      weight,
+      branchId: null,
+      label: 'Nicht konfiguriert',
+      location: null,
+    };
+  }
+
+  return {
+    enabled: true,
+    anchorType,
+    weight,
+    branchId: vehAnchor.branch?.id ?? null,
+    label: vehAnchor.location.label,
+    location: vehAnchor.location,
   };
 }

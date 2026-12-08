@@ -13,6 +13,7 @@ import {
   Download,
   HelpCircle,
   Menu,
+  PhoneCall,
   Plus,
   RefreshCw,
   Search,
@@ -91,6 +92,7 @@ function getInstructorStatusMeta(
 interface HeaderProps {
   onOpenMobileMenu: () => void;
   onQuickNewLesson: () => void;
+  onOpenSlotFinder?: () => void;
   onOpenOnboarding?: () => void;
   onboardingPending?: boolean;
 }
@@ -164,6 +166,7 @@ const TAB_TITLES: Record<
 export const Header: React.FC<HeaderProps> = ({
   onOpenMobileMenu,
   onQuickNewLesson,
+  onOpenSlotFinder,
   onOpenOnboarding,
   onboardingPending = false,
 }) => {
@@ -489,6 +492,18 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Sparkles className="h-4 w-4" />
               <span>KI-Planung</span>
+            </button>
+          )}
+
+          {onOpenSlotFinder && (
+            <button
+              type="button"
+              onClick={onOpenSlotFinder}
+              title="Büro-Terminfinder für schnelle Terminvergabe am Telefon öffnen"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 sm:text-sm"
+            >
+              <PhoneCall className="h-4 w-4 text-emerald-700" />
+              <span>Terminfinder</span>
             </button>
           )}
 

@@ -58,11 +58,15 @@ import type {
   DrivingSchoolDto,
   EfficiencyReportResponseDto,
   ElectricSeasonProfile,
+  EndOfDayAnchorType,
+  EndOfDayWeight,
   ExamSessionDto,
   FahrlgComplianceConfig,
   FahrlgDailyStatusDto,
   FahrlgEnforcementMode,
   FahrlgProtocolReportDto,
+  FindBestSlotsRequest,
+  FindBestSlotsResponse,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
   HandoffAffectedStudentDto,
@@ -81,6 +85,7 @@ import type {
   LessonTopicTemplateDto,
   LicenseClass,
   MyConsentsResponseDto,
+  NightRideRuleMode,
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
   PlannedRideDto,
@@ -143,6 +148,7 @@ import type {
   VehicleBlockedPeriodDto,
   VehicleBlockerConflictRideDto,
   VehicleDto,
+  VehicleLiveLocationsResponse,
   VerifyEmailResponseDto,
   WeeklyAvailabilityReminderSettingsDto,
   WeeklyBriefingSettingsDto,
@@ -252,6 +258,8 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   ALREADY_SIGNED: 'Diese Fahrstunde wurde bereits vom Fahrschüler quittiert.',
   FAHRLG_DAILY_LIMIT_EXCEEDED:
     'Gesetzliches Tageslimit (§ 28 FahrlG – max. 495 Min. / 11 Einheiten) für diesen Tag überschritten.',
+  PAIRED_VEHICLE_UNAVAILABLE:
+    'Das erforderliche Begleit- bzw. Zugfahrzeug ist in diesem Zeitraum nicht verfügbar.',
 };
 
 let onUnauthorizedCallback: (() => void) | null = null;
@@ -360,6 +368,7 @@ async function apiRequest<T>(
     body?: unknown;
     auth?: boolean;
     timeoutMs?: number;
+    targetInstructorId?: string | null;
     _retried?: boolean;
   } = {},
 ): Promise<T> {
@@ -374,13 +383,17 @@ async function apiRequest<T>(
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
+    const effectiveTargetInstructorId =
+      options.targetInstructorId !== undefined
+        ? options.targetInstructorId?.trim() || null
+        : targetInstructorHeaderId;
     if (
-      targetInstructorHeaderId &&
+      effectiveTargetInstructorId &&
       (path.startsWith('/api/instructor') ||
         path.startsWith('/api/plan') ||
         path.startsWith('/api/rides'))
     ) {
-      headers['X-Target-Instructor-Id'] = targetInstructorHeaderId;
+      headers['X-Target-Instructor-Id'] = effectiveTargetInstructorId;
     }
   }
 
@@ -1291,6 +1304,25 @@ export const apiUpdateSchoolFahrlgCompliance = (payload: FahrlgComplianceConfig)
     body: payload,
   });
 
+export const apiUpdateSchoolNightRideRules = (payload: {
+  nightRideRuleMode: NightRideRuleMode;
+  nightRideOffsetMinutes: number;
+}) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/night-ride-rules', {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiUpdateSchoolReminderDefaults = (payload: {
+  reminder24hDefaultEnabled: boolean;
+  reminder2hDefaultEnabled: boolean;
+  applyToExistingStudents?: boolean;
+}) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/reminder-defaults', {
+    method: 'PATCH',
+    body: payload,
+  });
+
 export const apiCreateStaffInvite = (payload: {
   email: string;
   fullName: string;
@@ -1543,6 +1575,13 @@ export interface UpsertInstructorProfilePayload {
   homeLat?: number | null;
   homeLng?: number | null;
   notifyStudentOnLessonCreated?: boolean;
+  endOfDayAnchorEnabled?: boolean;
+  endOfDayAnchorType?: EndOfDayAnchorType;
+  endOfDayAnchorBranchId?: string | null;
+  endOfDayAnchorAddress?: string | null;
+  endOfDayAnchorLat?: number | null;
+  endOfDayAnchorLng?: number | null;
+  endOfDayWeight?: EndOfDayWeight;
 }
 
 export const apiUpdateInstructorProfile = (payload: UpsertInstructorProfilePayload) =>
@@ -1777,6 +1816,7 @@ export interface UpsertLessonPayload {
   confirmFahrlgOverride?: boolean;
   isPublished?: boolean;
   buddyHandoverRideId?: string | null;
+  targetInstructorId?: string | null;
 }
 
 export const apiCreateLesson = (payload: UpsertLessonPayload) =>
@@ -1789,6 +1829,7 @@ export const apiCreateLesson = (payload: UpsertLessonPayload) =>
   }>('/api/instructor/lessons', {
     method: 'POST',
     body: payload,
+    targetInstructorId: payload.targetInstructorId,
   });
 
 export const apiBatchCreateLessons = (payload: {
@@ -2034,6 +2075,9 @@ export const apiUpdateStudentLessonStatus = (
 
 export const apiUpdateStudentPreferences = (payload: {
   reminderEmailsEnabled?: boolean;
+  reminder24hEnabled?: boolean;
+  reminder2hEnabled?: boolean;
+  reminderPushEnabled?: boolean;
   openForShortNotice?: boolean;
   allowSpontaneousSlotOffers?: boolean;
   availabilityReminderOptIn?: boolean;
@@ -2041,6 +2085,9 @@ export const apiUpdateStudentPreferences = (payload: {
 }) =>
   apiRequest<{
     reminderEmailsEnabled?: boolean;
+    reminder24hEnabled?: boolean;
+    reminder2hEnabled?: boolean;
+    reminderPushEnabled?: boolean;
     openForShortNotice?: boolean;
     allowSpontaneousSlotOffers?: boolean;
     availabilityReminderOptIn?: boolean;
@@ -2449,6 +2496,48 @@ export const apiSendTestPush = (subscriptionId?: string) =>
     method: 'POST',
     body: subscriptionId ? { subscriptionId } : {},
   });
+
+export const apiGetStudentVapidPublicKey = () =>
+  apiRequest<{ configured: boolean; publicKey: string | null }>(
+    '/api/student/push/vapid-public-key',
+  );
+
+export const apiGetStudentPushSubscriptions = () =>
+  apiRequest<{
+    configured: boolean;
+    publicKey: string | null;
+    reminderPushEnabled: boolean;
+    subscriptions: PushSubscriptionDto[];
+  }>('/api/student/push/subscriptions');
+
+export const apiSubscribeStudentPush = (payload: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  deviceLabel?: string;
+}) =>
+  apiRequest<{
+    subscription: PushSubscriptionDto | null;
+    subscriptions: PushSubscriptionDto[];
+  }>('/api/student/push/subscribe', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiUnsubscribeStudentPushEndpoint = (endpoint: string) =>
+  apiRequest<{
+    ok: boolean;
+    removed: boolean;
+    subscriptions: PushSubscriptionDto[];
+  }>('/api/student/push/unsubscribe', {
+    method: 'POST',
+    body: { endpoint },
+  });
+
+export const apiDeleteStudentPushSubscription = (id: string) =>
+  apiRequest<{ ok: boolean; subscriptions: PushSubscriptionDto[] }>(
+    `/api/student/push/subscriptions/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
 
 // --- Automatischer wöchentlicher Zeitfenster-Reminder & Intensiv-/Ferien-Modus ---
 export const apiGetAvailabilityReminderSettings = () =>
@@ -3219,4 +3308,21 @@ export const apiSendTestWeeklyBriefing = () =>
   }>('/api/instructor/weekly-briefing/send-test', {
     method: 'POST',
     body: {},
+  });
+
+// --- Live-Fahrzeugstandort (#12) & Büro-Terminfinder (#21) ---
+export const apiGetVehicleLiveLocations = (params?: { date?: string; at?: string }) => {
+  const sp = new URLSearchParams();
+  if (params?.date) sp.set('date', params.date);
+  if (params?.at) sp.set('at', params.at);
+  const qs = sp.toString();
+  return apiRequest<VehicleLiveLocationsResponse>(
+    `/api/vehicles/locations${qs ? `?${qs}` : ''}`,
+  );
+};
+
+export const apiFindBestSlots = (payload: FindBestSlotsRequest) =>
+  apiRequest<FindBestSlotsResponse>('/api/slots/find-best', {
+    method: 'POST',
+    body: payload,
   });

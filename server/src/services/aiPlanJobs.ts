@@ -16,6 +16,7 @@ import {
   type JobDebugSnapshot,
   recordServerAiDiagnostic,
 } from './aiDiagnostics.js';
+import { resolveSchoolDarknessOptions } from './darkness.js';
 import { resolveFahrlgComplianceConfig } from './fahrlgCompliance.js';
 import { OpenRouterError, generateAiSchedulePlan } from './openrouter.js';
 import { ensureMissingCoordinatesForInstructor } from './routing.js';
@@ -369,6 +370,7 @@ async function runAiPlanJobAsync(
       customInstruction: params.customInstruction,
       planningOptions: params.planningOptions,
       fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
+      darknessOptions: resolveSchoolDarknessOptions(ws.school),
       abortSignal: signal,
       preTimings: { geocodingMs },
       onModelResolved: (info) => {

@@ -283,7 +283,18 @@ self.addEventListener('notificationclick', (event) => {
     query.set('instructorId', data.instructor_id.trim());
   }
   const qs = query.toString();
-  const targetHash = qs ? '#/calendar?' + qs : '#/calendar';
+  const isStudentPush =
+    data.type === 'ride_reminder_24h' ||
+    data.type === 'ride_reminder_2h' ||
+    data.type === 'slot_swap_offer';
+  let targetHash = qs ? '#/calendar?' + qs : '#/calendar';
+  if (typeof data.target_url === 'string' && data.target_url.trim()) {
+    targetHash = data.target_url.trim().startsWith('#')
+      ? data.target_url.trim()
+      : '#/' + data.target_url.trim().replace(/^\\/+/, '');
+  } else if (isStudentPush) {
+    targetHash = qs ? '#/student?' + qs : '#/student';
+  }
   const targetUrl = new URL('./' + targetHash, self.registration.scope).href;
 
   event.waitUntil(

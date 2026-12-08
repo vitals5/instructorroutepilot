@@ -35,6 +35,14 @@ import {
   resolveStudentStatusChange,
   STUDENT_ACTION_STATUSES,
 } from '../services/lessonStatus.js';
+import {
+  deriveDeviceLabelFromUserAgent,
+  getVapidConfig,
+  isValidPushEndpointUrl,
+  listUserPushSubscriptions,
+  mapPushSubscriptionRow,
+  type StoredPushSubscriptionRow,
+} from '../services/webPush.js';
 import { getRequiredSpecialUnits } from '../services/trainingRules.js';
 import {
   GEOCODING_FAILED_WARNING,
@@ -215,6 +223,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       competencyChecks,
       schoolExtRes,
       studentOfferOptRes,
+      studentStageRes,
     ] = await Promise.all([
       loadInstructorVehicles(vehicleScopeId),
       effectiveInstructorId
@@ -257,12 +266,40 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         .catch(() => ({
           rows: [] as Array<{ allow_spontaneous_slot_offers?: boolean | null }>,
         })),
+      getPool()
+        .query<{
+          reminder_24h_enabled?: boolean | null;
+          reminder_2h_enabled?: boolean | null;
+          reminder_push_enabled?: boolean | null;
+          reminder_24h_default_enabled?: boolean | null;
+          reminder_2h_default_enabled?: boolean | null;
+        }>(
+          `SELECT u.reminder_24h_enabled, u.reminder_2h_enabled, u.reminder_push_enabled,
+                  ds.reminder_24h_default_enabled, ds.reminder_2h_default_enabled
+             FROM users u
+             LEFT JOIN driving_schools ds ON ds.id = u.school_id
+            WHERE u.id = $1 LIMIT 1`,
+          [studentId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            reminder_24h_enabled?: boolean | null;
+            reminder_2h_enabled?: boolean | null;
+            reminder_push_enabled?: boolean | null;
+            reminder_24h_default_enabled?: boolean | null;
+            reminder_2h_default_enabled?: boolean | null;
+          }>,
+        })),
     ]);
     const schoolExt = schoolExtRes.rows[0];
-    const studentAllowSpont =
-      studentOfferOptRes.rows[0]?.allow_spontaneous_slot_offers ??
-      row.open_for_short_notice ??
-      true;
+    const studentOfferOpt = studentOfferOptRes.rows[0]?.allow_spontaneous_slot_offers;
+    const studentAllowSpont = studentOfferOpt ?? row.open_for_short_notice ?? true;
+    const stg = studentStageRes.rows[0];
+    const reminder24hEnabled = stg?.reminder_24h_enabled ?? stg?.reminder_24h_default_enabled ?? true;
+    const reminder2hEnabled = stg?.reminder_2h_enabled ?? stg?.reminder_2h_default_enabled ?? false;
+    const reminderPushEnabled = stg?.reminder_push_enabled ?? true;
+    const schoolReminder24hDefaultEnabled = stg?.reminder_24h_default_enabled ?? true;
+    const schoolReminder2hDefaultEnabled = stg?.reminder_2h_default_enabled ?? false;
     const schoolBranches = schoolBranchesRaw
       .filter((b) => b.isActive)
       .map((b) => ({
@@ -422,6 +459,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         studentStatus: row.student_status,
         accountStatus: row.account_status ?? 'active',
         reminderEmailsEnabled: row.reminder_emails_enabled ?? true,
+        reminder24hEnabled: Boolean(reminder24hEnabled),
+        reminder2hEnabled: Boolean(reminder2hEnabled),
+        reminderPushEnabled: Boolean(reminderPushEnabled),
+        schoolReminder24hDefaultEnabled: Boolean(schoolReminder24hDefaultEnabled),
+        schoolReminder2hDefaultEnabled: Boolean(schoolReminder2hDefaultEnabled),
         instructorRemindersEnabled: row.instructor_reminders_enabled ?? true,
         minCancelNoticeHours: row.min_cancel_notice_hours ?? 24,
         nextLessonVehicle,
@@ -493,6 +535,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const schema = z
       .object({
         reminderEmailsEnabled: z.boolean().optional(),
+        reminder24hEnabled: z.boolean().optional(),
+        reminder2hEnabled: z.boolean().optional(),
+        reminderPushEnabled: z.boolean().optional(),
         openForShortNotice: z.boolean().optional(),
         allowSpontaneousSlotOffers: z.boolean().optional(),
         availabilityReminderOptIn: z.boolean().optional(),
@@ -501,6 +546,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       .refine(
         (v) =>
           v.reminderEmailsEnabled !== undefined ||
+          v.reminder24hEnabled !== undefined ||
+          v.reminder2hEnabled !== undefined ||
+          v.reminderPushEnabled !== undefined ||
           v.openForShortNotice !== undefined ||
           v.allowSpontaneousSlotOffers !== undefined ||
           v.availabilityReminderOptIn !== undefined ||
@@ -514,6 +562,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const studentId = request.authUser!.id;
     const {
       reminderEmailsEnabled,
+      reminder24hEnabled,
+      reminder2hEnabled,
+      reminderPushEnabled,
       openForShortNotice,
       allowSpontaneousSlotOffers,
       availabilityReminderOptIn,
@@ -539,11 +590,36 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       params.push(allowRideBuddy);
       updates.push(`allow_ride_buddy = $${params.length}`);
     }
-    params.push(studentId);
-    await getPool().query(
-      `UPDATE users SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $${params.length} AND role = 'student'`,
-      params,
-    );
+    if (updates.length > 0) {
+      params.push(studentId);
+      await getPool().query(
+        `UPDATE users SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $${params.length} AND role = 'student'`,
+        params,
+      );
+    }
+
+    if (
+      reminder24hEnabled !== undefined ||
+      reminder2hEnabled !== undefined ||
+      reminderPushEnabled !== undefined
+    ) {
+      await getPool()
+        .query(
+          `UPDATE users
+              SET reminder_24h_enabled = COALESCE($1, reminder_24h_enabled),
+                  reminder_2h_enabled = COALESCE($2, reminder_2h_enabled),
+                  reminder_push_enabled = COALESCE($3, reminder_push_enabled),
+                  updated_at = NOW()
+            WHERE id = $4 AND role = 'student'`,
+          [
+            reminder24hEnabled ?? null,
+            reminder2hEnabled ?? null,
+            reminderPushEnabled ?? null,
+            studentId,
+          ],
+        )
+        .catch(() => {});
+    }
 
     if (effectiveShortNotice !== undefined) {
       await getPool()
@@ -554,7 +630,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         .catch(() => {});
     }
 
-    if (reminderEmailsEnabled === true) {
+    if (
+      reminderEmailsEnabled === true ||
+      reminder24hEnabled !== undefined ||
+      reminder2hEnabled !== undefined ||
+      reminderPushEnabled !== undefined
+    ) {
       await resyncUpcomingRemindersForStudent(studentId).catch(() => {});
     } else if (reminderEmailsEnabled === false) {
       await cancelPendingRemindersForStudent(
@@ -565,6 +646,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
 
     return reply.send({
       ...(reminderEmailsEnabled !== undefined ? { reminderEmailsEnabled } : {}),
+      ...(reminder24hEnabled !== undefined ? { reminder24hEnabled } : {}),
+      ...(reminder2hEnabled !== undefined ? { reminder2hEnabled } : {}),
+      ...(reminderPushEnabled !== undefined ? { reminderPushEnabled } : {}),
       ...(effectiveShortNotice !== undefined
         ? {
             openForShortNotice: effectiveShortNotice,
@@ -574,6 +658,107 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       ...(availabilityReminderOptIn !== undefined ? { availabilityReminderOptIn } : {}),
       ...(allowRideBuddy !== undefined ? { allowRideBuddy } : {}),
     });
+  });
+
+  // Student-scoped Web Push subscription management (#15)
+  const studentPushSubscribeSchema = z.object({
+    endpoint: z.string().trim().min(10).max(2048),
+    keys: z.object({
+      p256dh: z.string().trim().min(16).max(512),
+      auth: z.string().trim().min(8).max(256),
+    }),
+    deviceLabel: z.string().trim().max(120).optional(),
+  });
+  const studentPushUnsubscribeSchema = z.object({
+    endpoint: z.string().trim().min(10).max(2048),
+  });
+
+  app.get('/api/student/push/vapid-public-key', { preHandler: studentGuard }, async (_req, reply) => {
+    const vapid = getVapidConfig();
+    return reply.send({
+      configured: vapid.configured,
+      publicKey: vapid.configured ? vapid.publicKey : null,
+    });
+  });
+
+  app.get('/api/student/push/subscriptions', { preHandler: studentGuard }, async (request, reply) => {
+    const userId = request.authUser!.id;
+    const vapid = getVapidConfig();
+    const subscriptions = await listUserPushSubscriptions(userId);
+    return reply.send({
+      configured: vapid.configured,
+      publicKey: vapid.configured ? vapid.publicKey : null,
+      subscriptions,
+    });
+  });
+
+  app.post('/api/student/push/subscribe', { preHandler: studentGuard }, async (request, reply) => {
+    const parsed = studentPushSubscribeSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message || 'Ungültige Push-Subscription.',
+      });
+    }
+    const { endpoint, keys, deviceLabel } = parsed.data;
+    if (!isValidPushEndpointUrl(endpoint)) {
+      return reply.code(400).send({
+        error: 'Ungültiger Push-Endpunkt: nur öffentliche HTTPS-Push-URLs sind zulässig.',
+      });
+    }
+    const userId = request.authUser!.id;
+    const schoolId = request.authUser!.schoolId || userId;
+    const effectiveLabel =
+      deviceLabel?.trim() || deriveDeviceLabelFromUserAgent(request.headers['user-agent']);
+    const upsertRes = await getPool().query<StoredPushSubscriptionRow>(
+      `INSERT INTO push_subscriptions (
+         user_id, school_id, endpoint, p256dh_key, auth_key, device_label, is_active
+       ) VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+       ON CONFLICT (endpoint) DO UPDATE
+         SET user_id = EXCLUDED.user_id,
+             school_id = EXCLUDED.school_id,
+             p256dh_key = EXCLUDED.p256dh_key,
+             auth_key = EXCLUDED.auth_key,
+             device_label = EXCLUDED.device_label,
+             is_active = TRUE
+       RETURNING id, user_id, school_id, endpoint, p256dh_key, auth_key, device_label,
+                 is_active, last_used_at, created_at`,
+      [userId, schoolId, endpoint, keys.p256dh, keys.auth, effectiveLabel],
+    );
+    const savedRow = upsertRes.rows[0];
+    const subscription = savedRow ? mapPushSubscriptionRow(savedRow) : null;
+    const subscriptions = await listUserPushSubscriptions(userId);
+    return reply.code(201).send({ subscription, subscriptions });
+  });
+
+  app.post('/api/student/push/unsubscribe', { preHandler: studentGuard }, async (request, reply) => {
+    const parsed = studentPushUnsubscribeSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Ungültiger Push-Endpunkt.' });
+    }
+    const userId = request.authUser!.id;
+    const delRes = await getPool().query<{ id: string }>(
+      'DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2 RETURNING id',
+      [parsed.data.endpoint, userId],
+    );
+    const subscriptions = await listUserPushSubscriptions(userId);
+    return reply.send({ ok: true, removed: (delRes.rowCount ?? 0) > 0, subscriptions });
+  });
+
+  app.delete('/api/student/push/subscriptions/:id', { preHandler: studentGuard }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Ungültige Geräte-ID.' });
+    }
+    const userId = request.authUser!.id;
+    const delRes = await getPool().query<{ id: string }>(
+      'DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2 RETURNING id',
+      [id, userId],
+    );
+    if ((delRes.rowCount ?? 0) === 0) {
+      return reply.code(404).send({ error: 'Push-Gerät nicht gefunden.' });
+    }
+    const subscriptions = await listUserPushSubscriptions(userId);
+    return reply.send({ ok: true, subscriptions });
   });
 
   app.patch('/api/student/home-address', { preHandler: studentGuard }, async (request, reply) => {

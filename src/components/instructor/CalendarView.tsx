@@ -23,8 +23,10 @@ import {
   LockOpen,
   Map as MapIcon,
   MapPin,
+  Moon,
   Pencil,
   PenTool,
+  PhoneCall,
   Plus,
   Radar,
   Repeat,
@@ -55,6 +57,10 @@ import {
   todayIso,
 } from '../../domain/dateUtils';
 import { isDateBlocked } from '../../domain/holidays';
+import {
+  calculateDarknessWindow,
+  evaluateNightRideDarknessWarning,
+} from '../../domain/darkness';
 import { isOneWayRide } from '../../domain/locationHelpers';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import {
@@ -116,6 +122,8 @@ import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
 import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
+import { QuickSlotFinderDrawer } from './QuickSlotFinderDrawer';
+import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
 
 interface CalendarViewProps {
   onOpenLessonModal: (
@@ -198,6 +206,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }>({ isOpen: false, initialMode: 'history' });
   const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
+  const [vehicleLocationsOpen, setVehicleLocationsOpen] = useState(false);
+  const [slotFinderOpen, setSlotFinderOpen] = useState(false);
 
   useEffect(() => {
     if (!pendingGapFillerTarget || !workspace) return;
@@ -871,6 +881,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setSlotFinderOpen(true)}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+            title="Büro-Telefon-Assistent: freien Slot über alle Fahrlehrer & Fahrzeuge finden"
+          >
+            <PhoneCall className="h-3.5 w-3.5 text-emerald-700" />
+            <span>Terminfinder</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVehicleLocationsOpen(true)}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+            title="Live-Fahrzeugstandorte („Wo steht das Auto gerade?“)"
+          >
+            <CarFront className="h-3.5 w-3.5 text-sky-700" />
+            <span>Wo steht das Auto?</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setCalendarFeedModalOpen(true)}
             className="no-print inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
             title="Live-Kalender-Abo (iCal / WebCal) für Apple Kalender, Google Calendar & Outlook"
@@ -1089,6 +1117,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
                     </div>
                   )}
+              </div>
+            );
+          })()}
+
+          {(() => {
+            const firstB = workspace.branches.find((b) => b.lat != null && b.lng != null);
+            const lat =
+              firstB?.lat ?? workspace.instructorProfile.homeLat ?? 48.88;
+            const lng =
+              firstB?.lng ?? workspace.instructorProfile.homeLng ?? 12.57;
+            const dayDark = calculateDarknessWindow(selectedDate, lat, lng, {
+              mode: workspace.school?.nightRideRuleMode ?? 'after_civil_dusk',
+              offsetMinutes: workspace.school?.nightRideOffsetMinutes ?? 0,
+            });
+            return (
+              <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/75 bg-indigo-50/45 px-3 py-1.5 text-[11px] text-indigo-950">
+                <span className="inline-flex items-center gap-1.5">
+                  <Moon className="h-3.5 w-3.5 text-indigo-700" />
+                  <span>
+                    <strong>Dunkelheitsfenster {formatDateDe(selectedDate)}:</strong> Sonnenuntergang{' '}
+                    {dayDark.sunset} Uhr · Bürgerl. Dämmerung {dayDark.civilDusk} Uhr → Nachtfahrt ab{' '}
+                    <strong>{dayDark.eveningDarkFrom} Uhr</strong> (morgens bis{' '}
+                    {dayDark.morningDarkUntil} Uhr)
+                  </span>
+                </span>
               </div>
             );
           })()}
@@ -1673,6 +1726,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   : 'Bestätigt'}
                           </span>
                           <CategoryBadge category={lesson.category ?? 'regular'} />
+                          {lesson.category === 'night' &&
+                            isRideActiveStatus(lesson.status) &&
+                            (() => {
+                              const nightWarn = evaluateNightRideDarknessWarning({
+                                date: lesson.date,
+                                startTime: lesson.startTime,
+                                endTime: lesson.endTime,
+                                category: lesson.category,
+                                branches: workspace.branches,
+                                school: workspace.school,
+                              });
+                              if (!nightWarn.isTooEarly) return null;
+                              return (
+                                <span
+                                  title={nightWarn.warningMessage ?? undefined}
+                                  className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-950"
+                                >
+                                  <Moon className="h-3 w-3 text-amber-700" />
+                                  Vor Dunkelheit ({nightWarn.darknessWindow.eveningDarkFrom})
+                                </span>
+                              );
+                            })()}
                           {lesson.seriesId && (
                             <span
                               title="Bestandteil eines wiederkehrenden Serientermins"
@@ -2962,6 +3037,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         initialInstructorId={workspace?.targetInstructorId ?? workspace?.instructorProfile.id}
         initialDate={selectedDate}
         onClose={() => setAbsenceModalOpen(false)}
+      />
+
+      <VehicleLiveLocationsPanel
+        mode="modal"
+        isOpen={vehicleLocationsOpen}
+        onClose={() => setVehicleLocationsOpen(false)}
+        initialDate={selectedDate}
+      />
+
+      <QuickSlotFinderDrawer
+        isOpen={slotFinderOpen}
+        onClose={() => setSlotFinderOpen(false)}
+        initialDate={selectedDate}
+        onBooked={(cand) => {
+          setSelectedDate(cand.date);
+          if (
+            canSwitchInstructor &&
+            workspace &&
+            cand.instructorId !== workspace.instructorProfile.id
+          ) {
+            setTargetInstructorId(cand.instructorId);
+          }
+        }}
       />
     </div>
   );

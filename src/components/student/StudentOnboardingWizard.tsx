@@ -89,6 +89,8 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [enablingFeed, setEnablingFeed] = useState(false);
   const [reminderEmailsEnabled, setReminderEmailsEnabled] = useState(profile.reminderEmailsEnabled);
+  const [reminder24hEnabled, setReminder24hEnabled] = useState(profile.reminder24hEnabled ?? true);
+  const [reminder2hEnabled, setReminder2hEnabled] = useState(profile.reminder2hEnabled ?? false);
   const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(
     profile.availabilityReminderOptIn !== false,
   );
@@ -107,6 +109,8 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
     setHomeGeoWarn(null);
     setDraftSlots(availabilities);
     setReminderEmailsEnabled(profile.reminderEmailsEnabled);
+    setReminder24hEnabled(profile.reminder24hEnabled ?? true);
+    setReminder2hEnabled(profile.reminder2hEnabled ?? false);
     setAvailabilityReminderOptIn(profile.availabilityReminderOptIn !== false);
     setAllowRideBuddy(profile.allowRideBuddy !== false);
 
@@ -262,6 +266,8 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
     try {
       await apiUpdateStudentPreferences({
         reminderEmailsEnabled,
+        reminder24hEnabled,
+        reminder2hEnabled,
         availabilityReminderOptIn,
         allowRideBuddy,
       });
@@ -723,6 +729,27 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   </span>
                 </span>
               </label>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pl-6">
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={reminder24hEnabled}
+                    onChange={(e) => setReminder24hEnabled(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-700"
+                  />
+                  <span>24 Stunden vorher erinnern</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={reminder2hEnabled}
+                    onChange={(e) => setReminder2hEnabled(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-700"
+                  />
+                  <span>2 Stunden vorher Kurz-Ping</span>
+                </label>
+              </div>
 
               <label className="flex items-start gap-2.5 text-xs text-slate-700">
                 <input

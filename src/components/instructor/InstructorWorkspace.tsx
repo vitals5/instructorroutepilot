@@ -45,6 +45,9 @@ const HelpQuickDrawer = lazyComponent(() =>
 const StaffOnboardingWizard = lazyComponent(() =>
   import('./StaffOnboardingWizard').then((m) => m.StaffOnboardingWizard),
 );
+const QuickSlotFinderDrawer = lazyComponent(() =>
+  import('./QuickSlotFinderDrawer').then((m) => m.QuickSlotFinderDrawer),
+);
 
 const TabLoadingFallback: React.FC = () => (
   <div className="py-12 text-center text-sm font-medium text-slate-500">Ansicht wird geladen…</div>
@@ -57,10 +60,13 @@ const InstructorShell: React.FC = () => {
     isLoading,
     loadError,
     canManageSchool,
+    canSwitchInstructor,
+    setTargetInstructorId,
     reloadWorkspace,
     activeTab,
     setActiveTab,
     selectedDate,
+    setSelectedDate,
     pendingOfflineSignatures,
     syncOfflineSignatures,
   } = useInstructor();
@@ -69,6 +75,7 @@ const InstructorShell: React.FC = () => {
   const [signatureModalRideId, setSignatureModalRideId] = useState<string | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [slotFinderOpen, setSlotFinderOpen] = useState(false);
   const onboardingAutoOpenedRef = useRef(false);
 
   useEffect(() => {
@@ -160,6 +167,7 @@ const InstructorShell: React.FC = () => {
             onQuickNewLesson={() =>
               openLessonModal(null, { date: selectedDate, startTime: '09:00' })
             }
+            onOpenSlotFinder={() => setSlotFinderOpen(true)}
             onOpenOnboarding={() => setOnboardingOpen(true)}
             onboardingPending={user?.onboardingCompletedAt === null}
           />
@@ -269,6 +277,27 @@ const InstructorShell: React.FC = () => {
               onJumpToTab={(nextTab) => {
                 setActiveTab(nextTab);
                 setOnboardingOpen(false);
+              }}
+            />
+          </Suspense>
+        )}
+
+        {slotFinderOpen && (
+          <Suspense fallback={null}>
+            <QuickSlotFinderDrawer
+              isOpen={slotFinderOpen}
+              onClose={() => setSlotFinderOpen(false)}
+              initialDate={selectedDate}
+              onBooked={(cand) => {
+                setSelectedDate(cand.date);
+                setActiveTab('calendar');
+                if (
+                  canSwitchInstructor &&
+                  workspace &&
+                  cand.instructorId !== workspace.instructorProfile.id
+                ) {
+                  setTargetInstructorId(cand.instructorId);
+                }
               }}
             />
           </Suspense>

@@ -69,7 +69,7 @@ async function lookupOsmQuery(query: string): Promise<LatLng | null> {
         Accept: 'application/json',
         'User-Agent': 'InstructorRoutePilot/1.0',
       },
-      signal: AbortSignal.timeout(4_500),
+      signal: AbortSignal.timeout(1_800),
     });
     if (res.ok) {
       const parsed = (await res.json()) as {
@@ -97,7 +97,7 @@ async function lookupOsmQuery(query: string): Promise<LatLng | null> {
         Accept: 'application/json',
         'User-Agent': 'InstructorRoutePilot/1.0',
       },
-      signal: AbortSignal.timeout(4_500),
+      signal: AbortSignal.timeout(1_800),
     });
     if (res.ok) {
       const items = (await res.json()) as Array<{
@@ -643,6 +643,7 @@ export function collectPlannableCoordinates(
 
   if (instructorProfile) {
     pushPoint(instructorProfile.homeLat, instructorProfile.homeLng);
+    pushPoint(instructorProfile.endOfDayAnchorLat, instructorProfile.endOfDayAnchorLng);
   }
   for (const b of branches) {
     if (b.isActive) pushPoint(b.lat, b.lng);

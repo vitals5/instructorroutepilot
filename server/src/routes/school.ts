@@ -15,6 +15,7 @@ import { describeSmtpError, sendStaffInviteEmail } from '../services/mailer.js';
 import { extractClientIp } from '../services/rateLimit.js';
 import { isInstructorCapableRole, isSchoolAdminRole } from '../services/roles.js';
 import { loadDrivingSchool } from '../services/workspace.js';
+import { resyncUpcomingRemindersForSchool } from '../services/notifications.js';
 import { ALL_LICENSE_CLASSES } from '../services/trainingRules.js';
 import type { LicenseClass, SchoolStaffMemberDto, StaffInviteDto } from '../types.js';
 
@@ -34,6 +35,21 @@ const updateSchoolSchema = z.object({
   autoSlotSwapMaxCandidates: z.number().int().min(1).max(10).optional(),
   autoSlotSwapCutoffMinutes: z.number().int().min(30).max(720).optional(),
   autoSlotSwapWaiveFeeOnFill: z.boolean().optional(),
+  nightRideRuleMode: z.enum(['after_sunset', 'after_civil_dusk']).optional(),
+  nightRideOffsetMinutes: z.number().int().min(-60).max(60).optional(),
+  reminder24hDefaultEnabled: z.boolean().optional(),
+  reminder2hDefaultEnabled: z.boolean().optional(),
+});
+
+const nightRideRulesSchema = z.object({
+  nightRideRuleMode: z.enum(['after_sunset', 'after_civil_dusk']),
+  nightRideOffsetMinutes: z.number().int().min(-60).max(60).default(0),
+});
+
+const reminderDefaultsSchema = z.object({
+  reminder24hDefaultEnabled: z.boolean(),
+  reminder2hDefaultEnabled: z.boolean(),
+  applyToExistingStudents: z.boolean().default(true),
 });
 
 const autoSlotSwapSchema = z.object({
@@ -348,6 +364,32 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
       );
     }
 
+    if (
+      parsed.data.nightRideRuleMode !== undefined ||
+      parsed.data.nightRideOffsetMinutes !== undefined ||
+      parsed.data.reminder24hDefaultEnabled !== undefined ||
+      parsed.data.reminder2hDefaultEnabled !== undefined
+    ) {
+      await getPool()
+        .query(
+          `UPDATE driving_schools
+              SET night_ride_rule_mode = COALESCE($1, night_ride_rule_mode),
+                  night_ride_offset_minutes = COALESCE($2, night_ride_offset_minutes),
+                  reminder_24h_default_enabled = COALESCE($3, reminder_24h_default_enabled),
+                  reminder_2h_default_enabled = COALESCE($4, reminder_2h_default_enabled),
+                  updated_at = NOW()
+            WHERE id = $5`,
+          [
+            parsed.data.nightRideRuleMode ?? null,
+            parsed.data.nightRideOffsetMinutes ?? null,
+            parsed.data.reminder24hDefaultEnabled ?? null,
+            parsed.data.reminder2hDefaultEnabled ?? null,
+            schoolId,
+          ],
+        )
+        .catch(() => undefined);
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
@@ -440,6 +482,108 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
           countPracticalExamsIn495Limit: d.countPracticalExamsIn495Limit,
           mandatoryBreakAfterMinutes: d.mandatoryBreakAfterMinutes,
           mandatoryBreakDurationMinutes: d.mandatoryBreakDurationMinutes,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/reminder-defaults',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = reminderDefaultsSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Ungültige Einstellungen für Terminerinnerungs-Vorläufe.',
+        });
+      }
+      const d = parsed.data;
+      await getPool().query(
+        `UPDATE driving_schools
+            SET reminder_24h_default_enabled = $1,
+                reminder_2h_default_enabled = $2,
+                updated_at = NOW()
+          WHERE id = $3`,
+        [d.reminder24hDefaultEnabled, d.reminder2hDefaultEnabled, schoolId],
+      );
+
+      if (d.applyToExistingStudents) {
+        await getPool()
+          .query(
+            `UPDATE users
+                SET reminder_24h_enabled = $1,
+                    reminder_2h_enabled = $2,
+                    updated_at = NOW()
+              WHERE school_id = $3
+                AND role = 'student'
+                AND is_active = TRUE`,
+            [d.reminder24hDefaultEnabled, d.reminder2hDefaultEnabled, schoolId],
+          )
+          .catch(() => {});
+        await resyncUpcomingRemindersForSchool(schoolId).catch(() => 0);
+      }
+
+      await recordSecurityAuditEvent({
+        eventType: 'REMINDER_DEFAULTS_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          reminder24hDefaultEnabled: d.reminder24hDefaultEnabled,
+          reminder2hDefaultEnabled: d.reminder2hDefaultEnabled,
+          applyToExistingStudents: d.applyToExistingStudents,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/night-ride-rules',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = nightRideRulesSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message || 'Ungültige Einstellungen für Dunkelheitszeiten.',
+        });
+      }
+      const d = parsed.data;
+      await getPool().query(
+        `UPDATE driving_schools
+            SET night_ride_rule_mode = $1,
+                night_ride_offset_minutes = $2,
+                updated_at = NOW()
+          WHERE id = $3`,
+        [d.nightRideRuleMode, d.nightRideOffsetMinutes, schoolId],
+      );
+
+      await recordSecurityAuditEvent({
+        eventType: 'NIGHT_RIDE_RULES_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          nightRideRuleMode: d.nightRideRuleMode,
+          nightRideOffsetMinutes: d.nightRideOffsetMinutes,
         },
       });
 

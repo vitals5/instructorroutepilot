@@ -2654,4 +2654,161 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Wochenbriefing konfigurieren',
     },
   },
+  {
+    id: 'end-of-day-anchor',
+    title: 'Tagesend-Zielort-Anker (Feierabend-Routing)',
+    roles: ['instructor'],
+    category: 'ai-planner',
+    keywords: [
+      'Tagesend-Zielort',
+      'Feierabend',
+      'Heimfahrt',
+      'EOD1',
+      'Wohnort',
+      'Anker',
+    ],
+    summary:
+      'Reduziert unbezahlte Abend-Kilometer, indem die letzte Fahrstunde jedes Tages bevorzugt nahe am gewählten Feierabend-Ziel endet.',
+    steps: [
+      'Unter „Arbeitszeit & Regeln → Fuhrpark“ den Tagesend-Zielort-Anker aktivieren und Wohnort, Filiale, Fahrzeug-Stellplatz oder Wunschadresse wählen.',
+      'Die Gewichtung (Leicht, Mittel, Stark) steuert, wie stark die KI-Planung abendliche Rückwege berücksichtigt.',
+      'Datenschutz: Alle Adressen werden vor KI-Aufrufen strikt als Token EOD1 pseudonymisiert.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'rules',
+      label: 'Tagesend-Anker einstellen',
+    },
+  },
+  {
+    id: 'night-ride-darkness-automation',
+    title: 'Dunkelheits-Automatik für Nachtfahrten',
+    roles: ['instructor'],
+    category: 'ai-planner',
+    keywords: [
+      'Nachtfahrt',
+      'Dunkelheit',
+      'Sonnenuntergang',
+      'Dämmerung',
+      'civil_dusk',
+      'Beleuchtungsfahrt',
+    ],
+    summary:
+      'Berechnet pro Datum und Standort die bürgerliche Dämmerung sowie den Sonnenuntergang und schützt vor zu früh geplanten Nachtfahrten.',
+    steps: [
+      'Unter „Arbeitszeit & Regeln → Zeiten & B197“ wählt die Fahrschulleitung zwischen bürgerlicher Abenddämmerung (Standard) und Sonnenuntergang sowie optionalem Minuten-Puffer.',
+      'Die KI-Planung und der Büro-Terminfinder legen Nachtfahrten automatisch nur in zulässige Dunkelheitsfenster.',
+      'Im manuellen Termin-Dialog erscheint ein klarer, nicht-blockierender Hinweis, sobald eine Nachtfahrt vor Beginn der Dämmerung liegt.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'rules',
+      label: 'Dunkelheitsregeln öffnen',
+    },
+  },
+  {
+    id: 'paired-vehicles-coupling',
+    title: 'Fahrzeug- & Begleitfahrzeug-Kopplung (Motorrad/Anhänger)',
+    roles: ['instructor'],
+    category: 'vehicles-classes',
+    keywords: [
+      'Kopplung',
+      'Begleitfahrzeug',
+      'Zweitfahrzeug',
+      'Motorrad',
+      'Anhänger',
+      'Gespann',
+    ],
+    summary:
+      'Verhindert vergessene Begleitfahrzeuge (Klasse A/A1/A2/AM) oder Zugfahrzeuge (Klasse BE), indem gekoppelte Fahrzeuge gemeinsam geprüft und reserviert werden.',
+    steps: [
+      'Beim Bearbeiten eines Fahrzeugs unter „Arbeitszeit & Regeln → Fuhrpark“ die Option „Benötigt festes Begleit-/Partnerfahrzeug“ aktivieren.',
+      'Optional ein festes Partnerfahrzeug hinterlegen oder automatisch ein passendes freies Fahrzeug aus der Zielkategorie zuordnen lassen.',
+      'KI-Planer, Kalender, Terminfinder und Ausfall-Vertretung reservieren beide Fahrzeuge synchron oder melden Konflikte sofort.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'rules',
+      label: 'Fuhrpark-Kopplung prüfen',
+    },
+  },
+  {
+    id: 'vehicle-live-locations',
+    title: 'Live-Fahrzeugstandort („Wo steht das Auto gerade?“)',
+    roles: ['instructor'],
+    category: 'locations-map',
+    keywords: [
+      'Fahrzeugstandort',
+      'Wo steht das Auto',
+      'Geparkt',
+      'In Fahrt',
+      'Tagesende',
+      'Maps',
+    ],
+    summary:
+      'Zeigt für alle geteilten Fahrzeuge in Echtzeit Status, aktuellen Fahrer, Verfügbarkeit („Frei ab“), Abstellort inkl. Google-Maps-Link und voraussichtliches Tagesende.',
+    steps: [
+      'Über den Kalender-Button „Wo steht das Auto?“ oder im Tab „Arbeitszeit & Regeln → Fuhrpark“ die Live-Übersicht öffnen.',
+      'Datum und Uhrzeit lassen sich frei verstellen, um zukünftige Fahrzeug-Übergaben am Tag vorab zu prüfen.',
+      'Mit einem Klick auf „Maps“ navigiert die App direkt zum aktuellen Abhol-, Ziel- oder Tagesend-Standort.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Zum Kalender & Standortcheck',
+    },
+  },
+  {
+    id: 'ride-reminders-24h-2h',
+    title: 'Automatischer Termin-Erinnerungs-Ping (24 Std. & 2 Std.)',
+    roles: ['instructor', 'student'],
+    category: 'students',
+    keywords: [
+      'Erinnerung',
+      '24h',
+      '2h',
+      'Ping',
+      'Web-Push',
+      'E-Mail',
+      'Abholort',
+    ],
+    summary:
+      'Zweistufige Erinnerungen (24 Stunden und optional 2 Stunden vor Fahrbeginn) per E-Mail inkl. Google-Maps-Link zum Abholort und per Smartphone-Web-Push.',
+    steps: [
+      'Die Fahrschulleitung legt unter „Einstellungen → Benachrichtigungen“ die schulweiten Standard-Vorläufe (24h Standard EIN, 2h Standard AUS) fest.',
+      'Fahrschüler steuern im Portal unter „Mein Konto“ individuell 24h-, 2h-, E-Mail- und Web-Push-Benachrichtigungen für ihr eigenes Gerät.',
+      'Bei Terminverschiebungen oder Absagen aktualisiert bzw. storniert das System geplante Reminder-Jobs automatisch.',
+    ],
+    deepLink: {
+      role: 'student',
+      tab: 'profile',
+      label: 'Erinnerungen im Profil anpassen',
+    },
+  },
+  {
+    id: 'office-quick-slot-finder',
+    title: 'Büro-Telefon-Assistent: Sofort-Terminfinder',
+    roles: ['instructor'],
+    category: 'calendar',
+    keywords: [
+      'Terminfinder',
+      'Telefon',
+      'Büro',
+      'Sofort-Termin',
+      'Umweg',
+      'Slot',
+    ],
+    summary:
+      'Findet während eines Telefonats innerhalb von Sekunden den routenoptimalen freien Termin über alle kompatiblen Fahrlehrer und Fahrzeuge und bucht mit einem Klick.',
+    steps: [
+      'Über „Terminfinder“ in der Kopfzeile oder Kalender-Toolbar den Assistenten öffnen.',
+      'Schüler, Zeitraum, gewünschte Wochentage, Dauer (45/90/135 Min.) und ggf. abweichenden Abholort wählen.',
+      'Aus den nach geringstem Umweg sortierten Top-Ergebnissen mit einem Klick auf „Diesen Slot jetzt buchen“ direkt verbindlich einbuchen.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Terminfinder im Kalender öffnen',
+    },
+  },
 ];

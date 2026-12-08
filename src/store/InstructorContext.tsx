@@ -45,6 +45,7 @@ import {
   apiDeleteVehicle,
   apiDeleteVehicleBlocker,
   apiExecuteAiPlanRollback,
+  apiFindBestSlots,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiListAiPlanBatches,
@@ -79,6 +80,8 @@ import {
   apiUpdateSchoolAutoSlotSwap,
   apiUpdateSchoolCompetencyAreas,
   apiUpdateSchoolFahrlgCompliance,
+  apiUpdateSchoolNightRideRules,
+  apiUpdateSchoolReminderDefaults,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
   apiUpdateStudentCompetencies,
@@ -128,6 +131,9 @@ import type {
   AutoSlotSwapConfigDto,
   BlockedPeriodDto,
   BranchDto,
+  FindBestSlotsRequest,
+  FindBestSlotsResponse,
+  NightRideRuleMode,
   CompetencyAreaConfigDto,
   CompetencyStatus,
   CopyPrevWeekTimeBlocksPayload,
@@ -340,6 +346,16 @@ interface InstructorContextValue {
   updateSchoolAutoSlotSwap: (
     payload: AutoSlotSwapConfigDto,
   ) => Promise<DrivingSchoolDto | null>;
+  updateSchoolNightRideRules: (payload: {
+    nightRideRuleMode: NightRideRuleMode;
+    nightRideOffsetMinutes: number;
+  }) => Promise<DrivingSchoolDto | null>;
+  updateSchoolReminderDefaults: (payload: {
+    reminder24hDefaultEnabled: boolean;
+    reminder2hDefaultEnabled: boolean;
+    applyToExistingStudents?: boolean;
+  }) => Promise<DrivingSchoolDto | null>;
+  findBestSlots: (payload: FindBestSlotsRequest) => Promise<FindBestSlotsResponse>;
   updateSchoolCompetencyAreas: (payload: {
     resetToDefault?: boolean;
     areas?: Array<{ key?: string; label: string; description?: string }>;
@@ -1050,6 +1066,36 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     return res.school;
   }, []);
 
+  const updateSchoolNightRideRules = useCallback(
+    async (payload: {
+      nightRideRuleMode: NightRideRuleMode;
+      nightRideOffsetMinutes: number;
+    }) => {
+      const res = await apiUpdateSchoolNightRideRules(payload);
+      setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+      return res.school;
+    },
+    [],
+  );
+
+  const updateSchoolReminderDefaults = useCallback(
+    async (payload: {
+      reminder24hDefaultEnabled: boolean;
+      reminder2hDefaultEnabled: boolean;
+      applyToExistingStudents?: boolean;
+    }) => {
+      const res = await apiUpdateSchoolReminderDefaults(payload);
+      setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+      return res.school;
+    },
+    [],
+  );
+
+  const findBestSlots = useCallback(
+    async (payload: FindBestSlotsRequest) => apiFindBestSlots(payload),
+    [],
+  );
+
   const updateSchoolCompetencyAreas = useCallback(
     async (payload: {
       resetToDefault?: boolean;
@@ -1356,22 +1402,26 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const createLesson = useCallback(
     async (payload: UpsertLessonPayload) => {
       const res = await apiCreateLesson(payload);
-      setWorkspace((prev) =>
-        prev
-          ? {
-              ...prev,
-              lessons: res.lessons,
-              schoolLessons: res.schoolLessons ?? prev.schoolLessons,
-              students: res.students ?? prev.students,
-            }
-          : prev,
-      );
+      setWorkspace((prev) => {
+        if (!prev) return prev;
+        const activeTarget = targetInstructorId ?? prev.targetInstructorId ?? prev.instructorProfile.id;
+        const isCrossInstructorBooking =
+          Boolean(payload.targetInstructorId) &&
+          Boolean(activeTarget) &&
+          payload.targetInstructorId !== activeTarget;
+        return {
+          ...prev,
+          lessons: isCrossInstructorBooking ? prev.lessons : res.lessons,
+          schoolLessons: res.schoolLessons ?? prev.schoolLessons,
+          students: isCrossInstructorBooking ? prev.students : res.students ?? prev.students,
+        };
+      });
       if (res.complianceWarnings?.length) {
         pushToast('warning', res.complianceWarnings[0]);
       }
       return { notificationsQueued: res.notificationsQueued ?? 0 };
     },
-    [pushToast],
+    [pushToast, targetInstructorId],
   );
 
   const updateLesson = useCallback(
@@ -2266,6 +2316,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateWorkRules,
         updateSchoolFahrlgCompliance,
         updateSchoolAutoSlotSwap,
+        updateSchoolNightRideRules,
+        updateSchoolReminderDefaults,
+        findBestSlots,
         updateSchoolCompetencyAreas,
         updateStudentCompetencies,
         createBlockedPeriod,

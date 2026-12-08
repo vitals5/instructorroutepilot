@@ -21,7 +21,10 @@ import type {
   VehicleType,
   WorkRulesDto,
 } from '../types.js';
-import { calculateDarknessWindow } from './darkness.js';
+import {
+  calculateDarknessWindow,
+  type DarknessCalculationOptions,
+} from './darkness.js';
 import {
   addDays,
   berlinLocalToUtcDate,
@@ -64,6 +67,7 @@ import {
   isEscortPkwVehicleType,
   isMotorcycleLicenseClass,
   isPkwVehicleType,
+  matchesPairedVehicleCategory,
   resolveRequiredVehicle,
 } from './vehicles.js';
 
@@ -276,6 +280,38 @@ function vehicleMatchesStudentHardRules(params: {
       return {
         ok: false,
         reason: `Klasse ${student.licenseClass} benötigt Getriebe ${expectedTx}.`,
+      };
+    }
+  }
+
+  if (primaryVehicle.requiresPairedVehicle) {
+    if (!secondaryVehicle) {
+      return {
+        ok: false,
+        reason: `Fahrzeug ${primaryVehicle.code} erfordert ein gekoppeltes Begleit-/Partnerfahrzeug.`,
+      };
+    }
+    if (
+      primaryVehicle.pairedVehicleId &&
+      secondaryVehicle.id !== primaryVehicle.pairedVehicleId
+    ) {
+      return {
+        ok: false,
+        reason: `${primaryVehicle.code} ist fest an ein anderes Partnerfahrzeug gekoppelt.`,
+      };
+    }
+    if (
+      !primaryVehicle.pairedVehicleId &&
+      primaryVehicle.pairedVehicleCategory &&
+      !matchesPairedVehicleCategory(
+        secondaryVehicle,
+        primaryVehicle.pairedVehicleCategory,
+        primaryVehicle,
+      )
+    ) {
+      return {
+        ok: false,
+        reason: `${secondaryVehicle.code} passt nicht zur Partnerfahrzeug-Kategorie von ${primaryVehicle.code}.`,
       };
     }
   }
@@ -495,7 +531,7 @@ function mergePositiveDaySlots(slots: AvailabilitySlotDto[]): TimeRange[] {
   return merged;
 }
 
-function findMatchingAvailability(
+export function findMatchingAvailability(
   student: Pick<StudentDto, 'availabilities' | 'intensivePeriods'>,
   dateIso: string,
   startMin: number,
@@ -576,6 +612,7 @@ export interface ComputeGapFillersInput {
   vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   fahrlgConfig?: FahrlgComplianceConfig | null;
+  darknessOptions?: DarknessCalculationOptions;
   todayIso?: string;
 }
 
@@ -751,7 +788,12 @@ export function computeGapFillerCandidates(
     branches[0];
   const refLat = refBranch?.lat ?? 51.1657;
   const refLng = refBranch?.lng ?? 10.4515;
-  const darkness = calculateDarknessWindow(date, refLat, refLng, 30);
+  const darkness = calculateDarknessWindow(
+    date,
+    refLat,
+    refLng,
+    input.darknessOptions ?? { mode: 'after_civil_dusk', offsetMinutes: 0 },
+  );
   const darkOverlapMin = darkness.nightWindows.reduce((sum, w) => {
     const wStart = timeToMinutes(w.startTime);
     const wEnd = timeToMinutes(w.endTime);

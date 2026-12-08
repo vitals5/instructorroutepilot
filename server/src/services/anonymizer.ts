@@ -116,6 +116,7 @@ export interface AnonymizationSession {
   startLocationId: string;
   hasInstructorHome: boolean;
   instructorHomeAnonId: 'H1' | null;
+  endOfDayAnchorAnonId?: 'EOD1' | null;
 }
 
 export interface CreateAnonymizationSessionInput {
@@ -478,6 +479,11 @@ export function createAnonymizationSession(
     includedBranches.find((b) => b.isDefaultStart) ?? includedBranches[0];
   const startAnonBranch = defaultBranch ? branchByRealId[defaultBranch.id] : undefined;
   const hasInstructorHome = hasInstructorHomeAddress(input.instructorProfile);
+  const hasCustomEodAnchor = Boolean(
+    input.instructorProfile?.endOfDayAnchorEnabled !== false &&
+      input.instructorProfile?.endOfDayAnchorType === 'custom' &&
+      input.instructorProfile?.endOfDayAnchorAddress?.trim(),
+  );
 
   return {
     students,
@@ -503,6 +509,7 @@ export function createAnonymizationSession(
     startLocationId: startAnonBranch ? startAnonBranch.anonId : 'START',
     hasInstructorHome,
     instructorHomeAnonId: hasInstructorHome ? 'H1' : null,
+    endOfDayAnchorAnonId: hasCustomEodAnchor ? 'EOD1' : null,
   };
 }
 
@@ -544,6 +551,22 @@ export function buildAnonymizedTravelTimeMatrix(
     nodes.push({
       id: session.instructorHomeAnonId ?? 'H1',
       loc: instructorHomeToLocation(instructorProfile),
+      isCoreAnchor: true,
+    });
+  }
+
+  if (
+    session.endOfDayAnchorAnonId &&
+    instructorProfile?.endOfDayAnchorAddress?.trim()
+  ) {
+    nodes.push({
+      id: session.endOfDayAnchorAnonId,
+      loc: {
+        label: 'Feierabend-Anker',
+        addressText: instructorProfile.endOfDayAnchorAddress.trim(),
+        lat: instructorProfile.endOfDayAnchorLat ?? null,
+        lng: instructorProfile.endOfDayAnchorLng ?? null,
+      },
       isCoreAnchor: true,
     });
   }
@@ -704,6 +727,27 @@ export function buildAnonymizedDistanceMatrix(
       }]; Schüler [${studentDists || 'keine'}]${
         customDists ? `; Sonderorte [${customDists}]` : ''
       }`,
+    );
+  }
+
+  if (session.endOfDayAnchorAnonId && instructorProfile?.endOfDayAnchorAddress?.trim()) {
+    const eodLoc: LocationDescriptor = {
+      label: 'Feierabend-Anker',
+      addressText: instructorProfile.endOfDayAnchorAddress.trim(),
+      lat: instructorProfile.endOfDayAnchorLat ?? null,
+      lng: instructorProfile.endOfDayAnchorLng ?? null,
+    };
+    const eodDists = session.students
+      .map((sEntry) => {
+        const sLoc = studentLocByAnon.get(sEntry.anonId);
+        if (!sLoc) return null;
+        const est = estimateLocationTravel(eodLoc, sLoc, roadMatrix);
+        return `${sEntry.anonId}: ~${est.minutes}m/${est.km}km`;
+      })
+      .filter((x): x is string => Boolean(x))
+      .join(', ');
+    lines.push(
+      `- Tagesend-Zielort-Anker (${session.endOfDayAnchorAnonId}): Schüler [${eodDists || 'keine'}]`,
     );
   }
 
@@ -893,6 +937,13 @@ export function sanitizeFreeTextForAi(
         needle: instructorProfile.homeCity.trim(),
         replacement: '[Ort]',
         wordBound: true,
+      });
+    }
+    if (instructorProfile.endOfDayAnchorAddress?.trim() && instructorProfile.endOfDayAnchorAddress.trim().length >= 4) {
+      replacements.push({
+        needle: instructorProfile.endOfDayAnchorAddress.trim(),
+        replacement: session.endOfDayAnchorAnonId ?? 'EOD1',
+        wordBound: false,
       });
     }
   }
@@ -1221,6 +1272,13 @@ export function deanonymizeText(
     });
   }
 
+  if (session.endOfDayAnchorAnonId) {
+    pairs.push({
+      token: session.endOfDayAnchorAnonId,
+      replacement: 'Feierabend-Anker',
+    });
+  }
+
   pairs.sort((a, b) => b.token.length - a.token.length);
 
   let out = text;
@@ -1291,6 +1349,13 @@ export function findLeakedStudentPii(
         'i',
       );
       if (re.test(text)) leaks.push(`instructor.city:${instructorProfile.homeCity}`);
+    }
+    if (
+      instructorProfile.endOfDayAnchorAddress?.trim() &&
+      instructorProfile.endOfDayAnchorAddress.trim().length >= 5 &&
+      lower.includes(instructorProfile.endOfDayAnchorAddress.trim().toLowerCase())
+    ) {
+      leaks.push(`instructor.endOfDayAnchor:${instructorProfile.endOfDayAnchorAddress.trim()}`);
     }
   }
 

@@ -63,6 +63,7 @@ import {
   isEscortPkwVehicleType,
   isMotorcycleLicenseClass,
   isPkwVehicleType,
+  matchesPairedVehicleCategory,
 } from './vehicles.js';
 import {
   loadInstructorBlockedPeriods,
@@ -576,7 +577,8 @@ export async function previewInstructorAbsence(params: {
         if (!freeCheck.free) continue;
 
         let secVeh: VehicleDto | undefined;
-        if (needsTrailer || needsEscort) {
+        const needsPaired = Boolean(veh.requiresPairedVehicle);
+        if (needsTrailer || needsEscort || needsPaired) {
           const origSec = ride.secondaryVehicleId
             ? vehicleMap.get(ride.secondaryVehicleId)
             : undefined;
@@ -585,6 +587,15 @@ export async function previewInstructorAbsence(params: {
             : vehicles;
           secVeh = secPool.find((sv) => {
             if (!sv.isActive || sv.id === veh.id) return false;
+            if (needsPaired) {
+              if (veh.pairedVehicleId && sv.id !== veh.pairedVehicleId) return false;
+              if (
+                !veh.pairedVehicleId &&
+                !matchesPairedVehicleCategory(sv, veh.pairedVehicleCategory, veh)
+              ) {
+                return false;
+              }
+            }
             if (needsTrailer && sv.vehicleType !== 'trailer') return false;
             if (needsEscort && !isEscortPkwVehicleType(sv.vehicleType)) return false;
             return isVehicleFreeForInstructorSlot({
@@ -601,7 +612,7 @@ export async function previewInstructorAbsence(params: {
               vehicleAvailabilityRules,
             }).free;
           });
-          if (needsTrailer && !secVeh) continue;
+          if ((needsTrailer || needsPaired) && !secVeh) continue;
         }
 
         compatibleVehicles.push({
@@ -1032,6 +1043,26 @@ export async function applyInstructorAbsence(params: {
           throw new ScheduleConflictError(
             'VEHICLE_CONFLICT',
             `Fahrzeug ${targetVeh.code} ist für ${cur.student_name} (${cur.student_license_class}) nicht getriebe-/klassenkompatibel.`,
+          );
+        }
+      }
+
+      if (targetVeh?.requiresPairedVehicle) {
+        if (
+          !targetSecVeh ||
+          !targetSecVeh.isActive ||
+          targetSecVeh.id === targetVeh.id ||
+          (targetVeh.pairedVehicleId && targetSecVeh.id !== targetVeh.pairedVehicleId) ||
+          (!targetVeh.pairedVehicleId &&
+            !matchesPairedVehicleCategory(
+              targetSecVeh,
+              targetVeh.pairedVehicleCategory,
+              targetVeh,
+            ))
+        ) {
+          throw new ScheduleConflictError(
+            'VEHICLE_CONFLICT',
+            `Fahrzeug ${targetVeh.code} erfordert ein gültiges gekoppeltes Partnerfahrzeug.`,
           );
         }
       }

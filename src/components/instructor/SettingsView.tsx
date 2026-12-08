@@ -51,8 +51,14 @@ import { WeeklyBriefingSettingsCard } from './WeeklyBriefingSettingsCard';
 type SettingsTabId = 'notifications' | 'export' | 'maps_app' | 'security_gdpr';
 
 export const SettingsView: React.FC = () => {
-  const { workspace, updateWorkRules, updateNotificationSettings, reloadWorkspace } =
-    useInstructor();
+  const {
+    workspace,
+    canManageSchool,
+    updateWorkRules,
+    updateNotificationSettings,
+    updateSchoolReminderDefaults,
+    reloadWorkspace,
+  } = useInstructor();
   const { logout } = useAuth();
   const { myConsents, openLegalDocument, openConsentSettings } = useLegal();
   const { pushToast } = useToast();
@@ -80,6 +86,10 @@ export const SettingsView: React.FC = () => {
   const [minCancelNoticeDraft, setMinCancelNoticeDraft] = useState(24);
   const [notifyOnLessonCreatedDraft, setNotifyOnLessonCreatedDraft] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
+  const [rem24hDefaultDraft, setRem24hDefaultDraft] = useState(true);
+  const [rem2hDefaultDraft, setRem2hDefaultDraft] = useState(false);
+  const [applyRemDefaultsExisting, setApplyRemDefaultsExisting] = useState(false);
+  const [savingRemDefaults, setSavingRemDefaults] = useState(false);
 
   const loadRetentionOverview = useCallback(async () => {
     try {
@@ -105,6 +115,8 @@ export const SettingsView: React.FC = () => {
     setNotifyOnLessonCreatedDraft(
       workspace.instructorProfile.notifyStudentOnLessonCreated ?? false,
     );
+    setRem24hDefaultDraft(workspace.school?.reminder24hDefaultEnabled ?? true);
+    setRem2hDefaultDraft(workspace.school?.reminder2hDefaultEnabled ?? false);
     void loadRetentionOverview();
   }, [workspace, loadRetentionOverview]);
 
@@ -131,6 +143,28 @@ export const SettingsView: React.FC = () => {
       );
     } finally {
       setSavingNotifications(false);
+    }
+  };
+
+  const handleSaveReminderDefaults = async () => {
+    setSavingRemDefaults(true);
+    try {
+      await updateSchoolReminderDefaults({
+        reminder24hDefaultEnabled: rem24hDefaultDraft,
+        reminder2hDefaultEnabled: rem2hDefaultDraft,
+        applyToExistingStudents: applyRemDefaultsExisting,
+      });
+      setApplyRemDefaultsExisting(false);
+      pushToast(
+        'success',
+        applyRemDefaultsExisting
+          ? 'Schulweite Erinnerungs-Standards (24h & 2h) gespeichert & auf aktive Schüler angewendet.'
+          : 'Schulweite Erinnerungs-Standards (24h & 2h) gespeichert.',
+      );
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingRemDefaults(false);
     }
   };
 
@@ -330,6 +364,63 @@ export const SettingsView: React.FC = () => {
                   <span>{savingNotifications ? 'Speichere…' : 'Benachrichtigungen speichern'}</span>
                 </button>
               </div>
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            tone="teal"
+            icon={<BellRing className="h-4.5 w-4.5" />}
+            title="Automatischer Termin-Erinnerungs-Ping (24 Std. &amp; 2 Std.)"
+            subtitle="Schulweiter Standard für neue Fahrschüler — jede Erinnerung enthält den Abholort inkl. Google-Maps-Navigationslink per E-Mail und optionalem Web-Push."
+          >
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <ToggleOptionCard
+                  tone="teal"
+                  checked={rem24hDefaultDraft}
+                  disabled={!canManageSchool}
+                  onChange={setRem24hDefaultDraft}
+                  title="24-Stunden-Erinnerung (Standard: EIN)"
+                  description="Sendet am Vortag automatisch eine Erinnerung per E-Mail und Web-Push."
+                />
+                <ToggleOptionCard
+                  tone="sky"
+                  checked={rem2hDefaultDraft}
+                  disabled={!canManageSchool}
+                  onChange={setRem2hDefaultDraft}
+                  title="2-Stunden-Kurz-Erinnerung (Standard: AUS)"
+                  description="Sendet 2 Stunden vor Fahrbeginn einen kompakten Treffpunkt-Ping."
+                />
+              </div>
+
+              {canManageSchool ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={applyRemDefaultsExisting}
+                      onChange={(e) => setApplyRemDefaultsExisting(e.target.checked)}
+                      className="rounded border-slate-300 text-teal-700"
+                    />
+                    <span>Auch für bestehende Fahrschüler übernehmen &amp; Erinnerungen neu planen</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={savingRemDefaults}
+                    onClick={() => void handleSaveReminderDefaults()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>
+                      {savingRemDefaults ? 'Speichere…' : 'Schul-Standards speichern'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  Hinweis: Diese Standardwerte gelten schulweit und können von der Fahrschulleitung geändert werden.
+                </p>
+              )}
             </div>
           </SectionCard>
         </div>

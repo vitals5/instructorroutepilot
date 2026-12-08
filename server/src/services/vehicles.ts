@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type {
   LicenseClass,
+  PairedVehicleCategory,
   PlannedRideDto,
   ResolvedVehicleInfo,
   RideCategory,
@@ -289,6 +290,111 @@ function findSecondaryForClass(params: {
   return undefined;
 }
 
+export function matchesPairedVehicleCategory(
+  candidate: VehicleDto,
+  category: PairedVehicleCategory | string | null | undefined,
+  primaryVehicle?: VehicleDto | null,
+): boolean {
+  if (!candidate.isActive) return false;
+  if (primaryVehicle && candidate.id === primaryVehicle.id) return false;
+  if (!category) {
+    if (primaryVehicle?.vehicleType === 'trailer') {
+      return isPkwVehicleType(candidate.vehicleType);
+    }
+    return isEscortPkwVehicleType(candidate.vehicleType) || candidate.vehicleType === 'trailer';
+  }
+  switch (category) {
+    case 'car':
+      return isPkwVehicleType(candidate.vehicleType);
+    case 'car_manual':
+      return candidate.vehicleType === 'car_manual';
+    case 'car_automatic':
+      return candidate.vehicleType === 'car_automatic';
+    case 'motorcycle_chase':
+      return isEscortPkwVehicleType(candidate.vehicleType);
+    case 'support_vehicle':
+      return candidate.vehicleType === 'support_vehicle';
+    case 'trailer':
+      return candidate.vehicleType === 'trailer';
+    default:
+      return false;
+  }
+}
+
+export function resolvePairedVehicleForPrimary(params: {
+  primaryVehicle: VehicleDto | null | undefined;
+  vehicles: VehicleDto[];
+  busyVehicleIds?: Set<string>;
+  preferredSecondaryId?: string | null;
+  preferredInstructorId?: string | null;
+}): {
+  required: boolean;
+  pairedVehicle: VehicleDto | null;
+  reason: string | null;
+} {
+  const { primaryVehicle, vehicles, busyVehicleIds, preferredSecondaryId, preferredInstructorId } =
+    params;
+  if (!primaryVehicle?.requiresPairedVehicle) {
+    return { required: false, pairedVehicle: null, reason: null };
+  }
+
+  const isFree = (v: VehicleDto): boolean =>
+    v.isActive && v.id !== primaryVehicle.id && !busyVehicleIds?.has(v.id);
+
+  if (primaryVehicle.pairedVehicleId) {
+    const fixed = vehicles.find((v) => v.id === primaryVehicle.pairedVehicleId) ?? null;
+    if (!fixed || !fixed.isActive) {
+      return {
+        required: true,
+        pairedVehicle: null,
+        reason: `Für ${primaryVehicle.code} ist ein fest gekoppeltes Partnerfahrzeug hinterlegt, das aktuell nicht aktiv ist.`,
+      };
+    }
+    if (!isFree(fixed)) {
+      return {
+        required: true,
+        pairedVehicle: null,
+        reason: `Gekoppeltes Partnerfahrzeug ${fixed.code} (${fixed.label}) für ${primaryVehicle.code} ist im gewählten Zeitraum bereits belegt oder blockiert.`,
+      };
+    }
+    return { required: true, pairedVehicle: fixed, reason: null };
+  }
+
+  const category = primaryVehicle.pairedVehicleCategory ?? null;
+  const sorted = sortVehiclesForInstructor(
+    vehicles.filter((v) => v.isActive && v.id !== primaryVehicle.id),
+    preferredInstructorId,
+    busyVehicleIds,
+  );
+  const freeMatches = sorted.filter(
+    (v) => isFree(v) && matchesPairedVehicleCategory(v, category, primaryVehicle),
+  );
+
+  if (preferredSecondaryId) {
+    const pref = freeMatches.find((v) => v.id === preferredSecondaryId);
+    if (pref) {
+      return { required: true, pairedVehicle: pref, reason: null };
+    }
+  }
+
+  const best =
+    category === 'motorcycle_chase'
+      ? freeMatches.find((v) => v.vehicleType === 'support_vehicle') ?? freeMatches[0] ?? null
+      : freeMatches[0] ?? null;
+
+  if (!best) {
+    return {
+      required: true,
+      pairedVehicle: null,
+      reason: `Fahrzeug ${primaryVehicle.code} erfordert ein freies gekoppeltes Begleit-/Partnerfahrzeug${
+        category ? ` (${category})` : ''
+      }, es ist jedoch keines verfügbar.`,
+    };
+  }
+
+  return { required: true, pairedVehicle: best, reason: null };
+}
+
 function genericFallbackLabel(tx: RideTransmissionType): string {
   if (tx === 'automatic') return 'Automatikfahrzeug';
   if (tx === 'none') return 'Ausbildungsfahrzeug';
@@ -326,20 +432,34 @@ export function resolveRequiredVehicle(
   if (input.lessonOverrideVehicleId) {
     const byId = searchPool.find((v) => v.id === input.lessonOverrideVehicleId);
     if (byId) {
-      const sec =
-        input.lessonOverrideSecondaryVehicleId === null
-          ? undefined
-          : explicitSecOverride ??
-            findSecondaryForClass({
-              vehicles,
-              licenseClass: student.licenseClass,
-              primaryVehicleId: byId.id,
-              preferredSecondaryId: student.secondaryVehicleOverrideId,
-              preferredEscortVehicleId,
-              targetInstructorId,
-              busyVehicleIds,
-              category,
-            });
+      let sec: VehicleDto | undefined;
+      let pairingWarning: string | null = null;
+      if (input.lessonOverrideSecondaryVehicleId === null) {
+        sec = undefined;
+      } else if (byId.requiresPairedVehicle) {
+        const paired = resolvePairedVehicleForPrimary({
+          primaryVehicle: byId,
+          vehicles,
+          busyVehicleIds,
+          preferredSecondaryId: explicitSecOverride?.id ?? student.secondaryVehicleOverrideId,
+          preferredInstructorId: targetInstructorId,
+        });
+        sec = paired.pairedVehicle ?? undefined;
+        pairingWarning = paired.reason;
+      } else {
+        sec =
+          explicitSecOverride ??
+          findSecondaryForClass({
+            vehicles,
+            licenseClass: student.licenseClass,
+            primaryVehicleId: byId.id,
+            preferredSecondaryId: student.secondaryVehicleOverrideId,
+            preferredEscortVehicleId,
+            targetInstructorId,
+            busyVehicleIds,
+            category,
+          });
+      }
       const tx = combineTransmissions(
         input.lessonOverrideTransmission ?? byId.transmission,
         sec?.transmission,
@@ -356,6 +476,7 @@ export function resolveRequiredVehicle(
         secondaryVehicleType: sec?.vehicleType ?? null,
         reason: `Manuelle Terminvorgabe: ${byId.code}${sec ? ` + ${sec.code}` : ''}`,
         source: 'lesson_override',
+        ...(pairingWarning ? { warning: pairingWarning } : {}),
       };
     }
   }
@@ -368,22 +489,36 @@ export function resolveRequiredVehicle(
       targetInstructorId,
       busyVehicleIds,
     );
-    const sec =
-      input.lessonOverrideSecondaryVehicleId === null
-        ? undefined
-        : explicitSecOverride ??
-          (isMotorcycleLicenseClass(student.licenseClass)
-            ? findSecondaryForClass({
-                vehicles,
-                licenseClass: student.licenseClass,
-                primaryVehicleId: chosen?.id ?? null,
-                preferredSecondaryId: student.secondaryVehicleOverrideId,
-                preferredEscortVehicleId,
-                targetInstructorId,
-                busyVehicleIds,
-                category,
-              })
-            : undefined);
+    let sec: VehicleDto | undefined;
+    let pairingWarning: string | null = null;
+    if (input.lessonOverrideSecondaryVehicleId === null) {
+      sec = undefined;
+    } else if (chosen?.requiresPairedVehicle) {
+      const paired = resolvePairedVehicleForPrimary({
+        primaryVehicle: chosen,
+        vehicles,
+        busyVehicleIds,
+        preferredSecondaryId: explicitSecOverride?.id ?? student.secondaryVehicleOverrideId,
+        preferredInstructorId: targetInstructorId,
+      });
+      sec = paired.pairedVehicle ?? undefined;
+      pairingWarning = paired.reason;
+    } else {
+      sec =
+        explicitSecOverride ??
+        (isMotorcycleLicenseClass(student.licenseClass)
+          ? findSecondaryForClass({
+              vehicles,
+              licenseClass: student.licenseClass,
+              primaryVehicleId: chosen?.id ?? null,
+              preferredSecondaryId: student.secondaryVehicleOverrideId,
+              preferredEscortVehicleId,
+              targetInstructorId,
+              busyVehicleIds,
+              category,
+            })
+          : undefined);
+    }
     const label = genericFallbackLabel(input.lessonOverrideTransmission);
     return {
       transmission: combineTransmissions(input.lessonOverrideTransmission, sec?.transmission),
@@ -397,6 +532,7 @@ export function resolveRequiredVehicle(
       secondaryVehicleType: sec?.vehicleType ?? null,
       reason: `Manuelle Terminvorgabe: ${label}`,
       source: 'lesson_override',
+      ...(pairingWarning ? { warning: pairingWarning } : {}),
     };
   }
 
@@ -404,19 +540,32 @@ export function resolveRequiredVehicle(
   if (student.vehicleOverrideId) {
     const byId = searchPool.find((v) => v.id === student.vehicleOverrideId);
     if (byId) {
-      const sec =
-        input.lessonOverrideSecondaryVehicleId === null
-          ? undefined
-          : findSecondaryForClass({
-              vehicles,
-              licenseClass: student.licenseClass,
-              primaryVehicleId: byId.id,
-              preferredSecondaryId: student.secondaryVehicleOverrideId,
-              preferredEscortVehicleId,
-              targetInstructorId,
-              busyVehicleIds,
-              category,
-            });
+      let sec: VehicleDto | undefined;
+      let pairingWarning: string | null = null;
+      if (input.lessonOverrideSecondaryVehicleId === null) {
+        sec = undefined;
+      } else if (byId.requiresPairedVehicle) {
+        const paired = resolvePairedVehicleForPrimary({
+          primaryVehicle: byId,
+          vehicles,
+          busyVehicleIds,
+          preferredSecondaryId: explicitSecOverride?.id ?? student.secondaryVehicleOverrideId,
+          preferredInstructorId: targetInstructorId,
+        });
+        sec = paired.pairedVehicle ?? undefined;
+        pairingWarning = paired.reason;
+      } else {
+        sec = findSecondaryForClass({
+          vehicles,
+          licenseClass: student.licenseClass,
+          primaryVehicleId: byId.id,
+          preferredSecondaryId: student.secondaryVehicleOverrideId,
+          preferredEscortVehicleId,
+          targetInstructorId,
+          busyVehicleIds,
+          category,
+        });
+      }
       const tx = combineTransmissions(
         student.transmissionOverride ?? byId.transmission,
         sec?.transmission,
@@ -433,6 +582,7 @@ export function resolveRequiredVehicle(
         secondaryVehicleType: sec?.vehicleType ?? null,
         reason: `Schüler-Fahrzeugvorgabe: ${byId.code}${sec ? ` + ${sec.code}` : ''}`,
         source: 'student_override',
+        ...(pairingWarning ? { warning: pairingWarning } : {}),
       };
     }
   }
@@ -445,19 +595,32 @@ export function resolveRequiredVehicle(
       targetInstructorId,
       busyVehicleIds,
     );
-    const sec =
-      input.lessonOverrideSecondaryVehicleId === null
-        ? undefined
-        : findSecondaryForClass({
-            vehicles,
-            licenseClass: student.licenseClass,
-            primaryVehicleId: chosen?.id ?? null,
-            preferredSecondaryId: student.secondaryVehicleOverrideId,
-            preferredEscortVehicleId,
-            targetInstructorId,
-            busyVehicleIds,
-            category,
-          });
+    let sec: VehicleDto | undefined;
+    let pairingWarning: string | null = null;
+    if (input.lessonOverrideSecondaryVehicleId === null) {
+      sec = undefined;
+    } else if (chosen?.requiresPairedVehicle) {
+      const paired = resolvePairedVehicleForPrimary({
+        primaryVehicle: chosen,
+        vehicles,
+        busyVehicleIds,
+        preferredSecondaryId: explicitSecOverride?.id ?? student.secondaryVehicleOverrideId,
+        preferredInstructorId: targetInstructorId,
+      });
+      sec = paired.pairedVehicle ?? undefined;
+      pairingWarning = paired.reason;
+    } else {
+      sec = findSecondaryForClass({
+        vehicles,
+        licenseClass: student.licenseClass,
+        primaryVehicleId: chosen?.id ?? null,
+        preferredSecondaryId: student.secondaryVehicleOverrideId,
+        preferredEscortVehicleId,
+        targetInstructorId,
+        busyVehicleIds,
+        category,
+      });
+    }
     const label = genericFallbackLabel(student.transmissionOverride);
     return {
       transmission: combineTransmissions(student.transmissionOverride, sec?.transmission),
@@ -471,6 +634,7 @@ export function resolveRequiredVehicle(
       secondaryVehicleType: sec?.vehicleType ?? null,
       reason: `Schüler-Getriebevorgabe: ${label}`,
       source: 'student_override',
+      ...(pairingWarning ? { warning: pairingWarning } : {}),
     };
   }
 
@@ -615,6 +779,26 @@ export function resolveRequiredVehicle(
       : `Klasse ${student.licenseClass} (Motorrad im Verbund mit Begleit-PKW erforderlich)`;
   }
 
+  let poolWarning: string | null = null;
+  if (
+    primary?.requiresPairedVehicle &&
+    !secondary &&
+    input.lessonOverrideSecondaryVehicleId !== null
+  ) {
+    const paired = resolvePairedVehicleForPrimary({
+      primaryVehicle: primary,
+      vehicles,
+      busyVehicleIds,
+      preferredSecondaryId: student.secondaryVehicleOverrideId,
+      preferredInstructorId: targetInstructorId,
+    });
+    if (paired.pairedVehicle) {
+      secondary = paired.pairedVehicle;
+    } else if (paired.reason) {
+      poolWarning = paired.reason;
+    }
+  }
+
   const primaryFallback = genericFallbackLabel(expectedTx);
   const combinedTx = combineTransmissions(primary?.transmission ?? expectedTx, secondary?.transmission);
 
@@ -630,6 +814,7 @@ export function resolveRequiredVehicle(
     secondaryVehicleType: secondary?.vehicleType ?? null,
     reason,
     source: 'class_rule',
+    ...(poolWarning ? { warning: poolWarning } : {}),
   };
 }
 

@@ -15,6 +15,8 @@ export type OutgoingEmailKind =
   | 'student_invite'
   | 'staff_invite'
   | 'ride_reminder'
+  | 'ride_reminder_24h'
+  | 'ride_reminder_2h'
   | 'ride_created_notice'
   | 'student_cancellation_alert'
   | 'admin_ai_diagnostic'
@@ -573,10 +575,14 @@ export interface StudentLessonEmailParams {
   vehicleLabel: string;
   pickupLabel: string;
   pickupAddress: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  pickupNavUrl?: string | null;
   dropoffLabel: string;
   dropoffAddress: string;
   buddyFirstName?: string | null;
   unsubscribeToken: string;
+  reminderStage?: '24h' | '2h' | null;
   config?: EffectiveSmtpConfig;
 }
 
@@ -586,7 +592,17 @@ async function sendStudentLessonNoticeEmail(
 ): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
   const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
-  const portalUrl = `${getFrontendOrigin()}/`;
+  const portalUrl = mode === 'reminder' ? `${getFrontendOrigin()}/#/student` : `${getFrontendOrigin()}/`;
+  const effectiveNavUrl =
+    params.pickupNavUrl?.trim() ||
+    (typeof params.pickupLat === 'number' &&
+    typeof params.pickupLng === 'number' &&
+    Number.isFinite(params.pickupLat) &&
+    Number.isFinite(params.pickupLng)
+      ? `https://www.google.com/maps/search/?api=1&query=${params.pickupLat},${params.pickupLng}`
+      : params.pickupAddress.trim()
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(params.pickupAddress.trim())}`
+        : null);
 
   const durationMin = Math.max(15, Number(params.durationMin) || 45);
   const cleanTopic = params.lessonTopic?.trim() || null;
@@ -617,16 +633,31 @@ async function sendStudentLessonNoticeEmail(
   }
 
   const isCreated = mode === 'created';
+  const stage = !isCreated ? params.reminderStage ?? null : null;
   const subject = isCreated
     ? `Neue Fahrstunde geplant: ${params.dateLabel} um ${params.startTime} Uhr`
-    : `Terminerinnerung: Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`;
-  const heading = isCreated ? 'Neue Fahrstunde eingetragen' : 'Erinnerung an deine Fahrstunde';
+    : stage === '2h'
+      ? `Kurz-Erinnerung (in ca. 2 Std.): Fahrstunde heute um ${params.startTime} Uhr`
+      : stage === '24h'
+        ? `Erinnerung (in 24 Std.): Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`
+        : `Terminerinnerung: Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`;
+  const heading = isCreated
+    ? 'Neue Fahrstunde eingetragen'
+    : stage === '2h'
+      ? 'Kurz-Erinnerung: Fahrstunde in 2 Stunden'
+      : stage === '24h'
+        ? 'Erinnerung: Fahrstunde in 24 Stunden'
+        : 'Erinnerung an deine Fahrstunde';
   const introText = isCreated
     ? `dein Fahrlehrer ${params.instructorName} hat eine neue Fahrstunde für dich eingetragen:`
-    : 'hier ist eine Erinnerung an deine bevorstehende Fahrstunde:';
+    : stage === '2h'
+      ? 'deine Fahrstunde startet in rund 2 Stunden — bitte prüfe rechtzeitig deinen Treffpunkt:'
+      : 'hier ist eine Erinnerung an deine bevorstehende Fahrstunde:';
   const introHtml = isCreated
     ? `dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat eine neue Fahrstunde für dich geplant:`
-    : `deine nächste Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> steht bevor:`;
+    : stage === '2h'
+      ? `deine Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> startet in rund <strong>2 Stunden</strong>:`
+      : `deine nächste Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> steht bevor:`;
   const icsHintText =
     attachments.length > 0
       ? 'Im Anhang findest du die passende Kalenderdatei (.ics), mit der du den Termin direkt in deinen Kalender (Apple, Google, Outlook) übernehmen kannst.'
@@ -653,6 +684,7 @@ async function sendStudentLessonNoticeEmail(
     `- Fahrzeug: ${params.vehicleLabel}`,
     ...(isOneWay ? [`- Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
     `- Treffpunkt / Abholort: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
+    ...(effectiveNavUrl ? [`- Route zum Abholort (Maps): ${effectiveNavUrl}`] : []),
     `- Ziel / Absetzort: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
     ...(params.buddyFirstName?.trim()
       ? [`- Fahrgemeinschaft: Direkte Übergabe mit ${params.buddyFirstName.trim()}`]
@@ -694,7 +726,11 @@ async function sendStudentLessonNoticeEmail(
         ${cleanTopic ? `<div><strong>Thema:</strong> ${escapeHtml(cleanTopic)}</div>` : ''}
         <div><strong>Fahrzeug:</strong> ${safeVehicle}</div>
         ${isOneWay ? `<div style="margin: 6px 0; padding: 6px 10px; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 6px; color: #155e75;"><strong>Einwegfahrt:</strong> Abholung: ${safePickupShort} | Ende: ${safeDropoffShort}</div>` : ''}
-        <div><strong>Abholort:</strong> ${safePickup}</div>
+        <div><strong>Abholort:</strong> ${safePickup}${
+          effectiveNavUrl
+            ? ` (<a href="${escapeHtml(effectiveNavUrl)}" style="color: #0f766e;">Route in Maps öffnen</a>)`
+            : ''
+        }</div>
         <div><strong>Absetzort:</strong> ${safeDropoff}</div>
         ${
           params.buddyFirstName?.trim()
@@ -728,7 +764,13 @@ async function sendStudentLessonNoticeEmail(
       subject,
       text,
       html,
-      kind: isCreated ? 'ride_created_notice' : 'ride_reminder',
+      kind: isCreated
+        ? 'ride_created_notice'
+        : stage === '2h'
+          ? 'ride_reminder_2h'
+          : stage === '24h'
+            ? 'ride_reminder_24h'
+            : 'ride_reminder',
       ...(attachments.length > 0 ? { attachments } : {}),
       meta: {
         lessonId: params.lessonId,

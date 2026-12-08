@@ -8,7 +8,10 @@ import type {
   StudentDto,
   WorkRulesDto,
 } from '../types.js';
-import { calculateDarknessWindow } from './darkness.js';
+import {
+  calculateDarknessWindow,
+  resolveSchoolDarknessOptions,
+} from './darkness.js';
 import {
   addDays,
   berlinLocalToUtcDate,
@@ -489,7 +492,12 @@ export function computeStudentExamCountdown(
     }
 
     if (remainingUnplannedNightUnits > 0 && freeWindows.length > 0) {
-      const darkWin = calculateDarknessWindow(d, refLat, refLng, 30);
+      const darkWin = calculateDarknessWindow(
+        d,
+        refLat,
+        refLng,
+        resolveSchoolDarknessOptions(null),
+      );
       const nightIv = darkWin.nightWindows.map((w) => ({
         start: timeToMinutes(w.startTime),
         end: timeToMinutes(w.endTime),

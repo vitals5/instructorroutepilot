@@ -15,11 +15,18 @@ export interface VapidConfig {
 }
 
 export interface WebPushPayloadData {
-  type: 'ride_cancelled' | 'test_push' | 'slot_swap_offer' | 'slot_swap_filled';
+  type:
+    | 'ride_cancelled'
+    | 'test_push'
+    | 'slot_swap_offer'
+    | 'slot_swap_filled'
+    | 'ride_reminder_24h'
+    | 'ride_reminder_2h';
   ride_id?: string;
   date?: string;
   open_gap_filler?: boolean;
   instructor_id?: string;
+  target_url?: string;
 }
 
 export interface WebPushPayload {

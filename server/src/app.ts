@@ -25,16 +25,18 @@ import { registerRidePublishRoutes } from './routes/ridePublish.js';
 import { registerRideSeriesRoutes } from './routes/rideSeries.js';
 import { registerScheduleTimeBlockRoutes } from './routes/scheduleTimeBlocks.js';
 import { registerSchoolRoutes } from './routes/school.js';
+import { registerSlotFinderRoutes } from './routes/slotFinder.js';
 import { registerSlotSwapRoutes } from './routes/slotSwap.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
 import { registerTrainingProofRoutes } from './routes/trainingProof.js';
 import { registerVehicleAvailabilityRoutes } from './routes/vehicleAvailability.js';
 import { registerVehicleBlockerRoutes } from './routes/vehicleBlockers.js';
+import { registerVehicleLocationRoutes } from './routes/vehicleLocations.js';
 import { registerWeeklyBriefingRoutes } from './routes/weeklyBriefing.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.17.0';
+export const APP_VERSION = '2.18.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [
@@ -220,6 +222,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerScheduleTimeBlockRoutes(app);
   await registerTrainingProofRoutes(app);
   await registerVehicleAvailabilityRoutes(app);
+  await registerVehicleLocationRoutes(app);
+  await registerSlotFinderRoutes(app);
   await registerSlotSwapRoutes(app);
   await registerWeeklyBriefingRoutes(app);
 

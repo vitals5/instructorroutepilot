@@ -19,79 +19,8 @@ import {
   todayIso,
 } from './dateUtils';
 import { isDateBlocked } from './holidays';
+import { calculateDarknessWindow, resolveSchoolDarknessOptions } from './darkness';
 import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules';
-
-const DEG_TO_RAD = Math.PI / 180;
-const RAD_TO_DEG = 180 / Math.PI;
-const ZENITH_OFFICIAL = 90.833;
-
-function normalizeDeg(deg: number): number {
-  const m = deg % 360;
-  return m < 0 ? m + 360 : m;
-}
-
-function normalizeHours(hours: number): number {
-  const m = hours % 24;
-  return m < 0 ? m + 24 : m;
-}
-
-function formatBerlinTimeFromUtcHours(isoDate: string, utcHours: number): string {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const wholeHours = Math.floor(utcHours);
-  const mins = Math.round((utcHours - wholeHours) * 60);
-  const utcMs = Date.UTC(y, m - 1, d, 0, 0, 0, 0) + (wholeHours * 60 + mins) * 60_000;
-  const formatted = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Berlin',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(utcMs));
-  return formatted === '24:00' ? '00:00' : formatted;
-}
-
-function calcSolarEventUtcHours(
-  isoDate: string,
-  lat: number,
-  lng: number,
-  event: 'sunrise' | 'sunset',
-): number {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const dayOfYear =
-    Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86_400_000) + 1;
-  const lngHour = lng / 15;
-  const t = dayOfYear + ((event === 'sunrise' ? 6 : 18) - lngHour) / 24;
-
-  const meanAnomaly = 0.9856 * t - 3.289;
-  const trueLng = normalizeDeg(
-    meanAnomaly +
-      1.916 * Math.sin(meanAnomaly * DEG_TO_RAD) +
-      0.02 * Math.sin(2 * meanAnomaly * DEG_TO_RAD) +
-      282.634,
-  );
-
-  let ra = normalizeDeg(
-    RAD_TO_DEG * Math.atan(0.91764 * Math.tan(trueLng * DEG_TO_RAD)),
-  );
-  const lQuad = Math.floor(trueLng / 90) * 90;
-  const raQuad = Math.floor(ra / 90) * 90;
-  ra = (ra + (lQuad - raQuad)) / 15;
-
-  const sinDec = 0.39782 * Math.sin(trueLng * DEG_TO_RAD);
-  const cosDec = Math.cos(Math.asin(sinDec));
-  const cosH =
-    (Math.cos(ZENITH_OFFICIAL * DEG_TO_RAD) - sinDec * Math.sin(lat * DEG_TO_RAD)) /
-    (cosDec * Math.cos(lat * DEG_TO_RAD));
-
-  const clampedCosH = Math.max(-1, Math.min(1, cosH));
-  const hDeg =
-    event === 'sunrise'
-      ? 360 - RAD_TO_DEG * Math.acos(clampedCosH)
-      : RAD_TO_DEG * Math.acos(clampedCosH);
-  const hHours = hDeg / 15;
-
-  const localMeanTime = hHours + ra - 0.06571 * t - 6.622;
-  return normalizeHours(localMeanTime - lngHour);
-}
 
 function getNightMinutesWindows(
   isoDate: string,
@@ -99,20 +28,18 @@ function getNightMinutesWindows(
   lng: number,
   offsetMinutes = 30,
 ): Array<{ start: number; end: number }> {
-  const sunrise = formatBerlinTimeFromUtcHours(
+  const win = calculateDarknessWindow(
     isoDate,
-    calcSolarEventUtcHours(isoDate, lat, lng, 'sunrise'),
+    lat,
+    lng,
+    offsetMinutes === 30
+      ? resolveSchoolDarknessOptions(null)
+      : { mode: 'after_sunset', offsetMinutes },
   );
-  const sunset = formatBerlinTimeFromUtcHours(
-    isoDate,
-    calcSolarEventUtcHours(isoDate, lat, lng, 'sunset'),
-  );
-  const morningEnd = Math.max(0, timeToMinutes(sunrise) - offsetMinutes);
-  const eveningStart = Math.min(23 * 60 + 59, timeToMinutes(sunset) + offsetMinutes);
-  return [
-    { start: 0, end: morningEnd },
-    { start: eveningStart, end: 23 * 60 + 59 },
-  ];
+  return win.nightWindows.map((w) => ({
+    start: timeToMinutes(w.startTime),
+    end: timeToMinutes(w.endTime),
+  }));
 }
 
 export function diffCalendarDaysIso(fromIso: string, toIso: string): number {

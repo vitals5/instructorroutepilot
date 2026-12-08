@@ -14,6 +14,21 @@ export type VehicleType =
   | 'motorcycle'
   | 'trailer'
   | 'support_vehicle';
+export type PairedVehicleCategory =
+  | 'car'
+  | 'car_manual'
+  | 'car_automatic'
+  | 'motorcycle_chase'
+  | 'support_vehicle'
+  | 'trailer';
+export type EndOfDayAnchorType =
+  | 'instructor_home'
+  | 'branch'
+  | 'vehicle_home'
+  | 'custom'
+  | 'none';
+export type EndOfDayWeight = 'low' | 'medium' | 'high';
+export type NightRideRuleMode = 'after_sunset' | 'after_civil_dusk';
 export type PlannableRideCategory =
   | 'regular'
   | 'overland'
@@ -244,6 +259,10 @@ export interface DrivingSchoolDto {
   autoSlotSwapCutoffMinutes?: number;
   autoSlotSwapWaiveFeeOnFill?: boolean;
   competencyAreas?: CompetencyAreaConfigDto[];
+  nightRideRuleMode?: NightRideRuleMode;
+  nightRideOffsetMinutes?: number;
+  reminder24hDefaultEnabled?: boolean;
+  reminder2hDefaultEnabled?: boolean;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -332,6 +351,11 @@ export interface VehicleDto {
   electricSeasonProfile?: ElectricSeasonProfile;
   nextInspectionDueDate?: string | null;
   availabilityMode?: VehicleAvailabilityMode;
+  requiresPairedVehicle?: boolean;
+  pairedVehicleCategory?: PairedVehicleCategory | null;
+  pairedVehicleId?: string | null;
+  pairedVehicleCode?: string | null;
+  pairedVehicleLabel?: string | null;
 }
 
 export interface InstructorProfileDto {
@@ -354,6 +378,13 @@ export interface InstructorProfileDto {
   weeklyBriefingWeekday?: 1 | 7;
   weeklyBriefingTime?: string;
   lastWeeklyBriefingWeek?: string | null;
+  endOfDayAnchorEnabled?: boolean;
+  endOfDayAnchorType?: EndOfDayAnchorType;
+  endOfDayAnchorBranchId?: string | null;
+  endOfDayAnchorAddress?: string | null;
+  endOfDayAnchorLat?: number | null;
+  endOfDayAnchorLng?: number | null;
+  endOfDayWeight?: EndOfDayWeight;
 }
 
 export interface DaySchedule {
@@ -476,8 +507,12 @@ export interface DarknessWindowDto {
   weekday: string;
   sunrise: string;
   sunset: string;
+  civilDawn?: string;
+  civilDusk?: string;
   morningDarkUntil: string;
   eveningDarkFrom: string;
+  ruleMode?: NightRideRuleMode;
+  offsetMinutes?: number;
   nightWindows: Array<{ startTime: string; endTime: string }>;
 }
 
@@ -493,6 +528,7 @@ export interface ResolvedVehicleInfo {
   secondaryVehicleType?: VehicleType | null;
   reason: string;
   source: 'lesson_override' | 'student_override' | 'class_rule';
+  warning?: string | null;
 }
 
 export interface ExamCountdownSummaryDto {
@@ -580,6 +616,9 @@ export interface StudentDto {
   activeInviteToken?: string | null;
   activeInviteExpiresAt?: string | null;
   reminderEmailsEnabled?: boolean;
+  reminder24hEnabled?: boolean;
+  reminder2hEnabled?: boolean;
+  reminderPushEnabled?: boolean;
   notes: string | null;
   isActive: boolean;
   savedLocations?: StudentSavedLocationDto[];
@@ -1259,6 +1298,11 @@ export interface StudentPortalProfile {
   studentStatus: string;
   accountStatus: AccountStatus;
   reminderEmailsEnabled: boolean;
+  reminder24hEnabled?: boolean;
+  reminder2hEnabled?: boolean;
+  reminderPushEnabled?: boolean;
+  schoolReminder24hDefaultEnabled?: boolean;
+  schoolReminder2hDefaultEnabled?: boolean;
   instructorRemindersEnabled: boolean;
   minCancelNoticeHours: number;
   nextLessonVehicle: ResolvedVehicleInfo;
@@ -3394,4 +3438,129 @@ export interface WeeklyBriefingSummaryDto {
   hasAnyManualWeekVehicle: boolean;
   mondayCalendarUrl: string;
   icalFeedEnabled: boolean;
+}
+
+export type VehicleLiveLocationStatus = 'in_ride' | 'parked' | 'blocked';
+
+export interface VehicleLiveLocationDto {
+  vehicleId: string;
+  code: string;
+  label: string;
+  vehicleType: VehicleType;
+  transmission: TransmissionType;
+  color: string;
+  requiresPairedVehicle: boolean;
+  pairedVehicleCode: string | null;
+  status: VehicleLiveLocationStatus;
+  statusLabel: string;
+  currentInstructorId: string | null;
+  currentInstructorName: string | null;
+  currentStudentName: string | null;
+  currentRideId: string | null;
+  currentRideStartTime: string | null;
+  currentRideEndTime: string | null;
+  isSecondaryRole: boolean;
+  freeAt: string | null;
+  locationLabel: string;
+  locationAddress: string | null;
+  lat: number | null;
+  lng: number | null;
+  navigationUrl: string | null;
+  blockerType: VehicleBlockType | null;
+  blockerNotes: string | null;
+  nextRideStartTime: string | null;
+  nextInstructorName: string | null;
+  nextPickupLabel: string | null;
+  endOfDayLocation: {
+    label: string;
+    address: string | null;
+    lat: number | null;
+    lng: number | null;
+    expectedAt: string | null;
+    instructorName: string | null;
+    navigationUrl: string | null;
+  };
+}
+
+export interface VehicleLiveLocationsResponse {
+  date: string;
+  atTime: string;
+  vehicles: VehicleLiveLocationDto[];
+}
+
+export interface FindBestSlotsRequest {
+  studentId: string;
+  dateFrom: string;
+  dateTo: string;
+  weekdays?: number[];
+  durationMin: number;
+  category?: PlannableRideCategory;
+  instructorId?: string | null;
+  pickupLocation?: {
+    type?: PlannedRideDto['pickupType'] | 'special' | 'saved_location';
+    label?: string;
+    address?: string;
+    lat?: number | null;
+    lng?: number | null;
+    branchId?: string | null;
+    specialLocationId?: string | null;
+    savedLocationId?: string | null;
+  } | null;
+  includeWithoutAvailability?: boolean;
+  maxResults?: number;
+}
+
+export interface BestSlotCandidateDto {
+  slotKey: string;
+  instructorId: string;
+  instructorName: string;
+  date: string;
+  weekdayLabel: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  category: PlannableRideCategory;
+  vehicleId: string;
+  vehicleCode: string;
+  vehicleLabel: string;
+  secondaryVehicleId: string | null;
+  secondaryVehicleCode: string | null;
+  secondaryVehicleLabel: string | null;
+  transmission: RideTransmissionType;
+  pickupType: PlannedRideDto['pickupType'];
+  pickupLabel: string;
+  pickupAddress: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  dropoffType: PlannedRideDto['dropoffType'];
+  dropoffLabel: string;
+  dropoffAddress: string;
+  dropoffLat: number | null;
+  dropoffLng: number | null;
+  detourMinutes: number;
+  detourKm: number;
+  availabilityMatch: 'exact_slot' | 'flexible_without_slot';
+  reason: string;
+  fahrlgRemainingMinutesAfter: number;
+  score: number;
+}
+
+export interface FindBestSlotsResponse {
+  studentId: string;
+  studentName: string;
+  dateFrom: string;
+  dateTo: string;
+  durationMin: number;
+  category: PlannableRideCategory;
+  candidates: BestSlotCandidateDto[];
+  excludedSummary: {
+    daysChecked: number;
+    instructorsChecked: number;
+    noAvailabilityCount: number;
+    timeBlockConflicts: number;
+    vehicleUnavailableCount: number;
+    pairedVehicleConflicts: number;
+    darknessConflicts: number;
+    fahrlgLimitConflicts: number;
+  };
 }

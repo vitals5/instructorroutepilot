@@ -56,13 +56,23 @@ import {
   apiGetStudentDataExport,
   apiGetStudentLessons,
   apiGetStudentProfile,
+  apiGetStudentPushSubscriptions,
   apiGetStudentSwapOffers,
+  apiGetStudentVapidPublicKey,
   apiSaveStudentAvailabilities,
+  apiSubscribeStudentPush,
+  apiUnsubscribeStudentPushEndpoint,
   apiUpdateStudentIntensivePeriod,
   apiUpdateStudentLessonStatus,
   apiUpdateStudentLocation,
   apiUpdateStudentPreferences,
 } from '../../services/apiClient';
+import {
+  getCurrentBrowserPushSubscription,
+  isWebPushSupported,
+  subscribeBrowserPush,
+  unsubscribeBrowserPush,
+} from '../../services/webPush';
 import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import { exportTextToFile } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -196,6 +206,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [portalSignatureData, setPortalSignatureData] = useState<string | null>(null);
   const [confirmingProof, setConfirmingProof] = useState(false);
   const [savingReminderPref, setSavingReminderPref] = useState(false);
+  const [studentPushConfigured, setStudentPushConfigured] = useState(false);
+  const [studentPushSubCount, setStudentPushSubCount] = useState(0);
+  const [studentPushHasThisDevice, setStudentPushHasThisDevice] = useState(false);
+  const [togglingStudentDevicePush, setTogglingStudentDevicePush] = useState(false);
   const [savingShortNoticePref, setSavingShortNoticePref] = useState(false);
   const [savingWeeklyAvailReminderPref, setSavingWeeklyAvailReminderPref] = useState(false);
   const [savingRideBuddyPref, setSavingRideBuddyPref] = useState(false);
@@ -231,9 +245,24 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     }
   }, [pushToast]);
 
+  const loadStudentPushStatus = useCallback(async () => {
+    try {
+      const ov = await apiGetStudentPushSubscriptions();
+      setStudentPushConfigured(Boolean(ov.configured && ov.publicKey));
+      setStudentPushSubCount(ov.subscriptions.length);
+      const localSub = await getCurrentBrowserPushSubscription().catch(() => null);
+      setStudentPushHasThisDevice(
+        Boolean(localSub && ov.subscriptions.some((s) => s.endpoint === localSub.endpoint)),
+      );
+    } catch {
+      // ignore offline/unsupported push status
+    }
+  }, []);
+
   useEffect(() => {
     void loadData();
-  }, [loadData]);
+    void loadStudentPushStatus();
+  }, [loadData, loadStudentPushStatus]);
 
   useEffect(() => {
     if (profile && !profile.onboardingCompletedAt && !onboardingAutoOpenedRef.current) {
@@ -327,20 +356,36 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     }
   };
 
-  const handleToggleStudentReminders = async (nextEnabled: boolean) => {
+  const handleToggleStudentPrefField = async (
+    patch: {
+      reminderEmailsEnabled?: boolean;
+      reminder24hEnabled?: boolean;
+      reminder2hEnabled?: boolean;
+      reminderPushEnabled?: boolean;
+    },
+    successMsg: string,
+  ) => {
     setSavingReminderPref(true);
     try {
-      const res = await apiUpdateStudentPreferences({ reminderEmailsEnabled: nextEnabled });
-      const effective = res.reminderEmailsEnabled ?? nextEnabled;
+      const res = await apiUpdateStudentPreferences(patch);
       setProfile((prev) =>
-        prev ? { ...prev, reminderEmailsEnabled: effective } : prev,
+        prev
+          ? {
+              ...prev,
+              reminderEmailsEnabled:
+                res.reminderEmailsEnabled ??
+                patch.reminderEmailsEnabled ??
+                prev.reminderEmailsEnabled,
+              reminder24hEnabled:
+                res.reminder24hEnabled ?? patch.reminder24hEnabled ?? prev.reminder24hEnabled,
+              reminder2hEnabled:
+                res.reminder2hEnabled ?? patch.reminder2hEnabled ?? prev.reminder2hEnabled,
+              reminderPushEnabled:
+                res.reminderPushEnabled ?? patch.reminderPushEnabled ?? prev.reminderPushEnabled,
+            }
+          : prev,
       );
-      pushToast(
-        'success',
-        effective
-          ? 'Automatische Terminerinnerungen aktiviert.'
-          : 'Automatische Terminerinnerungen deaktiviert.',
-      );
+      pushToast('success', successMsg);
     } catch (err) {
       pushToast(
         'error',
@@ -350,6 +395,40 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       );
     } finally {
       setSavingReminderPref(false);
+    }
+  };
+
+  const handleToggleStudentDevicePush = async () => {
+    setTogglingStudentDevicePush(true);
+    try {
+      if (studentPushHasThisDevice) {
+        const endpoint = await unsubscribeBrowserPush();
+        if (endpoint) {
+          await apiUnsubscribeStudentPushEndpoint(endpoint);
+        }
+        await loadStudentPushStatus();
+        pushToast('info', 'Web-Push auf diesem Gerät deaktiviert.');
+      } else {
+        const vapid = await apiGetStudentVapidPublicKey();
+        if (!vapid.configured || !vapid.publicKey) {
+          pushToast('warning', 'Web-Push ist auf diesem Server aktuell nicht konfiguriert.');
+          return;
+        }
+        const sub = await subscribeBrowserPush(vapid.publicKey);
+        await apiSubscribeStudentPush(sub);
+        await handleToggleStudentPrefField(
+          { reminderPushEnabled: true },
+          'Web-Push-Erinnerungen für dieses Gerät aktiviert.',
+        );
+        await loadStudentPushStatus();
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Web-Push konnte nicht umgeschaltet werden.',
+      );
+    } finally {
+      setTogglingStudentDevicePush(false);
     }
   };
 
@@ -1750,22 +1829,107 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   <BellOff className="h-4.5 w-4.5" />
                 )
               }
-              title="Terminerinnerungen per E-Mail"
-              subtitle="Erhalte rechtzeitig vor geplanten Fahrstunden eine E-Mail inkl. Kalenderdatei (.ics)."
+              title="Termin-Erinnerungs-Ping (24h &amp; 2h · E-Mail &amp; Push)"
+              subtitle="Erhalte rechtzeitig vor Fahrstunden eine Erinnerung inkl. Abholort-Link und optional Web-Push aufs Smartphone."
             >
               <div className="space-y-2.5">
                 <ToggleOptionCard
                   tone="sky"
                   checked={profile.reminderEmailsEnabled}
                   disabled={savingReminderPref}
-                  onChange={(checked) => void handleToggleStudentReminders(checked)}
+                  onChange={(checked) =>
+                    void handleToggleStudentPrefField(
+                      { reminderEmailsEnabled: checked },
+                      checked
+                        ? 'E-Mail-Terminerinnerungen aktiviert.'
+                        : 'E-Mail-Terminerinnerungen deaktiviert.',
+                    )
+                  }
                   title={
                     profile.reminderEmailsEnabled
-                      ? 'Terminerinnerungen aktiviert'
-                      : 'Terminerinnerungen deaktiviert'
+                      ? 'E-Mail-Erinnerungen aktiviert (.ics + Treffpunkt-Link)'
+                      : 'E-Mail-Erinnerungen deaktiviert'
                   }
-                  description="Gilt sowohl für reguläre Erinnerungen vor dem Termin als auch für optionale Termin-E-Mails bei Neuanlage."
+                  description="Sendet Terminbestätigungen bei Neuanlage sowie automatische Erinnerungs-E-Mails."
                 />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <ToggleOptionCard
+                    tone="teal"
+                    checked={profile.reminder24hEnabled ?? true}
+                    disabled={savingReminderPref}
+                    onChange={(checked) =>
+                      void handleToggleStudentPrefField(
+                        { reminder24hEnabled: checked },
+                        checked
+                          ? '24-Stunden-Erinnerung aktiviert.'
+                          : '24-Stunden-Erinnerung deaktiviert.',
+                      )
+                    }
+                    title="24 Std. vorher erinnern"
+                    description="Am Vortag der Fahrstunde."
+                  />
+                  <ToggleOptionCard
+                    tone="teal"
+                    checked={profile.reminder2hEnabled ?? false}
+                    disabled={savingReminderPref}
+                    onChange={(checked) =>
+                      void handleToggleStudentPrefField(
+                        { reminder2hEnabled: checked },
+                        checked
+                          ? '2-Stunden-Kurz-Erinnerung aktiviert.'
+                          : '2-Stunden-Kurz-Erinnerung deaktiviert.',
+                      )
+                    }
+                    title="2 Std. vorher erinnern (Kurz-Ping)"
+                    description="Kurz vor Abfahrt inkl. Maps-Navigation."
+                  />
+                </div>
+                <ToggleOptionCard
+                  tone="indigo"
+                  checked={profile.reminderPushEnabled ?? true}
+                  disabled={savingReminderPref}
+                  onChange={(checked) =>
+                    void handleToggleStudentPrefField(
+                      { reminderPushEnabled: checked },
+                      checked
+                        ? 'Web-Push-Erinnerungen aktiviert.'
+                        : 'Web-Push-Erinnerungen deaktiviert.',
+                    )
+                  }
+                  title="Browser- / Smartphone-Push-Pings erlauben"
+                  description="Sendet kurze Erinnerungshinweise direkt ans Gerät."
+                />
+                {isWebPushSupported() && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/55 px-3 py-2.5 text-xs">
+                    <div className="text-indigo-950">
+                      <strong>Dieses Gerät:</strong>{' '}
+                      {studentPushHasThisDevice
+                        ? 'Push-Benachrichtigungen sind auf diesem Gerät aktiv.'
+                        : studentPushConfigured
+                          ? `Noch nicht auf diesem Gerät aktiviert (${studentPushSubCount} Gerät(e) verknüpft).`
+                          : 'Browser-Push bereit (abhängig von Server-Konfiguration).'}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={togglingStudentDevicePush}
+                      onClick={() => void handleToggleStudentDevicePush()}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                        studentPushHasThisDevice
+                          ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                          : 'bg-indigo-700 text-white hover:bg-indigo-800'
+                      } disabled:opacity-50`}
+                    >
+                      <BellRing className="h-3.5 w-3.5" />
+                      <span>
+                        {togglingStudentDevicePush
+                          ? 'Speichere…'
+                          : studentPushHasThisDevice
+                            ? 'Push auf diesem Gerät deaktivieren'
+                            : 'Push auf diesem Gerät aktivieren'}
+                      </span>
+                    </button>
+                  </div>
+                )}
                 {!profile.instructorRemindersEnabled && (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
                     Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.

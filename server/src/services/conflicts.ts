@@ -14,7 +14,8 @@ import { VEHICLE_BLOCK_TYPE_LABELS } from './vehicleBlockers.js';
 export type ScheduleConflictCode =
   | 'VEHICLE_CONFLICT'
   | 'STUDENT_CONFLICT'
-  | 'INSTRUCTOR_CONFLICT';
+  | 'INSTRUCTOR_CONFLICT'
+  | 'PAIRED_VEHICLE_UNAVAILABLE';
 
 export class ScheduleConflictError extends Error {
   public readonly statusCode = 409;

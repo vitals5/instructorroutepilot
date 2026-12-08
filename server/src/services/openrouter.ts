@@ -27,6 +27,7 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import { recordServerAiDiagnostic } from './aiDiagnostics.js';
+import type { DarknessCalculationOptions } from './darkness.js';
 import {
   estimateModelCostUsd,
   estimateTokensFromChars,
@@ -2286,6 +2287,7 @@ export async function generateAiSchedulePlan(params: {
   customInstruction?: string;
   planningOptions?: AiPlanningOptions;
   fahrlgConfig?: FahrlgComplianceConfig | null;
+  darknessOptions?: DarknessCalculationOptions;
   modelOverride?: string;
   abortSignal?: AbortSignal;
   preTimings?: { geocodingMs?: number };
@@ -2374,6 +2376,7 @@ export async function generateAiSchedulePlan(params: {
       customSystemPrompt: runtime.systemPrompt || undefined,
       planningOptions,
       fahrlgConfig: params.fahrlgConfig,
+      darknessOptions: params.darknessOptions,
       roadMatrix: routingResult.matrix,
     });
   params.onPhase?.(
@@ -2453,6 +2456,7 @@ export async function generateAiSchedulePlan(params: {
       planningOptions,
       fahrlgConfig: params.fahrlgConfig,
       darknessWindows,
+      darknessOptions: params.darknessOptions,
       roadMatrix: routingResult.matrix,
       session,
       usedModel: 'local-heuristic',
@@ -3004,6 +3008,7 @@ export async function generateAiSchedulePlan(params: {
       planningOptions,
       fahrlgConfig: params.fahrlgConfig,
       darknessWindows,
+      darknessOptions: params.darknessOptions,
       roadMatrix: routingResult.matrix,
       session,
       usedModel: `${usedModel} (Fallback)`,

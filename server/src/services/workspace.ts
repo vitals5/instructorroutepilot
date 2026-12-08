@@ -258,6 +258,42 @@ export async function loadDrivingSchool(
       // Ignore if test mock or pre-033 schema omits auto_slot_swap / competency_areas columns
     }
 
+    let nightRideRuleMode: 'after_sunset' | 'after_civil_dusk' = 'after_civil_dusk';
+    let nightRideOffsetMinutes = 0;
+    let reminder24hDefaultEnabled = true;
+    let reminder2hDefaultEnabled = false;
+    try {
+      const ext218 = await db.query<{
+        night_ride_rule_mode?: string | null;
+        night_ride_offset_minutes?: number | null;
+        reminder_24h_default_enabled?: boolean | null;
+        reminder_2h_default_enabled?: boolean | null;
+      }>(
+        `SELECT night_ride_rule_mode, night_ride_offset_minutes,
+                reminder_24h_default_enabled, reminder_2h_default_enabled
+           FROM driving_schools
+          WHERE id = $1`,
+        [schoolId],
+      );
+      const r218 = ext218.rows?.[0];
+      if (r218) {
+        if (r218.night_ride_rule_mode === 'after_sunset' || r218.night_ride_rule_mode === 'after_civil_dusk') {
+          nightRideRuleMode = r218.night_ride_rule_mode;
+        }
+        if (r218.night_ride_offset_minutes != null && Number.isFinite(Number(r218.night_ride_offset_minutes))) {
+          nightRideOffsetMinutes = Math.max(-60, Math.min(60, Math.round(Number(r218.night_ride_offset_minutes))));
+        }
+        if (typeof r218.reminder_24h_default_enabled === 'boolean') {
+          reminder24hDefaultEnabled = r218.reminder_24h_default_enabled;
+        }
+        if (typeof r218.reminder_2h_default_enabled === 'boolean') {
+          reminder2hDefaultEnabled = r218.reminder_2h_default_enabled;
+        }
+      }
+    } catch {
+      // Ignore if test mock or pre-034 schema omits v2.18.0 driving_schools columns
+    }
+
     return {
       id: row.id,
       name: row.name,
@@ -282,6 +318,10 @@ export async function loadDrivingSchool(
       autoSlotSwapCutoffMinutes,
       autoSlotSwapWaiveFeeOnFill,
       competencyAreas,
+      nightRideRuleMode,
+      nightRideOffsetMinutes,
+      reminder24hDefaultEnabled,
+      reminder2hDefaultEnabled,
     };
   } catch {
     return null;
@@ -497,6 +537,9 @@ export async function loadInstructorVehicles(
     electric_season_profile?: ElectricSeasonProfile | null;
     next_inspection_due_date?: string | Date | null;
     availability_mode?: VehicleAvailabilityMode | null;
+    requires_paired_vehicle?: boolean | null;
+    paired_vehicle_category?: VehicleDto['pairedVehicleCategory'];
+    paired_vehicle_id?: string | null;
   }>(
     `SELECT v.*, def_inst.full_name AS default_instructor_name
        FROM vehicles v
@@ -506,49 +549,59 @@ export async function loadInstructorVehicles(
     [schoolOrInstructorId],
   );
 
-  return res.rows.map((r) => ({
-    id: r.id,
-    ...(r.school_id ? { schoolId: r.school_id } : {}),
-    instructorId: r.instructor_id ?? null,
-    defaultInstructorId: r.default_instructor_id ?? null,
-    defaultInstructorName: r.default_instructor_name ?? null,
-    code: r.code,
-    label: r.label,
-    vehicleType:
-      r.vehicle_type ?? (r.transmission === 'automatic' ? 'car_automatic' : 'car_manual'),
-    transmission: r.transmission,
-    compatibleClasses:
-      Array.isArray(r.compatible_classes) && r.compatible_classes.length > 0
-        ? r.compatible_classes
-        : r.transmission === 'automatic'
-          ? ['B78', 'B197']
-          : ['B', 'B197'],
-    homeLocation: r.home_location ?? '',
-    homeBranchId: r.home_branch_id ?? null,
-    usedPrivately: Boolean(r.used_privately),
-    isDefaultForTransmission: r.is_default_for_transmission,
-    isActive: r.is_active,
-    color: r.color,
-    isElectric: Boolean(r.is_electric),
-    maxConsecutiveDriveMinutes:
-      r.max_consecutive_drive_minutes !== undefined &&
-      r.max_consecutive_drive_minutes !== null
-        ? Number(r.max_consecutive_drive_minutes)
+  const rawById = new Map(res.rows.map((row) => [row.id, row]));
+
+  return res.rows.map((r) => {
+    const pairedRow = r.paired_vehicle_id ? rawById.get(r.paired_vehicle_id) ?? null : null;
+    return {
+      id: r.id,
+      ...(r.school_id ? { schoolId: r.school_id } : {}),
+      instructorId: r.instructor_id ?? null,
+      defaultInstructorId: r.default_instructor_id ?? null,
+      defaultInstructorName: r.default_instructor_name ?? null,
+      code: r.code,
+      label: r.label,
+      vehicleType:
+        r.vehicle_type ?? (r.transmission === 'automatic' ? 'car_automatic' : 'car_manual'),
+      transmission: r.transmission,
+      compatibleClasses:
+        Array.isArray(r.compatible_classes) && r.compatible_classes.length > 0
+          ? r.compatible_classes
+          : r.transmission === 'automatic'
+            ? ['B78', 'B197']
+            : ['B', 'B197'],
+      homeLocation: r.home_location ?? '',
+      homeBranchId: r.home_branch_id ?? null,
+      usedPrivately: Boolean(r.used_privately),
+      isDefaultForTransmission: r.is_default_for_transmission,
+      isActive: r.is_active,
+      color: r.color,
+      isElectric: Boolean(r.is_electric),
+      maxConsecutiveDriveMinutes:
+        r.max_consecutive_drive_minutes !== undefined &&
+        r.max_consecutive_drive_minutes !== null
+          ? Number(r.max_consecutive_drive_minutes)
+          : null,
+      requiredChargeDurationMinutes:
+        r.required_charge_duration_minutes !== undefined &&
+        r.required_charge_duration_minutes !== null
+          ? Number(r.required_charge_duration_minutes)
+          : null,
+      preferredChargingLocation: r.preferred_charging_location ?? null,
+      electricSeasonProfile: r.electric_season_profile === 'winter' ? 'winter' : 'summer',
+      nextInspectionDueDate: r.next_inspection_due_date
+        ? r.next_inspection_due_date instanceof Date
+          ? formatIsoDate(r.next_inspection_due_date)
+          : String(r.next_inspection_due_date).slice(0, 10)
         : null,
-    requiredChargeDurationMinutes:
-      r.required_charge_duration_minutes !== undefined &&
-      r.required_charge_duration_minutes !== null
-        ? Number(r.required_charge_duration_minutes)
-        : null,
-    preferredChargingLocation: r.preferred_charging_location ?? null,
-    electricSeasonProfile: r.electric_season_profile === 'winter' ? 'winter' : 'summer',
-    nextInspectionDueDate: r.next_inspection_due_date
-      ? r.next_inspection_due_date instanceof Date
-        ? formatIsoDate(r.next_inspection_due_date)
-        : String(r.next_inspection_due_date).slice(0, 10)
-      : null,
-    availabilityMode: r.availability_mode === 'scheduled_windows' ? 'scheduled_windows' : 'unrestricted',
-  }));
+      availabilityMode: r.availability_mode === 'scheduled_windows' ? 'scheduled_windows' : 'unrestricted',
+      requiresPairedVehicle: Boolean(r.requires_paired_vehicle ?? false),
+      pairedVehicleCategory: r.paired_vehicle_category ?? null,
+      pairedVehicleId: r.paired_vehicle_id ?? null,
+      pairedVehicleCode: pairedRow?.code ?? null,
+      pairedVehicleLabel: pairedRow?.label ?? null,
+    };
+  });
 }
 
 export async function loadInstructorBranches(
@@ -703,6 +756,9 @@ export async function loadInstructorStudents(
     basic_training_completed?: boolean | null;
     exam_readiness_approved?: boolean | null;
     onboarding_completed_at?: Date | string | null;
+    reminder_24h_enabled?: boolean | null;
+    reminder_2h_enabled?: boolean | null;
+    reminder_push_enabled?: boolean | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -924,6 +980,9 @@ export async function loadInstructorStudents(
       activeInviteToken: activeInviteByStudent.get(r.id)?.token ?? null,
       activeInviteExpiresAt: activeInviteByStudent.get(r.id)?.expiresAt ?? null,
       reminderEmailsEnabled: r.reminder_emails_enabled ?? true,
+      reminder24hEnabled: r.reminder_24h_enabled ?? true,
+      reminder2hEnabled: r.reminder_2h_enabled ?? false,
+      reminderPushEnabled: r.reminder_push_enabled ?? true,
       notes: r.notes,
       isActive: r.is_active,
       savedLocations: savedLocsByStudent.get(r.id) ?? [],
@@ -1493,6 +1552,60 @@ export async function loadInstructorProfile(
     // Ignore if test mock or pre-033 schema omits weekly_briefing columns
   }
 
+  let endOfDayAnchorEnabled = true;
+  let endOfDayAnchorType: InstructorProfileDto['endOfDayAnchorType'] = 'instructor_home';
+  let endOfDayAnchorBranchId: string | null = null;
+  let endOfDayAnchorAddress: string | null = null;
+  let endOfDayAnchorLat: number | null = null;
+  let endOfDayAnchorLng: number | null = null;
+  let endOfDayWeight: InstructorProfileDto['endOfDayWeight'] = 'medium';
+  try {
+    const eodRes = await db.query<{
+      end_of_day_anchor_enabled?: boolean | null;
+      end_of_day_anchor_type?: string | null;
+      end_of_day_anchor_branch_id?: string | null;
+      end_of_day_anchor_address?: string | null;
+      end_of_day_anchor_lat?: number | null;
+      end_of_day_anchor_lng?: number | null;
+      end_of_day_weight?: string | null;
+    }>(
+      `SELECT end_of_day_anchor_enabled, end_of_day_anchor_type,
+              end_of_day_anchor_branch_id, end_of_day_anchor_address,
+              end_of_day_anchor_lat, end_of_day_anchor_lng, end_of_day_weight
+         FROM users
+        WHERE id = $1`,
+      [instructorId],
+    );
+    const eod = eodRes.rows?.[0];
+    if (eod) {
+      if (typeof eod.end_of_day_anchor_enabled === 'boolean') {
+        endOfDayAnchorEnabled = eod.end_of_day_anchor_enabled;
+      }
+      if (
+        eod.end_of_day_anchor_type === 'instructor_home' ||
+        eod.end_of_day_anchor_type === 'branch' ||
+        eod.end_of_day_anchor_type === 'vehicle_home' ||
+        eod.end_of_day_anchor_type === 'custom' ||
+        eod.end_of_day_anchor_type === 'none'
+      ) {
+        endOfDayAnchorType = eod.end_of_day_anchor_type;
+      }
+      endOfDayAnchorBranchId = eod.end_of_day_anchor_branch_id ?? null;
+      endOfDayAnchorAddress = eod.end_of_day_anchor_address ?? null;
+      endOfDayAnchorLat = eod.end_of_day_anchor_lat ?? null;
+      endOfDayAnchorLng = eod.end_of_day_anchor_lng ?? null;
+      if (
+        eod.end_of_day_weight === 'low' ||
+        eod.end_of_day_weight === 'medium' ||
+        eod.end_of_day_weight === 'high'
+      ) {
+        endOfDayWeight = eod.end_of_day_weight;
+      }
+    }
+  } catch {
+    // Ignore if test mock or pre-034 schema omits end_of_day columns
+  }
+
   return {
     id: row.id,
     fullName: row.full_name ?? '',
@@ -1513,6 +1626,13 @@ export async function loadInstructorProfile(
     weeklyBriefingWeekday,
     weeklyBriefingTime,
     lastWeeklyBriefingWeek,
+    endOfDayAnchorEnabled,
+    endOfDayAnchorType,
+    endOfDayAnchorBranchId,
+    endOfDayAnchorAddress,
+    endOfDayAnchorLat,
+    endOfDayAnchorLng,
+    endOfDayWeight,
   };
 }
 

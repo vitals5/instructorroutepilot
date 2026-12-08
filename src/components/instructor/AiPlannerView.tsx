@@ -12,8 +12,10 @@ import {
   Edit3,
   Flame,
   History,
+  Home,
   Loader2,
   Mail,
+  Moon,
   Plus,
   Repeat,
   RotateCcw,
@@ -927,6 +929,45 @@ export const AiPlannerView: React.FC = () => {
               Hinweis: Keine Planung für vergangene Tage. „Diese Woche“ wählt die Restwoche ab
               morgen.
             </p>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 font-medium text-teal-900">
+                <Home className="h-3.5 w-3.5 text-teal-700" />
+                {workspace.instructorProfile.endOfDayAnchorEnabled !== false ? (
+                  <>
+                    Tagesend-Zielort-Anker: <strong>
+                      {workspace.instructorProfile.endOfDayAnchorType === 'branch'
+                        ? 'Filiale'
+                        : workspace.instructorProfile.endOfDayAnchorType === 'vehicle_home'
+                          ? 'Fahrzeug-Stellplatz'
+                          : workspace.instructorProfile.endOfDayAnchorType === 'custom'
+                            ? workspace.instructorProfile.endOfDayAnchorAddress || 'Wunschadresse'
+                            : 'Wohnort Fahrlehrer'}
+                    </strong>{' '}
+                    ({workspace.instructorProfile.endOfDayWeight === 'high'
+                      ? 'Stark'
+                      : workspace.instructorProfile.endOfDayWeight === 'low'
+                        ? 'Leicht'
+                        : 'Mittel'})
+                  </>
+                ) : (
+                  <span>Tagesend-Zielort-Anker: Ausgeschaltet</span>
+                )}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 font-medium text-indigo-900">
+                <Moon className="h-3.5 w-3.5 text-indigo-700" />
+                Nachtfahrten:{' '}
+                <strong>
+                  {workspace.school?.nightRideRuleMode === 'after_sunset'
+                    ? 'ab Sonnenuntergang'
+                    : 'ab bürgerl. Dämmerung'}
+                </strong>
+                {(workspace.school?.nightRideOffsetMinutes ?? 0) !== 0
+                  ? ` (${(workspace.school?.nightRideOffsetMinutes ?? 0) > 0 ? '+' : ''}${
+                      workspace.school?.nightRideOffsetMinutes
+                    } Min.)`
+                  : ''}
+              </span>
+            </div>
 
             <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2333,7 +2374,8 @@ export const AiPlannerView: React.FC = () => {
                     className="rounded-lg bg-white px-2 py-0.5 font-mono text-[11px] ring-1 ring-indigo-200"
                   >
                     {dw.weekday.slice(0, 2)} {formatDateDe(dw.date)}: bis {dw.morningDarkUntil} / ab{' '}
-                    {dw.eveningDarkFrom} (SA {dw.sunrise} · SU {dw.sunset})
+                    {dw.eveningDarkFrom} (SA {dw.sunrise} · SU {dw.sunset}
+                    {dw.civilDusk ? ` · BDG ${dw.civilDusk}` : ''})
                   </span>
                 ))}
               </div>

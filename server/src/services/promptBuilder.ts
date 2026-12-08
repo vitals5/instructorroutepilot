@@ -25,7 +25,10 @@ import {
   makeCustomLocationKey,
   sanitizeFreeTextForAi,
 } from './anonymizer.js';
-import { buildDarknessWindowsForRange } from './darkness.js';
+import {
+  buildDarknessWindowsForRange,
+  type DarknessCalculationOptions,
+} from './darkness.js';
 import {
   formatDateDe,
   getDatesInRange,
@@ -37,6 +40,7 @@ import {
 } from './dateUtils.js';
 import {
   estimateLocationTravel,
+  resolveEndOfDayAnchorLocation,
   type RoadMatrix,
 } from './distance.js';
 import {
@@ -114,11 +118,11 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
      - **Klasse \`BE\` (Anhänger):** Der Zug-PKW (\`vehicle_id\`) ist flexibel (\`car_manual\` oder \`car_automatic\`, sofern keine explizite Schüler-Vorgabe gesetzt ist). Wichtig: Ein \`BE\`-Schüler muss **NICHT** bei jeder regulären Übungsstunde (\`category: "regular"\`) einen Anhänger mitführen (\`secondary_vehicle_id\` darf bei \`regular\` auch \`null\` sein). Die **5 Pflicht-Sonderfahrten** für BE (3× \`overland\`, 1× \`highway\`, 1× \`night\`, zusammen 5 Einheiten) müssen jedoch **zwingend mit Anhänger** (\`secondary_vehicle_id\`, \`vehicle_type: "trailer"\`) geplant werden; beachte \`home_location\` für das Ankuppeln/Abstellen.
      - **Zweirad-Klassen (\`A\`, \`A2\`, \`A1\`, \`AM\` — Motorrad im Verbund):** Plane das passende Zweirad (\`vehicle_id\`, \`vehicle_type: "motorcycle"\`) **ZWINGEND im Verbund mit einem freien Begleit-PKW** (\`secondary_vehicle_id\`, \`vehicle_type\` in \`["support_vehicle", "car_manual", "car_automatic"]\`)! Der Fahrschüler fährt das Motorrad, der Fahrlehrer sitzt im Begleit-PKW — die Getriebeart des PKW (Schalter oder Automatik) ist dabei flexibel. Beide Fahrzeuge sind während der Fahrt gleichzeitig belegt; berücksichtige Treffpunkte (\`pickup_type: "meeting_point"\`) und Rückführung.
    - **Fahrzeug-/Gespannwechsel:** Ein Wechsel des \`vehicle_id\` oder \`secondary_vehicle_id\` zwischen aufeinanderfolgenden Terminen am selben Tag ist nur zulässig über eine Filiale/Basis (\`dropoff_type: "branch"\` → \`pickup_type: "branch"\`) oder mit mindestens \`work_rules.vehicle_switch_buffer_minutes\` ({{vehicle_switch_buffer_minutes}} Min.) Wechselpause. Ein nicht privat genutztes Filialfahrzeug (\`used_privately: false\`) darf bei einem untertägigen Wechsel oder am Feierabend nicht abseits seiner Filiale stehen bleiben; ein Wechsel zwischen Privat- und Filialfahrzeug muss daher über eine Filiale erfolgen. Gruppiere möglichst fahrzeugreine Blöcke.
-   - **Tagesstart & Tagesende (Privatfahrzeug \`used_privately\` vs. Filiale):**
-     - Für jedes Fahrzeug sind in \`vehicles\` die effektiven Anker \`day_start_location\` und \`day_end_location\` angegeben:
-     - Ist \`used_privately: true\` und \`instructor_home.available: true\`, beginnt die **erste Fahrt des Tages** mit diesem Einzelfahrzeug vom **Wohnort des Fahrlehrers (\`H1\`)** und der Tag endet bevorzugt wieder in Richtung **\`H1\`**. Wähle den ersten und letzten Schüler des Tages nach Möglichkeit nahe \`H1\` (siehe Zeile \`H1\` in der Distanzmatrix).
-     - Ist \`used_privately: false\` oder kein \`H1\` hinterlegt, startet und endet der Tag an der jeweils ausgewählten Fahrzeug-Filiale bzw. Standard-Start-/End-Filiale (\`day_start_location\` / \`day_end_location\`).
-     - **Gespann-/Zweitfahrzeug-Depotregel (\`BE\` / Zweirad):** Wird neben einem privat genutzten Zugfahrzeug ein \`secondary_vehicle_id\` (z. B. Anhänger oder Ausbildungs-Zweirad) mit \`used_privately: false\` eingesetzt, müssen Tagesstart/Tagesende bzw. Ankuppeln/Abstellen an der Filiale / dem Depot des nicht-privaten Fahrzeugs stattfinden.
+   - **Tagesstart & Tagesende (Privatfahrzeug \`used_privately\` vs. Filiale + Feierabend-Anker):**
+     - Für jedes Fahrzeug sind in \`vehicles\` die effektiven Anker \`day_start_location\` und \`day_end_location\` angegeben.
+     - Zusätzlicher **Tagesend-Zielort-Anker (\`end_of_day_anchor\`):** Sofern \`end_of_day_anchor.enabled: true\`, bewerte am Ende jedes Arbeitstages den Absetzort (\`dropoff_type\`/\`dropoff_location\`) der **letzten geplanten Fahrt** im Verhältnis zum angegebenen \`end_of_day_anchor.anchor_token\` (entsprechend Gewichtung \`weight\`: \`low\`/\`medium\`/\`high\`). Bevorzuge für den späten Nachmittags-/Abend-Slot gezielt Schüler, deren Zielort möglichst nah an \`end_of_day_anchor.anchor_token\` liegt, um unbezahlte Abend-Heimfahrten zu minimieren.
+     - Ist \`used_privately: true\` und \`instructor_home.available: true\`, beginnt die **erste Fahrt des Tages** mit diesem Einzelfahrzeug vom **Wohnort des Fahrlehrers (\`H1\`)**. Ist \`used_privately: false\` oder kein \`H1\` hinterlegt, startet das Fahrzeug an seiner zugeordneten Filiale (\`day_start_location\`).
+     - **Gespann-/Zweitfahrzeug-Depotregel (\`BE\` / Zweirad / gekoppelte Fahrzeuge):** Wird neben einem privat genutzten Zugfahrzeug ein \`secondary_vehicle_id\` (z. B. Anhänger oder Begleitfahrzeug) mit \`used_privately: false\` eingesetzt, müssen Tagesstart/Tagesende bzw. Ankuppeln/Abstellen an der Filiale / dem Depot des nicht-privaten Fahrzeugs stattfinden. Sind an einem Fahrzeug \`requires_paired_vehicle: true\` gesetzt, plane dieses Fahrzeug NIEMALS ohne freies Partnerfahrzeug (\`secondary_vehicle_id\`, gemäß \`paired_vehicle_category\` bzw. \`paired_vehicle_id\`).
 5. **Auswählbare Fahrten-Kategorien (\`planning_options\`):**
    - Plane **AUSSCHLIESSLICH** Kategorien, die in \`planning_options.enabled_categories\` aktiviert sind:
      - \`regular\`: Allgemeine / reguläre Übungsstunden
@@ -293,6 +297,7 @@ export interface PromptBuildInput {
   planningOptions?: AiPlanningOptions;
   fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessWindows?: DarknessWindowDto[];
+  darknessOptions?: DarknessCalculationOptions;
   existingSession?: AnonymizationSession;
   roadMatrix?: RoadMatrix;
 }
@@ -359,7 +364,12 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
   const maxBlockMinutes = maxBlockUnits * 45;
   const darknessWindows =
     input.darknessWindows ??
-    buildDarknessWindowsForRange(input.rangeStart, input.rangeEnd, input.branches, 30);
+    buildDarknessWindowsForRange(
+      input.rangeStart,
+      input.rangeEnd,
+      input.branches,
+      input.darknessOptions ?? 30,
+    );
 
   const manualFromDefault = Math.max(1, input.workRules.b197ManualFromLesson || 5);
   const manualCount = input.workRules.b197ManualLessonCount;
@@ -534,6 +544,35 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       : 'Kein Fahrlehrer-Wohnort hinterlegt – alle Fahrzeuge starten/enden an ihrer zugeordneten Filiale bzw. Standard-Filiale.',
   };
 
+  const eodResolution = resolveEndOfDayAnchorLocation({
+    instructorProfile: input.instructorProfile,
+    branches: input.branches,
+  });
+  let endOfDayAnchorToken: string | null = null;
+  if (eodResolution.enabled) {
+    if (eodResolution.anchorType === 'custom' && session.endOfDayAnchorAnonId) {
+      endOfDayAnchorToken = session.endOfDayAnchorAnonId;
+    } else if (eodResolution.anchorType === 'instructor_home' && session.instructorHomeAnonId) {
+      endOfDayAnchorToken = session.instructorHomeAnonId;
+    } else if (eodResolution.branchId && session.branchByRealId[eodResolution.branchId]) {
+      endOfDayAnchorToken = session.branchByRealId[eodResolution.branchId].anonId;
+    } else if (eodResolution.anchorType === 'vehicle_home') {
+      endOfDayAnchorToken = session.hasInstructorHome
+        ? session.instructorHomeAnonId
+        : defaultEndBranchAnonId;
+    }
+  }
+  const endOfDayAnchorPayload = {
+    enabled: eodResolution.enabled && Boolean(endOfDayAnchorToken),
+    anchor_type: eodResolution.anchorType,
+    anchor_token: endOfDayAnchorToken,
+    weight: eodResolution.weight,
+    instruction:
+      eodResolution.enabled && endOfDayAnchorToken
+        ? `Bevorzuge für die letzte Fahrt jedes Arbeitstages Schüler, deren Absetzort möglichst nah an '${endOfDayAnchorToken}' liegt (Gewichtung: ${eodResolution.weight}).`
+        : 'Kein expliziter Tagesend-Anker aktiv.',
+  };
+
   const vehiclesPayload = session.vehicles.map((v) => {
     const realVehicle = input.vehicles.find((rv) => rv.id === v.realId);
     const branchOrDepotAnchor = v.homeBranchAnonId
@@ -584,6 +623,15 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
       ),
       used_privately: v.usedPrivately,
       is_electric: Boolean(realVehicle?.isElectric),
+      requires_paired_vehicle: Boolean(realVehicle?.requiresPairedVehicle),
+      ...(realVehicle?.requiresPairedVehicle
+        ? {
+            paired_vehicle_category: realVehicle.pairedVehicleCategory ?? null,
+            paired_vehicle_id: realVehicle.pairedVehicleId
+              ? session.vehicleByRealId[realVehicle.pairedVehicleId]?.anonId ?? null
+              : null,
+          }
+        : {}),
       ...(realVehicle?.isElectric
         ? {
             electric_season_profile: realVehicle.electricSeasonProfile ?? 'summer',
@@ -1131,6 +1179,9 @@ ${JSON.stringify(instructorUnavailableSlotsPayload, null, 2)}
 
 ### FAHRLEHRER-WOHNORT (\`instructor_home\`)
 ${JSON.stringify(instructorHomePayload, null, 2)}
+
+### TAGESEND-ZIELORT-ANKER (\`end_of_day_anchor\`)
+${JSON.stringify(endOfDayAnchorPayload, null, 2)}
 
 ### FAHRSCHUL-FILIALEN (\`branches\`)
 ${JSON.stringify(branchesPayload, null, 2)}

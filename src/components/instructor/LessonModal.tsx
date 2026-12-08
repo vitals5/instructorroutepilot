@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Loader2,
   Lock,
+  Moon,
   Navigation,
   PenTool,
   Repeat,
@@ -23,6 +24,7 @@ import {
   resolveFahrlgComplianceConfig,
 } from '../../domain/fahrlgCompliance';
 import { evaluateExamMilestoneWarnings } from '../../domain/examSessions';
+import { evaluateNightRideDarknessWarning } from '../../domain/darkness';
 import { ApiError } from '../../services/apiClient';
 import {
   generateSeriesOccurrenceDates,
@@ -281,6 +283,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     const activePool = workspace.schoolLessons ?? workspace.lessons;
     const msgs: string[] = [];
 
+    const effVehObj = effVehId ? workspace.vehicles.find((v) => v.id === effVehId) : undefined;
+    if (effVehObj?.requiresPairedVehicle && !effSecId) {
+      msgs.push(
+        `Begleit-/Partnerfahrzeug fehlt: ${effVehObj.code} benötigt ein gekoppeltes Zweitfahrzeug.`,
+      );
+    }
+
     for (const ex of activePool) {
       if (initialLesson && ex.id === initialLesson.id) continue;
       if (ex.date !== date || !isRideActiveStatus(ex.status)) continue;
@@ -373,6 +382,21 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     selectedStudent,
     initialLesson,
   ]);
+
+  const nightDarknessWarning = useMemo(() => {
+    if (!workspace || category !== 'night' || !date || !startTime || !endTime) {
+      return null;
+    }
+    const res = evaluateNightRideDarknessWarning({
+      date,
+      startTime,
+      endTime,
+      category,
+      branches: workspace.branches,
+      school: workspace.school,
+    });
+    return res.isTooEarly ? res : null;
+  }, [workspace, category, date, startTime, endTime]);
 
   const fahrlgConfig = useMemo(
     () => resolveFahrlgComplianceConfig(workspace?.school),
@@ -531,6 +555,32 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       }
     }
     setCategory(nextCat);
+  };
+
+  const handleVehicleOverrideChange = (nextVehId: string) => {
+    setVehicleOverrideId(nextVehId);
+    if (!workspace || initialLesson) return;
+    const vehObj = workspace.vehicles.find((v) => v.id === nextVehId);
+    if (!vehObj?.requiresPairedVehicle) return;
+    const fixedPartner =
+      vehObj.pairedVehicleId &&
+      workspace.vehicles.find((v) => v.id === vehObj.pairedVehicleId && v.isActive);
+    if (fixedPartner) {
+      setSecondaryVehicleId(fixedPartner.id);
+      return;
+    }
+    const catMatch = workspace.vehicles.find((v) => {
+      if (!v.isActive || v.id === vehObj.id) return false;
+      const pc = vehObj.pairedVehicleCategory;
+      if (!pc) return v.vehicleType === 'car_manual' || v.vehicleType === 'car_automatic';
+      if (pc === 'car' || pc === 'motorcycle_chase') {
+        return v.vehicleType === 'car_manual' || v.vehicleType === 'car_automatic';
+      }
+      return v.vehicleType === pc;
+    });
+    if (catMatch) {
+      setSecondaryVehicleId(catMatch.id);
+    }
   };
 
   const handleStartTimeChange = (nextStart: string) => {
@@ -1073,7 +1123,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <select
               disabled={isSigned}
               value={vehicleOverrideId}
-              onChange={(e) => setVehicleOverrideId(e.target.value)}
+              onChange={(e) => handleVehicleOverrideChange(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             >
               <option value="">
@@ -2045,6 +2095,18 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 </span>
               </span>
             </label>
+          </div>
+        )}
+
+        {nightDarknessWarning && (
+          <div className="sm:col-span-2 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+            <Moon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <div className="font-semibold">
+                Dunkelheits-Hinweis (Nachtfahrt · nicht blockierend)
+              </div>
+              <p className="mt-0.5 text-[11px]">{nightDarknessWarning.warningMessage}</p>
+            </div>
           </div>
         )}
 

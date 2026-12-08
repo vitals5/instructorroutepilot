@@ -12,9 +12,11 @@ import {
   Clock3,
   Home,
   Info,
+  Link2,
   Loader2,
   Lock,
   MapPin,
+  Moon,
   Pencil,
   Plus,
   Repeat,
@@ -52,6 +54,10 @@ import {
   getVehicleBlockBadgeClass,
 } from '../../domain/vehicleBlockers';
 import { summarizeVehicleAvailabilityForInstructor } from '../../domain/vehicleAvailability';
+import {
+  calculateDarknessWindow,
+  resolveSchoolReferenceCoords,
+} from '../../domain/darkness';
 import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -65,10 +71,14 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   ElectricSeasonProfile,
+  EndOfDayAnchorType,
+  EndOfDayWeight,
   GermanState,
   HandoffAffectedStudentDto,
   LessonTopicTemplateDto,
   LicenseClass,
+  NightRideRuleMode,
+  PairedVehicleCategory,
   RideCategory,
   TransmissionType,
   VehicleAvailabilityMode,
@@ -85,6 +95,7 @@ import { VehicleBadge, VehicleTypeIcon } from '../common/VehicleBadge';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
+import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
 
 type RulesTabId = 'fleet' | 'vehicle_blockers' | 'hours_b197' | 'blocked' | 'topics';
 
@@ -119,6 +130,7 @@ export const ScheduleRulesView: React.FC = () => {
     deleteVehicleBlocker,
     updateWorkRules,
     updateSchoolFahrlgCompliance,
+    updateSchoolNightRideRules,
     createBlockedPeriod,
     deleteBlockedPeriod,
     createTopicTemplate,
@@ -134,10 +146,35 @@ export const ScheduleRulesView: React.FC = () => {
     resolveFahrlgComplianceConfig(workspace?.school),
   );
   const [savingFahrlg, setSavingFahrlg] = useState(false);
+  const [nightModeDraft, setNightModeDraft] = useState<NightRideRuleMode>(
+    () => workspace?.school?.nightRideRuleMode ?? 'after_civil_dusk',
+  );
+  const [nightOffsetDraft, setNightOffsetDraft] = useState<number>(
+    () => workspace?.school?.nightRideOffsetMinutes ?? 0,
+  );
+  const [savingNightRules, setSavingNightRules] = useState(false);
 
   useEffect(() => {
     setFahrlgDraft(resolveFahrlgComplianceConfig(workspace?.school));
+    setNightModeDraft(workspace?.school?.nightRideRuleMode ?? 'after_civil_dusk');
+    setNightOffsetDraft(workspace?.school?.nightRideOffsetMinutes ?? 0);
   }, [workspace?.school]);
+
+  const handleSaveNightRules = async () => {
+    setSavingNightRules(true);
+    try {
+      const clampedOffset = Math.max(-60, Math.min(60, Math.round(Number(nightOffsetDraft) || 0)));
+      await updateSchoolNightRideRules({
+        nightRideRuleMode: nightModeDraft,
+        nightRideOffsetMinutes: clampedOffset,
+      });
+      pushToast('success', 'Dunkelheits-Automatik für Nachtfahrten gespeichert.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingNightRules(false);
+    }
+  };
 
   const handleSaveFahrlg = async () => {
     setSavingFahrlg(true);
@@ -168,9 +205,15 @@ export const ScheduleRulesView: React.FC = () => {
   );
   const [savingRules, setSavingRules] = useState(false);
 
-  // Instructor home address (for private vehicles)
+  // Instructor home address & End-of-Day Anchor (#1)
   const [homeAddressInput, setHomeAddressInput] = useState('');
   const [savingHome, setSavingHome] = useState(false);
+  const [eodEnabled, setEodEnabled] = useState(true);
+  const [eodType, setEodType] = useState<EndOfDayAnchorType>('instructor_home');
+  const [eodBranchId, setEodBranchId] = useState('');
+  const [eodCustomAddress, setEodCustomAddress] = useState('');
+  const [eodWeight, setEodWeight] = useState<EndOfDayWeight>('medium');
+  const [savingEod, setSavingEod] = useState(false);
 
   // Vehicle modal
   const [vehModalOpen, setVehModalOpen] = useState(false);
@@ -196,6 +239,9 @@ export const ScheduleRulesView: React.FC = () => {
   const [vehNextInspectionDueDate, setVehNextInspectionDueDate] = useState<string>('');
   const [vehAvailabilityMode, setVehAvailabilityMode] =
     useState<VehicleAvailabilityMode>('unrestricted');
+  const [vehRequiresPaired, setVehRequiresPaired] = useState(false);
+  const [vehPairedCategory, setVehPairedCategory] = useState<PairedVehicleCategory>('car');
+  const [vehPairedVehicleId, setVehPairedVehicleId] = useState('');
   const [availabilityModalVehicle, setAvailabilityModalVehicle] = useState<VehicleDto | null>(null);
 
   // Vehicle Blocker modal & filters
@@ -249,6 +295,11 @@ export const ScheduleRulesView: React.FC = () => {
           city: workspace.instructorProfile.homeCity,
         }),
       );
+      setEodEnabled(workspace.instructorProfile.endOfDayAnchorEnabled ?? true);
+      setEodType(workspace.instructorProfile.endOfDayAnchorType ?? 'instructor_home');
+      setEodBranchId(workspace.instructorProfile.endOfDayAnchorBranchId ?? '');
+      setEodCustomAddress(workspace.instructorProfile.endOfDayAnchorAddress ?? '');
+      setEodWeight(workspace.instructorProfile.endOfDayWeight ?? 'medium');
     }
   }, [workspace]);
 
@@ -325,6 +376,48 @@ export const ScheduleRulesView: React.FC = () => {
     }
   };
 
+  const handleSaveEodAnchor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEod(true);
+    try {
+      await updateInstructorProfile({
+        homeAddress: formatSingleLineAddress({
+          street: workspace.instructorProfile.homeStreet,
+          postalCode: workspace.instructorProfile.homePostalCode,
+          city: workspace.instructorProfile.homeCity,
+        }),
+        homeStreet: workspace.instructorProfile.homeStreet,
+        homePostalCode: workspace.instructorProfile.homePostalCode,
+        homeCity: workspace.instructorProfile.homeCity,
+        homeLat: workspace.instructorProfile.homeLat,
+        homeLng: workspace.instructorProfile.homeLng,
+        endOfDayAnchorEnabled: eodEnabled,
+        endOfDayAnchorType: eodType,
+        endOfDayAnchorBranchId: eodType === 'branch' ? eodBranchId || null : null,
+        endOfDayAnchorAddress: eodType === 'custom' ? eodCustomAddress.trim() || null : null,
+        endOfDayAnchorLat:
+          eodType === 'custom' &&
+          eodCustomAddress.trim() === (workspace.instructorProfile.endOfDayAnchorAddress ?? '').trim()
+            ? workspace.instructorProfile.endOfDayAnchorLat ?? null
+            : null,
+        endOfDayAnchorLng:
+          eodType === 'custom' &&
+          eodCustomAddress.trim() === (workspace.instructorProfile.endOfDayAnchorAddress ?? '').trim()
+            ? workspace.instructorProfile.endOfDayAnchorLng ?? null
+            : null,
+        endOfDayWeight: eodWeight,
+      });
+      pushToast('success', 'Tagesend-Zielort-Anker gespeichert.');
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Tagesend-Anker konnte nicht gespeichert werden.',
+      );
+    } finally {
+      setSavingEod(false);
+    }
+  };
+
   const openCreateVehicle = () => {
     const used = new Set(workspace.vehicles.map((v) => (v.color || '').toLowerCase()));
     const nextColor =
@@ -350,6 +443,9 @@ export const ScheduleRulesView: React.FC = () => {
     setVehElectricSeasonProfile('summer');
     setVehNextInspectionDueDate('');
     setVehAvailabilityMode('unrestricted');
+    setVehRequiresPaired(false);
+    setVehPairedCategory('car');
+    setVehPairedVehicleId('');
     setVehModalOpen(true);
   };
 
@@ -380,6 +476,12 @@ export const ScheduleRulesView: React.FC = () => {
     setVehElectricSeasonProfile(v.electricSeasonProfile ?? 'summer');
     setVehNextInspectionDueDate(v.nextInspectionDueDate ?? '');
     setVehAvailabilityMode(v.availabilityMode ?? 'unrestricted');
+    setVehRequiresPaired(Boolean(v.requiresPairedVehicle));
+    setVehPairedCategory(
+      v.pairedVehicleCategory ??
+        (v.vehicleType === 'motorcycle' ? 'motorcycle_chase' : 'car'),
+    );
+    setVehPairedVehicleId(v.pairedVehicleId ?? '');
     setVehModalOpen(true);
   };
 
@@ -439,6 +541,9 @@ export const ScheduleRulesView: React.FC = () => {
         electricSeasonProfile: vehIsElectric ? vehElectricSeasonProfile : 'summer',
         nextInspectionDueDate: vehNextInspectionDueDate.trim() || null,
         availabilityMode: vehAvailabilityMode,
+        requiresPairedVehicle: vehRequiresPaired,
+        pairedVehicleCategory: vehRequiresPaired ? vehPairedCategory : null,
+        pairedVehicleId: vehRequiresPaired && vehPairedVehicleId ? vehPairedVehicleId : null,
       };
       if (editingVeh) {
         await updateVehicle(editingVeh.id, payload);
@@ -746,6 +851,119 @@ export const ScheduleRulesView: React.FC = () => {
             </p>
           </SectionCard>
 
+          {/* 0b. Tagesend-Zielort-Anker (#1 End-of-Day Home-Routing) */}
+          <SectionCard
+            tone="teal"
+            icon={<Home className="h-4.5 w-4.5" />}
+            title="Tagesend-Zielort-Anker (Feierabend-Routing)"
+            subtitle="Steuert, wo die jeweils letzte Fahrstunde des Tages bevorzugt endet — spart abendliche Leerfahrten (pseudonymisiert als EOD1)."
+          >
+            <form onSubmit={(e) => void handleSaveEodAnchor(e)} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={eodEnabled}
+                    onChange={(e) => setEodEnabled(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                  />
+                  <span>Tagesend-Zielort bei der KI-Planung bevorzugen</span>
+                </label>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="font-semibold text-slate-600">Gewichtung:</span>
+                  {(
+                    [
+                      { id: 'low', label: 'Leicht' },
+                      { id: 'medium', label: 'Mittel' },
+                      { id: 'high', label: 'Stark' },
+                    ] as const
+                  ).map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      disabled={!eodEnabled}
+                      onClick={() => setEodWeight(w.id)}
+                      className={`rounded-lg border px-2.5 py-1 font-semibold transition-colors disabled:opacity-45 ${
+                        eodWeight === w.id
+                          ? 'border-teal-600 bg-teal-700 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {w.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {eodEnabled && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Zielort-Typ am Feierabend
+                    </label>
+                    <select
+                      value={eodType}
+                      onChange={(e) => setEodType(e.target.value as EndOfDayAnchorType)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+                    >
+                      <option value="instructor_home">Wohnort Fahrlehrer</option>
+                      <option value="branch">Fahrschul-Filiale</option>
+                      <option value="vehicle_home">Fahrzeug-Stellplatz</option>
+                      <option value="custom">Abweichende Wunschadresse</option>
+                      <option value="none">Kein fester Tagesend-Anker</option>
+                    </select>
+                  </div>
+
+                  {eodType === 'branch' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Ziel-Filiale
+                      </label>
+                      <select
+                        value={eodBranchId}
+                        onChange={(e) => setEodBranchId(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="">Standard-Filiale nutzen</option>
+                        {workspace.branches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.city})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {eodType === 'custom' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Feierabend-Adresse (wird geocodiert)
+                      </label>
+                      <input
+                        type="text"
+                        value={eodCustomAddress}
+                        onChange={(e) => setEodCustomAddress(e.target.value)}
+                        placeholder="Straße, PLZ Ort"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingEod}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingEod ? 'Speichere…' : 'Feierabend-Anker speichern'}</span>
+                </button>
+              </div>
+            </form>
+          </SectionCard>
+
           {/* 1. Fahrzeuge */}
           <SectionCard
             tone="emerald"
@@ -989,6 +1207,21 @@ export const ScheduleRulesView: React.FC = () => {
                                     <Repeat className="h-2.5 w-2.5" />
                                     <span>{availSummary.badgeLabel}</span>
                                   </span>
+                                  {v.requiresPairedVehicle && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                                      <Link2 className="h-2.5 w-2.5" />
+                                      <span>
+                                        Kopplung:{' '}
+                                        {v.pairedVehicleCode
+                                          ? v.pairedVehicleCode
+                                          : v.pairedVehicleCategory === 'motorcycle_chase'
+                                            ? 'Begleit-PKW'
+                                            : v.pairedVehicleCategory === 'trailer'
+                                              ? 'Anhänger'
+                                              : v.pairedVehicleCategory || 'Partner'}
+                                      </span>
+                                    </span>
+                                  )}
                                 </div>
                               );
                             })()}
@@ -1051,6 +1284,8 @@ export const ScheduleRulesView: React.FC = () => {
               })}
             </div>
           </SectionCard>
+
+          <VehicleLiveLocationsPanel mode="panel" />
         </div>
       )}
 
@@ -1643,6 +1878,87 @@ export const ScheduleRulesView: React.FC = () => {
               </div>
             </div>
           </div>
+        </SectionCard>
+
+        {/* 2. Dunkelheits-Automatik für Nachtfahrten (#6) */}
+        <SectionCard
+          tone="indigo"
+          icon={<Moon className="h-4.5 w-4.5" />}
+          title="Dunkelheits-Automatik für Nachtfahrten (§ 5 FahrschAusbO)"
+          subtitle="Steuert anhand astronomischer Zeiten (Koordinaten & Datum), ab wann Nachtfahrten in KI-Planung & Kalender zulässig sind."
+          action={
+            canManageSchool ? (
+              <button
+                type="button"
+                disabled={savingNightRules}
+                onClick={() => void handleSaveNightRules()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingNightRules ? 'Speichere…' : 'Nachtfahrt-Regel speichern'}</span>
+              </button>
+            ) : undefined
+          }
+        >
+          {(() => {
+            const refCoords = resolveSchoolReferenceCoords(workspace.branches);
+            const preview = calculateDarknessWindow(
+              todayIso(),
+              refCoords.lat,
+              refCoords.lng,
+              { mode: nightModeDraft, offsetMinutes: nightOffsetDraft },
+            );
+            return (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Beginn der Nachtfahrt-Zeit
+                    </label>
+                    <select
+                      disabled={!canManageSchool}
+                      value={nightModeDraft}
+                      onChange={(e) => setNightModeDraft(e.target.value as NightRideRuleMode)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-50"
+                    >
+                      <option value="after_civil_dusk">
+                        Ab bürgerlicher Abenddämmerung (ca. 30–35 Min. nach Sonnenuntergang · Empfohlen)
+                      </option>
+                      <option value="after_sunset">
+                        Ab astronomischem Sonnenuntergang
+                      </option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Sicherheits-Puffer / Offset (Min., −60 bis +60)
+                    </label>
+                    <input
+                      type="number"
+                      disabled={!canManageSchool}
+                      min={-60}
+                      max={60}
+                      step={5}
+                      value={nightOffsetDraft}
+                      onChange={(e) =>
+                        setNightOffsetDraft(Number.parseInt(e.target.value, 10) || 0)
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-950">
+                  <Moon className="h-3.5 w-3.5 text-indigo-700" />
+                  <span>
+                    <strong>Vorschau heute ({formatDateDe(todayIso())}):</strong>{' '}
+                    Sonnenuntergang {preview.sunset} Uhr · Bürgerl. Dämmerung {preview.civilDusk}{' '}
+                    Uhr → <strong>Nachtfahrten ab {preview.eveningDarkFrom} Uhr</strong>{' '}
+                    (bzw. morgens bis {preview.morningDarkUntil} Uhr)
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </SectionCard>
         </>
       )}
@@ -2270,6 +2586,65 @@ export const ScheduleRulesView: React.FC = () => {
               Detaillierte Wochenmuster, 2-Wochen-Assistent &amp; Tagesausnahmen lassen sich direkt
               über „Verfügbarkeit / Teilen“ an der Fahrzeugkarte pflegen.
             </p>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
+            <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-indigo-950">
+              <input
+                type="checkbox"
+                checked={vehRequiresPaired}
+                onChange={(e) => setVehRequiresPaired(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="flex items-center gap-1.5">
+                <Link2 className="h-4 w-4 text-indigo-700" />
+                <span>
+                  Benötigt festes Begleit-/Partnerfahrzeug (z. B. Anhänger/Motorrad + PKW)
+                </span>
+              </span>
+            </label>
+            {vehRequiresPaired && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Erforderliche Partner-Kategorie
+                  </label>
+                  <select
+                    value={vehPairedCategory}
+                    onChange={(e) =>
+                      setVehPairedCategory(e.target.value as PairedVehicleCategory)
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="motorcycle_chase">Begleitfahrzeug Motorrad (PKW)</option>
+                    <option value="car">Beliebiger PKW (Schalter oder Automatik)</option>
+                    <option value="car_manual">PKW Schaltgetriebe</option>
+                    <option value="car_automatic">PKW Automatik</option>
+                    <option value="support_vehicle">Begleit-/Supportfahrzeug</option>
+                    <option value="trailer">Anhänger</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Bevorzugtes Partnerfahrzeug (optional fest)
+                  </label>
+                  <select
+                    value={vehPairedVehicleId}
+                    onChange={(e) => setVehPairedVehicleId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="">Automatisch aus passender Kategorie wählen</option>
+                    {workspace.vehicles
+                      .filter((cand) => !editingVeh || cand.id !== editingVeh.id)
+                      .map((cand) => (
+                        <option key={cand.id} value={cand.id}>
+                          {cand.code} · {cand.label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

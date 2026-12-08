@@ -22,7 +22,11 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import type { AnonymizationSession } from './anonymizer.js';
-import { buildDarknessWindowsForRange, isTimeRangeInDarkness } from './darkness.js';
+import {
+  buildDarknessWindowsForRange,
+  type DarknessCalculationOptions,
+  isTimeRangeInDarkness,
+} from './darkness.js';
 import { getDefaultLessonTopicForCategory } from './lessonTopics.js';
 import {
   formatDateDe,
@@ -37,7 +41,9 @@ import {
 import {
   branchToLocation,
   estimateLocationTravel,
+  getEndOfDayWeightMultiplier,
   type LocationDescriptor,
+  resolveEndOfDayAnchorLocation,
   resolveVehicleDayAnchorLocation,
   type RoadMatrix,
   studentHomeToLocation,
@@ -121,6 +127,7 @@ export interface LocalPlannerInput {
   planningOptions?: AiPlanningOptions;
   fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessWindows?: DarknessWindowDto[];
+  darknessOptions?: DarknessCalculationOptions;
   roadMatrix?: RoadMatrix;
   session: AnonymizationSession;
   usedModel?: string;
@@ -316,7 +323,12 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     planningOptions.enabledCategories.length > 0 ? planningOptions.enabledCategories : ['regular'];
   const darknessWindows =
     input.darknessWindows ??
-    buildDarknessWindowsForRange(input.rangeStart, input.rangeEnd, input.branches, 30);
+    buildDarknessWindowsForRange(
+      input.rangeStart,
+      input.rangeEnd,
+      input.branches,
+      input.darknessOptions ?? 30,
+    );
   const darknessByDate = Object.fromEntries(darknessWindows.map((d) => [d.date, d]));
 
   const allDates = getDatesInRange(input.rangeStart, input.rangeEnd);
@@ -617,6 +629,10 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 }
                 let bestFlex = candidateDropoffs[0];
                 let bestFlexCost = Number.POSITIVE_INFINITY;
+                const flexEodTarget = resolveEndOfDayAnchorLocation({
+                  instructorProfile: input.instructorProfile,
+                  branches: input.branches,
+                }).location;
                 for (const opt of candidateDropoffs) {
                   const afterCost = nextRide
                     ? estimateLocationTravel(
@@ -629,9 +645,11 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                         },
                         input.roadMatrix,
                       ).minutes
-                    : branch
-                      ? estimateLocationTravel(opt.loc, branchToLocation(branch), input.roadMatrix).minutes
-                      : 0;
+                    : flexEodTarget
+                      ? estimateLocationTravel(opt.loc, flexEodTarget, input.roadMatrix).minutes
+                      : branch
+                        ? estimateLocationTravel(opt.loc, branchToLocation(branch), input.roadMatrix).minutes
+                        : 0;
                   if (afterCost < bestFlexCost) {
                     bestFlexCost = afterCost;
                     bestFlex = opt;
@@ -848,6 +866,12 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               input.vehicles.some((v) => v.isActive && v.vehicleType === 'trailer') &&
               !reqVehicle.secondaryVehicleId
             ) {
+              continue;
+            }
+            const resolvedPrimaryObj = reqVehicle.vehicleId
+              ? input.vehicles.find((v) => v.id === reqVehicle.vehicleId)
+              : undefined;
+            if (resolvedPrimaryObj?.requiresPairedVehicle && !reqVehicle.secondaryVehicleId) {
               continue;
             }
             if (units > 1 && chosenCategory === 'regular') {
@@ -1119,20 +1143,22 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               );
               score += Math.round(toBlockEst.minutes * 1.5);
             }
-            if (!nextRide && endMin >= dayEnd - 180) {
-              const dayEndAnchor = resolveVehicleDayAnchorLocation({
+            if (!nextRide && endMin >= dayEnd - 90) {
+              const eodRes = resolveEndOfDayAnchorLocation({
                 vehicle: primaryVehObj,
                 secondaryVehicle: secondaryVehObj,
                 branches: input.branches,
                 instructorProfile: input.instructorProfile,
-                role: 'end',
               });
-              const returnEst = estimateLocationTravel(
-                dropoffLoc,
-                dayEndAnchor.location,
-                input.roadMatrix,
-              );
-              score += Math.round(returnEst.minutes * 1.5 + returnEst.km * 0.4);
+              if (eodRes.enabled && eodRes.location) {
+                const { minutesFactor, kmFactor } = getEndOfDayWeightMultiplier(eodRes.weight);
+                const returnEst = estimateLocationTravel(
+                  dropoffLoc,
+                  eodRes.location,
+                  input.roadMatrix,
+                );
+                score += Math.round(returnEst.minutes * minutesFactor + returnEst.km * kmFactor);
+              }
             }
             // Active lookahead chain-matching: reward dropping off close to another waiting student's pickup
             let bestChainPeerMin: number | null = null;
@@ -1304,6 +1330,126 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
         `${bestCandidate.student.id}_${wk}`,
         Math.max(0, curRem - bestCandidate.consumedQuotaUnits),
       );
+    }
+  }
+
+  // Post-Pass #1 (Tagesend-Zielort-Anker): Wenn mehrere gleich lange Fahrten am selben Tag flexibel passen,
+  // tausche die am nächsten am Feierabend-Anker endende Fahrt auf den letzten Tages-Slot.
+  if (proposed.length > 1) {
+    const { minutesFactor } = getEndOfDayWeightMultiplier(
+      input.instructorProfile?.endOfDayWeight,
+    );
+    const eodBase = resolveEndOfDayAnchorLocation({
+      instructorProfile: input.instructorProfile,
+      branches: input.branches,
+    });
+    if (eodBase.enabled) {
+      const datesWithProposed = Array.from(new Set(proposed.map((r) => r.date)));
+      for (const dateKey of datesWithProposed) {
+        const dayAll = [
+          ...input.lockedLessons.filter((l) => isRideActiveStatus(l.status) && l.date === dateKey),
+          ...proposed.filter((r) => r.date === dateKey),
+        ].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+        const lastIdx = dayAll.length - 1;
+        const lastRide = dayAll[lastIdx];
+        if (!lastRide || lastRide.source !== 'ai' || lastRide.buddyHandoverRideId) continue;
+        const lastEod = resolveEndOfDayAnchorLocation({
+          instructorProfile: input.instructorProfile,
+          vehicle: input.vehicles.find((v) => v.id === lastRide.vehicleId),
+          secondaryVehicle: input.vehicles.find((v) => v.id === lastRide.secondaryVehicleId),
+          branches: input.branches,
+        });
+        if (!lastEod.enabled || !lastEod.location) continue;
+        const currentReturnMin = estimateLocationTravel(
+          {
+            label: lastRide.dropoffLabel,
+            addressText: lastRide.dropoffAddress,
+            lat: lastRide.dropoffLat,
+            lng: lastRide.dropoffLng,
+          },
+          lastEod.location,
+          input.roadMatrix,
+        ).minutes;
+
+        const darkWin = darknessByDate[dateKey];
+        let bestSwapIdx = -1;
+        let bestGain = 0;
+
+        for (let i = 0; i < lastIdx; i += 1) {
+          const cand = dayAll[i];
+          if (cand.source !== 'ai' || cand.buddyHandoverRideId) continue;
+          if (cand.durationMin !== lastRide.durationMin) continue;
+          if (cand.vehicleId !== lastRide.vehicleId || (cand.secondaryVehicleId ?? null) !== (lastRide.secondaryVehicleId ?? null)) {
+            continue;
+          }
+          if (cand.category === 'night' || lastRide.category === 'night') {
+            if (
+              darkWin &&
+              (cand.category === 'night' && !isTimeRangeInDarkness(lastRide.startTime, lastRide.endTime, darkWin))
+            ) {
+              continue;
+            }
+            if (
+              darkWin &&
+              (lastRide.category === 'night' && !isTimeRangeInDarkness(cand.startTime, cand.endTime, darkWin))
+            ) {
+              continue;
+            }
+          }
+          const candStu = input.students.find((x) => x.id === cand.studentId);
+          const lastStu = input.students.find((x) => x.id === lastRide.studentId);
+          if (!candStu || !lastStu) continue;
+          const candStartMin = timeToMinutes(cand.startTime);
+          const candEndMin = timeToMinutes(cand.endTime);
+          const lastStartMin = timeToMinutes(lastRide.startTime);
+          const lastEndMin = timeToMinutes(lastRide.endTime);
+          if (
+            !isStudentAvailableForWindow(candStu, dateKey, lastStartMin, lastEndMin).available ||
+            !isStudentAvailableForWindow(lastStu, dateKey, candStartMin, candEndMin).available
+          ) {
+            continue;
+          }
+          const candExtBusy = (input.externalStudentBusySlots ?? []).some(
+            (ex) =>
+              ex.studentId === candStu.id &&
+              ex.date === dateKey &&
+              rangesOverlap(lastStartMin, lastEndMin, timeToMinutes(ex.startTime), timeToMinutes(ex.endTime)),
+          );
+          const lastExtBusy = (input.externalStudentBusySlots ?? []).some(
+            (ex) =>
+              ex.studentId === lastStu.id &&
+              ex.date === dateKey &&
+              rangesOverlap(candStartMin, candEndMin, timeToMinutes(ex.startTime), timeToMinutes(ex.endTime)),
+          );
+          if (candExtBusy || lastExtBusy) continue;
+
+          const newLastReturnMin = estimateLocationTravel(
+            {
+              label: cand.dropoffLabel,
+              addressText: cand.dropoffAddress,
+              lat: cand.dropoffLat,
+              lng: cand.dropoffLng,
+            },
+            lastEod.location,
+            input.roadMatrix,
+          ).minutes;
+          const savingMin = currentReturnMin - newLastReturnMin;
+          if (savingMin * minutesFactor >= 3 && savingMin > bestGain) {
+            bestGain = savingMin;
+            bestSwapIdx = i;
+          }
+        }
+
+        if (bestSwapIdx >= 0) {
+          const swapped = dayAll[bestSwapIdx];
+          const tmpStart = swapped.startTime;
+          const tmpEnd = swapped.endTime;
+          swapped.startTime = lastRide.startTime;
+          swapped.endTime = lastRide.endTime;
+          lastRide.startTime = tmpStart;
+          lastRide.endTime = tmpEnd;
+        }
+      }
     }
   }
 

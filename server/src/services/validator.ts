@@ -67,6 +67,7 @@ import {
   isEscortPkwVehicleType,
   isMotorcycleLicenseClass,
   isPkwVehicleType,
+  matchesPairedVehicleCategory,
   resolveRequiredVehicle,
 } from './vehicles.js';
 
@@ -583,6 +584,48 @@ export function validateLessonAgainstRules(
             lesson.source === 'ai' ? 'error' : 'warning',
             'INVALID_SECONDARY_VEHICLE',
             `Zweitfahrzeug ${secVeh.code} ist kein Anhänger für Klasse BE.`,
+          );
+        }
+      }
+    }
+
+    if (assignedPrimaryVeh?.requiresPairedVehicle) {
+      if (!lesson.secondaryVehicleId) {
+        pushIssue(
+          lesson.source === 'ai' ? 'error' : 'warning',
+          'MISSING_SECONDARY_VEHICLE',
+          `Fahrzeug ${assignedPrimaryVeh.code} erfordert zwingend ein gekoppeltes Begleit-/Partnerfahrzeug als Zweitfahrzeug.`,
+        );
+      } else {
+        const secVeh = context.vehicles.find((v) => v.id === lesson.secondaryVehicleId);
+        if (!secVeh || secVeh.id === assignedPrimaryVeh.id) {
+          pushIssue(
+            'error',
+            'INVALID_SECONDARY_VEHICLE',
+            `Ungültiges Partnerfahrzeug für ${assignedPrimaryVeh.code}.`,
+          );
+        } else if (
+          assignedPrimaryVeh.pairedVehicleId &&
+          secVeh.id !== assignedPrimaryVeh.pairedVehicleId
+        ) {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'INVALID_SECONDARY_VEHICLE',
+            `${assignedPrimaryVeh.code} ist fest an ein anderes Partnerfahrzeug gekoppelt (nicht ${secVeh.code}).`,
+          );
+        } else if (
+          !assignedPrimaryVeh.pairedVehicleId &&
+          assignedPrimaryVeh.pairedVehicleCategory &&
+          !matchesPairedVehicleCategory(
+            secVeh,
+            assignedPrimaryVeh.pairedVehicleCategory,
+            assignedPrimaryVeh,
+          )
+        ) {
+          pushIssue(
+            lesson.source === 'ai' ? 'error' : 'warning',
+            'INVALID_SECONDARY_VEHICLE',
+            `${secVeh.code} entspricht nicht der geforderten Partnerfahrzeug-Kategorie (${assignedPrimaryVeh.pairedVehicleCategory}) für ${assignedPrimaryVeh.code}.`,
           );
         }
       }
