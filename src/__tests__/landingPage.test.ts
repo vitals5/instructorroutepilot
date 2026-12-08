@@ -52,7 +52,7 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     };
     expect(jsonLd['@type']).toBe('SoftwareApplication');
     expect(jsonLd.name).toBe('Fahrschulen RoutePilot');
-    expect(jsonLd.softwareVersion).toBe('2.12.0');
+    expect(jsonLd.softwareVersion).toBe('2.18.0');
     expect(jsonLd.url).toBe('https://instructorroutepilot.vs-net.uk/landing.html');
     expect(jsonLd.applicationCategory).toBe('BusinessApplication');
     expect(jsonLd.offers?.price).toBe('0');
@@ -190,5 +190,18 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     expect(landingText).toContain('Rollback');
     expect(landingText).toContain('2-Wochen-Wechsel');
     expect(landingText).toContain('Verfügbarkeitsfenster');
+    expect(landingText).toContain('WebCal');
+    expect(landingText).toContain('Entwurfsmodus');
+    expect(landingText).toContain('Ride-Buddy');
+    expect(landingText).toContain('Vertretungs');
+    expect(landingText).toContain('Serientermine');
+    expect(landingText).toContain('Kompetenz-Ampel');
+    expect(landingText).toContain('Terminfinder');
+    expect(landingText).toContain('Wo steht das Auto');
+    expect(landingText).toContain('Tagesend');
+    expect(landingText).toContain('Dunkelheits');
+    expect(landingText).toContain('Slot-Tausch');
+    expect(landingText).toContain('Wochenbriefing');
+    expect(landingText).toContain('Onboarding');
   });
 });

@@ -1,6 +1,6 @@
 export const SITE_ORIGIN = 'https://instructorroutepilot.vs-net.uk';
 export const GOOGLE_SITE_VERIFICATION = '7bgMAYrYwgulIiAGJxW05F6QnE191X5HbfjDtxeF7io';
-export const SEO_LASTMOD = '2026-12-06';
+export const SEO_LASTMOD = '2026-12-08';
 export const CONTACT_EMAIL = 'instructorroutepilot@vs-net.de';
 export const TECH_API_ORIGIN = 'https://instructorroutepilot-api.vs-net.uk';
 
@@ -93,6 +93,27 @@ export const LANDING_FAQ_ITEMS: ReadonlyArray<FaqEntry> = [
     answer:
       'Im kompakten Vor-Schritt direkt vor der KI-Planung legen Sie wechselnde Theorieunterrichte, Dienstbesprechungen oder Büroblöcke pro Woche inklusive optionaler Pufferzeit und Filial-Anker an – oder laden Blöcke der Vorwoche mit einem Klick als Entwurf. Theorieblöcke zählen nicht gegen das 495-Min.-Praxiskonto (§ 28 FahrlG). Gefällt ein generierter KI-Lauf im Nachhinein nicht, macht das 1-Klick-Rollback den gesamten Batch sauber rückgängig: Manuell verschobene, fixierte, unterschriebene oder vergangene Termine werden vorab ausgewiesen und geschützt, während unversendete E-Mail-Erinnerungen automatisch storniert werden.',
   },
+  {
+    id: 'faq-ical-draft-reminders',
+    question:
+      'Wie funktionieren Live-Kalender-Abo (iCal / WebCal), Wochenplan-Entwurfsmodus und 24h-/2h-Erinnerungen?',
+    answer:
+      'Jeder Nutzer aktiviert auf Wunsch ein persönliches Live-Kalender-Abo (iCal / WebCal-Feed mit 256-Bit-Token und wählbarem Datenschutz-Modus für Apple Kalender, Google Calendar, Samsung Calendar und Microsoft Outlook) inklusive plattformgerechter Abo-Buttons. Neu geplante KI-Wochenpläne starten im Entwurfsmodus (is_published = false): Solange Sie noch schieben oder prüfen, bleiben Entwürfe für Schüler, im WebCal-Feed und bei Benachrichtigungen unsichtbar – erst nach Sammel-Freigabe werden sie verbindlich synchronisiert. Zusätzlich erinnern automatische 24h- und 2h-Pings per E-Mail sowie Schüler-Web-Push rechtzeitig an bevorstehende Fahrstunden.',
+  },
+  {
+    id: 'faq-slot-finder-absence-locations',
+    question:
+      'Wie unterstützen Sofort-Terminfinder, „Wo steht das Auto?“ und Krankheits-Vertretungsassistent im Büro-Alltag?',
+    answer:
+      'Ruft ein Schüler spontan an, durchsucht der Büro-Telefon-Assistent (Sofort-Terminfinder) in Sekunden freie Zeitfenster über alle kompatiblen Fahrlehrer und Fahrzeuge inklusive Umweg-, B197-/Getriebe-, Dunkelheits- und FahrlG-Prüfung und bucht mit einem Klick. Unter „Wo steht das Auto?“ sieht das Team jederzeit live den aktuellen Fahrzeugstandort, die laufende Stunde und die nächste geplante Übergabe. Fällt ein Fahrlehrer kurzfristig wegen Krankheit aus, analysiert der Vertretungs- & Krankheits-Assistent alle betroffenen Termine inklusive B197- und 495-Min.-Prüfung und verteilt sie per 1-Klick sauber auf verfügbare Kollegen.',
+  },
+  {
+    id: 'faq-slot-swap-competencies-briefing',
+    question:
+      'Was bieten selbstständiger Schüler-Slot-Tausch (Opt-In), Kompetenz-Ampel, Wochenbriefing und Onboarding?',
+    answer:
+      'Bei Kurzfrist-Stornos kann optional der selbstständige Schüler-Slot-Tausch (Opt-In, standardmäßig ausgeschaltet) passende Nachrücker automatisch anschreiben; der Standard bleibt manuell über das Nachrücker-Radar unter voller Bürokontrolle. Über die Prüfungsreife-Checkliste (Kompetenz-Ampel) und die Ausbildungsstand-Übersicht behalten Leitung, Fahrlehrer und Schüler den Fortschritt objektiv im Blick. Zusätzlich liefert ein optionales Sonntagabend-Wochenbriefing Fahrlehrern eine kompakte Vorschau auf ihre Woche, während geführte Startassistenten (Rollen-Onboarding und 3-Schritte-Schüler-Onboarding) neue Accounts Schritt für Schritt einrichten.',
+  },
 ];
 
 export interface SeoTopicSection {
@@ -132,9 +153,9 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     badge: 'Routen & Ausbildungslogik',
     title: 'KI-Tourenplanung für Fahrschulen – Weniger Leerfahrten',
     description:
-      'KI-Tourenplanung für Fahrschulen: Theorie-Zeitblöcke, KI-Plan-Rollback, Abhol-/Zielorte, B197, Motorrad+PKW-Verbund, BE & Nachtfahrten.',
+      'KI-Tourenplanung für Fahrschulen: Tagesend-Anker, Entwurfsmodus, Serientermine, Ride-Buddys, Dunkelheits-Automatik & Theorie.',
     h1: 'KI-Tourenplanung für Fahrschulen: Nahtlose Anschlussketten statt Leerfahrten',
-    lead: 'Fahrschulen RoutePilot berechnet auf Basis realer Fahrzeiten (OSRM), individueller Abhol- und Zielorte sowie gesetzlicher Ausbildungsregeln optimierte Tages- und Wochenpläne – im Live-Stream und ohne manuelles Termin-Tetris.',
+    lead: 'Fahrschulen RoutePilot berechnet auf Basis realer Fahrzeiten (OSRM), individueller Abhol-/Zielorte, Tagesend-Zielort-Anker, Stamm-Serientermine, Ride-Buddy-Fahrgemeinschaften und astronomischer Dunkelheits-Automatik optimierte Tages- und Wochenpläne – zunächst sicher im Entwurfsmodus vor der Freigabe.',
     screenshot: {
       webp: 'calendar-map-desktop.webp',
       png: 'calendar-map-desktop.png',
@@ -171,10 +192,10 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Theorie-Zeitblöcke vor der Planung & 1-Klick KI-Plan-Rollback',
+        heading: 'Theorie-Zeitblöcke, Tagesend-Anker, Entwurfsmodus, Serientermine & KI-Rollback',
         paragraphs: [
-          'Wechselnde Theorieunterrichte, Dienstbesprechungen oder Verwaltungszeiten folgen in Fahrschulen oft keinem starren Wochentakt. Direkt vor dem KI-Start prüft ein Vor-Schritt bestehende Wochen-Blocker (inklusive 1-Klick-Übernahme der Vorwoche als Entwurf, optionaler Pufferzeit und Filial-Anker) – ohne Anrechnung auf das 495-Min.-Praxiskonto (§ 28 FahrlG).',
-          'Passt ein erzeugter KI-Plan nach einer Änderung nicht mehr, rollt die integrierte Rückgängig-Funktion (7-Tage-Batch-Historie) den gesamten KI-Lauf sicher zurück. Bereits manuell verschobene, fixierte, unterschriebene oder vergangene Termine bleiben geschützt, während unversendete E-Mail-Erinnerungen automatisch bereinigt werden.',
+          'Wechselnde Theorieunterrichte, Dienstbesprechungen oder Verwaltungszeiten folgen oft keinem starren Wochentakt. Direkt vor dem KI-Start prüft ein Vor-Schritt bestehende Wochen-Blocker (inklusive 1-Klick-Übernahme der Vorwoche) ohne Anrechnung auf das 495-Min.-Praxiskonto (§ 28 FahrlG). Gleichzeitig bilden wiederkehrende Stamm-Serientermine feste Ankerpunkte und Ride-Buddy-Fahrgemeinschaften ermöglichen 0-Minuten-Übergaben, während der Tagesend-Zielort-Anker späte Leerfahrten zum Wohnort, Stellplatz oder zur Filiale reduziert und astronomische Dämmerungsdaten Nachtfahrten automatisch korrekt legen.',
+          'Alle neu berechneten Wochenpläne entstehen im Entwurfsmodus (unsichtbar für Schüler, WebCal und Mailversand bis zur Sammel-Freigabe). Passt ein KI-Lauf später nicht mehr, rollt die integrierte Rückgängig-Funktion den gesamten Batch sicher zurück, schützt manuell verschobene, fixierte oder unterschriebene Termine und bereinigt unversendete E-Mail-Erinnerungen.',
         ],
       },
     ],
@@ -208,9 +229,9 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     badge: 'Ausfallschutz & Push',
     title: 'Fahrstunden-Absagen füllen: Nachrücker-Radar & Push',
     description:
-      'Kurzfristige Fahrstunden-Absagen sofort neu besetzen: Echtzeit-Web-Push bei Stornos, Spontan-Nachrücker-Radar, Prüfungs-Countdown & Zeitfenster-Reminder.',
+      'Absagen sofort füllen: Nachrücker-Radar, Opt-In Schüler-Slot-Tausch, Büro-Sofort-Terminfinder sowie 24h-/2h-Web-Push-Erinnerung.',
     h1: 'Kurzfristige Fahrstunden-Absagen in Sekunden neu besetzen',
-    lead: 'Sagt ein Fahrschüler kurzfristig ab, zählt jede Minute. Fahrschulen RoutePilot benachrichtigt Sie per Web-Push in Echtzeit und rankt dank Spontan-Nachrücker-Radar sofort die passendsten Ersatzkandidaten.',
+    lead: 'Sagt ein Fahrschüler kurzfristig ab, zählt jede Minute. Fahrschulen RoutePilot benachrichtigt Sie per Web-Push in Echtzeit, rankt im Nachrücker-Radar passende Ersatzkandidaten, unterstützt auf Wunsch einen Opt-In Schüler-Slot-Tausch und hilft per Büro-Sofort-Terminfinder auch am Telefon – flankiert von 24h-/2h-Termin-Erinnerungen.',
     screenshot: {
       webp: 'mobile-instructor.webp',
       png: 'mobile-instructor.png',
@@ -247,10 +268,10 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Prüfungs-Countdown und wöchentlicher Zeitfenster-Reminder als Vorsorge',
+        heading: 'Prüfungs-Countdown, 24h-/2h-Erinnerungen, Büro-Terminfinder & Opt-In Slot-Tausch',
         paragraphs: [
-          'Damit Engpässe gar nicht erst kurz vor der Prüfung auffallen, berechnet der Prüfungs-Countdown pro Fahrschüler automatisch die bis zum Prüfungsdatum erforderlichen Wochenstunden und warnt bei Rückstand per Ampel.',
-          'Zusätzlich versendet der konfigurierbare wöchentliche Zeitfenster-Reminder („Zeitfenster-Stupser“) automatisch eine Erinnerung per E-Mail an genau die Schüler, die für die kommende Woche noch keine Verfügbarkeiten eingetragen haben – lästiges manuelles Hinterherlaufen entfällt.',
+          'Damit Engpässe gar nicht erst kurz vor der Prüfung auffallen, berechnet der Prüfungs-Countdown pro Fahrschüler die erforderlichen Wochenstunden und warnt bei Rückstand per Ampel. Automatische 24h- und 2h-Termin-Erinnerungen per E-Mail und Schüler-Web-Push senken unangekündigte Ausfälle spürbar, während der Büro-Sofort-Terminfinder am Telefon routenoptimale freie Slots in Sekunden findet.',
+          'Zusätzlich versendet der konfigurierbare wöchentliche Zeitfenster-Reminder automatisch eine Erinnerung an Schüler ohne Verfügbarkeiten. Möchte eine Fahrschule Kurzfrist-Stornos weiter automatisieren, lässt sich optional der selbstständige Schüler-Slot-Tausch (Opt-In, standardmäßig AUS) aktivieren.',
         ],
       },
     ],
@@ -283,9 +304,9 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     badge: 'Ohne Systemwechsel',
     title: 'Parallelbetrieb, CSV-Delta-Abgleich & ROI-Report',
     description:
-      'Parallelbetrieb zur Fahrschulverwaltung: CSV-Re-Import-Delta-Abgleich, 30-Sek.-Schnell-Schüler, digitaler Nachweis, Abgleichliste & ROI-Report.',
-    h1: 'Sofortstart im Parallelbetrieb – inklusive CSV-Delta-Abgleich & Wirtschaftlichkeits-Report',
-    lead: 'Rechnungen, Prüfungsanmeldungen und Theorie-Lernstände bleiben in Ihrem gewohnten Verwaltungsprogramm. Fahrschulen RoutePilot ergänzt spezialisierte KI-Disposition, digitalen Touch-Ausbildungsnachweis, CSV-Delta-Abgleich und den Leerfahrten-/Wirtschaftlichkeits-Report.',
+      'Parallelbetrieb zur Fahrschulverwaltung: Live-iCal/WebCal-Abo, Rollen-Onboarding, CSV-Delta-Abgleich, Abgleichliste & ROI-Report.',
+    h1: 'Sofortstart im Parallelbetrieb – mit Live-WebCal, Onboarding & ROI-Report',
+    lead: 'Rechnungen, Prüfungsanmeldungen und Theorie-Lernstände bleiben in Ihrem gewohnten Verwaltungsprogramm. Fahrschulen RoutePilot ergänzt Live-Kalender-Abo (iCal / WebCal), geführtes Rollen- & 3-Schritte-Schüler-Onboarding, Ausbildungsstand-Übersicht, optionales Wochenbriefing, CSV-Delta-Abgleich und den ROI-Report.',
     screenshot: {
       webp: 'students-counters-desktop.webp',
       png: 'students-counters-desktop.png',
@@ -322,10 +343,10 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Modus „Nur Planung“ und offene .ics-, CSV- und JSON-Exporte',
+        heading: 'Live-Kalender-Abo (iCal/WebCal), geführtes Onboarding & Modus „Nur Planung“',
         paragraphs: [
-          'Nicht jeder Fahrschüler soll oder möchte sofort einen eigenen Portal-Zugang erhalten. Mit dem Modus „Nur Planung“ legen Sie Schüler komplett ohne E-Mail-Versand an und pflegen Zeitfenster zentral im Büro.',
-          'Alle erstellten Pläne lassen sich jederzeit als offene .ics-Kalenderdatei (Apple/Google/Outlook), CSV-Tabelle oder vollständiger JSON-Datensatz exportieren.',
+          'Statt veralteter .ics-E-Mail-Anhänge abonnieren Fahrlehrer, Bürokraft, Leitung und aktivierte Schüler ihren aktuellen Kalender einmalig per Live-WebCal-Feed (Apple, Google, Samsung & Outlook). Geführte Startassistenten für alle Rollen inklusive 3-Schritte-Schüler-Onboarding nach dem CSV-Import sowie die kompakte Ausbildungsstand-Übersicht und das optionale Sonntagabend-Wochenbriefing machen den Einstieg im laufenden Betrieb besonders leicht.',
+          'Nicht jeder Fahrschüler benötigt sofort einen Portal-Zugang: Mit dem Modus „Nur Planung“ legen Sie Schüler komplett ohne E-Mail an und exportieren Pläne jederzeit offen als .ics, CSV oder JSON.',
         ],
       },
     ],
@@ -357,11 +378,11 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     slug: 'fuhrpark-fahrlehrer-planung',
     navTitle: 'Fuhrpark & Team',
     badge: 'Fuhrpark & Intensivkurse',
-    title: 'Fuhrpark-Sharing, E-Auto-Ladeblocker & Ferienkurse',
+    title: 'Fuhrpark-Sharing, Live-Standort & Vertretung',
     description:
-      'Geteilter Fuhrpark ohne Doppelbuchungen: 2-Wochen-Fahrzeugwechsel, Kollegentausch, E-Auto-Ladeblocker, Werkstatt, Zuteiler & Intensivkurse.',
-    h1: 'Geteilter Fuhrpark, Lade- & Werkstattblocker und Intensivkurs-Modus',
-    lead: 'Vom geteilten Ausbildungsfahrzeug über E-Auto-Ladefenster und Werkstatt-Termine bis zur kompakten Ferienkurs-Planung: Fahrschulen RoutePilot koordiniert Team und Fuhrpark ohne Terminkollisionen.',
+      'Geteilter Fuhrpark ohne Konflikte: Live-Fahrzeugstandort, Krankheits-Vertretungsassistent, Fahrzeug-Kopplung & 2-Wochen-Wechsel.',
+    h1: 'Geteilter Fuhrpark, Live-Standort, Fahrzeug-Kopplung & Vertretungsassistent',
+    lead: 'Vom 2-Wochen-Wechsel und synchron gekoppelten Gespannen über „Wo steht das Auto gerade?“ bis hin zum Krankheits-Vertretungsassistenten und E-Auto-Ladeblockern: Fahrschulen RoutePilot koordiniert Team und Fuhrpark doppelbuchungsfrei.',
     screenshot: {
       webp: 'fleet-branches-desktop.webp',
       png: 'fleet-branches-desktop.png',
@@ -398,10 +419,10 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Bürokraft-Disposition, Vertretung und Ferien-/Intensivkurs-Modus',
+        heading: 'Bürokraft-Disposition, „Wo steht das Auto?“, Vertretungsassistent & Kopplung',
         paragraphs: [
-          'Über die Rolle „Zuteiler / Bürokraft“ plant Ihr Backoffice zentral für ausgewählte oder alle Fahrlehrer. Bei Krankheit oder Urlaub übergibt die Vertretungs-Funktion betroffene Fahrschüler nahtlos an Kollegen inklusive voller Kalendertransparenz.',
-          'Für Schulferien oder Urlaubszeiten bündelt der integrierte Ferien- und Intensivkurs-Modus ganztägig verfügbare Schüler gezielt in kompakten Mehrtages-Blöcken, damit Intensivschüler zügig vorankommen, ohne den Regelbetrieb auszubremsen.',
+          'Über „Wo steht das Auto?“ sieht das Büro jederzeit live den letzten oder laufenden Fahrzeugstandort inklusive bevorstehendem Wechsel. Gekoppelte Fahrzeuge (BE-Zugfahrzeug + Anhänger bzw. Motorrad + Begleit-PKW) werden in Kalender, KI, Vertretung und Terminfinder synchron ohne Doppelbuchung reserviert.',
+          'Bei Krankheit unterstützt der Fahrlehrer-Vertretungs- & Krankheits-Assistent mit automatischer Kandidatenanalyse (Getrieberegel B197 & 495-Min.-Limit) und 1-Klick-Umverteilung; im Ferien- und Intensivkurs-Modus bündelt die KI zudem kompakte Mehrtages-Blöcke.',
         ],
       },
     ],
@@ -434,9 +455,9 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     badge: 'Made in Germany / EU',
     title: 'DSGVO, KI-Pseudonymisierung & AVV für Fahrschulen',
     description:
-      'Datenschutz in Fahrschulen RoutePilot: Serverstandort Deutschland (EU), KI-Pseudonymisierung (S#/F#/V#), integrierter AVV nach Art. 28 DSGVO & 0 Tracker.',
-    h1: 'DSGVO-konforme KI-Planung für Fahrschulen: Pseudonymisierung & EU-Hosting',
-    lead: 'Fahrschülerdaten sind schützenswert. Darum trennt Fahrschulen RoutePilot konsequent zwischen Ihrer verschlüsselten Datenbank in Deutschland und strikt pseudonymisierter KI-Routenoptimierung – ganz ohne Werbe- oder Tracking-Cookies.',
+      'DSGVO in RoutePilot: EU-Hosting in Deutschland, KI-Pseudonymisierung, 256-Bit-WebCal mit Datenschutz-Modi & Opt-In Slot-Tausch.',
+    h1: 'DSGVO-konforme KI-Planung, 256-Bit-WebCal & Opt-In-Prinzip',
+    lead: 'Fahrschülerdaten sind schützenswert. Darum trennt Fahrschulen RoutePilot konsequent zwischen Ihrer verschlüsselten Datenbank in Deutschland und pseudonymisierter KI-Optimierung – ergänzt um Datenschutz-Modi im Live-Kalender-Abo und konsequentes Opt-In beim Slot-Tausch.',
     screenshot: {
       webp: 'ai-planner-desktop.webp',
       png: 'ai-planner-desktop.png',
@@ -473,10 +494,10 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Integrierter AVV nach Art. 28 DSGVO & keine Tracking-Cookies (§ 25 TDDDG)',
+        heading: 'Integrierter AVV, 256-Bit-WebCal mit Datenschutz-Modi & Opt-In-Automatik',
         paragraphs: [
-          'Ein vollständiger Auftragsverarbeitungsvertrag (AVV gemäß Art. 28 DSGVO) ist direkt bei der Registrierung einsehbar, akzeptierbar und jederzeit personalisiert als Markdown oder Druck-PDF abrufbar.',
-          'Weder auf der Informationsseite noch in der Web-App werden Analyse-, Werbe- oder Tracking-Cookies eingesetzt. Optionale externe Dienste wie OpenStreetMap-Kartenkacheln oder Cloudflare Turnstile laden erst nach aktiver Einwilligung.',
+          'Ein vollständiger Auftragsverarbeitungsvertrag (AVV gemäß Art. 28 DSGVO) ist bei der Registrierung integriert und als Druck-PDF abrufbar. Das Live-Kalender-Abo (iCal/WebCal) nutzt 256-Bit-Tokens und bietet getrennte Datenschutz-Modi („Vollständig“, „Initialen / Maskiert“ oder „Nur Belegt/Frei“) ohne personenbezogene Klartext-Details im Fremd-Kalender.',
+          'Weder auf der Landing Page noch in der Web-App laufen Tracking-Cookies. Auch Automatisierungen wie der selbstständige Schüler-Slot-Tausch (standardmäßig AUS) und Ride-Buddy-Fahrgemeinschaften greifen nur nach ausdrücklicher Opt-In-Freigabe.',
         ],
       },
     ],
@@ -507,11 +528,11 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
     slug: 'fahrlg-ausbildungsnachweis-pruefungstag',
     navTitle: 'FahrlG & Nachweis',
     badge: 'Rechtssicherheit & Praxis',
-    title: 'FahrlG 495 Min., Digitaler Nachweis & TÜV-Prüfungstag',
+    title: 'FahrlG 495 Min., Digitaler Nachweis & Kompetenz-Ampel',
     description:
-      '§ 28 FahrlG-Tageslimit-Wächter (495 Min. & ArbZG-Pausen), digitaler Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstage & Leerfahrten-Report.',
-    h1: 'Rechtssicherheit & Wirtschaftlichkeit: § 28 FahrlG, Digitaler Nachweis & TÜV-Prüfungstage',
-    lead: 'Schützen Sie Ihre Fahrschule vor Bußgeldern durch automatische Überwachung des gesetzlichen 495-Min.-Limits (§ 28 FahrlG) und ArbZG-Pausen, quittieren Sie Fahrstunden direkt per Touch im Auto, bündeln Sie komplette TÜV/DEKRA-Prüfungstage und messen Sie Ihren ROI im Wirtschaftlichkeits-Report.',
+      '§ 28 FahrlG-Wächter (495 Min.), Dunkelheits-Automatik, digitaler Ausbildungsnachweis, Kompetenz-Ampel & TÜV-Prüfungstag-Blöcke.',
+    h1: '§ 28 FahrlG, Dunkelheits-Automatik, Nachweis & Kompetenz-Ampel',
+    lead: 'Schützen Sie Ihre Fahrschule vor Bußgeldern durch Echtzeit-Prüfung des 495-Min.-Limits (§ 28 FahrlG), ArbZG-Pausen und astronomischer Dunkelheitszeiten – auch im Terminfinder und Vertretungsassistenten –, dokumentieren Sie Fortschritte per Touch-Nachweis & Kompetenz-Ampel und bündeln Sie TÜV/DEKRA-Prüfungstage.',
     screenshot: {
       webp: 'calendar-map-desktop.webp',
       png: 'calendar-map-desktop.png',
@@ -536,14 +557,14 @@ export const SEO_TOPIC_PAGES: ReadonlyArray<SeoTopicPage> = [
         ],
       },
       {
-        heading: 'Digitaler Ausbildungsnachweis & Touch-Quittung direkt im Fahrzeug',
+        heading: 'Digitaler Ausbildungsnachweis, Kompetenz-Ampel & Ausbildungsstand-Übersicht',
         paragraphs: [
-          'Am Ende der Fahrstunde bestätigt der Fahrschüler Dauer, Kategorie (inkl. Pflicht-Sonderfahrten), Stunde/Thema und eingesetztes Getriebe (Automatik vs. Schalter als Nachweis für B197) per Touch-Unterschrift am Smartphone des Fahrlehrers oder nachträglich im eigenen Schüler-Portal.',
-          'Auch bei Funklöchern auf Überland- oder Waldstücken geht keine Signatur verloren: Der Offline-Puffer speichert Unterschriften lokal und synchronisiert automatisch. Für die Prüfungsakte erzeugen Sie auf Knopfdruck einen Popup-freien A4-Sammel-Ausbildungsnachweis – zuverlässig auf Android, iPhone, Tablet und Desktop.',
+          'Am Ende der Fahrstunde bestätigt der Fahrschüler Dauer, Kategorie (inkl. Pflicht-Sonderfahrten), Stunde/Thema und eingesetztes Getriebe (Automatik vs. Schalter bei B197) per Touch-Unterschrift am Smartphone des Fahrlehrers oder nachträglich im Schüler-Portal. Die Prüfungsreife-Checkliste (Kompetenz-Ampel) macht zudem jede Prüfungsaufgabe von Grundfahraufgaben bis Autobahnfahrt objektiv bewertbar und speist direkt die kompakte Ausbildungsstand-Übersicht im Schüler-Portal.',
+          'Auch bei Funklöchern auf Überland- oder Waldstücken geht keine Signatur verloren: Der Offline-Puffer speichert Unterschriften lokal und synchronisiert automatisch. Für die Prüfungsakte erzeugen Sie auf Knopfdruck einen Popup-freien A4-Sammel-Ausbildungsnachweis – zuverlässig auf Android, iPhone, Tablet und Desktop, flankiert von astronomischer Dunkelheits-Automatik bei Nachtfahrten sowie FahrlG-Schutz in Terminfinder und Vertretungsassistent.',
         ],
         bullets: [
           'Manipulationssichere Erfassung von Datum, Zeit, Dauer, Getriebeart (B197), Thema und Zeitstempel',
-          'Offline-Signatur-Warteschlange und optionale Quittierung im Schüler-Portal',
+          'Offline-Signatur-Warteschlange, Prüfungsreife-Checkliste (Kompetenz-Ampel) & Ausbildungsstand-Übersicht',
           'Popup-freier A4-Sammel-Ausbildungsnachweis (Sonderfahrten + Grundausbildung + Unterschriften)',
         ],
       },
@@ -1355,7 +1376,7 @@ export function renderLandingPrerenderHtml(): string {
     <section>
       <p class="text-xs font-semibold text-teal-800">Aktuell 0 € in der offenen Testphase – keine Zahlungsdaten erforderlich</p>
       <h1 class="mt-2 text-3xl font-extrabold text-[#1E3A5F]">Weniger Leerfahrten. Mehr Fahrstunden. KI-gestützte Tourenplanung für moderne Fahrschulen.</h1>
-      <p class="mt-3 text-base text-slate-600">Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI inklusive flexiblen Theorie-Zeitblöcken, 1-Klick-KI-Rollback, 2-Wochen-Fahrzeug-Sharing, Abhol-/Zielorten, Filialen, Prüfungs-Countdown, § 28 FahrlG (495 Min.) &amp; ArbZG-Pausen, digitalem Ausbildungsnachweis im Auto, TÜV/DEKRA-Prüfungstagen, Leerfahrten-/Wirtschaftlichkeits-Report, CSV-Delta-Abgleich und Abrechnungs-Abgleichliste.</p>
+      <p class="mt-3 text-base text-slate-600">Fahrschulen RoutePilot plant Ihre Fahrstunden mit Live-KI inklusive Tagesend-Zielort-Anker, Entwurfsmodus vor Sammel-Freigabe, astronomischer Dunkelheits-Automatik, Stamm-Serienterminen und Ride-Buddy-Übergaben – ergänzt um Büro-Sofort-Terminfinder, Live-Kalender-Abo (iCal / WebCal), 24h-/2h-Erinnerungen, Live-Fahrzeugstandort („Wo steht das Auto?“), Krankheits-Vertretungsassistent, § 28 FahrlG (495 Min.) &amp; ArbZG-Pausen, digitalen Ausbildungsnachweis, Kompetenz-Ampel, TÜV/DEKRA-Prüfungstage, ROI-Report und CSV-Delta-Abgleich.</p>
       <div class="mt-5 flex flex-wrap gap-3">
         <a href="./index.html#register" class="rounded-xl bg-[#1E3A5F] px-5 py-3 text-sm font-bold text-white">Jetzt kostenloses Fahrschul-Konto erstellen</a>
         <a href="./index.html#login" class="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800">Anmelden</a>
@@ -1369,7 +1390,7 @@ export function renderLandingPrerenderHtml(): string {
     </section>
     <section id="vorteile">
       <h2 class="text-2xl font-extrabold text-[#1E3A5F]">Kern-Vorteile &amp; Parallelbetrieb</h2>
-      <p class="mt-2 text-sm text-slate-600">Optimiert für tägliche Routenketten, § 28 FahrlG-Tageslimit (495 Min.) &amp; Behörden-Protokoll, digitalen Touch-Ausbildungsnachweis (inkl. A4-Druck), TÜV/DEKRA-Prüfungstage mit Aufwärm-Fahrstunde, Leerfahrten-/Wirtschaftlichkeits-Report, Spontan-Nachrücker-Radar mit Web-Push, CSV-Delta-Abgleich, 30-Sek.-Schnell-Schüler sowie Ferien-/Intensivkurs-Modus – parallel zu Ihrer bestehenden Fahrschulverwaltung.</p>
+      <p class="mt-2 text-sm text-slate-600">Optimiert für tägliche Routenketten, Tagesend-Anker, Entwurfsmodus, Büro-Terminfinder, Live-WebCal-Abo, Live-Fahrzeugstandort, Vertretungsassistent, § 28 FahrlG-Tageslimit (495 Min.) &amp; Dunkelheits-Automatik, digitalen Touch-Ausbildungsnachweis, Kompetenz-Ampel, TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report, Nachrücker-Radar (inkl. Opt-In Slot-Tausch), CSV-Delta-Abgleich sowie geführtes Rollen- &amp; Schüler-Onboarding – parallel zu Ihrer bestehenden Fahrschulverwaltung.</p>
     </section>
     <section id="ratgeber">
       <h2 class="text-2xl font-extrabold text-[#1E3A5F]">Funktionen &amp; Praxis-Ratgeber im Detail</h2>
@@ -1401,7 +1422,7 @@ export function renderAppPrerenderHtml(): string {
   ).join('');
   return `<main class="mx-auto max-w-3xl px-6 py-12 text-slate-900">
   <h1 class="text-2xl font-extrabold text-[#1E3A5F]">Fahrschulen RoutePilot – Web-App &amp; Login</h1>
-  <p class="mt-3 text-sm text-slate-600">KI-gestützte Tourenplanung mit Theorie-Zeitblöcken, KI-Rollback, 2-Wochen-Fahrzeug-Sharing, § 28 FahrlG-Tageslimit (495 Min.) &amp; ArbZG-Pausen, digitaler Ausbildungsnachweis, TÜV/DEKRA-Prüfungstage, Wirtschaftlichkeits-Report, Spontan-Nachrücker-Radar und Fahrschüler-Portal für Fahrschulen.</p>
+  <p class="mt-3 text-sm text-slate-600">KI-gestützte Tourenplanung mit Tagesend-Anker, Entwurfsmodus, Büro-Terminfinder, Live-Kalender-Abo (WebCal), Live-Fahrzeugstandort, Krankheits-Vertretung, § 28 FahrlG-Tageslimit (495 Min.) &amp; Dunkelheits-Automatik, digitalem Ausbildungsnachweis, Kompetenz-Ampel, Wirtschaftlichkeits-Report, Nachrücker-Radar und Fahrschüler-Portal für Fahrschulen.</p>
   <nav aria-label="Produktinfos und Rechtliches" class="mt-6 space-y-2 text-sm">
     <p><a href="./landing.html">Produktübersicht &amp; Funktionen ansehen</a> · <a href="./impressum/">Impressum</a> · <a href="./datenschutz/">Datenschutz</a></p>
     <ul>${links}</ul>
