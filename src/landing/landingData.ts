@@ -50,10 +50,10 @@ export const PARALLEL_COMPARISON: {
     ],
   },
   routepilot: {
-    title: 'Fahrschulen RoutePilot (v2.18.0)',
+    title: 'Fahrschulen RoutePilot (v2.19.0)',
     subtitle: 'Spezialist für KI-Tourenplanung, Büro-Disposition & FahrlG-Schutz',
     points: [
-      'Live-KI-Tourenplanung mit Tagesend-Zielort-Anker, flexiblen Zeitblöcken für Theorieunterricht (ohne 495-Min.-Anrechnung), Entwurfsmodus mit Sammel-Freigabe, Stamm-Serienterminen, Ride-Buddy-Übergaben, 1-Klick-KI-Plan-Rollback sowie Spontan-Nachrücker-Radar (inkl. Opt-In Schüler-Slot-Tausch).',
+      'Live-KI-Tourenplanung mit Sonderfahrten-Ketten-Optimierer (Überland-, Autobahn- & Nacht-Blöcke), Tagesend-Zielort-Anker, flexiblen Zeitblöcken für Theorieunterricht (ohne 495-Min.-Anrechnung), Entwurfsmodus mit Sammel-Freigabe, Stamm-Serienterminen, Ride-Buddy-Übergaben, 1-Klick-KI-Plan-Rollback sowie Spontan-Nachrücker-Radar (inkl. Opt-In Schüler-Slot-Tausch).',
       'Büro-Telefon-Assistent (Sofort-Terminfinder) am Telefon, Live-Fahrzeugstandort („Wo steht das Auto gerade?“), Fahrlehrer-Vertretungs- & Krankheits-Assistent sowie automatisch synchrones Live-Kalender-Abo (iCal / WebCal) mit 24h-/2h-Erinnerungen & Schüler-Web-Push.',
       'Gesetzlicher § 28 FahrlG-Tageslimit-Wächter (495 Min. / 11 EH), ArbZG-Pausenprüfung & astronomische Dunkelheits-Automatik für Nachtfahrten in Echtzeit plus monatliches Behörden-Tagesprotokoll (CSV & A4-Druck).',
       'Digitaler Ausbildungsnachweis direkt per Touch-Unterschrift im Fahrzeug (inkl. Offline-Puffer, B197-Getriebe & Popup-freiem A4-Sammeldruck), Prüfungsreife-Checkliste (Kompetenz-Ampel), Ausbildungsstand-Übersicht sowie TÜV/DEKRA-Prüfungstag-Bündelung mit Aufwärmstunde.',

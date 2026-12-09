@@ -40,6 +40,10 @@ import {
 } from '../../domain/dateUtils';
 import { formatExamCountdownLabel } from '../../domain/examCountdown';
 import { isOneWayRide } from '../../domain/locationHelpers';
+import {
+  buildSpecialRidePackagePlan,
+  resolveSpecialRideChainConfig,
+} from '../../domain/specialRideChains';
 import { APP_VERSION_INFO } from '../../domain/version';
 import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
@@ -793,6 +797,50 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
               </div>
               <TrainingProgressCard student={profile} compact />
+              {profile.schoolSpecialRideChains &&
+                (profile.requiredSpecialUnits?.overland > 0 ||
+                  profile.requiredSpecialUnits?.highway > 0 ||
+                  profile.requiredSpecialUnits?.night > 0) &&
+                (() => {
+                  const cfg = resolveSpecialRideChainConfig(profile.schoolSpecialRideChains);
+                  const openOl = Math.max(
+                    0,
+                    (profile.requiredSpecialUnits?.overland ?? 0) -
+                      (profile.completedCounts?.overland ?? 0),
+                  );
+                  const openHw = Math.max(
+                    0,
+                    (profile.requiredSpecialUnits?.highway ?? 0) -
+                      (profile.completedCounts?.highway ?? 0),
+                  );
+                  const openNi = Math.max(
+                    0,
+                    (profile.requiredSpecialUnits?.night ?? 0) -
+                      (profile.completedCounts?.night ?? 0),
+                  );
+                  if (openOl + openHw + openNi === 0) return null;
+                  const parts: string[] = [];
+                  if (openOl > 0) {
+                    parts.push(
+                      `Überland ${buildSpecialRidePackagePlan(openOl, cfg.overlandPreferredUnits).join(' + ')} Einh.`,
+                    );
+                  }
+                  if (openHw > 0) {
+                    parts.push(
+                      `Autobahn ${buildSpecialRidePackagePlan(openHw, cfg.highwayPreferredUnits).join(' + ')} Einh.`,
+                    );
+                  }
+                  if (openNi > 0) {
+                    parts.push(
+                      `Nacht ${buildSpecialRidePackagePlan(openNi, cfg.nightPreferredUnits).join(' + ')} Einh.`,
+                    );
+                  }
+                  return (
+                    <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-2.5 py-1.5 text-[11px] font-medium text-emerald-950">
+                      <strong>Empfohlene Sonderfahrten-Pakete:</strong> {parts.join(' · ')}
+                    </div>
+                  );
+                })()}
               <CompetencyChecklistCard
                 student={profile}
                 areas={profile.competencyAreas}

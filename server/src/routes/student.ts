@@ -12,6 +12,7 @@ import {
 import { verifyPassword } from '../services/crypto.js';
 import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
 import { parseSingleLineAddress } from '../services/distance.js';
+import { resolveSpecialRideChainConfig } from '../services/specialRideChains.js';
 import {
   computeStudentExamCountdown,
   extractBerlinDateAndTime,
@@ -222,6 +223,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       competencyAreas,
       competencyChecks,
       schoolExtRes,
+      schoolChainExtRes,
       studentOfferOptRes,
       studentStageRes,
     ] = await Promise.all([
@@ -258,6 +260,35 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
               auto_slot_swap_waive_fee_on_fill?: boolean | null;
             }>,
           }),
+      row.school_id
+        ? getPool()
+            .query<{
+              overland_preferred_units?: number | null;
+              highway_preferred_units?: number | null;
+              night_preferred_units?: number | null;
+              special_ride_chain_mode?: string | null;
+            }>(
+              `SELECT overland_preferred_units, highway_preferred_units,
+                      night_preferred_units, special_ride_chain_mode
+                 FROM driving_schools WHERE id = $1 LIMIT 1`,
+              [row.school_id],
+            )
+            .catch(() => ({
+              rows: [] as Array<{
+                overland_preferred_units?: number | null;
+                highway_preferred_units?: number | null;
+                night_preferred_units?: number | null;
+                special_ride_chain_mode?: string | null;
+              }>,
+            }))
+        : Promise.resolve({
+            rows: [] as Array<{
+              overland_preferred_units?: number | null;
+              highway_preferred_units?: number | null;
+              night_preferred_units?: number | null;
+              special_ride_chain_mode?: string | null;
+            }>,
+          }),
       getPool()
         .query<{ allow_spontaneous_slot_offers?: boolean | null }>(
           'SELECT allow_spontaneous_slot_offers FROM users WHERE id = $1 LIMIT 1',
@@ -292,6 +323,20 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         })),
     ]);
     const schoolExt = schoolExtRes.rows[0];
+    const schoolChainExt = schoolChainExtRes.rows[0];
+    const schoolSpecialRideChains = resolveSpecialRideChainConfig(
+      schoolChainExt
+        ? {
+            overlandPreferredUnits: schoolChainExt.overland_preferred_units ?? undefined,
+            highwayPreferredUnits: schoolChainExt.highway_preferred_units ?? undefined,
+            nightPreferredUnits: schoolChainExt.night_preferred_units ?? undefined,
+            specialRideChainMode:
+              schoolChainExt.special_ride_chain_mode === 'strict_bundled'
+                ? 'strict_bundled'
+                : 'prefer_bundled',
+          }
+        : undefined,
+    );
     const studentOfferOpt = studentOfferOptRes.rows[0]?.allow_spontaneous_slot_offers;
     const studentAllowSpont = studentOfferOpt ?? row.open_for_short_notice ?? true;
     const stg = studentStageRes.rows[0];
@@ -477,6 +522,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         allowSpontaneousSlotOffers: Boolean(studentAllowSpont),
         schoolAutoSlotSwapEnabled: Boolean(schoolExt?.auto_slot_swap_enabled),
         schoolAutoSlotSwapWaiveFeeOnFill: schoolExt?.auto_slot_swap_waive_fee_on_fill ?? true,
+        schoolSpecialRideChains,
         availabilityReminderOptIn: row.availability_reminder_opt_in ?? true,
         allowRideBuddy: row.allow_ride_buddy !== false,
         theoryExamPassed: Boolean(row.theory_exam_passed),

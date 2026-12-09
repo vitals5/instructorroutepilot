@@ -9,6 +9,7 @@ import type {
   PlannedRideDto,
   RideTransmissionType,
   ScheduleTimeBlockDto,
+  SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
   ValidationIssue,
@@ -60,6 +61,12 @@ import {
   computeEffectiveBlockWindow,
   doesScheduleTimeBlockApplyToInstructor,
 } from './scheduleTimeBlocks.js';
+import {
+  computeRemainingSpecialRideUnits,
+  getPreferredUnitsForSpecialCategory,
+  isBundledSpecialRideCategory,
+  resolveSpecialRideChainConfig,
+} from './specialRideChains.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import {
   getRideUnitsCount,
@@ -109,6 +116,7 @@ export interface ValidationContext {
   rangeEnd?: string;
   planningOptions?: AiPlanningOptions;
   fahrlgConfig?: FahrlgComplianceConfig | null;
+  specialRideChainConfig?: SpecialRideChainConfig | null;
   darknessWindowsByDate?: Record<string, DarknessWindowDto>;
   targetInstructorId?: string;
   externalVehicleBusySlots?: ExternalVehicleBusySlot[];
@@ -1128,6 +1136,10 @@ export function validateSchedulePlan(
     }
   }
 
+  const chainConfig = resolveSpecialRideChainConfig(
+    context.specialRideChainConfig,
+    context.planningOptions,
+  );
   const maxBlockUnits = context.planningOptions?.maxBlockUnits;
   if (maxBlockUnits) {
     const breakThreshold = Math.max(1, context.workRules.bufferMinutes);
@@ -1153,9 +1165,20 @@ export function validateSchedulePlan(
         );
         if (!firstProposedAi) return;
         const student = context.students.find((s) => s.id === firstProposedAi.studentId);
-        const effectiveMaxUnits = student
+        let effectiveMaxUnits = student
           ? getEffectiveMaxBlockUnitsForDate(student, firstProposedAi.date, maxBlockUnits)
           : maxBlockUnits;
+        if (
+          maxBlockUnits >= 2 &&
+          context.planningOptions?.preferSpecialBlocks !== false &&
+          rides.every((r) => r.category === rides[0].category) &&
+          isBundledSpecialRideCategory(rides[0].category)
+        ) {
+          const specialPref = getPreferredUnitsForSpecialCategory(rides[0].category, chainConfig);
+          if (specialPref !== null) {
+            effectiveMaxUnits = Math.max(effectiveMaxUnits, specialPref);
+          }
+        }
         const effectiveMaxMinutes = effectiveMaxUnits * 45;
         const totalMin = rides.reduce(
           (sum, r) =>
@@ -1192,6 +1215,116 @@ export function validateSchedulePlan(
         }
       }
       checkBlock(block);
+    }
+  }
+
+  // Sonderfahrten-Ketten-Prüfung (Überland, Autobahn, Nacht): Restbedarf & strict_bundled
+  const breakThresholdForChain = Math.max(1, context.workRules.bufferMinutes);
+  const aiSpecialByStudentCat = new Map<string, PlannedRideDto[]>();
+  for (const ride of proposedLessons) {
+    if (
+      ride.source === 'ai' &&
+      isRideActiveStatus(ride.status) &&
+      isBundledSpecialRideCategory(ride.category)
+    ) {
+      const key = `${ride.studentId}|${ride.category}`;
+      const list = aiSpecialByStudentCat.get(key) ?? [];
+      list.push(ride);
+      aiSpecialByStudentCat.set(key, list);
+    }
+  }
+
+  for (const [key, ridesForCat] of aiSpecialByStudentCat.entries()) {
+    const [stuId, catStr] = key.split('|');
+    const cat = catStr as 'overland' | 'highway' | 'night';
+    const student = context.students.find((s) => s.id === stuId);
+    if (!student) continue;
+
+    const remSummary = computeRemainingSpecialRideUnits({
+      student,
+      activeLessons: activeExisting,
+      defaultLessonDurationMin: context.workRules.defaultLessonDurationMin,
+    })[cat];
+    const proposedCatUnits = ridesForCat.reduce(
+      (sum, r) => sum + getRideUnitsCount(r, student, context.workRules.defaultLessonDurationMin),
+      0,
+    );
+
+    if (remSummary.required > 0 && proposedCatUnits > remSummary.remaining) {
+      const lastRide = ridesForCat[ridesForCat.length - 1];
+      issues.push({
+        id: `SPECIAL_RIDE_EXCESS_${stuId}_${cat}_${issues.length}`,
+        severity: 'warning',
+        code: 'SPECIAL_RIDE_EXCESS',
+        lessonId: lastRide.id,
+        date: lastRide.date,
+        message: `${student.fullName}: ${proposedCatUnits} geplante ${RIDE_CATEGORY_LABELS[cat]}-Einh. übersteigen die noch offenen Pflicht-Einheiten (${remSummary.remaining} von ${remSummary.required}).`,
+      });
+    }
+
+    if (
+      chainConfig.specialRideChainMode === 'strict_bundled' &&
+      maxBlockUnits !== 1 &&
+      context.planningOptions?.preferSpecialBlocks !== false
+    ) {
+      const prefUnits = getPreferredUnitsForSpecialCategory(cat, chainConfig) ?? 2;
+      const byDate = new Map<string, PlannedRideDto[]>();
+      for (const r of ridesForCat) {
+        const list = byDate.get(r.date) ?? [];
+        list.push(r);
+        byDate.set(r.date, list);
+      }
+      const contiguousBlocks: Array<{ ride: PlannedRideDto; units: number }> = [];
+      for (const dayRides of byDate.values()) {
+        dayRides.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+        let curBlock: PlannedRideDto[] = [];
+        for (const r of dayRides) {
+          if (curBlock.length === 0) {
+            curBlock = [r];
+          } else {
+            const prev = curBlock[curBlock.length - 1];
+            if (timeToMinutes(r.startTime) - timeToMinutes(prev.endTime) < breakThresholdForChain) {
+              curBlock.push(r);
+            } else {
+              const units = curBlock.reduce(
+                (sum, x) =>
+                  sum + getRideUnitsCount(x, student, context.workRules.defaultLessonDurationMin),
+                0,
+              );
+              contiguousBlocks.push({ ride: curBlock[0], units });
+              curBlock = [r];
+            }
+          }
+        }
+        if (curBlock.length > 0) {
+          const units = curBlock.reduce(
+            (sum, x) =>
+              sum + getRideUnitsCount(x, student, context.workRules.defaultLessonDurationMin),
+            0,
+          );
+          contiguousBlocks.push({ ride: curBlock[0], units });
+        }
+      }
+
+      contiguousBlocks.sort((a, b) => b.units - a.units);
+      let remainingNeed = remSummary.remaining;
+      for (const blk of contiguousBlocks) {
+        if (remainingNeed <= 0) break;
+        const expected = Math.min(prefUnits, remainingNeed);
+        if (blk.units < expected) {
+          issues.push({
+            id: `SPECIAL_BLOCK_FRAGMENTED_${blk.ride.id}_${issues.length}`,
+            severity: 'error',
+            code: 'SPECIAL_BLOCK_FRAGMENTED',
+            lessonId: blk.ride.id,
+            date: blk.ride.date,
+            message: `Strikte Sonderfahrten-Blockung (${RIDE_CATEGORY_LABELS[cat]}): Für ${student.fullName} am ${formatDateDe(
+              blk.ride.date,
+            )} sind ${expected} Einh. (${expected * 45} Min.) pro Block konfiguriert (geplant: ${blk.units} Einh.).`,
+          });
+        }
+        remainingNeed = Math.max(0, remainingNeed - Math.min(remainingNeed, blk.units));
+      }
     }
   }
 

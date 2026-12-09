@@ -881,9 +881,12 @@ describe('v2.12.0 Vehicle Availability Windows, AI, Gap-Filler & Routes', () => 
   });
 
   it('runs alternating wizard, atomic colleague swap, conflict check and RBAC enforcement via HTTP routes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T09:00:00.000Z'));
     const app = await createApp();
 
-    // Seed an active ride for Lisa in Max's week (2026-12-08 = KW 50) to verify conflict detection
+    try {
+      // Seed an active ride for Lisa in Max's week (2026-12-08 = KW 50) to verify conflict detection
     memDb.rides.push({
       id: nextUuid('d0000000'),
       school_id: SCHOOL_ID,
@@ -1007,8 +1010,10 @@ describe('v2.12.0 Vehicle Availability Windows, AI, Gap-Filler & Routes', () => 
     expect(modeRes.statusCode).toBe(200);
     expect(modeRes.json().availabilityMode).toBe('unrestricted');
     expect(modeRes.json().conflictingRides).toEqual([]);
-
-    await app.close();
+    } finally {
+      await app.close();
+      vi.useRealTimers();
+    }
   });
 
   it('checks UTC-safe recurring match utility cleanly', () => {

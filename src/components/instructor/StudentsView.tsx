@@ -50,6 +50,10 @@ import {
 } from '../../domain/intensivePeriods';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import {
+  buildSpecialRidePackagePlan,
+  resolveSpecialRideChainConfig,
+} from '../../domain/specialRideChains';
+import {
   findDuplicateStudentNameMatches,
   getStudentPortalState,
   type StudentPortalState,
@@ -1466,6 +1470,46 @@ export const StudentsView: React.FC = () => {
                       )}
                     </div>
                   )}
+
+                  {workspace.school &&
+                    (reqSpecial.overland > 0 || reqSpecial.highway > 0 || reqSpecial.night > 0) &&
+                    (() => {
+                      const openOl = Math.max(
+                        0,
+                        reqSpecial.overland - (stu.completedOverlandUnits ?? 0),
+                      );
+                      const openHw = Math.max(
+                        0,
+                        reqSpecial.highway - (stu.completedHighwayUnits ?? 0),
+                      );
+                      const openNi = Math.max(
+                        0,
+                        reqSpecial.night - (stu.completedNightUnits ?? 0),
+                      );
+                      if (openOl + openHw + openNi === 0) return null;
+                      const chainCfg = resolveSpecialRideChainConfig(workspace.school);
+                      const chainParts: string[] = [];
+                      if (openOl > 0) {
+                        chainParts.push(
+                          `ÜL: ${buildSpecialRidePackagePlan(openOl, chainCfg.overlandPreferredUnits).join('+')}`,
+                        );
+                      }
+                      if (openHw > 0) {
+                        chainParts.push(
+                          `AB: ${buildSpecialRidePackagePlan(openHw, chainCfg.highwayPreferredUnits).join('+')}`,
+                        );
+                      }
+                      if (openNi > 0) {
+                        chainParts.push(
+                          `NF: ${buildSpecialRidePackagePlan(openNi, chainCfg.nightPreferredUnits).join('+')}`,
+                        );
+                      }
+                      return (
+                        <div className="mt-1.5 text-[11px] font-medium text-emerald-800">
+                          Empfohlene Block-Ketten: {chainParts.join(' · ')} Einh.
+                        </div>
+                      );
+                    })()}
 
                   {(() => {
                     const prog = computeStudentTrainingProgress(stu);

@@ -12,6 +12,7 @@ import {
   Clock3,
   Home,
   Info,
+  Layers,
   Link2,
   Loader2,
   Lock,
@@ -58,6 +59,11 @@ import {
   calculateDarknessWindow,
   resolveSchoolReferenceCoords,
 } from '../../domain/darkness';
+import {
+  buildSpecialRidePackagePlan,
+  resolveSpecialRideChainConfig,
+  SPECIAL_RIDE_UNIT_RANGES,
+} from '../../domain/specialRideChains';
 import { apiGetHandoffSuggestions } from '../../services/apiClient';
 import { resolveFormCoordsOnSave } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -80,6 +86,8 @@ import type {
   NightRideRuleMode,
   PairedVehicleCategory,
   RideCategory,
+  SpecialRideChainConfig,
+  SpecialRideChainMode,
   TransmissionType,
   VehicleAvailabilityMode,
   VehicleBlockedPeriodDto,
@@ -131,6 +139,7 @@ export const ScheduleRulesView: React.FC = () => {
     updateWorkRules,
     updateSchoolFahrlgCompliance,
     updateSchoolNightRideRules,
+    updateSchoolSpecialRideChains,
     createBlockedPeriod,
     deleteBlockedPeriod,
     createTopicTemplate,
@@ -153,12 +162,30 @@ export const ScheduleRulesView: React.FC = () => {
     () => workspace?.school?.nightRideOffsetMinutes ?? 0,
   );
   const [savingNightRules, setSavingNightRules] = useState(false);
+  const [specialChainsDraft, setSpecialChainsDraft] = useState<SpecialRideChainConfig>(() =>
+    resolveSpecialRideChainConfig(workspace?.school),
+  );
+  const [savingSpecialChains, setSavingSpecialChains] = useState(false);
 
   useEffect(() => {
     setFahrlgDraft(resolveFahrlgComplianceConfig(workspace?.school));
     setNightModeDraft(workspace?.school?.nightRideRuleMode ?? 'after_civil_dusk');
     setNightOffsetDraft(workspace?.school?.nightRideOffsetMinutes ?? 0);
+    setSpecialChainsDraft(resolveSpecialRideChainConfig(workspace?.school));
   }, [workspace?.school]);
+
+  const handleSaveSpecialChains = async () => {
+    setSavingSpecialChains(true);
+    try {
+      const saved = await updateSchoolSpecialRideChains(specialChainsDraft);
+      setSpecialChainsDraft(resolveSpecialRideChainConfig(saved ?? specialChainsDraft));
+      pushToast('success', 'Sonderfahrten-Blockung & Ketten-Regel gespeichert.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingSpecialChains(false);
+    }
+  };
 
   const handleSaveNightRules = async () => {
     setSavingNightRules(true);
@@ -1959,6 +1986,164 @@ export const ScheduleRulesView: React.FC = () => {
               </div>
             );
           })()}
+        </SectionCard>
+
+        {/* 3. Sonderfahrten-Ketten-Optimierer & Blockungs-Regel (#6) */}
+        <SectionCard
+          tone="emerald"
+          icon={<Layers className="h-4.5 w-4.5" />}
+          title="Sonderfahrten-Ketten & Blockungs-Regel (Überland, Autobahn & Nacht)"
+          subtitle="Definiert bevorzugte Blockgrößen (à 45 Min.) für Sonderfahrten im KI-Planer und als Schnell-Vorschlag im Termin-Dialog."
+          action={
+            canManageSchool ? (
+              <button
+                type="button"
+                disabled={savingSpecialChains}
+                onClick={() => void handleSaveSpecialChains()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingSpecialChains ? 'Speichere…' : 'Blockungs-Regeln speichern'}</span>
+              </button>
+            ) : undefined
+          }
+        >
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="rounded-xl border border-emerald-200/80 bg-white/90 p-3">
+                <div className="mb-1 font-semibold text-slate-800">Überlandfahrt (Soll Kl. B: 5)</div>
+                <p className="mb-2 text-[11px] text-slate-500">
+                  Bevorzugte Einheiten pro Block (Empfehlung: 2–3 Einh.)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {SPECIAL_RIDE_UNIT_RANGES.overland.map((u) => {
+                    const active = specialChainsDraft.overlandPreferredUnits === u;
+                    return (
+                      <button
+                        key={u}
+                        type="button"
+                        disabled={!canManageSchool}
+                        onClick={() =>
+                          setSpecialChainsDraft((prev) => ({
+                            ...prev,
+                            overlandPreferredUnits: u,
+                          }))
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                          active
+                            ? 'border-emerald-700 bg-emerald-700 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {u} ({u * 45} Min.)
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-sky-200/80 bg-white/90 p-3">
+                <div className="mb-1 font-semibold text-slate-800">Autobahnfahrt (Soll Kl. B: 4)</div>
+                <p className="mb-2 text-[11px] text-slate-500">
+                  Bevorzugte Einheiten pro Block (Empfehlung: 2 Einh.)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {SPECIAL_RIDE_UNIT_RANGES.highway.map((u) => {
+                    const active = specialChainsDraft.highwayPreferredUnits === u;
+                    return (
+                      <button
+                        key={u}
+                        type="button"
+                        disabled={!canManageSchool}
+                        onClick={() =>
+                          setSpecialChainsDraft((prev) => ({
+                            ...prev,
+                            highwayPreferredUnits: u,
+                          }))
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                          active
+                            ? 'border-sky-700 bg-sky-700 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        {u} ({u * 45} Min.)
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-indigo-200/80 bg-white/90 p-3">
+                <div className="mb-1 font-semibold text-slate-800">Nachtfahrt (Soll Kl. B: 3)</div>
+                <p className="mb-2 text-[11px] text-slate-500">
+                  Bevorzugte Einheiten im Dunkelfenster (Empfehlung: 2–3 Einh.)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {SPECIAL_RIDE_UNIT_RANGES.night.map((u) => {
+                    const active = specialChainsDraft.nightPreferredUnits === u;
+                    return (
+                      <button
+                        key={u}
+                        type="button"
+                        disabled={!canManageSchool}
+                        onClick={() =>
+                          setSpecialChainsDraft((prev) => ({
+                            ...prev,
+                            nightPreferredUnits: u,
+                          }))
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                          active
+                            ? 'border-indigo-700 bg-indigo-700 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-indigo-50'
+                        }`}
+                      >
+                        {u} ({u * 45} Min.)
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Planungs-Modus im KI-Planer
+                </label>
+                <select
+                  disabled={!canManageSchool}
+                  value={specialChainsDraft.specialRideChainMode}
+                  onChange={(e) =>
+                    setSpecialChainsDraft((prev) => ({
+                      ...prev,
+                      specialRideChainMode: e.target.value as SpecialRideChainMode,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-50"
+                >
+                  <option value="prefer_bundled">
+                    Bevorzugt gebündelt (Standard) – bevorzugt Blöcke, erlaubt bei knappen Fenstern Einzelstunden
+                  </option>
+                  <option value="strict_bundled">
+                    Strikt gebündelt – nur konfigurierte Blockgrößen (bzw. verbleibende Rest-Einheiten)
+                  </option>
+                </select>
+              </div>
+              <div className="flex items-center rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-950">
+                <span>
+                  <strong>Ketten-Vorschau (Klasse B / B197):</strong> Überland{' '}
+                  {buildSpecialRidePackagePlan(5, specialChainsDraft.overlandPreferredUnits).join(' + ')}{' '}
+                  Einh. · Autobahn{' '}
+                  {buildSpecialRidePackagePlan(4, specialChainsDraft.highwayPreferredUnits).join(' + ')}{' '}
+                  Einh. · Nacht{' '}
+                  {buildSpecialRidePackagePlan(3, specialChainsDraft.nightPreferredUnits).join(' + ')}{' '}
+                  Einh.
+                </span>
+              </div>
+            </div>
+          </div>
         </SectionCard>
         </>
       )}

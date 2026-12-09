@@ -18,6 +18,7 @@ import {
 } from './aiDiagnostics.js';
 import { resolveSchoolDarknessOptions } from './darkness.js';
 import { resolveFahrlgComplianceConfig } from './fahrlgCompliance.js';
+import { resolveSpecialRideChainConfig } from './specialRideChains.js';
 import { OpenRouterError, generateAiSchedulePlan } from './openrouter.js';
 import { ensureMissingCoordinatesForInstructor } from './routing.js';
 import { doesScheduleTimeBlockApplyToInstructor } from './scheduleTimeBlocks.js';
@@ -370,6 +371,7 @@ async function runAiPlanJobAsync(
       customInstruction: params.customInstruction,
       planningOptions: params.planningOptions,
       fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
+      specialRideChainConfig: resolveSpecialRideChainConfig(ws.school, params.planningOptions),
       darknessOptions: resolveSchoolDarknessOptions(ws.school),
       abortSignal: signal,
       preTimings: { geocodingMs },

@@ -81,6 +81,7 @@ import {
   apiUpdateSchoolCompetencyAreas,
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSchoolNightRideRules,
+  apiUpdateSchoolSpecialRideChains,
   apiUpdateSchoolReminderDefaults,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
@@ -168,6 +169,7 @@ import type {
   ScheduleTimeBlockConflictRideDto,
   ScheduleTimeBlockMutationResponseDto,
   SpecialLocationDto,
+  SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
   StudentSavedLocationDto,
@@ -350,6 +352,9 @@ interface InstructorContextValue {
     nightRideRuleMode: NightRideRuleMode;
     nightRideOffsetMinutes: number;
   }) => Promise<DrivingSchoolDto | null>;
+  updateSchoolSpecialRideChains: (
+    payload: SpecialRideChainConfig,
+  ) => Promise<DrivingSchoolDto | null>;
   updateSchoolReminderDefaults: (payload: {
     reminder24hDefaultEnabled: boolean;
     reminder2hDefaultEnabled: boolean;
@@ -1072,6 +1077,15 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       nightRideOffsetMinutes: number;
     }) => {
       const res = await apiUpdateSchoolNightRideRules(payload);
+      setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+      return res.school;
+    },
+    [],
+  );
+
+  const updateSchoolSpecialRideChains = useCallback(
+    async (payload: SpecialRideChainConfig) => {
+      const res = await apiUpdateSchoolSpecialRideChains(payload);
       setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
       return res.school;
     },
@@ -2317,6 +2331,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSchoolFahrlgCompliance,
         updateSchoolAutoSlotSwap,
         updateSchoolNightRideRules,
+        updateSchoolSpecialRideChains,
         updateSchoolReminderDefaults,
         findBestSlots,
         updateSchoolCompetencyAreas,

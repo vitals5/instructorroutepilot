@@ -50,6 +50,14 @@ export const aiPlanRequestSchema = z.object({
       maxBlockUnits: z
         .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
         .optional(),
+      specialRideChainMode: z.enum(['prefer_bundled', 'strict_bundled']).optional(),
+      specialRidePreferredUnits: z
+        .object({
+          overland: z.number().int().min(1).max(6).optional(),
+          highway: z.number().int().min(1).max(6).optional(),
+          night: z.number().int().min(1).max(6).optional(),
+        })
+        .optional(),
     })
     .optional(),
 });
@@ -122,6 +130,12 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
           parsed.data.planningOptions?.maxBlockUnits ??
           DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ??
           2,
+        ...(parsed.data.planningOptions?.specialRideChainMode
+          ? { specialRideChainMode: parsed.data.planningOptions.specialRideChainMode }
+          : {}),
+        ...(parsed.data.planningOptions?.specialRidePreferredUnits
+          ? { specialRidePreferredUnits: parsed.data.planningOptions.specialRidePreferredUnits }
+          : {}),
       };
 
       const ctx = await resolveSchoolActionContext(request, reply);

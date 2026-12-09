@@ -29,6 +29,15 @@ export type EndOfDayAnchorType =
   | 'none';
 export type EndOfDayWeight = 'low' | 'medium' | 'high';
 export type NightRideRuleMode = 'after_sunset' | 'after_civil_dusk';
+export type SpecialRideChainMode = 'prefer_bundled' | 'strict_bundled';
+export type BundledSpecialRideCategory = 'overland' | 'highway' | 'night';
+
+export interface SpecialRideChainConfig {
+  overlandPreferredUnits: number;
+  highwayPreferredUnits: number;
+  nightPreferredUnits: number;
+  specialRideChainMode: SpecialRideChainMode;
+}
 export type PlannableRideCategory =
   | 'regular'
   | 'overland'
@@ -263,6 +272,10 @@ export interface DrivingSchoolDto {
   nightRideOffsetMinutes?: number;
   reminder24hDefaultEnabled?: boolean;
   reminder2hDefaultEnabled?: boolean;
+  overlandPreferredUnits?: number;
+  highwayPreferredUnits?: number;
+  nightPreferredUnits?: number;
+  specialRideChainMode?: SpecialRideChainMode;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -500,6 +513,12 @@ export interface AiPlanningOptions {
   enabledCategories: RideCategory[];
   preferSpecialBlocks: boolean;
   maxBlockUnits?: MaxBlockUnits;
+  specialRideChainMode?: SpecialRideChainMode;
+  specialRidePreferredUnits?: {
+    overland?: number;
+    highway?: number;
+    night?: number;
+  };
 }
 
 export interface DarknessWindowDto {
@@ -1316,6 +1335,7 @@ export interface StudentPortalProfile {
   allowSpontaneousSlotOffers?: boolean;
   schoolAutoSlotSwapEnabled?: boolean;
   schoolAutoSlotSwapWaiveFeeOnFill?: boolean;
+  schoolSpecialRideChains?: SpecialRideChainConfig;
   availabilityReminderOptIn?: boolean;
   intensivePeriods?: StudentIntensivePeriodDto[];
   savedLocations?: StudentSavedLocationDto[];

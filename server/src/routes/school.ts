@@ -39,6 +39,17 @@ const updateSchoolSchema = z.object({
   nightRideOffsetMinutes: z.number().int().min(-60).max(60).optional(),
   reminder24hDefaultEnabled: z.boolean().optional(),
   reminder2hDefaultEnabled: z.boolean().optional(),
+  overlandPreferredUnits: z.number().int().min(1).max(6).optional(),
+  highwayPreferredUnits: z.number().int().min(1).max(6).optional(),
+  nightPreferredUnits: z.number().int().min(1).max(6).optional(),
+  specialRideChainMode: z.enum(['prefer_bundled', 'strict_bundled']).optional(),
+});
+
+const specialRideChainsSchema = z.object({
+  overlandPreferredUnits: z.number().int().min(1).max(6).default(2),
+  highwayPreferredUnits: z.number().int().min(1).max(6).default(2),
+  nightPreferredUnits: z.number().int().min(1).max(6).default(2),
+  specialRideChainMode: z.enum(['prefer_bundled', 'strict_bundled']).default('prefer_bundled'),
 });
 
 const nightRideRulesSchema = z.object({
@@ -390,6 +401,32 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
         .catch(() => undefined);
     }
 
+    if (
+      parsed.data.overlandPreferredUnits !== undefined ||
+      parsed.data.highwayPreferredUnits !== undefined ||
+      parsed.data.nightPreferredUnits !== undefined ||
+      parsed.data.specialRideChainMode !== undefined
+    ) {
+      await getPool()
+        .query(
+          `UPDATE driving_schools
+              SET overland_preferred_units = COALESCE($1, overland_preferred_units),
+                  highway_preferred_units = COALESCE($2, highway_preferred_units),
+                  night_preferred_units = COALESCE($3, night_preferred_units),
+                  special_ride_chain_mode = COALESCE($4, special_ride_chain_mode),
+                  updated_at = NOW()
+            WHERE id = $5`,
+          [
+            parsed.data.overlandPreferredUnits ?? null,
+            parsed.data.highwayPreferredUnits ?? null,
+            parsed.data.nightPreferredUnits ?? null,
+            parsed.data.specialRideChainMode ?? null,
+            schoolId,
+          ],
+        )
+        .catch(() => undefined);
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
@@ -584,6 +621,59 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
           schoolId,
           nightRideRuleMode: d.nightRideRuleMode,
           nightRideOffsetMinutes: d.nightRideOffsetMinutes,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/special-ride-chains',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = specialRideChainsSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Ungültige Einstellungen für die Sonderfahrten-Blockung.',
+        });
+      }
+      const d = parsed.data;
+      await getPool().query(
+        `UPDATE driving_schools
+            SET overland_preferred_units = $1,
+                highway_preferred_units = $2,
+                night_preferred_units = $3,
+                special_ride_chain_mode = $4,
+                updated_at = NOW()
+          WHERE id = $5`,
+        [
+          d.overlandPreferredUnits,
+          d.highwayPreferredUnits,
+          d.nightPreferredUnits,
+          d.specialRideChainMode,
+          schoolId,
+        ],
+      );
+
+      await recordSecurityAuditEvent({
+        eventType: 'SPECIAL_RIDE_CHAINS_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          overlandPreferredUnits: d.overlandPreferredUnits,
+          highwayPreferredUnits: d.highwayPreferredUnits,
+          nightPreferredUnits: d.nightPreferredUnits,
+          specialRideChainMode: d.specialRideChainMode,
         },
       });
 

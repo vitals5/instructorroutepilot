@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Layers,
   Loader2,
   Lock,
   Moon,
@@ -25,6 +26,13 @@ import {
 } from '../../domain/fahrlgCompliance';
 import { evaluateExamMilestoneWarnings } from '../../domain/examSessions';
 import { evaluateNightRideDarknessWarning } from '../../domain/darkness';
+import {
+  computeRecommendedSpecialBlock,
+  evaluateSpecialBlockExcessWarning,
+  isBundledSpecialRideCategory,
+  resolveSpecialRideChainConfig,
+  SPECIAL_RIDE_UNIT_RANGES,
+} from '../../domain/specialRideChains';
 import { ApiError } from '../../services/apiClient';
 import {
   generateSeriesOccurrenceDates,
@@ -402,6 +410,38 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     () => resolveFahrlgComplianceConfig(workspace?.school),
     [workspace?.school],
   );
+  const schoolChainConfig = useMemo(
+    () => resolveSpecialRideChainConfig(workspace?.school),
+    [workspace?.school],
+  );
+  const specialBlockRec = useMemo(() => {
+    if (!selectedStudent || !isBundledSpecialRideCategory(category)) return null;
+    return computeRecommendedSpecialBlock({
+      category,
+      student: selectedStudent,
+      schoolConfig: schoolChainConfig,
+      activeLessons: workspace?.schoolLessons ?? workspace?.lessons ?? [],
+      excludeLessonId: initialLesson?.id ?? null,
+      defaultLessonDurationMin: workspace?.workRules.defaultLessonDurationMin ?? 45,
+    });
+  }, [selectedStudent, category, schoolChainConfig, workspace, initialLesson?.id]);
+  const selectedDurationUnits = useMemo(() => {
+    const sMin = timeToMinutes(startTime);
+    const eMin = timeToMinutes(endTime);
+    if (!Number.isFinite(sMin) || !Number.isFinite(eMin) || eMin <= sMin) return 1;
+    return Math.max(1, Math.round((eMin - sMin) / 45));
+  }, [startTime, endTime]);
+  const specialExcessWarning = useMemo(
+    () =>
+      specialBlockRec
+        ? evaluateSpecialBlockExcessWarning({
+            category,
+            proposedUnits: selectedDurationUnits,
+            recommendation: specialBlockRec,
+          })
+        : null,
+    [specialBlockRec, category, selectedDurationUnits],
+  );
 
   const liveFahrlgStatus = useMemo(() => {
     if (!workspace || !date) return null;
@@ -493,7 +533,19 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           ? fallbackTrailerId
           : stu.nextLessonVehicle.secondaryVehicleId ?? '',
       );
-      setEndTime(minutesToTime(timeToMinutes(startTime) + stu.lessonDurationMin));
+      const specialRecForStu = isBundledSpecialRideCategory(category)
+        ? computeRecommendedSpecialBlock({
+            category,
+            student: stu,
+            schoolConfig: schoolChainConfig,
+            activeLessons: workspace.schoolLessons ?? workspace.lessons,
+            defaultLessonDurationMin: workspace.workRules.defaultLessonDurationMin,
+          })
+        : null;
+      const targetDur = specialRecForStu
+        ? specialRecForStu.recommendedDurationMin
+        : stu.lessonDurationMin;
+      setEndTime(minutesToTime(timeToMinutes(startTime) + targetDur));
       setPickupPreset('home');
       setPickupType('home');
       setPickupLabel('');
@@ -534,7 +586,20 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       if (nextCat === 'practical_exam') {
         setStatus('locked');
         setEndTime(minutesToTime(timeToMinutes(startTime) + 90));
-      } else if (category === 'practical_exam' && selectedStudent) {
+      } else if (isBundledSpecialRideCategory(nextCat) && selectedStudent) {
+        const rec = computeRecommendedSpecialBlock({
+          category: nextCat,
+          student: selectedStudent,
+          schoolConfig: schoolChainConfig,
+          activeLessons: workspace.schoolLessons ?? workspace.lessons,
+          defaultLessonDurationMin: workspace.workRules.defaultLessonDurationMin,
+        });
+        setEndTime(minutesToTime(timeToMinutes(startTime) + rec.recommendedDurationMin));
+      } else if (
+        (category === 'practical_exam' || isBundledSpecialRideCategory(category)) &&
+        nextCat === 'regular' &&
+        selectedStudent
+      ) {
         setEndTime(minutesToTime(timeToMinutes(startTime) + selectedStudent.lessonDurationMin));
       }
       if (selectedStudent?.licenseClass === 'BE') {
@@ -585,10 +650,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
   const handleStartTimeChange = (nextStart: string) => {
     setStartTime(nextStart);
-    if (selectedStudent && !initialLesson) {
-      setEndTime(
-        minutesToTime(timeToMinutes(nextStart) + selectedStudent.lessonDurationMin),
-      );
+    if (!initialLesson) {
+      const sOld = timeToMinutes(startTime);
+      const eOld = timeToMinutes(endTime);
+      const preservedDur =
+        Number.isFinite(sOld) && Number.isFinite(eOld) && eOld > sOld
+          ? eOld - sOld
+          : selectedStudent?.lessonDurationMin ?? 45;
+      setEndTime(minutesToTime(timeToMinutes(nextStart) + preservedDur));
     }
   };
 
@@ -1221,6 +1290,88 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               />
             </div>
           </div>
+
+          {specialBlockRec && specialBlockRec.isBundledSpecial && (
+            <div className="sm:col-span-2 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/55 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-emerald-950">
+                  <Layers className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Sonderfahrt als Block anlegen</span>
+                </div>
+                <span className="text-[11px] font-medium text-emerald-900">
+                  Absolviert: {specialBlockRec.completedUnits}/{specialBlockRec.requiredUnits}
+                  {specialBlockRec.scheduledUnits > 0
+                    ? ` · Geplant: ${specialBlockRec.scheduledUnits}`
+                    : ''}{' '}
+                  · Offen: <strong>{specialBlockRec.remainingUnits} Einh.</strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(SPECIAL_RIDE_UNIT_RANGES[
+                  category as 'overland' | 'highway' | 'night'
+                ] ?? [1, 2, 3, 4]).map((u) => {
+                  const active = selectedDurationUnits === u;
+                  const isRec = specialBlockRec.recommendedUnits === u;
+                  return (
+                    <button
+                      key={u}
+                      type="button"
+                      disabled={isSigned}
+                      onClick={() =>
+                        setEndTime(minutesToTime(timeToMinutes(startTime) + u * 45))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                        active
+                          ? 'border-emerald-700 bg-emerald-700 text-white'
+                          : isRec
+                            ? 'border-emerald-400 bg-white text-emerald-900 hover:bg-emerald-50'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>
+                        {u} Einh. ({u * 45} Min.)
+                      </span>
+                      {isRec && (
+                        <span
+                          className={`rounded px-1 text-[9px] font-bold uppercase ${
+                            active
+                              ? 'bg-emerald-800 text-emerald-100'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          Empfohlen
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {specialBlockRec.wasCappedToRemaining && (
+                <p className="text-[11px] font-medium text-sky-900">
+                  Hinweis Rest-Einheit: Standard-Blockgröße ({specialBlockRec.preferredUnits} Einh.)
+                  wurde automatisch auf {specialBlockRec.recommendedDurationMin} Min. (
+                  {specialBlockRec.recommendedUnits} Einh.) begrenzt, da nur noch{' '}
+                  {specialBlockRec.remainingUnits} Pflicht-Einheit
+                  {specialBlockRec.remainingUnits === 1 ? '' : 'en'} offen ist.
+                </p>
+              )}
+
+              {specialBlockRec.packageBreakdown.length > 0 && (
+                <p className="text-[11px] text-slate-600">
+                  Rest-Aufteilung laut Ketten-Regel: {specialBlockRec.packageBreakdown.join(' + ')} Einh.
+                </p>
+              )}
+
+              {specialExcessWarning && (
+                <div className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-950">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                  <span>{specialExcessWarning.message}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {(() => {
             const stuHomeAddr = selectedStudent

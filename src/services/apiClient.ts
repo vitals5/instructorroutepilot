@@ -114,6 +114,7 @@ import type {
   SlotSwapPublicStatusDto,
   SpecialLocationCategory,
   SpecialLocationDto,
+  SpecialRideChainConfig,
   StaffInviteDto,
   StudentCompetencyCheckDto,
   StudentCompetencySummaryDto,
@@ -1309,6 +1310,12 @@ export const apiUpdateSchoolNightRideRules = (payload: {
   nightRideOffsetMinutes: number;
 }) =>
   apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/night-ride-rules', {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiUpdateSchoolSpecialRideChains = (payload: SpecialRideChainConfig) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/special-ride-chains', {
     method: 'PATCH',
     body: payload,
   });

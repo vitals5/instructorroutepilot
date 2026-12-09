@@ -485,6 +485,37 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
     },
   },
   {
+    id: 'special-ride-chains',
+    title: 'Sonderfahrten-Ketten-Optimierer & Blockungs-Regel (Überland, Autobahn & Nacht)',
+    roles: ['instructor'],
+    category: 'ai-planner',
+    keywords: [
+      'Sonderfahrten',
+      'Ketten',
+      'Überland',
+      'Autobahn',
+      'Nachtfahrt',
+      'Blockung',
+      'prefer_bundled',
+      'strict_bundled',
+      'FahrschAusbO',
+    ],
+    summary:
+      'Bündelt gesetzlich vorgeschriebene Sonderfahrten in praxisgerechten Einheiten-Ketten (z. B. 2–3 Einh. am Stück), schlägt im Termin-Dialog automatisch die passende Blockdauer vor und vermeidet unnötige Leer-Rückfahrten.',
+    steps: [
+      'Öffnen Sie „Fahrzeuge & Regeln → Regeln & Puffer → Sonderfahrten-Ketten & Blockungs-Regel“ und legen Sie pro Kategorie (Überland 1–5 Einh., Autobahn 1–4 Einh., Nacht 1–4 Einh.) die bevorzugte Blockgröße sowie den Planungs-Modus fest.',
+      'Im Modus „Bevorzugt gebündelt“ (prefer_bundled) bevorzugt die KI zusammenhängende Pakete, erlaubt bei knappen Fenstern aber Einzelstunden; im Modus „Strikt gebündelt“ (strict_bundled) plant die KI ausschließlich vollständige Blöcke bzw. die exakt offenen Rest-Einheiten.',
+      'Bei Überland- und Autobahnblöcken berücksichtigt der KI-Planer die Zielrichtung, um Anschlussschüler oder Filial-/Feierabendanker nahtlos einzubinden statt auf derselben Strecke leer zurückzufahren.',
+      'Im Kalender-Termin-Dialog erscheint bei Auswahl von Überland, Autobahn oder Nacht automatisch der Block-Vorschlag „Sonderfahrt als Block anlegen“ – inklusive Begrenzung auf noch offene Rest-Einheiten (z. B. 45 Min. statt 90 Min., wenn nur noch 1 Pflicht-Einheit fehlt).',
+    ],
+    tip: 'Auch in „Bevorzugt gebündelt“ oder „Strikt gebündelt“ bleiben das 495-Min.-FahrlG-Tageslimit, Schüler-Zeitfenster und Dunkelheitszeiten stets harte Grenzen.',
+    deepLink: {
+      role: 'instructor',
+      tab: 'planner',
+      label: 'Zum KI-Planer',
+    },
+  },
+  {
     id: 'ai-night-darkness',
     title: 'Saisonale Dunkelheitszeiten für Nachtfahrten im KI-Planer',
     roles: ['instructor'],

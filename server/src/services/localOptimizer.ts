@@ -15,6 +15,7 @@ import type {
   RideTransmissionType,
   ScheduleTimeBlockDto,
   SpecialLocationDto,
+  SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
   VehicleAvailabilityRuleDto,
@@ -91,6 +92,11 @@ import {
   RIDE_CATEGORY_LABELS,
 } from './trainingRules.js';
 import {
+  getPreferredUnitsForSpecialCategory,
+  isBundledSpecialRideCategory,
+  resolveSpecialRideChainConfig,
+} from './specialRideChains.js';
+import {
   estimateHandoverTravelMinutes,
   isSameBranchVehicleSwitch,
   isStudentAvailableForWindow,
@@ -126,6 +132,7 @@ export interface LocalPlannerInput {
   externalStudentBusySlots?: ExternalStudentBusySlot[];
   planningOptions?: AiPlanningOptions;
   fahrlgConfig?: FahrlgComplianceConfig | null;
+  specialRideChainConfig?: SpecialRideChainConfig | null;
   darknessWindows?: DarknessWindowDto[];
   darknessOptions?: DarknessCalculationOptions;
   roadMatrix?: RoadMatrix;
@@ -317,10 +324,19 @@ function rideToEndLocation(
 export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProposal {
   const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
   const fahrlgConfig = input.fahrlgConfig ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
+  const chainConfig = resolveSpecialRideChainConfig(input.specialRideChainConfig, planningOptions);
   const maxBlockUnits =
     planningOptions.maxBlockUnits ?? DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2;
   const enabledCategories: RideCategory[] =
     planningOptions.enabledCategories.length > 0 ? planningOptions.enabledCategories : ['regular'];
+  const specialBundlingActive =
+    maxBlockUnits >= 2 && planningOptions.preferSpecialBlocks !== false;
+  const maxEnabledSpecialPref = specialBundlingActive
+    ? enabledCategories.reduce((mx, c) => {
+        const p = getPreferredUnitsForSpecialCategory(c, chainConfig);
+        return p !== null ? Math.max(mx, p) : mx;
+      }, 0)
+    : 0;
   const darknessWindows =
     input.darknessWindows ??
     buildDarknessWindowsForRange(
@@ -480,16 +496,31 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
           1,
           Math.floor(studentMaxBlockMinutes / effectiveUnitDuration),
         );
+        const effectiveSearchMaxUnits = Math.max(maxUnitsByBlock, maxEnabledSpecialPref);
         const remMinutes = rem * rawUnitDuration;
+        const stuTarget = effectiveTargetByStudent.get(s.id) ?? s.desiredLessonsPerWeek;
+        const maxByRem = Math.floor(remMinutes / effectiveUnitDuration);
+        let maxBundledSpecialTarget = 0;
+        if (specialBundlingActive && rem >= stuTarget) {
+          for (const spCat of ['overland', 'highway', 'night'] as const) {
+            if (!enabledCategories.includes(spCat)) continue;
+            const need = getRemainingSpecialNeed(s, spCat);
+            if (need <= 0) continue;
+            const pref = getPreferredUnitsForSpecialCategory(spCat, chainConfig) ?? 2;
+            const maxAllowedForCat = Math.max(maxUnitsByBlock, pref);
+            const target = Math.min(pref, need, maxAllowedForCat);
+            if (target > maxBundledSpecialTarget) {
+              maxBundledSpecialTarget = target;
+            }
+          }
+        }
         const maxPossibleUnits = Math.min(
-          maxUnitsByBlock,
-          Math.floor(remMinutes / effectiveUnitDuration),
+          effectiveSearchMaxUnits,
+          Math.max(maxByRem, maxBundledSpecialTarget),
         );
         const unitOptions: number[] = [];
         for (let u = maxPossibleUnits; u >= 1; u -= 1) {
-          if (u * effectiveUnitDuration <= studentMaxBlockMinutes) {
-            unitOptions.push(u);
-          }
+          unitOptions.push(u);
         }
         if (unitOptions.length === 0) continue;
 
@@ -685,43 +716,72 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const isDarkSlot = darkWin ? isTimeRangeInDarkness(startStr, endStr, darkWin) : false;
 
             let chosenCategory: RideCategory | null = null;
-            if (
-              enabledCategories.includes('night') &&
-              isDarkSlot &&
-              getRemainingSpecialNeed(s, 'night') >= units
-            ) {
+            const regularAllowedForUnits =
+              duration <= studentMaxBlockMinutes && consumedQuotaUnits <= rem;
+            const canPickBundled = (cat: 'overland' | 'highway' | 'night', reqDark: boolean): boolean => {
+              if (!enabledCategories.includes(cat)) return false;
+              if (reqDark && !isDarkSlot) return false;
+              const need = getRemainingSpecialNeed(s, cat);
+              if (need < units) return false;
+              const pref = getPreferredUnitsForSpecialCategory(cat, chainConfig) ?? 2;
+              const maxAllowedForCat = specialBundlingActive
+                ? Math.max(maxUnitsByBlock, pref)
+                : maxUnitsByBlock;
+              if (units > maxAllowedForCat) return false;
+              const target = Math.min(pref, need, maxAllowedForCat);
+              if (consumedQuotaUnits > rem && units !== target) return false;
+              if (
+                specialBundlingActive &&
+                chainConfig.specialRideChainMode === 'strict_bundled' &&
+                units !== target
+              ) {
+                return false;
+              }
+              if (
+                planningOptions.preferSpecialBlocks &&
+                units === 1 &&
+                target >= 2 &&
+                enabledCategories.includes('regular') &&
+                regularAllowedForUnits
+              ) {
+                return false;
+              }
+              return true;
+            };
+
+            if (canPickBundled('night', true)) {
               chosenCategory = 'night';
-            } else if (
-              enabledCategories.includes('overland') &&
-              getRemainingSpecialNeed(s, 'overland') >= units &&
-              (!planningOptions.preferSpecialBlocks ||
-                units >= 2 ||
-                rem === 1 ||
-                maxBlockUnits === 1)
-            ) {
+            } else if (canPickBundled('overland', false)) {
               chosenCategory = 'overland';
-            } else if (
-              enabledCategories.includes('highway') &&
-              getRemainingSpecialNeed(s, 'highway') >= units &&
-              (!planningOptions.preferSpecialBlocks ||
-                units >= 2 ||
-                rem === 1 ||
-                maxBlockUnits === 1)
-            ) {
+            } else if (canPickBundled('highway', false)) {
               chosenCategory = 'highway';
             } else if (
               enabledCategories.includes('special_class') &&
               ['BE', 'A', 'A2', 'A1', 'AM'].includes(s.licenseClass) &&
+              regularAllowedForUnits &&
               (!enabledCategories.includes('regular') || units >= 2 || maxBlockUnits === 1)
             ) {
               chosenCategory = 'special_class';
-            } else if (enabledCategories.includes('regular')) {
+            } else if (enabledCategories.includes('regular') && regularAllowedForUnits) {
               chosenCategory = 'regular';
-            } else if (enabledCategories.includes('night') && isDarkSlot) {
+            } else if (
+              enabledCategories.includes('night') &&
+              isDarkSlot &&
+              regularAllowedForUnits &&
+              (!specialBundlingActive || chainConfig.specialRideChainMode !== 'strict_bundled')
+            ) {
               chosenCategory = 'night';
-            } else if (enabledCategories.includes('overland')) {
+            } else if (
+              enabledCategories.includes('overland') &&
+              regularAllowedForUnits &&
+              (!specialBundlingActive || chainConfig.specialRideChainMode !== 'strict_bundled')
+            ) {
               chosenCategory = 'overland';
-            } else if (enabledCategories.includes('highway')) {
+            } else if (
+              enabledCategories.includes('highway') &&
+              regularAllowedForUnits &&
+              (!specialBundlingActive || chainConfig.specialRideChainMode !== 'strict_bundled')
+            ) {
               chosenCategory = 'highway';
             }
             if (!chosenCategory) continue;
@@ -900,6 +960,14 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               }
             }
 
+            const effectiveCandidateMaxBlockMin =
+              specialBundlingActive && isBundledSpecialRideCategory(chosenCategory)
+                ? Math.max(
+                    studentMaxBlockMinutes,
+                    (getPreferredUnitsForSpecialCategory(chosenCategory, chainConfig) ?? 2) * 45,
+                  )
+                : studentMaxBlockMinutes;
+
             if (
               !slotFreeWithVehicleBuffers(
                 {
@@ -917,7 +985,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 endMin,
                 input.workRules,
                 dayLessons,
-                studentMaxBlockMinutes,
+                effectiveCandidateMaxBlockMin,
                 buddyMap,
               )
             ) {
@@ -1216,7 +1284,29 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             if (dockedAnchor) score -= 40;
             if (evBreakInsertedFor?.lunchOverlap) score -= 12;
             if (units > 1) score -= Math.min(60, 18 + (units - 1) * 12);
-            if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) score -= 18;
+            if (isBundledSpecialRideCategory(chosenCategory) && planningOptions.preferSpecialBlocks) {
+              const needForCat = getRemainingSpecialNeed(s, chosenCategory);
+              const prefForCat = getPreferredUnitsForSpecialCategory(chosenCategory, chainConfig) ?? 2;
+              const targetForCat = Math.min(prefForCat, needForCat);
+              if (units === targetForCat && units >= 2) {
+                score -= 48;
+              } else if (units >= 2) {
+                score -= 22;
+              } else if (units === 1 && targetForCat >= 2) {
+                score += 32;
+              } else {
+                score -= 18;
+              }
+              if (
+                (chosenCategory === 'overland' || chosenCategory === 'highway') &&
+                bestChainPeerMin !== null &&
+                bestChainPeerMin <= 10
+              ) {
+                score -= 16;
+              }
+            } else if (chosenCategory !== 'regular' && planningOptions.preferSpecialBlocks) {
+              score -= 18;
+            }
             if ((proposedCountByStudent.get(s.id) ?? 0) === 0) score -= 55;
             if (activeIntensivePeriod) {
               if (startMin < 14 * 60) score -= 22;
@@ -1593,6 +1683,7 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
     rangeEnd: input.rangeEnd,
     planningOptions,
     fahrlgConfig: input.fahrlgConfig,
+    specialRideChainConfig: chainConfig,
     darknessWindowsByDate: darknessByDate,
     targetInstructorId: input.targetInstructorId ?? input.instructorId,
     externalVehicleBusySlots: input.externalVehicleBusySlots,

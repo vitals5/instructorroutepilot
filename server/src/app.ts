@@ -36,7 +36,7 @@ import { registerVehicleLocationRoutes } from './routes/vehicleLocations.js';
 import { registerWeeklyBriefingRoutes } from './routes/weeklyBriefing.js';
 import { getMaintenanceState } from './services/maintenance.js';
 
-export const APP_VERSION = '2.18.0';
+export const APP_VERSION = '2.19.0';
 
 function getAllowedCorsOrigins(): Set<string> {
   const defaults = [

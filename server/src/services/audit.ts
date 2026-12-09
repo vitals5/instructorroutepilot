@@ -125,7 +125,8 @@ export type SecurityAuditEventType =
   | 'END_OF_DAY_ANCHOR_UPDATED'
   | 'NIGHT_RIDE_RULES_UPDATED'
   | 'REMINDER_DEFAULTS_UPDATED'
-  | 'SLOT_FINDER_BOOKED';
+  | 'SLOT_FINDER_BOOKED'
+  | 'SPECIAL_RIDE_CHAINS_UPDATED';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

@@ -10,6 +10,7 @@ import type {
   PlannedRideDto,
   ScheduleTimeBlockDto,
   SpecialLocationDto,
+  SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
   ValidationIssue,
@@ -64,6 +65,11 @@ import {
   isRideActiveStatus,
   isStudentTrainingActive,
 } from './trainingRules.js';
+import {
+  buildSpecialRidePackagePlan,
+  computeRemainingSpecialRideUnits,
+  resolveSpecialRideChainConfig,
+} from './specialRideChains.js';
 import {
   DEFAULT_FAHRLG_COMPLIANCE_CONFIG,
   doesRideCountTowardFahrlgLimit,
@@ -131,8 +137,9 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
      - \`night\`: Nacht-/Dunkelheitsfahrten (Pflicht-Sonderfahrt)
      - \`special_class\`: Klassenspezifische Sonderfahrten (z. B. BE-Gespann / Zweirad-Sonderübungen)
    - Deaktivierte Kategorien dürfen unter KEINEN Umständen eingeplant werden!
-   - Prüfe \`completed_counts\` gegen \`required_special_units\`: Plane Sonderfahrten nur für noch offene Soll-Einheiten (Ist < Soll).
-   - Wenn \`planning_options.prefer_special_blocks\` true ist, bündele Sonderfahrten einer Kategorie nach Möglichkeit in praxisgerechten Blöcken (bis maximal \`planning_options.max_block_units\` Einheiten = {{max_block_units}} Std. / {{max_block_minutes}} Min. am Stück).
+   - Prüfe \`completed_counts\` gegen \`required_special_units\` sowie \`remaining_overland_units\`, \`remaining_highway_units\`, \`remaining_night_units\` und \`special_ride_block_targets\`: Plane Sonderfahrten nur für noch offene Soll-Einheiten (Restbedarf > 0).
+   - **Sonderfahrten-Ketten & Blockungs-Regel (\`planning_options.special_ride_chain_rules\`):** Wenn \`planning_options.prefer_special_blocks\` true ist und \`max_block_units >= 2\`, orientiere die Blockgröße pro Kategorie exakt an \`overland_preferred_units\`, \`highway_preferred_units\` und \`night_preferred_units\` (begrenzt durch noch offene Rest-Einheiten \`remaining_<cat>_units\`, Schüler-Zeitfenster, Dunkelfenster und 495-Min.-FahrlG-Limit). Bei \`mode: "strict_bundled"\` plane Überland-, Autobahn- und Nachtfahrten ausschließlich in den konfigurierten Blockgrößen bzw. exakt verbleibenden Rest-Einheiten (keine 45-Min.-Einzelstückelung, sofern ≥ 2 offene Einheiten verbleiben). Bei \`mode: "prefer_bundled"\` bevorzuge zusammenhängende Blöcke stark, lasse aber Einzelstunden zu, wenn kein größerer Block in die Zeitfenster passt.
+   - Sofern \`max_block_units\` greift: Für \`regular\` gilt maximal {{max_block_units}} Std. ({{max_block_minutes}} Min.); für gebündelte Sonderfahrten (\`overland\`, \`highway\`, \`night\`) gilt \`max(max_block_units, <kategorie>_preferred_units)\`, sofern \`max_block_units >= 2\`.
 6. **Saisonale Dunkelheit für Nachtfahrten (\`category: "night"\`):**
    - Nacht-/Dunkelheitsfahrten dürfen an jedem Tag **AUSSCHLIESSLICH** innerhalb der zugehörigen \`night_windows\` in \`darkness_windows\` (inkl. saisonaler Dämmerungsoffsets rund um Sonnenauf- und Sonnenuntergang) UND innerhalb von Arbeitszeit + Schülerverfügbarkeit geplant werden.
    - Gibt es am Tag oder bei den Schüler-Zeitfenstern keine Überschneidung mit \`darkness_windows[date].night_windows\`, darf **KEINE** Nachtfahrt geplant werden — weise dies dann mit \`"category": "night"\` in \`unscheduled_students\` aus.
@@ -159,6 +166,7 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
 4. **Fahrzeug-Kontinuität:** Fahrzeug- und Anhängerwechsel innerhalb eines Tages auf das Minimum reduzieren.
 5. **Prüfungs-Priorisierung ohne Verdrängung:** Die Grundregel „Breite Abdeckung aller ausgewählten Schüler vor maximalen Blöcken“ bleibt erhalten. Bei der Reihenfolge der Einplanung und beim Auffüllen freier Restkapazitäten sind Schüler mit nahendem praktischen Prüfungstermin (\`exam_readiness_status: "critical_bottleneck"\` oder \`"tight"\`, absteigende Dringlichkeit bzw. kleineres \`days_until_exam\`) vorrangig zu bedienen — insbesondere für noch offene Pflicht-Sonderfahrten (\`overland\`, \`highway\`, \`night\`).
 6. **Ferien- & Intensivkurs-Modus (\`is_intensive_course: true\`):** Die oberste Grundregel (Phase 1: möglichst alle ausgewählten Schüler mindestens 1× abdecken) bleibt auch gegenüber Intensivschülern vollständig geschützt! Danach (in Phase 2 der Verteilung) erhalten Schüler mit \`is_intensive_course: true\` Vorrang bei Vormittags-/Mittags-Slots (08:00–14:00 Uhr) sowie beim Auffüllen freier Restkapazitäten bis \`intensive_units_per_week\`, bevorzugt als kompakte 2er- bis 4er-Blöcke (z. B. Überland-/Autobahn-/Sonderfahrten-Blöcke oder gemäß \`focus_goal\`) unter strikter Beachtung der B197-, Fahrzeug- und E-Auto-Lade-Regeln.
+7. **Sonderfahrten-Ketten & Rückfahr-Logik (\`overland\` / \`highway\`):** Bewerte nach längeren Überland- und Autobahnblöcken gezielt die Zielrichtung (\`dropoff_node_id\` / \`dropoff_location\`), sodass möglichst ein passender Anschlussschüler in Zielnähe, eine Filiale oder der Tagesend-/Feierabendanker (\`end_of_day_anchor\`) nahtlos angebunden wird statt einer unproduktiven Leer-Rückfahrt auf derselben Strecke.
 
 ### 4. AUSGABEFORMAT (STRIKTES JSON)
 Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Markdown-Codeblöcke (\`\`\`json) und ohne Text außerhalb des JSON:
@@ -296,6 +304,7 @@ export interface PromptBuildInput {
   customSystemPrompt?: string;
   planningOptions?: AiPlanningOptions;
   fahrlgConfig?: FahrlgComplianceConfig | null;
+  specialRideChainConfig?: SpecialRideChainConfig | null;
   darknessWindows?: DarknessWindowDto[];
   darknessOptions?: DarknessCalculationOptions;
   existingSession?: AnonymizationSession;
@@ -359,6 +368,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     });
 
   const planningOptions: AiPlanningOptions = input.planningOptions ?? DEFAULT_AI_PLANNING_OPTIONS;
+  const chainConfig = resolveSpecialRideChainConfig(input.specialRideChainConfig, planningOptions);
   const maxBlockUnits =
     planningOptions.maxBlockUnits ?? DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2;
   const maxBlockMinutes = maxBlockUnits * 45;
@@ -854,6 +864,11 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
           : null;
 
     const requiredSpecial = s.requiredSpecialUnits ?? getRequiredSpecialUnits(s.licenseClass);
+    const remSpecial = computeRemainingSpecialRideUnits({
+      student: s,
+      activeLessons: input.lockedLessons,
+      defaultLessonDurationMin: input.workRules.defaultLessonDurationMin,
+    });
 
     const mapResolvedSlotToPayload = (
       a: (typeof s.availabilities)[number],
@@ -994,6 +1009,47 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         highway: requiredSpecial.highway,
         night: requiredSpecial.night,
         special_class: requiredSpecial.specialClass,
+      },
+      remaining_overland_units: remSpecial.overland.remaining,
+      remaining_highway_units: remSpecial.highway.remaining,
+      remaining_night_units: remSpecial.night.remaining,
+      special_ride_block_targets: {
+        overland: {
+          remaining_units: remSpecial.overland.remaining,
+          preferred_units: chainConfig.overlandPreferredUnits,
+          next_block_units:
+            remSpecial.overland.remaining > 0
+              ? Math.min(chainConfig.overlandPreferredUnits, remSpecial.overland.remaining)
+              : 0,
+          suggested_chain: buildSpecialRidePackagePlan(
+            remSpecial.overland.remaining,
+            chainConfig.overlandPreferredUnits,
+          ),
+        },
+        highway: {
+          remaining_units: remSpecial.highway.remaining,
+          preferred_units: chainConfig.highwayPreferredUnits,
+          next_block_units:
+            remSpecial.highway.remaining > 0
+              ? Math.min(chainConfig.highwayPreferredUnits, remSpecial.highway.remaining)
+              : 0,
+          suggested_chain: buildSpecialRidePackagePlan(
+            remSpecial.highway.remaining,
+            chainConfig.highwayPreferredUnits,
+          ),
+        },
+        night: {
+          remaining_units: remSpecial.night.remaining,
+          preferred_units: chainConfig.nightPreferredUnits,
+          next_block_units:
+            remSpecial.night.remaining > 0
+              ? Math.min(chainConfig.nightPreferredUnits, remSpecial.night.remaining)
+              : 0,
+          suggested_chain: buildSpecialRidePackagePlan(
+            remSpecial.night.remaining,
+            chainConfig.nightPreferredUnits,
+          ),
+        },
       },
       assigned_vehicle_id: assignedVehAnon,
       assigned_secondary_vehicle_id: assignedSecAnon,
@@ -1146,6 +1202,14 @@ ${
     rideBuddyPairsPayload.length > 0
       ? `\n- **Ride-Buddy-Fahrgemeinschaften (\`ride_buddy_pairs\`):** Verknüpfte Schülerpaare in \`ride_buddy_pairs\` dürfen auf demselben Fahrzeug/Gespann direkt hintereinander mit **0 Minuten Puffer und 0 Minuten Leerfahrt** („Direkte Übergabe“, \`pickup_type: "handoff"\`, \`estimated_empty_drive_min: 0\`) geplant werden. Bevorzuge diese direkten Übergaben.`
       : ''
+  }${
+    planningOptions.enabledCategories.some((c) => c === 'overland' || c === 'highway' || c === 'night')
+      ? `\n- **Sonderfahrten-Ketten & Blockungs-Regel (${chainConfig.specialRideChainMode === 'strict_bundled' ? 'Strikt gebündelt' : 'Bevorzugt gebündelt'}):** Nutze pro Schüler \`remaining_overland_units\`, \`remaining_highway_units\`, \`remaining_night_units\` sowie \`special_ride_block_targets\` mit Ziel-Blockgrößen: Überland **${chainConfig.overlandPreferredUnits} Einh.**, Autobahn **${chainConfig.highwayPreferredUnits} Einh.**, Nacht **${chainConfig.nightPreferredUnits} Einh.** (bei Bedarf begrenzt auf Rest-Einheiten). ${
+          chainConfig.specialRideChainMode === 'strict_bundled'
+            ? 'Bei Modus strict_bundled keine 45-Min.-Einzelstücke für Überland/Autobahn/Nacht planen, solange noch mindestens 2 Einheiten offen sind.'
+            : 'Bei Modus prefer_bundled bevorzugt als zusammenhängende Pakete planen und leere Rückfahrten über Anschlussschüler oder Filial-/Feierabendanker vermeiden.'
+        }`
+      : ''
   }
 
 ### PLANUNGSZEITRAUM
@@ -1159,6 +1223,12 @@ ${JSON.stringify(
     prefer_special_blocks: planningOptions.preferSpecialBlocks,
     max_block_units: maxBlockUnits,
     max_block_minutes: maxBlockMinutes,
+    special_ride_chain_rules: {
+      mode: chainConfig.specialRideChainMode,
+      overland_preferred_units: chainConfig.overlandPreferredUnits,
+      highway_preferred_units: chainConfig.highwayPreferredUnits,
+      night_preferred_units: chainConfig.nightPreferredUnits,
+    },
   },
   null,
   2,
@@ -1256,7 +1326,8 @@ ${issueLines}
 Behebe alle genannten Probleme mit **minimalen, gezielten Änderungen**:
 - Ändere nach Möglichkeit NUR die beanstandeten Einzeltermine (oder verschiebe einen nicht lösbaren Einzeltermin in \`unscheduled_students\`) und übernimm alle bereits konfliktfreien Fahrten aus deiner vorherigen Antwort unverändert – plane die Woche nicht unnötig komplett neu.
 - Plane ausschließlich Kategorien (\`category\`), die in \`planning_options.enabled_categories\` aktiviert sind.
-- Halte die maximale Blockgröße (\`planning_options.max_block_units\` / \`max_block_minutes\`) pro Einzel- oder Verbundtermin ein.
+- Halte die maximale Blockgröße (\`planning_options.max_block_units\` / \`max_block_minutes\`) pro Einzel- oder Verbundtermin ein (Ausnahme: konfigurierte Sonderfahrten-Blöcke aus \`special_ride_chain_rules\` bei \`max_block_units >= 2\`).
+- Achte auf \`special_ride_chain_rules\` (\`overland_preferred_units\`, \`highway_preferred_units\`, \`night_preferred_units\`, \`mode\`): bei \`strict_bundled\` keine zerstückelten Überland-/Autobahn-/Nacht-Einzelfahrten einplanen, sofern >= 2 Einheiten offen sind.
 - Plane Fahrten mit \`category: "night"\` ausschließlich innerhalb der \`darkness_windows[date].nightWindows\`.
 - Achte auf gültige Schüler-Zeitfenster (\`availabilities\` / \`exclusions\`), \`student_busy_slots\` (keine Parallelbuchung bei Kollegen), Arbeitszeiten und Sperrtage (\`blocked_periods\`).
 - Achte auf belegte Zeiträume geteilter Fahrzeuge sowie Werkstatt-/Lade-Blocker (\`vehicle_busy_slots\`) inklusive Übergabe-Transferzeit (\`last_known_location\` / \`pickup_location_before\`) sowie exakte Fahrzeug-/Gespann-Regeln (\`vehicle_id\`, \`secondary_vehicle_id\`, \`compatible_classes\`, B197-Schwelle).

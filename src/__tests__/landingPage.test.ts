@@ -52,7 +52,7 @@ describe('Fahrschulen RoutePilot landing page, screenshots & routing', () => {
     };
     expect(jsonLd['@type']).toBe('SoftwareApplication');
     expect(jsonLd.name).toBe('Fahrschulen RoutePilot');
-    expect(jsonLd.softwareVersion).toBe('2.18.0');
+    expect(jsonLd.softwareVersion).toBe('2.19.0');
     expect(jsonLd.url).toBe('https://instructorroutepilot.vs-net.uk/landing.html');
     expect(jsonLd.applicationCategory).toBe('BusinessApplication');
     expect(jsonLd.offers?.price).toBe('0');

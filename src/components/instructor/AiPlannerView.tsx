@@ -64,6 +64,10 @@ import {
 import { APP_VERSION_INFO } from '../../domain/version';
 import { isStudentTrainingActive } from '../../domain/fahrlgCompliance';
 import {
+  resolveSpecialRideChainConfig,
+  SPECIAL_RIDE_UNIT_RANGES,
+} from '../../domain/specialRideChains';
+import {
   apiGetAvailabilityReminderCoverage,
   apiReportAiDiagnostic,
   apiSendMissingAvailabilityReminders,
@@ -80,6 +84,7 @@ import type {
   ReportAiDiagnosticResponseDto,
   RideCategory,
   ScheduleTimeBlockDto,
+  SpecialRideChainMode,
 } from '../../types/api';
 import { BrandBenefitBadge } from '../common/BrandLogo';
 import { SectionCard } from '../common/UiChrome';
@@ -195,6 +200,17 @@ export const AiPlannerView: React.FC = () => {
   const [maxBlockUnits, setMaxBlockUnits] = useState<MaxBlockUnits>(
     DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ?? 2,
   );
+  const [specialChainMode, setSpecialChainMode] = useState<SpecialRideChainMode>(() =>
+    resolveSpecialRideChainConfig(workspace?.school).specialRideChainMode,
+  );
+  const [specialPreferredUnits, setSpecialPreferredUnits] = useState(() => {
+    const cfg = resolveSpecialRideChainConfig(workspace?.school);
+    return {
+      overland: cfg.overlandPreferredUnits,
+      highway: cfg.highwayPreferredUnits,
+      night: cfg.nightPreferredUnits,
+    };
+  });
   const [customInstruction, setCustomInstruction] = useState('');
   const [generating, setGenerating] = useState(false);
   const [accepting, setAccepting] = useState(false);
@@ -245,6 +261,16 @@ export const AiPlannerView: React.FC = () => {
       Boolean(workspace?.instructorProfile.notifyStudentOnLessonCreated),
     );
   }, [stagedProposal, workspace?.instructorProfile.notifyStudentOnLessonCreated]);
+
+  useEffect(() => {
+    const cfg = resolveSpecialRideChainConfig(workspace?.school);
+    setSpecialChainMode(cfg.specialRideChainMode);
+    setSpecialPreferredUnits({
+      overland: cfg.overlandPreferredUnits,
+      highway: cfg.highwayPreferredUnits,
+      night: cfg.nightPreferredUnits,
+    });
+  }, [workspace?.school]);
 
   useEffect(() => {
     const el = liveReasoningPreRef.current;
@@ -579,6 +605,8 @@ export const AiPlannerView: React.FC = () => {
           enabledCategories,
           preferSpecialBlocks,
           maxBlockUnits,
+          specialRideChainMode: specialChainMode,
+          specialRidePreferredUnits: specialPreferredUnits,
         },
       });
       setMapDate(prop.lessons[0]?.date ?? rangeStart);
@@ -967,6 +995,11 @@ export const AiPlannerView: React.FC = () => {
                     } Min.)`
                   : ''}
               </span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-medium text-emerald-900">
+                Sonderfahrten-Blöcke: ÜL {specialPreferredUnits.overland} · AB{' '}
+                {specialPreferredUnits.highway} · NF {specialPreferredUnits.night} Einh. (
+                {specialChainMode === 'strict_bundled' ? 'Strikt' : 'Bevorzugt'})
+              </span>
             </div>
 
             <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
@@ -1051,6 +1084,97 @@ export const AiPlannerView: React.FC = () => {
                   );
                 })}
               </div>
+              {preferSpecialBlocks &&
+                enabledCategories.some((c) => c === 'overland' || c === 'highway' || c === 'night') && (
+                  <div className="mt-3 space-y-2 border-t border-slate-200/80 pt-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700">
+                        Ketten- &amp; Blockungs-Regel für Sonderfahrten
+                      </span>
+                      <select
+                        value={specialChainMode}
+                        onChange={(e) =>
+                          setSpecialChainMode(e.target.value as SpecialRideChainMode)
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                      >
+                        <option value="prefer_bundled">Bevorzugt gebündelt</option>
+                        <option value="strict_bundled">Strikt gebündelt</option>
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-[11px]">
+                      {enabledCategories.includes('overland') && (
+                        <label className="inline-flex items-center gap-1.5 font-medium text-emerald-900">
+                          <span>Überland-Block:</span>
+                          <select
+                            value={specialPreferredUnits.overland}
+                            onChange={(e) =>
+                              setSpecialPreferredUnits((p) => ({
+                                ...p,
+                                overland: Number(e.target.value),
+                              }))
+                            }
+                            className="rounded-lg border border-emerald-300 bg-emerald-50/60 px-2 py-0.5 text-xs font-semibold"
+                          >
+                            {SPECIAL_RIDE_UNIT_RANGES.overland.map((u) => (
+                              <option key={u} value={u}>
+                                {u} Einh. ({u * 45} Min.)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {enabledCategories.includes('highway') && (
+                        <label className="inline-flex items-center gap-1.5 font-medium text-sky-900">
+                          <span>Autobahn-Block:</span>
+                          <select
+                            value={specialPreferredUnits.highway}
+                            onChange={(e) =>
+                              setSpecialPreferredUnits((p) => ({
+                                ...p,
+                                highway: Number(e.target.value),
+                              }))
+                            }
+                            className="rounded-lg border border-sky-300 bg-sky-50/60 px-2 py-0.5 text-xs font-semibold"
+                          >
+                            {SPECIAL_RIDE_UNIT_RANGES.highway.map((u) => (
+                              <option key={u} value={u}>
+                                {u} Einh. ({u * 45} Min.)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {enabledCategories.includes('night') && (
+                        <label className="inline-flex items-center gap-1.5 font-medium text-indigo-900">
+                          <span>Nacht-Block:</span>
+                          <select
+                            value={specialPreferredUnits.night}
+                            onChange={(e) =>
+                              setSpecialPreferredUnits((p) => ({
+                                ...p,
+                                night: Number(e.target.value),
+                              }))
+                            }
+                            className="rounded-lg border border-indigo-300 bg-indigo-50/60 px-2 py-0.5 text-xs font-semibold"
+                          >
+                            {SPECIAL_RIDE_UNIT_RANGES.night.map((u) => (
+                              <option key={u} value={u}>
+                                {u} Einh. ({u * 45} Min.)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    {maxBlockUnits === 1 && (
+                      <p className="text-[11px] font-medium text-amber-700">
+                        Hinweis: Da oben „Maximale Blockgröße = 1 Std.“ gewählt ist, werden alle
+                        Fahrten für diesen Lauf auf 45 Min. begrenzt.
+                      </p>
+                    )}
+                  </div>
+                )}
             </div>
           </div>
 

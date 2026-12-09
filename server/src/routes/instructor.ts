@@ -85,6 +85,7 @@ import {
   loadSchoolScheduleTimeBlocks,
 } from '../services/scheduleTimeBlocks.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
+import { resolveSpecialRideChainConfig } from '../services/specialRideChains.js';
 import { getActiveRidePlannerPromptVersionNumber } from '../services/settings.js';
 import { issueAndMaybeSendStudentInvite } from '../services/studentInvites.js';
 import {
@@ -5633,6 +5634,12 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         parsed.data.planningOptions?.maxBlockUnits ??
         DEFAULT_AI_PLANNING_OPTIONS.maxBlockUnits ??
         2,
+      ...(parsed.data.planningOptions?.specialRideChainMode
+        ? { specialRideChainMode: parsed.data.planningOptions.specialRideChainMode }
+        : {}),
+      ...(parsed.data.planningOptions?.specialRidePreferredUnits
+        ? { specialRidePreferredUnits: parsed.data.planningOptions.specialRidePreferredUnits }
+        : {}),
     };
     const ctx = await resolveSchoolActionContext(request, reply);
     if (!ctx) return;
@@ -5761,6 +5768,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       customInstruction: parsed.data.customInstruction,
       planningOptions: normalizedPlanningOptions,
       fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
+      specialRideChainConfig: resolveSpecialRideChainConfig(ws.school, normalizedPlanningOptions),
       darknessOptions: resolveSchoolDarknessOptions(ws.school),
     });
 

@@ -33,6 +33,7 @@ import type {
   SchoolInstructorSummaryDto,
   SignatureStatus,
   SpecialLocationDto,
+  SpecialRideChainMode,
   StudentCompetencyCheckDto,
   StudentDto,
   StudentIntensivePeriodDto,
@@ -294,6 +295,45 @@ export async function loadDrivingSchool(
       // Ignore if test mock or pre-034 schema omits v2.18.0 driving_schools columns
     }
 
+    let overlandPreferredUnits = 2;
+    let highwayPreferredUnits = 2;
+    let nightPreferredUnits = 2;
+    let specialRideChainMode: SpecialRideChainMode = 'prefer_bundled';
+    try {
+      const ext219 = await db.query<{
+        overland_preferred_units?: number | null;
+        highway_preferred_units?: number | null;
+        night_preferred_units?: number | null;
+        special_ride_chain_mode?: string | null;
+      }>(
+        `SELECT overland_preferred_units, highway_preferred_units,
+                night_preferred_units, special_ride_chain_mode
+           FROM driving_schools
+          WHERE id = $1`,
+        [schoolId],
+      );
+      const r219 = ext219.rows?.[0];
+      if (r219) {
+        if (r219.overland_preferred_units != null && Number.isFinite(Number(r219.overland_preferred_units))) {
+          overlandPreferredUnits = Math.max(1, Math.min(6, Math.round(Number(r219.overland_preferred_units))));
+        }
+        if (r219.highway_preferred_units != null && Number.isFinite(Number(r219.highway_preferred_units))) {
+          highwayPreferredUnits = Math.max(1, Math.min(6, Math.round(Number(r219.highway_preferred_units))));
+        }
+        if (r219.night_preferred_units != null && Number.isFinite(Number(r219.night_preferred_units))) {
+          nightPreferredUnits = Math.max(1, Math.min(6, Math.round(Number(r219.night_preferred_units))));
+        }
+        if (
+          r219.special_ride_chain_mode === 'prefer_bundled' ||
+          r219.special_ride_chain_mode === 'strict_bundled'
+        ) {
+          specialRideChainMode = r219.special_ride_chain_mode;
+        }
+      }
+    } catch {
+      // Ignore if test mock or pre-035 schema omits v2.19.0 driving_schools columns
+    }
+
     return {
       id: row.id,
       name: row.name,
@@ -322,6 +362,10 @@ export async function loadDrivingSchool(
       nightRideOffsetMinutes,
       reminder24hDefaultEnabled,
       reminder2hDefaultEnabled,
+      overlandPreferredUnits,
+      highwayPreferredUnits,
+      nightPreferredUnits,
+      specialRideChainMode,
     };
   } catch {
     return null;
