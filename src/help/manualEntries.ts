@@ -2777,11 +2777,12 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Maps',
     ],
     summary:
-      'Zeigt für alle geteilten Fahrzeuge in Echtzeit Status, aktuellen Fahrer, Verfügbarkeit („Frei ab“), Abstellort inkl. Google-Maps-Link und voraussichtliches Tagesende.',
+      'Zeigt für alle geteilten Fahrzeuge in Echtzeit Status, aktuellen Fahrer, Verfügbarkeit („Frei ab“), Abstellort inkl. Google-Maps-Link und voraussichtlichen Schichtende-/Tagesend-Standort (Filiale bzw. bei Privatnutzung Fahrlehrer-Wohnort).',
     steps: [
       'Über den Kalender-Button „Wo steht das Auto?“ oder im Tab „Arbeitszeit & Regeln → Fuhrpark“ die Live-Übersicht öffnen.',
       'Datum und Uhrzeit lassen sich frei verstellen, um zukünftige Fahrzeug-Übergaben am Tag vorab zu prüfen.',
-      'Mit einem Klick auf „Maps“ navigiert die App direkt zum aktuellen Abhol-, Ziel- oder Tagesend-Standort.',
+      'Am Schicht- bzw. Tagesende weist die Ansicht automatisch die zugeordnete Filiale (oder bei privat genutzten Fahrzeugen den Wohnort des Fahrlehrers) als Stellplatz aus – nicht den Bringort des letzten Schülers.',
+      'Mit einem Klick auf „Maps“ navigiert die App direkt zum aktuellen Abhol-, Ziel-, Übergabe- oder Schichtend-Standort.',
     ],
     deepLink: {
       role: 'instructor',

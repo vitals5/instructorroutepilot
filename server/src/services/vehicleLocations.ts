@@ -1,5 +1,6 @@
 import type {
   BranchDto,
+  InstructorProfileDto,
   PlannedRideDto,
   SchoolInstructorSummaryDto,
   SpecialLocationDto,
@@ -72,6 +73,156 @@ function buildInstructorDisplayName(
   return null;
 }
 
+interface ResolvedParkingLocation {
+  label: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  locationType: 'branch' | 'instructor_home';
+}
+
+function hasProfileHomeAddress(profile: InstructorProfileDto | null | undefined): boolean {
+  return Boolean(
+    profile &&
+      (profile.homeStreet.trim() ||
+        profile.homePostalCode.trim() ||
+        profile.homeCity.trim()),
+  );
+}
+
+function buildProfileHomeAddress(profile: InstructorProfileDto): string | null {
+  const formatted = formatAddress({
+    street: profile.homeStreet,
+    postalCode: profile.homePostalCode,
+    city: profile.homeCity,
+  });
+  return formatted || null;
+}
+
+function resolveVehicleParkingLocation(params: {
+  vehicle: VehicleDto;
+  role: 'start' | 'end';
+  instructorId: string | null | undefined;
+  fallbackInstructorId?: string | null | undefined;
+  instructorProfileMap: Map<string, InstructorProfileDto>;
+  branchMap: Map<string, BranchDto>;
+  defaultBranch: BranchDto | null;
+}): ResolvedParkingLocation {
+  const {
+    vehicle,
+    role,
+    instructorId,
+    fallbackInstructorId,
+    instructorProfileMap,
+    branchMap,
+    defaultBranch,
+  } = params;
+  const findBranch = (id: string | null | undefined): BranchDto | null =>
+    id ? branchMap.get(id) ?? null : null;
+
+  const primaryProfile = instructorId
+    ? instructorProfileMap.get(instructorId) ?? null
+    : null;
+  const fallbackProfile = fallbackInstructorId
+    ? instructorProfileMap.get(fallbackInstructorId) ?? null
+    : null;
+  const homeBranch = findBranch(vehicle.homeBranchId);
+
+  if (vehicle.usedPrivately) {
+    if (
+      role === 'end' &&
+      primaryProfile?.endOfDayAnchorEnabled !== false &&
+      primaryProfile?.endOfDayAnchorType === 'branch'
+    ) {
+      const explicitBranch =
+        findBranch(primaryProfile.endOfDayAnchorBranchId) ?? homeBranch ?? defaultBranch;
+      if (explicitBranch) {
+        return {
+          label: explicitBranch.name,
+          address: buildBranchAddress(explicitBranch),
+          lat: explicitBranch.lat ?? null,
+          lng: explicitBranch.lng ?? null,
+          locationType: 'branch',
+        };
+      }
+    }
+
+    const homeProfile = hasProfileHomeAddress(primaryProfile)
+      ? primaryProfile
+      : hasProfileHomeAddress(fallbackProfile)
+        ? fallbackProfile
+        : null;
+
+    if (homeProfile) {
+      const cleanName = homeProfile.fullName?.trim();
+      return {
+        label: cleanName ? `Wohnort ${cleanName}` : 'Wohnort Fahrlehrer',
+        address: buildProfileHomeAddress(homeProfile),
+        lat: homeProfile.homeLat ?? null,
+        lng: homeProfile.homeLng ?? null,
+        locationType: 'instructor_home',
+      };
+    }
+  }
+
+  const explicitAnchorBranch =
+    role === 'end' &&
+    !homeBranch &&
+    primaryProfile?.endOfDayAnchorEnabled !== false &&
+    primaryProfile?.endOfDayAnchorType === 'branch'
+      ? findBranch(primaryProfile.endOfDayAnchorBranchId)
+      : null;
+  const chosenBranch = homeBranch ?? explicitAnchorBranch ?? defaultBranch;
+  if (chosenBranch) {
+    const label =
+      homeBranch?.name ||
+      (!explicitAnchorBranch && vehicle.homeLocation?.trim()) ||
+      chosenBranch.name;
+    return {
+      label,
+      address: buildBranchAddress(chosenBranch) || (vehicle.homeLocation?.trim() || null),
+      lat: chosenBranch.lat ?? null,
+      lng: chosenBranch.lng ?? null,
+      locationType: 'branch',
+    };
+  }
+
+  if (vehicle.homeLocation?.trim()) {
+    const loc = vehicle.homeLocation.trim();
+    return {
+      label: loc,
+      address: loc,
+      lat: null,
+      lng: null,
+      locationType: 'branch',
+    };
+  }
+
+  const fallbackHome = hasProfileHomeAddress(primaryProfile)
+    ? primaryProfile
+    : hasProfileHomeAddress(fallbackProfile)
+      ? fallbackProfile
+      : null;
+  if (fallbackHome) {
+    const cleanName = fallbackHome.fullName?.trim();
+    return {
+      label: cleanName ? `Wohnort ${cleanName}` : 'Wohnort Fahrlehrer',
+      address: buildProfileHomeAddress(fallbackHome),
+      lat: fallbackHome.homeLat ?? null,
+      lng: fallbackHome.homeLng ?? null,
+      locationType: 'instructor_home',
+    };
+  }
+
+  return {
+    label: 'Filiale / Stellplatz',
+    address: null,
+    lat: null,
+    lng: null,
+    locationType: 'branch',
+  };
+}
+
 export function computeVehicleLiveLocations(params: {
   vehicles: VehicleDto[];
   schoolLessons: PlannedRideDto[];
@@ -80,6 +231,7 @@ export function computeVehicleLiveLocations(params: {
   branches: BranchDto[];
   specialLocations?: SpecialLocationDto[];
   instructors?: SchoolInstructorSummaryDto[];
+  instructorProfiles?: InstructorProfileDto[];
   students?: StudentDto[];
   dateIso?: string;
   atTime?: string;
@@ -96,13 +248,19 @@ export function computeVehicleLiveLocations(params: {
   const branchMap = new Map(params.branches.map((b) => [b.id, b]));
   const specialMap = new Map((params.specialLocations ?? []).map((sp) => [sp.id, sp]));
   const instructorMap = new Map((params.instructors ?? []).map((i) => [i.id, i]));
+  const instructorProfileMap = new Map(
+    (params.instructorProfiles ?? []).map((p) => [p.id, p]),
+  );
   const studentMap = new Map((params.students ?? []).map((s) => [s.id, s]));
 
-  const defaultBranch =
+  const defaultStartBranch =
     params.branches.find((b) => b.isActive && b.isDefaultStart) ??
     params.branches.find((b) => b.isActive) ??
     params.branches[0] ??
     null;
+  const defaultEndBranch =
+    params.branches.find((b) => b.isActive && b.isDefaultEnd) ??
+    defaultStartBranch;
 
   const dayRidesAll = params.schoolLessons
     .filter((r) => r.date === dateIso && isRideActiveStatus(r.status))
@@ -114,17 +272,19 @@ export function computeVehicleLiveLocations(params: {
   const result: VehicleLiveLocationDto[] = params.vehicles
     .filter((v) => v.isActive)
     .map((v) => {
-      const homeBranch = v.homeBranchId ? branchMap.get(v.homeBranchId) ?? null : null;
-      const depotBranch = homeBranch ?? defaultBranch;
-      const depotLabel =
-        v.homeLocation?.trim() ||
-        homeBranch?.name ||
-        defaultBranch?.name ||
-        'Stellplatz / Filiale';
-      const depotAddress =
-        buildBranchAddress(depotBranch) || (v.homeLocation?.trim() || null);
-      const depotLat = depotBranch?.lat ?? null;
-      const depotLng = depotBranch?.lng ?? null;
+      const startParking = resolveVehicleParkingLocation({
+        vehicle: v,
+        role: 'start',
+        instructorId: v.defaultInstructorId ?? v.instructorId ?? null,
+        fallbackInstructorId: v.instructorId ?? null,
+        instructorProfileMap,
+        branchMap,
+        defaultBranch: defaultStartBranch,
+      });
+      const depotLabel = startParking.label;
+      const depotAddress = startParking.address;
+      const depotLat = startParking.lat;
+      const depotLng = startParking.lng;
 
       const vehicleRides = dayRidesAll.filter(
         (r) => r.vehicleId === v.id || r.secondaryVehicleId === v.id,
@@ -149,29 +309,31 @@ export function computeVehicleLiveLocations(params: {
       const nextRide = upcomingRides[0] ?? null;
       const lastDayRide = vehicleRides[vehicleRides.length - 1] ?? null;
 
-      // Tagesend-Standort berechnen
-      let eodLabel = depotLabel;
-      let eodAddress = depotAddress;
-      let eodLat = depotLat;
-      let eodLng = depotLng;
-      let eodExpectedAt: string | null = null;
-      let eodInstructorName: string | null = v.defaultInstructorName ?? null;
-
-      if (lastDayRide) {
-        eodLabel =
-          lastDayRide.dropoffLabel?.trim() ||
-          lastDayRide.dropoffAddress?.trim() ||
-          depotLabel;
-        eodAddress = lastDayRide.dropoffAddress?.trim() || eodLabel;
-        eodLat = lastDayRide.dropoffLat ?? null;
-        eodLng = lastDayRide.dropoffLng ?? null;
-        eodExpectedAt = lastDayRide.endTime;
-        eodInstructorName = buildInstructorDisplayName(
-          lastDayRide.instructorId,
-          lastDayRide.instructorName,
-          instructorMap,
-        );
-      }
+      // Tagesend-Standort: immer Filiale oder Fahrlehrer-Wohnort (niemals Bringort des letzten Schülers)
+      const eodInstructorId =
+        lastDayRide?.instructorId ?? v.defaultInstructorId ?? v.instructorId ?? null;
+      const eodParking = resolveVehicleParkingLocation({
+        vehicle: v,
+        role: 'end',
+        instructorId: eodInstructorId,
+        fallbackInstructorId: v.defaultInstructorId ?? v.instructorId ?? null,
+        instructorProfileMap,
+        branchMap,
+        defaultBranch: defaultEndBranch,
+      });
+      const eodLabel = eodParking.label;
+      const eodAddress = eodParking.address;
+      const eodLat = eodParking.lat;
+      const eodLng = eodParking.lng;
+      const eodLocationType = eodParking.locationType;
+      const eodExpectedAt = lastDayRide ? lastDayRide.endTime : null;
+      const eodInstructorName = lastDayRide
+        ? buildInstructorDisplayName(
+            lastDayRide.instructorId,
+            lastDayRide.instructorName,
+            instructorMap,
+          )
+        : v.defaultInstructorName ?? null;
 
       // Falls kein aktiver/beendeter Termin vorliegt: ggf. heutige vehicle_availability_rules Übergabeort
       let ruleHandoverLabel: string | null = null;
@@ -225,6 +387,7 @@ export function computeVehicleLiveLocations(params: {
       }
 
       let status: VehicleLiveLocationDto['status'] = 'parked';
+      let parkingReason: VehicleLiveLocationDto['parkingReason'] = null;
       let statusLabel = '';
       let currentInstructorId: string | null = v.defaultInstructorId ?? null;
       let currentInstructorName: string | null = v.defaultInstructorName ?? null;
@@ -243,6 +406,7 @@ export function computeVehicleLiveLocations(params: {
 
       if (activeBlocker) {
         status = 'blocked';
+        parkingReason = 'blocker';
         blockerType = activeBlocker.blockType;
         blockerNotes = activeBlocker.notes ?? null;
         const bTypeLabel =
@@ -264,6 +428,7 @@ export function computeVehicleLiveLocations(params: {
         statusLabel = `In ${bTypeLabel} (${locationLabel}, frei ab ${freeAt} Uhr)`;
       } else if (activeRide) {
         status = 'in_ride';
+        parkingReason = null;
         currentRideId = activeRide.id;
         currentRideStartTime = activeRide.startTime;
         currentRideEndTime = activeRide.endTime;
@@ -295,16 +460,58 @@ export function computeVehicleLiveLocations(params: {
           instructorMap,
         );
         freeAt = lastEndedRide.endTime;
-        locationLabel =
-          lastEndedRide.dropoffLabel?.trim() ||
-          lastEndedRide.dropoffAddress?.trim() ||
-          depotLabel;
-        locationAddress = lastEndedRide.dropoffAddress?.trim() || locationLabel;
-        lat = lastEndedRide.dropoffLat ?? null;
-        lng = lastEndedRide.dropoffLng ?? null;
-        statusLabel = `Geparkt / Frei seit ${freeAt} Uhr an ${locationLabel}`;
+        const isDayShiftEnded = !nextRide;
+        const isInstructorHandoverShiftEnd = Boolean(
+          nextRide &&
+            nextRide.instructorId !== lastEndedRide.instructorId &&
+            !upcomingRides.some((r) => r.instructorId === lastEndedRide.instructorId),
+        );
+
+        if (isDayShiftEnded) {
+          parkingReason = 'shift_end';
+          locationLabel = eodParking.label;
+          locationAddress = eodParking.address;
+          lat = eodParking.lat;
+          lng = eodParking.lng;
+          statusLabel = `Schichtende · Geparkt seit ${freeAt} Uhr an ${locationLabel}`;
+        } else if (isInstructorHandoverShiftEnd) {
+          if (ruleHandoverLabel) {
+            parkingReason = 'handover';
+            locationLabel = ruleHandoverLabel;
+            locationAddress = ruleHandoverAddress;
+            lat = ruleHandoverLat;
+            lng = ruleHandoverLng;
+          } else {
+            const handoverParking = resolveVehicleParkingLocation({
+              vehicle: v,
+              role: 'end',
+              instructorId: lastEndedRide.instructorId,
+              fallbackInstructorId: v.defaultInstructorId ?? v.instructorId ?? null,
+              instructorProfileMap,
+              branchMap,
+              defaultBranch: defaultEndBranch,
+            });
+            parkingReason = 'shift_end';
+            locationLabel = handoverParking.label;
+            locationAddress = handoverParking.address;
+            lat = handoverParking.lat;
+            lng = handoverParking.lng;
+          }
+          statusLabel = `Schichtende · Frei ab ${freeAt} Uhr an ${locationLabel} (Übergabe)`;
+        } else {
+          parkingReason = 'between_rides';
+          locationLabel =
+            lastEndedRide.dropoffLabel?.trim() ||
+            lastEndedRide.dropoffAddress?.trim() ||
+            depotLabel;
+          locationAddress = lastEndedRide.dropoffAddress?.trim() || locationLabel;
+          lat = lastEndedRide.dropoffLat ?? null;
+          lng = lastEndedRide.dropoffLng ?? null;
+          statusLabel = `Geparkt / Frei seit ${freeAt} Uhr an ${locationLabel}`;
+        }
       } else {
         status = 'parked';
+        parkingReason = ruleHandoverLabel ? 'handover' : 'depot';
         freeAt = nextRide ? `bis ${nextRide.startTime}` : null;
         if (ruleHandoverLabel) {
           locationLabel = ruleHandoverLabel;
@@ -336,6 +543,7 @@ export function computeVehicleLiveLocations(params: {
         requiresPairedVehicle: Boolean(v.requiresPairedVehicle),
         pairedVehicleCode: v.pairedVehicleCode ?? null,
         status,
+        parkingReason,
         statusLabel,
         currentInstructorId,
         currentInstructorName,
@@ -363,6 +571,7 @@ export function computeVehicleLiveLocations(params: {
           expectedAt: eodExpectedAt,
           instructorName: eodInstructorName,
           navigationUrl: buildMapsNavigationUrl(eodAddress || eodLabel, eodLat, eodLng),
+          locationType: eodLocationType,
         },
       };
     });

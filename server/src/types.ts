@@ -2840,6 +2840,7 @@ export interface VehicleLiveLocationDto {
   requiresPairedVehicle: boolean;
   pairedVehicleCode: string | null;
   status: VehicleLiveLocationStatus;
+  parkingReason?: 'depot' | 'between_rides' | 'shift_end' | 'handover' | 'blocker' | null;
   statusLabel: string;
   currentInstructorId: string | null;
   currentInstructorName: string | null;
@@ -2867,6 +2868,7 @@ export interface VehicleLiveLocationDto {
     expectedAt: string | null;
     instructorName: string | null;
     navigationUrl: string | null;
+    locationType?: 'branch' | 'instructor_home';
   };
 }
 

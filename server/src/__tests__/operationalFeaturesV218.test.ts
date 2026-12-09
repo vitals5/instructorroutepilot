@@ -1351,9 +1351,44 @@ describe('v2.18.0 Operational Practices Suite (#1, #6, #11, #12, #15, #21)', () 
     expect(car.status).toBe('in_ride');
     expect(car.freeAt).toBe('11:00');
     expect(car.currentInstructorName).toBe('Max Fahrlehrer');
+    expect(car.locationLabel).toBe('Stadtplatz Bogen');
     expect(car.navigationUrl).toContain('google.com/maps/search');
-    expect(car.endOfDayLocation.label).toBe('Stadtplatz Bogen');
+    expect(car.endOfDayLocation.label).toBe('Filiale Straubing Süd');
+    expect(car.endOfDayLocation.locationType).toBe('branch');
+    expect(car.endOfDayLocation.expectedAt).toBe('11:00');
     expect(auto.status).toBe('parked');
+
+    // After shift end (11:30): non-private car stands at branch, not last student's dropoff
+    const afterShiftRes = await app.inject({
+      method: 'GET',
+      url: '/api/vehicles/locations?date=2026-12-15&at=11:30',
+      headers: { authorization: `Bearer ${dispToken}` },
+    });
+    expect(afterShiftRes.statusCode).toBe(200);
+    const carAfterShift = afterShiftRes
+      .json()
+      .vehicles.find((v: { vehicleId: string }) => v.vehicleId === VEH_CAR_ID);
+    expect(carAfterShift.status).toBe('parked');
+    expect(carAfterShift.parkingReason).toBe('shift_end');
+    expect(carAfterShift.locationLabel).toBe('Filiale Straubing Süd');
+
+    // Switch car to privately kept -> loadSchoolInstructorProfiles resolves instructor's home address
+    const carRow = memDb.vehicles.find((v) => v.id === VEH_CAR_ID);
+    if (carRow) carRow.used_privately = true;
+    const privAfterRes = await app.inject({
+      method: 'GET',
+      url: '/api/vehicles/locations?date=2026-12-15&at=11:30',
+      headers: { authorization: `Bearer ${dispToken}` },
+    });
+    expect(privAfterRes.statusCode).toBe(200);
+    const privCar = privAfterRes
+      .json()
+      .vehicles.find((v: { vehicleId: string }) => v.vehicleId === VEH_CAR_ID);
+    expect(privCar.parkingReason).toBe('shift_end');
+    expect(privCar.locationLabel).toBe('Wohnort Max Fahrlehrer');
+    expect(privCar.locationAddress).toBe('Heimweg 5, 94315 Straubing');
+    expect(privCar.endOfDayLocation.label).toBe('Wohnort Max Fahrlehrer');
+    expect(privCar.endOfDayLocation.locationType).toBe('instructor_home');
   });
 
   it('#15 queues & delivers 24h and 2h email + student Web Push reminders and isolates /api/student/push/* vs /api/push/*', async () => {

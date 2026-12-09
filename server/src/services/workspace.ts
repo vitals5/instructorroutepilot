@@ -479,6 +479,117 @@ export async function loadSchoolInstructors(
   }
 }
 
+export async function loadSchoolInstructorProfiles(
+  schoolId: string,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<InstructorProfileDto[]> {
+  try {
+    const baseRes = await db.query<{
+      id: string;
+      full_name: string | null;
+      email: string | null;
+      role: 'school_admin' | 'instructor';
+      school_id: string | null;
+      home_street: string | null;
+      home_postal_code: string | null;
+      home_city: string | null;
+      home_lat: number | null;
+      home_lng: number | null;
+    }>(
+      `SELECT id, full_name, email, role, school_id,
+              home_street, home_postal_code, home_city, home_lat, home_lng
+         FROM users
+        WHERE school_id = $1
+          AND role IN ('school_admin', 'instructor')`,
+      [schoolId],
+    );
+    if (baseRes.rows.length === 0) return [];
+
+    const eodMap = new Map<
+      string,
+      {
+        end_of_day_anchor_enabled?: boolean | null;
+        end_of_day_anchor_type?: string | null;
+        end_of_day_anchor_branch_id?: string | null;
+        end_of_day_anchor_address?: string | null;
+        end_of_day_anchor_lat?: number | null;
+        end_of_day_anchor_lng?: number | null;
+        end_of_day_weight?: string | null;
+      }
+    >();
+
+    try {
+      const eodRes = await db.query<{
+        id: string;
+        end_of_day_anchor_enabled?: boolean | null;
+        end_of_day_anchor_type?: string | null;
+        end_of_day_anchor_branch_id?: string | null;
+        end_of_day_anchor_address?: string | null;
+        end_of_day_anchor_lat?: number | null;
+        end_of_day_anchor_lng?: number | null;
+        end_of_day_weight?: string | null;
+      }>(
+        `SELECT id, end_of_day_anchor_enabled, end_of_day_anchor_type,
+                end_of_day_anchor_branch_id, end_of_day_anchor_address,
+                end_of_day_anchor_lat, end_of_day_anchor_lng, end_of_day_weight
+           FROM users
+          WHERE school_id = $1
+            AND role IN ('school_admin', 'instructor')`,
+        [schoolId],
+      );
+      for (const r of eodRes.rows) {
+        eodMap.set(r.id, r);
+      }
+    } catch {
+      // Ignore if test mock or pre-034 schema omits end_of_day columns
+    }
+
+    return baseRes.rows.map((row) => {
+      const eod = eodMap.get(row.id);
+      const anchorType: InstructorProfileDto['endOfDayAnchorType'] =
+        eod?.end_of_day_anchor_type === 'instructor_home' ||
+        eod?.end_of_day_anchor_type === 'branch' ||
+        eod?.end_of_day_anchor_type === 'vehicle_home' ||
+        eod?.end_of_day_anchor_type === 'custom' ||
+        eod?.end_of_day_anchor_type === 'none'
+          ? eod.end_of_day_anchor_type
+          : 'instructor_home';
+      const weight: InstructorProfileDto['endOfDayWeight'] =
+        eod?.end_of_day_weight === 'low' ||
+        eod?.end_of_day_weight === 'medium' ||
+        eod?.end_of_day_weight === 'high'
+          ? eod.end_of_day_weight
+          : 'medium';
+      return {
+        id: row.id,
+        fullName: row.full_name ?? '',
+        email: row.email ?? null,
+        role: row.role,
+        schoolId: row.school_id ?? null,
+        homeStreet: row.home_street ?? '',
+        homePostalCode: row.home_postal_code ?? '',
+        homeCity: row.home_city ?? '',
+        homeLat: row.home_lat != null ? Number(row.home_lat) : null,
+        homeLng: row.home_lng != null ? Number(row.home_lng) : null,
+        endOfDayAnchorEnabled:
+          typeof eod?.end_of_day_anchor_enabled === 'boolean'
+            ? eod.end_of_day_anchor_enabled
+            : true,
+        endOfDayAnchorType: anchorType,
+        endOfDayAnchorBranchId: eod?.end_of_day_anchor_branch_id ?? null,
+        endOfDayAnchorAddress: eod?.end_of_day_anchor_address ?? null,
+        endOfDayAnchorLat:
+          eod?.end_of_day_anchor_lat != null ? Number(eod.end_of_day_anchor_lat) : null,
+        endOfDayAnchorLng:
+          eod?.end_of_day_anchor_lng != null ? Number(eod.end_of_day_anchor_lng) : null,
+        endOfDayWeight: weight,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function loadInstructorFavoriteIds(
   instructorId: string,
   db: pg.Pool | pg.PoolClient = getPool(),

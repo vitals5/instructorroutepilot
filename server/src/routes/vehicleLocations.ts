@@ -12,6 +12,7 @@ import {
   loadInstructorBranches,
   loadInstructorStudents,
   loadInstructorVehicles,
+  loadSchoolInstructorProfiles,
   loadSchoolInstructors,
   loadSchoolLessons,
 } from '../services/workspace.js';
@@ -52,6 +53,7 @@ export async function registerVehicleLocationRoutes(app: FastifyInstance): Promi
       branches,
       specialLocations,
       instructors,
+      instructorProfiles,
       students,
       schoolLessons,
       vehicleBlockedPeriods,
@@ -61,6 +63,7 @@ export async function registerVehicleLocationRoutes(app: FastifyInstance): Promi
       loadInstructorBranches(ctx.schoolId, db),
       loadSchoolSpecialLocations(ctx.schoolId, db).catch(() => []),
       loadSchoolInstructors(ctx.schoolId, db).catch(() => []),
+      loadSchoolInstructorProfiles(ctx.schoolId, db).catch(() => []),
       loadInstructorStudents(ctx.schoolId, undefined, undefined, db, {
         targetInstructorId: ctx.targetInstructorId ?? ctx.authUser.id,
       }).catch(() => []),
@@ -81,6 +84,7 @@ export async function registerVehicleLocationRoutes(app: FastifyInstance): Promi
       branches,
       specialLocations,
       instructors,
+      instructorProfiles,
       students,
       dateIso,
       atTime,

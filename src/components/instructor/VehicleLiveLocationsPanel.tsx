@@ -248,7 +248,13 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                   <div className="flex items-start justify-between gap-2 rounded-xl border border-white/80 bg-white/85 px-2.5 py-2">
                     <div className="min-w-0">
                       <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
-                        {v.status === 'in_ride' ? 'Zielort nach Fahrt' : 'Aktueller Standort'}
+                        {v.status === 'in_ride'
+                          ? 'Zielort nach Fahrt'
+                          : v.status === 'parked' && v.parkingReason === 'shift_end'
+                            ? 'Standort nach Schichtende'
+                            : v.status === 'parked' && v.parkingReason === 'handover'
+                              ? 'Übergabe-Standort'
+                              : 'Aktueller Standort'}
                       </div>
                       <div className="truncate font-semibold text-slate-900">
                         {v.locationLabel}
@@ -285,10 +291,17 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                   )}
 
                   <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-1.5 text-[11px] text-slate-600">
-                    <span className="truncate">
+                    <span
+                      className="truncate"
+                      title={v.endOfDayLocation.address || v.endOfDayLocation.label}
+                    >
                       <strong>Tagesende:</strong> {v.endOfDayLocation.label}
+                      {v.endOfDayLocation.address &&
+                      v.endOfDayLocation.address !== v.endOfDayLocation.label
+                        ? ` (${v.endOfDayLocation.address})`
+                        : ''}
                       {v.endOfDayLocation.expectedAt
-                        ? ` (ab ${v.endOfDayLocation.expectedAt} Uhr)`
+                        ? ` · ab ${v.endOfDayLocation.expectedAt} Uhr`
                         : ''}
                     </span>
                     {v.endOfDayLocation.navigationUrl && (
