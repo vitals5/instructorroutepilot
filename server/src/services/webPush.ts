@@ -21,8 +21,11 @@ export interface WebPushPayloadData {
     | 'slot_swap_offer'
     | 'slot_swap_filled'
     | 'ride_reminder_24h'
-    | 'ride_reminder_2h';
+    | 'ride_reminder_2h'
+    | 'ai_plan_completed'
+    | 'ai_plan_failed';
   ride_id?: string;
+  job_id?: string;
   date?: string;
   open_gap_filler?: boolean;
   instructor_id?: string;
@@ -209,6 +212,63 @@ export function buildTestPushPayload(): WebPushPayload {
     data: {
       type: 'test_push',
       open_gap_filler: false,
+    },
+  };
+}
+
+/**
+ * Builds a GDPR-minimized Web Push payload when a background AI planning job completes or fails.
+ */
+export function buildAiPlanJobPushPayload(params: {
+  jobId: string;
+  instructorId: string;
+  status: 'completed' | 'failed';
+  lessonsCount?: number;
+  usedFallback?: boolean;
+  rangeStart: string;
+  rangeEnd: string;
+}): WebPushPayload {
+  const fromDe = formatIsoDateDe(params.rangeStart);
+  const toDe = formatIsoDateDe(params.rangeEnd);
+  const periodLabel = fromDe === toDe ? fromDe : `${fromDe}–${toDe}`;
+  const targetUrl = `#/planner?jobId=${encodeURIComponent(params.jobId)}&instructorId=${encodeURIComponent(params.instructorId)}`;
+
+  if (params.status === 'failed') {
+    return {
+      title: 'KI-Planung fehlgeschlagen',
+      body: `Planungslauf (${periodLabel}) konnte nicht abgeschlossen werden. Tippen, um Details anzusehen.`,
+      icon: './icons/icon-192-v2.png',
+      badge: './icons/icon-192-v2.png',
+      tag: `irp-ai-plan-${params.jobId}`,
+      data: {
+        type: 'ai_plan_failed',
+        job_id: params.jobId,
+        instructor_id: params.instructorId,
+        open_gap_filler: false,
+        target_url: targetUrl,
+      },
+    };
+  }
+
+  const count = Math.max(0, Math.round(params.lessonsCount ?? 0));
+  const summaryBody = params.usedFallback
+    ? `Plan (${periodLabel}) per lokalem Fallback erstellt (${count} Fahrstunden). Jetzt prüfen.`
+    : count > 0
+      ? `${count} Fahrstunde${count === 1 ? '' : 'n'} für ${periodLabel} vorgeschlagen. Jetzt prüfen & übernehmen.`
+      : `Planungslauf (${periodLabel}) abgeschlossen. Ergebnis in der App ansehen.`;
+
+  return {
+    title: 'KI-Planung fertig',
+    body: summaryBody,
+    icon: './icons/icon-192-v2.png',
+    badge: './icons/icon-192-v2.png',
+    tag: `irp-ai-plan-${params.jobId}`,
+    data: {
+      type: 'ai_plan_completed',
+      job_id: params.jobId,
+      instructor_id: params.instructorId,
+      open_gap_filler: false,
+      target_url: targetUrl,
     },
   };
 }

@@ -260,6 +260,9 @@ export const AiPlannerView: React.FC = () => {
     setSendCreationEmails(
       Boolean(workspace?.instructorProfile.notifyStudentOnLessonCreated),
     );
+    if (stagedProposal?.lessons && stagedProposal.lessons.length > 0) {
+      setMapDate(stagedProposal.lessons[0].date);
+    }
   }, [stagedProposal, workspace?.instructorProfile.notifyStudentOnLessonCreated]);
 
   useEffect(() => {
@@ -2023,6 +2026,10 @@ export const AiPlannerView: React.FC = () => {
                           : aiJobState.detectedRidesCount > 0
                             ? `${aiJobState.detectedRidesCount} Fahrstunden bislang entworfen`
                             : 'Die Berechnung läuft asynchron auf dem EU-Server (kein Browser-/Proxy-Timeout).')}
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-medium text-indigo-800/90">
+                      Läuft im Hintergrund auf dem Server weiter – du kannst die App am Handy
+                      wechseln oder schließen und später zurückkehren.
                     </p>
                   </div>
                 </div>

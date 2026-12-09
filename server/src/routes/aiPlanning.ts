@@ -10,8 +10,10 @@ import {
   updateAdminAiDiagnostic,
 } from '../services/aiDiagnostics.js';
 import {
+  acknowledgeAiPlanJob,
   cancelAiPlanJob,
   getAiPlanJobDebugSnapshot,
+  getLatestAiPlanJob,
   pollAiPlanJob,
   startAiPlanJob,
 } from '../services/aiPlanJobs.js';
@@ -207,6 +209,27 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
   );
 
   app.get(
+    '/api/instructor/ai/plan/jobs/latest',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const query = request.query as { reasoningOffset?: string };
+      const rawOffset = Number(query?.reasoningOffset ?? 0);
+      const offset =
+        Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+
+      const job = await getLatestAiPlanJob({
+        schoolId: ctx.schoolId,
+        instructorId: ctx.targetInstructorId!,
+        reasoningOffset: offset,
+      });
+      return reply.send({ job });
+    },
+  );
+
+  app.get(
     '/api/instructor/ai/plan/jobs/:jobId',
     { preHandler: staffGuard },
     async (request, reply) => {
@@ -222,7 +245,7 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
       const ctx = await resolveSchoolActionContext(request, reply);
       if (!ctx) return;
 
-      const snapshot = pollAiPlanJob(
+      const snapshot = await pollAiPlanJob(
         jobId,
         ctx.schoolId,
         ctx.targetInstructorId!,
@@ -249,7 +272,7 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
       const ctx = await resolveSchoolActionContext(request, reply);
       if (!ctx) return;
 
-      const res = cancelAiPlanJob(
+      const res = await cancelAiPlanJob(
         jobId,
         ctx.schoolId,
         ctx.targetInstructorId!,
@@ -259,6 +282,27 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
           error: 'KI-Planungsjob nicht gefunden.',
         });
       }
+      return reply.send(res);
+    },
+  );
+
+  app.post(
+    '/api/instructor/ai/plan/jobs/:jobId/acknowledge',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const { jobId } = request.params as { jobId: string };
+      if (!z.string().uuid().safeParse(jobId).success) {
+        return reply.code(400).send({ error: 'Ungültige Job-ID.' });
+      }
+
+      const ctx = await resolveSchoolActionContext(request, reply);
+      if (!ctx) return;
+
+      const res = await acknowledgeAiPlanJob(
+        jobId,
+        ctx.schoolId,
+        ctx.targetInstructorId!,
+      );
       return reply.send(res);
     },
   );
@@ -311,7 +355,7 @@ export async function registerAiPlanningRoutes(app: FastifyInstance): Promise<vo
       };
 
       const jobDebugSnapshot = parsed.data.jobId
-        ? getAiPlanJobDebugSnapshot(
+        ? await getAiPlanJobDebugSnapshot(
             parsed.data.jobId,
             ctx.schoolId,
             ctx.targetInstructorId!,

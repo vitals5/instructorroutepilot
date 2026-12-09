@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { getPool } from '../db.js';
 import type {
   AiPlanJobPhase,
   AiPlanJobPollResponseDto,
@@ -28,13 +29,19 @@ import {
 } from './settings.js';
 import { DEFAULT_AI_PLANNING_OPTIONS } from './trainingRules.js';
 import {
+  buildAiPlanJobPushPayload,
+  dispatchPushToUserSubscriptions,
+  getVapidConfig,
+} from './webPush.js';
+import {
   loadExternalBusySlots,
   loadInstructorLessons,
 } from './workspace.js';
 
-const JOB_RETENTION_MS = 30 * 60 * 1000;
+const JOB_RETENTION_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_REASONING_BUFFER_CHARS = 64_000;
+const DB_STREAM_SYNC_INTERVAL_MS = 3_000;
 
 interface InternalAiPlanJob {
   id: string;
@@ -66,12 +73,320 @@ interface InternalAiPlanJob {
   errorCode: string | null;
   diagnosticReportId: string | null;
   diagnosticReportCode: string | null;
+  acknowledgedAt: number | null;
+  lastDbSyncAt: number;
   abortController: AbortController;
+}
+
+interface StoredAiPlanJobRow {
+  id: string;
+  school_id: string | null;
+  instructor_id: string;
+  created_by_user_id: string;
+  created_by_role: UserRole;
+  status: AiPlanJobStatus;
+  phase: AiPlanJobPhase;
+  phase_label: string;
+  phase_detail: string | null;
+  attempt: number;
+  model: string | null;
+  reasoning_effort: string | null;
+  timeout_ms: number;
+  range_start: string | Date;
+  range_end: string | Date;
+  student_count: number;
+  geocoding_progress: unknown;
+  detected_rides_count: number;
+  reasoning_buffer: string | null;
+  reasoning_chars: number;
+  reasoning_truncated: boolean;
+  started_at: string | Date;
+  finished_at: string | Date | null;
+  phase_timings: unknown;
+  proposal_json: unknown;
+  error_message: string | null;
+  error_code: string | null;
+  diagnostic_report_id: string | null;
+  diagnostic_report_code: string | null;
+  acknowledged_at: string | Date | null;
 }
 
 const jobs = new Map<string, InternalAiPlanJob>();
 const activeJobsByInstructor = new Map<string, string>();
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
+
+function parseJsonValue<T>(raw: unknown): T | null {
+  if (raw == null) return null;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw === 'object') {
+    return raw as T;
+  }
+  return null;
+}
+
+function normalizeDateIsoValue(raw: string | Date | null | undefined): string {
+  if (!raw) return '';
+  if (typeof raw === 'string') return raw.trim().slice(0, 10);
+  if (raw instanceof Date && Number.isFinite(raw.getTime())) {
+    return raw.toISOString().slice(0, 10);
+  }
+  return '';
+}
+
+function toTimestampMs(raw: string | Date | null | undefined): number | null {
+  if (!raw) return null;
+  const ms = raw instanceof Date ? raw.getTime() : new Date(String(raw)).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function rowToInternalJob(row: StoredAiPlanJobRow): InternalAiPlanJob {
+  const startedAt = toTimestampMs(row.started_at) ?? Date.now();
+  const finishedAt = toTimestampMs(row.finished_at);
+  const acknowledgedAt = toTimestampMs(row.acknowledged_at);
+  return {
+    id: String(row.id),
+    schoolId: row.school_id ? String(row.school_id) : null,
+    instructorId: String(row.instructor_id),
+    createdByUserId: String(row.created_by_user_id),
+    createdByRole: row.created_by_role,
+    status: row.status,
+    phase: row.phase,
+    phaseLabel: String(row.phase_label ?? ''),
+    phaseDetail: row.phase_detail ? String(row.phase_detail) : null,
+    attempt: Number(row.attempt ?? 1),
+    model: row.model ? String(row.model) : null,
+    reasoningEffort: (row.reasoning_effort as OpenRouterReasoningEffort | null) ?? null,
+    timeoutMs: Number(row.timeout_ms ?? 300_000),
+    rangeStart: normalizeDateIsoValue(row.range_start),
+    rangeEnd: normalizeDateIsoValue(row.range_end),
+    studentCount: Number(row.student_count ?? 0),
+    geocodingProgress: parseJsonValue<{ done: number; total: number }>(row.geocoding_progress),
+    detectedRidesCount: Number(row.detected_rides_count ?? 0),
+    reasoningBuffer: String(row.reasoning_buffer ?? ''),
+    reasoningChars: Number(row.reasoning_chars ?? 0),
+    reasoningTruncated: Boolean(row.reasoning_truncated),
+    startedAt,
+    finishedAt,
+    phaseTimings: parseJsonValue<AiPlanPhaseTimings>(row.phase_timings) ?? {},
+    proposal: parseJsonValue<AiPlanProposal>(row.proposal_json),
+    error: row.error_message ? String(row.error_message) : null,
+    errorCode: row.error_code ? String(row.error_code) : null,
+    diagnosticReportId: row.diagnostic_report_id ? String(row.diagnostic_report_id) : null,
+    diagnosticReportCode: row.diagnostic_report_code ? String(row.diagnostic_report_code) : null,
+    acknowledgedAt,
+    lastDbSyncAt: Date.now(),
+    abortController: new AbortController(),
+  };
+}
+
+async function persistJobUpsert(job: InternalAiPlanJob): Promise<void> {
+  try {
+    await getPool().query(
+      `INSERT INTO ai_plan_jobs (
+         id, school_id, instructor_id, created_by_user_id, created_by_role,
+         status, phase, phase_label, phase_detail, attempt, model, reasoning_effort,
+         timeout_ms, range_start, range_end, student_count, geocoding_progress,
+         detected_rides_count, reasoning_buffer, reasoning_chars, reasoning_truncated,
+         started_at, finished_at, phase_timings, proposal_json, error_message,
+         error_code, diagnostic_report_id, diagnostic_report_code, acknowledged_at, updated_at
+       ) VALUES (
+         $1, $2, $3, $4, $5,
+         $6, $7, $8, $9, $10, $11, $12,
+         $13, $14::date, $15::date, $16, $17::jsonb,
+         $18, $19, $20, $21,
+         $22, $23, $24::jsonb, $25::jsonb, $26,
+         $27, $28, $29, $30, NOW()
+       )
+       ON CONFLICT (id) DO UPDATE SET
+         status = EXCLUDED.status,
+         phase = EXCLUDED.phase,
+         phase_label = EXCLUDED.phase_label,
+         phase_detail = EXCLUDED.phase_detail,
+         attempt = EXCLUDED.attempt,
+         model = EXCLUDED.model,
+         reasoning_effort = EXCLUDED.reasoning_effort,
+         timeout_ms = EXCLUDED.timeout_ms,
+         geocoding_progress = EXCLUDED.geocoding_progress,
+         detected_rides_count = EXCLUDED.detected_rides_count,
+         reasoning_buffer = EXCLUDED.reasoning_buffer,
+         reasoning_chars = EXCLUDED.reasoning_chars,
+         reasoning_truncated = EXCLUDED.reasoning_truncated,
+         finished_at = EXCLUDED.finished_at,
+         phase_timings = EXCLUDED.phase_timings,
+         proposal_json = EXCLUDED.proposal_json,
+         error_message = EXCLUDED.error_message,
+         error_code = EXCLUDED.error_code,
+         diagnostic_report_id = EXCLUDED.diagnostic_report_id,
+         diagnostic_report_code = EXCLUDED.diagnostic_report_code,
+         acknowledged_at = COALESCE(ai_plan_jobs.acknowledged_at, EXCLUDED.acknowledged_at),
+         updated_at = NOW()`,
+      [
+        job.id,
+        job.schoolId,
+        job.instructorId,
+        job.createdByUserId,
+        job.createdByRole,
+        job.status,
+        job.phase,
+        job.phaseLabel,
+        job.phaseDetail,
+        job.attempt,
+        job.model,
+        job.reasoningEffort,
+        job.timeoutMs,
+        job.rangeStart,
+        job.rangeEnd,
+        job.studentCount,
+        job.geocodingProgress ? JSON.stringify(job.geocodingProgress) : null,
+        job.detectedRidesCount,
+        job.reasoningBuffer,
+        job.reasoningChars,
+        job.reasoningTruncated,
+        new Date(job.startedAt),
+        job.finishedAt ? new Date(job.finishedAt) : null,
+        JSON.stringify(job.phaseTimings ?? {}),
+        job.proposal ? JSON.stringify(job.proposal) : null,
+        job.error,
+        job.errorCode,
+        job.diagnosticReportId,
+        job.diagnosticReportCode,
+        job.acknowledgedAt ? new Date(job.acknowledgedAt) : null,
+      ],
+    );
+    job.lastDbSyncAt = Date.now();
+  } catch {
+    // Best-effort persistence: test mocks or pre-036 schemas keep functioning via in-memory map
+  }
+}
+
+function maybeSyncStreamProgressToDb(job: InternalAiPlanJob): void {
+  const now = Date.now();
+  if (now - job.lastDbSyncAt >= DB_STREAM_SYNC_INTERVAL_MS) {
+    job.lastDbSyncAt = now;
+    void persistJobUpsert(job);
+  }
+}
+
+async function loadJobFromDbById(jobId: string): Promise<InternalAiPlanJob | null> {
+  try {
+    const res = await getPool().query<StoredAiPlanJobRow>(
+      `SELECT id, school_id, instructor_id, created_by_user_id, created_by_role,
+              status, phase, phase_label, phase_detail, attempt, model, reasoning_effort,
+              timeout_ms, to_char(range_start, 'YYYY-MM-DD') AS range_start,
+              to_char(range_end, 'YYYY-MM-DD') AS range_end, student_count,
+              geocoding_progress, detected_rides_count, reasoning_buffer, reasoning_chars,
+              reasoning_truncated, started_at, finished_at, phase_timings, proposal_json,
+              error_message, error_code, diagnostic_report_id, diagnostic_report_code,
+              acknowledged_at
+         FROM ai_plan_jobs
+        WHERE id = $1
+        LIMIT 1`,
+      [jobId],
+    );
+    const row = res.rows[0];
+    return row ? rowToInternalJob(row) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadLatestUnacknowledgedJobFromDb(
+  schoolId: string | null,
+  instructorId: string,
+): Promise<InternalAiPlanJob | null> {
+  try {
+    const res = await getPool().query<StoredAiPlanJobRow>(
+      `SELECT id, school_id, instructor_id, created_by_user_id, created_by_role,
+              status, phase, phase_label, phase_detail, attempt, model, reasoning_effort,
+              timeout_ms, to_char(range_start, 'YYYY-MM-DD') AS range_start,
+              to_char(range_end, 'YYYY-MM-DD') AS range_end, student_count,
+              geocoding_progress, detected_rides_count, reasoning_buffer, reasoning_chars,
+              reasoning_truncated, started_at, finished_at, phase_timings, proposal_json,
+              error_message, error_code, diagnostic_report_id, diagnostic_report_code,
+              acknowledged_at
+         FROM ai_plan_jobs
+        WHERE instructor_id = $1
+          AND ($2::uuid IS NULL OR school_id = $2)
+          AND acknowledged_at IS NULL
+          AND status IN ('running', 'completed', 'failed')
+          AND started_at >= NOW() - INTERVAL '24 hours'
+        ORDER BY CASE WHEN status = 'running' THEN 0 ELSE 1 END, started_at DESC
+        LIMIT 1`,
+      [instructorId, schoolId],
+    );
+    const row = res.rows[0];
+    return row ? rowToInternalJob(row) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function persistJobAcknowledge(
+  jobId: string,
+  schoolId: string | null,
+  instructorId: string,
+): Promise<void> {
+  try {
+    await getPool().query(
+      `UPDATE ai_plan_jobs
+          SET acknowledged_at = COALESCE(acknowledged_at, NOW()),
+              updated_at = NOW()
+        WHERE id = $1
+          AND (school_id = $2 OR ($2::uuid IS NULL AND instructor_id = $3))`,
+      [jobId, schoolId, instructorId],
+    );
+  } catch {
+    // Ignore when DB mock or table is absent
+  }
+}
+
+export async function markOrphanedRunningJobsInDb(): Promise<number> {
+  try {
+    const res = await getPool().query(
+      `UPDATE ai_plan_jobs
+          SET status = 'failed',
+              phase = 'failed',
+              phase_label = 'Server-Neustart während der Planung',
+              error_code = 'SERVER_RESTARTED',
+              error_message = 'Der Server wurde während der KI-Planung neu gestartet. Bitte Planung erneut starten.',
+              finished_at = NOW(),
+              updated_at = NOW()
+        WHERE status = 'running'`,
+    );
+    return res.rowCount ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function notifyAiPlanJobPush(job: InternalAiPlanJob): Promise<void> {
+  if (job.status !== 'completed' && job.status !== 'failed') return;
+  try {
+    const vapid = getVapidConfig();
+    if (!vapid.configured) return;
+    const payload = buildAiPlanJobPushPayload({
+      jobId: job.id,
+      instructorId: job.instructorId,
+      status: job.status,
+      lessonsCount: job.proposal?.lessons.length ?? 0,
+      usedFallback: Boolean(job.proposal?.usedFallback),
+      rangeStart: job.rangeStart,
+      rangeEnd: job.rangeEnd,
+    });
+    await dispatchPushToUserSubscriptions({
+      userId: job.createdByUserId,
+      payload,
+    });
+  } catch {
+    // Never fail background planning if push delivery encounters an error
+  }
+}
 
 export function clearAiPlanJobsForTest(): void {
   for (const job of jobs.values()) {
@@ -90,9 +405,17 @@ function pruneExpiredJobs(): void {
       jobs.delete(id);
     }
   }
+  void getPool()
+    .query(
+      `DELETE FROM ai_plan_jobs
+        WHERE status <> 'running'
+          AND COALESCE(finished_at, started_at) < NOW() - INTERVAL '24 hours'`,
+    )
+    .catch(() => undefined);
 }
 
 export function startAiPlanJobCleanup(): void {
+  void markOrphanedRunningJobsInDb();
   if (cleanupTimer) return;
   cleanupTimer = setInterval(pruneExpiredJobs, CLEANUP_INTERVAL_MS);
   cleanupTimer.unref?.();
@@ -151,6 +474,8 @@ export async function startAiPlanJob(params: {
       existing.phase = 'cancelled';
       existing.phaseLabel = 'Durch neue Planung abgelöst';
       existing.finishedAt = Date.now();
+      existing.acknowledgedAt = existing.finishedAt;
+      void persistJobUpsert(existing);
     }
     activeJobsByInstructor.delete(params.instructorId);
   }
@@ -194,6 +519,8 @@ export async function startAiPlanJob(params: {
     errorCode: null,
     diagnosticReportId: null,
     diagnosticReportCode: null,
+    acknowledgedAt: null,
+    lastDbSyncAt: 0,
     abortController: new AbortController(),
   };
 
@@ -228,6 +555,7 @@ export async function startAiPlanJob(params: {
     job.proposal = emptyProposal;
     job.finishedAt = Date.now();
     activeJobsByInstructor.delete(params.instructorId);
+    await persistJobUpsert(job);
 
     return {
       jobId: job.id,
@@ -239,6 +567,8 @@ export async function startAiPlanJob(params: {
       startedAt: new Date(job.startedAt).toISOString(),
     };
   }
+
+  await persistJobUpsert(job);
 
   void runAiPlanJobAsync(job, {
     schoolId: params.schoolId,
@@ -379,6 +709,7 @@ async function runAiPlanJobAsync(
         job.model = info.model;
         job.reasoningEffort = info.reasoningEffort;
         job.timeoutMs = info.timeoutMs;
+        void persistJobUpsert(job);
       },
       onPhase: (phase, label, detail) => {
         if (signal.aborted) return;
@@ -388,6 +719,7 @@ async function runAiPlanJobAsync(
         if (phase === 'ai_repairing') {
           job.attempt = 2;
         }
+        void persistJobUpsert(job);
       },
       onReasoningDelta: (delta) => {
         if (!delta || signal.aborted) return;
@@ -401,6 +733,7 @@ async function runAiPlanJobAsync(
         } else {
           job.reasoningTruncated = true;
         }
+        maybeSyncStreamProgressToDb(job);
       },
       onContentProgress: (detectedCount) => {
         if (signal.aborted) return;
@@ -408,6 +741,7 @@ async function runAiPlanJobAsync(
         if (detectedCount > 0) {
           job.phaseDetail = `${detectedCount} Fahrstunden entworfen`;
         }
+        maybeSyncStreamProgressToDb(job);
       },
     });
 
@@ -431,6 +765,8 @@ async function runAiPlanJobAsync(
     job.diagnosticReportCode = proposal.debugInfo?.diagnosticReportCode ?? null;
     job.errorCode = proposal.debugInfo?.errorCode ?? null;
     job.finishedAt = Date.now();
+    await persistJobUpsert(job);
+    void notifyAiPlanJobPush(job);
   } catch (err) {
     if (
       signal.aborted ||
@@ -443,6 +779,8 @@ async function runAiPlanJobAsync(
       job.errorCode = 'CANCELLED';
       job.error = 'KI-Planung wurde abgebrochen.';
       job.finishedAt = Date.now();
+      job.acknowledgedAt = job.acknowledgedAt ?? job.finishedAt;
+      await persistJobUpsert(job);
       return;
     }
 
@@ -489,6 +827,8 @@ async function runAiPlanJobAsync(
     job.diagnosticReportId = diagSaved?.id ?? null;
     job.diagnosticReportCode = diagSaved?.reportCode ?? null;
     job.finishedAt = finishedAt;
+    await persistJobUpsert(job);
+    void notifyAiPlanJobPush(job);
   } finally {
     if (activeJobsByInstructor.get(params.instructorId) === job.id) {
       activeJobsByInstructor.delete(params.instructorId);
@@ -496,17 +836,10 @@ async function runAiPlanJobAsync(
   }
 }
 
-export function pollAiPlanJob(
-  jobId: string,
-  schoolId: string | null,
-  instructorId: string,
+function toPollResponseDto(
+  job: InternalAiPlanJob,
   reasoningOffset = 0,
-): AiPlanJobPollResponseDto | null {
-  const job = jobs.get(jobId);
-  if (!job || !belongsToCallerScope(job, schoolId, instructorId)) {
-    return null;
-  }
-
+): AiPlanJobPollResponseDto {
   const safeOffset = Math.max(
     0,
     Math.min(Math.floor(reasoningOffset), job.reasoningBuffer.length),
@@ -538,15 +871,96 @@ export function pollAiPlanJob(
     errorCode: job.errorCode,
     diagnosticReportId: job.diagnosticReportId,
     diagnosticReportCode: job.diagnosticReportCode,
+    rangeStart: job.rangeStart,
+    rangeEnd: job.rangeEnd,
+    startedAt: new Date(job.startedAt).toISOString(),
+    finishedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : null,
+    acknowledgedAt: job.acknowledgedAt ? new Date(job.acknowledgedAt).toISOString() : null,
   };
 }
 
-export function cancelAiPlanJob(
+export async function pollAiPlanJob(
   jobId: string,
   schoolId: string | null,
   instructorId: string,
-): { ok: boolean; status: AiPlanJobStatus } | null {
+  reasoningOffset = 0,
+): Promise<AiPlanJobPollResponseDto | null> {
+  let job = jobs.get(jobId) ?? null;
+  if (!job) {
+    job = await loadJobFromDbById(jobId);
+  }
+  if (!job || !belongsToCallerScope(job, schoolId, instructorId)) {
+    return null;
+  }
+  return toPollResponseDto(job, reasoningOffset);
+}
+
+export async function getLatestAiPlanJob(params: {
+  schoolId: string | null;
+  instructorId: string;
+  reasoningOffset?: number;
+}): Promise<AiPlanJobPollResponseDto | null> {
+  const { schoolId, instructorId, reasoningOffset = 0 } = params;
+  const cutoff = Date.now() - JOB_RETENTION_MS;
+
+  let ramMatch: InternalAiPlanJob | null = null;
+  for (const job of jobs.values()) {
+    if (!belongsToCallerScope(job, schoolId, instructorId)) continue;
+    if (job.instructorId !== instructorId) continue;
+    if (job.acknowledgedAt !== null) continue;
+    if (job.status === 'cancelled') continue;
+    if ((job.finishedAt ?? job.startedAt) < cutoff) continue;
+    if (
+      !ramMatch ||
+      (job.status === 'running' && ramMatch.status !== 'running') ||
+      (job.status === ramMatch.status && job.startedAt > ramMatch.startedAt)
+    ) {
+      ramMatch = job;
+    }
+  }
+
+  if (ramMatch && ramMatch.status === 'running') {
+    return toPollResponseDto(ramMatch, reasoningOffset);
+  }
+
+  const dbMatch = await loadLatestUnacknowledgedJobFromDb(schoolId, instructorId);
+  let chosen = ramMatch;
+  if (dbMatch && belongsToCallerScope(dbMatch, schoolId, instructorId)) {
+    if (
+      !chosen ||
+      (dbMatch.status === 'running' && chosen.status !== 'running') ||
+      (dbMatch.status === chosen.status && dbMatch.startedAt > chosen.startedAt) ||
+      (dbMatch.id === chosen.id && !chosen.proposal && Boolean(dbMatch.proposal))
+    ) {
+      chosen = dbMatch;
+    }
+  }
+
+  return chosen ? toPollResponseDto(chosen, reasoningOffset) : null;
+}
+
+export async function acknowledgeAiPlanJob(
+  jobId: string,
+  schoolId: string | null,
+  instructorId: string,
+): Promise<{ ok: boolean }> {
   const job = jobs.get(jobId);
+  if (job && belongsToCallerScope(job, schoolId, instructorId)) {
+    job.acknowledgedAt = job.acknowledgedAt ?? Date.now();
+  }
+  await persistJobAcknowledge(jobId, schoolId, instructorId);
+  return { ok: true };
+}
+
+export async function cancelAiPlanJob(
+  jobId: string,
+  schoolId: string | null,
+  instructorId: string,
+): Promise<{ ok: boolean; status: AiPlanJobStatus } | null> {
+  let job = jobs.get(jobId) ?? null;
+  if (!job) {
+    job = await loadJobFromDbById(jobId);
+  }
   if (!job || !belongsToCallerScope(job, schoolId, instructorId)) {
     return null;
   }
@@ -556,19 +970,27 @@ export function cancelAiPlanJob(
     job.phase = 'cancelled';
     job.phaseLabel = 'KI-Planung abgebrochen';
     job.finishedAt = Date.now();
+    job.acknowledgedAt = job.acknowledgedAt ?? job.finishedAt;
     if (activeJobsByInstructor.get(job.instructorId) === job.id) {
       activeJobsByInstructor.delete(job.instructorId);
     }
+    await persistJobUpsert(job);
+  } else {
+    job.acknowledgedAt = job.acknowledgedAt ?? Date.now();
+    await persistJobAcknowledge(job.id, schoolId, instructorId);
   }
   return { ok: true, status: job.status };
 }
 
-export function getAiPlanJobDebugSnapshot(
+export async function getAiPlanJobDebugSnapshot(
   jobId: string,
   schoolId: string | null,
   instructorId: string,
-): JobDebugSnapshot | null {
-  const job = jobs.get(jobId);
+): Promise<JobDebugSnapshot | null> {
+  let job = jobs.get(jobId) ?? null;
+  if (!job) {
+    job = await loadJobFromDbById(jobId);
+  }
   if (!job || !belongsToCallerScope(job, schoolId, instructorId)) {
     return null;
   }

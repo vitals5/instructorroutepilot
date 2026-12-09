@@ -1453,6 +1453,15 @@ export interface AiPlanJobPollResponseDto {
   errorCode?: string | null;
   diagnosticReportId?: string | null;
   diagnosticReportCode?: string | null;
+  rangeStart?: string;
+  rangeEnd?: string;
+  startedAt?: string;
+  finishedAt?: string | null;
+  acknowledgedAt?: string | null;
+}
+
+export interface AiPlanJobLatestResponseDto {
+  job: AiPlanJobPollResponseDto | null;
 }
 
 export type AiDiagnosticOutcome =

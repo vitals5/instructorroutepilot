@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   detectCurrentDeviceLabel,
   parseCalendarDeepLinkHash,
+  parsePlannerDeepLinkHash,
   urlBase64ToUint8Array,
 } from '../services/webPush';
 
@@ -67,6 +68,26 @@ describe('Frontend Web Push helpers, deep linking & SW handlers', () => {
       date: null,
       rideId: null,
       openGapFiller: false,
+      instructorId: null,
+    });
+
+    expect(
+      parsePlannerDeepLinkHash('#/planner?jobId=job-abc-123&instructorId=inst-7'),
+    ).toEqual({
+      isPlanner: true,
+      jobId: 'job-abc-123',
+      instructorId: 'inst-7',
+    });
+
+    expect(parsePlannerDeepLinkHash('#/planner')).toEqual({
+      isPlanner: true,
+      jobId: null,
+      instructorId: null,
+    });
+
+    expect(parsePlannerDeepLinkHash('#/calendar?date=2026-12-06')).toEqual({
+      isPlanner: false,
+      jobId: null,
       instructorId: null,
     });
   });

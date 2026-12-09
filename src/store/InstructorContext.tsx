@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { todayIso } from '../domain/dateUtils';
-import { parseCalendarDeepLinkHash } from '../services/webPush';
+import { parseCalendarDeepLinkHash, parsePlannerDeepLinkHash } from '../services/webPush';
 import {
   isDispatcherRole,
   isSchoolAdminRole,
@@ -8,6 +8,7 @@ import {
 } from '../domain/roles';
 import {
   ApiError,
+  apiAcknowledgeAiPlanJob,
   apiAnonymizeStudent,
   apiApplyHandoff,
   apiApplyInstructorAbsence,
@@ -48,6 +49,7 @@ import {
   apiFindBestSlots,
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
+  apiGetLatestAiPlanJob,
   apiListAiPlanBatches,
   apiPatchRideDetails,
   apiPollAiPlanJob,
@@ -120,6 +122,7 @@ import {
 import type {
   ActiveInstructorTab,
   AiPlanJobPhase,
+  AiPlanJobPollResponseDto,
   AiPlanJobStatus,
   AiPlanPhaseTimings,
   AiPlanProposal,
@@ -528,6 +531,118 @@ interface InstructorContextValue {
 
 const InstructorContext = createContext<InstructorContextValue | null>(null);
 
+interface StoredActiveAiJobMeta {
+  jobId: string;
+  instructorId: string;
+  rangeStart: string;
+  rangeEnd: string;
+  selectedStudentIds?: string[];
+  customInstructionLength: number;
+  startedAt: number;
+}
+
+function activeAiJobStorageKey(userId: string): string {
+  return `irp_active_ai_job_${userId}`;
+}
+
+function loadStoredAiJobMeta(userId: string): StoredActiveAiJobMeta | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(activeAiJobStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredActiveAiJobMeta>;
+    if (!parsed || typeof parsed.jobId !== 'string' || !parsed.jobId.trim()) return null;
+    return {
+      jobId: parsed.jobId.trim(),
+      instructorId: typeof parsed.instructorId === 'string' ? parsed.instructorId : '',
+      rangeStart: typeof parsed.rangeStart === 'string' ? parsed.rangeStart : '',
+      rangeEnd: typeof parsed.rangeEnd === 'string' ? parsed.rangeEnd : '',
+      selectedStudentIds: Array.isArray(parsed.selectedStudentIds) ? parsed.selectedStudentIds : undefined,
+      customInstructionLength: Number(parsed.customInstructionLength ?? 0),
+      startedAt: Number(parsed.startedAt ?? Date.now()),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredAiJobMeta(userId: string, meta: StoredActiveAiJobMeta): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(activeAiJobStorageKey(userId), JSON.stringify(meta));
+  } catch {
+    // Ignore private-mode storage errors
+  }
+}
+
+function clearStoredAiJobMeta(userId: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(activeAiJobStorageKey(userId));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function waitUntilWakeOrDelay(
+  delayMs: number,
+  isStale: () => boolean,
+  registerWake: (wakeFn: (() => void) | null) => void,
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      const t = setTimeout(resolve, delayMs);
+      registerWake(() => {
+        clearTimeout(t);
+        resolve();
+      });
+      return;
+    }
+
+    let timerId: number | null = null;
+    let settled = false;
+
+    const cleanup = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      document.removeEventListener('visibilitychange', onForeground);
+      window.removeEventListener('pageshow', onForeground);
+      window.removeEventListener('online', onForeground);
+      window.removeEventListener('focus', onForeground);
+      registerWake(null);
+    };
+
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const onForeground = () => {
+      if (document.visibilityState !== 'hidden') {
+        done();
+      }
+    };
+
+    registerWake(done);
+    document.addEventListener('visibilitychange', onForeground);
+    window.addEventListener('pageshow', onForeground);
+    window.addEventListener('online', onForeground);
+    window.addEventListener('focus', onForeground);
+
+    if (isStale()) {
+      done();
+      return;
+    }
+    if (document.visibilityState !== 'hidden') {
+      timerId = window.setTimeout(done, delayMs);
+    }
+  });
+}
+
 export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -537,7 +652,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [targetInstructorId, setTargetInstructorIdState] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveInstructorTab>('calendar');
+  const [activeTab, setActiveTab] = useState<ActiveInstructorTab>(() => {
+    if (typeof window !== 'undefined' && parsePlannerDeepLinkHash(window.location.hash).isPlanner) {
+      return 'planner';
+    }
+    return 'calendar';
+  });
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     if (typeof window === 'undefined') return todayIso();
     return parseCalendarDeepLinkHash(window.location.hash).date ?? todayIso();
@@ -561,7 +681,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const clearPendingGapFillerTarget = useCallback(() => {
     setPendingGapFillerTarget(null);
   }, []);
-  const [stagedProposal, setStagedProposal] = useState<AiPlanProposal | null>(null);
+  const [stagedProposal, setStagedProposalState] = useState<AiPlanProposal | null>(null);
   const [aiJobState, setAiJobState] = useState<AiJobUiState | null>(null);
   const [lastAcceptedPlanBatch, setLastAcceptedPlanBatch] =
     useState<AiPlanningBatchDto | null>(null);
@@ -570,7 +690,29 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   >(() => loadPendingSignatures());
   const pollRunIdRef = useRef(0);
   const activeJobIdRef = useRef<string | null>(null);
+  const stagedProposalJobIdRef = useRef<string | null>(null);
+  const wakePollRef = useRef<(() => void) | null>(null);
+  const syncLatestInFlightRef = useRef(false);
+  const lastSyncedTargetRef = useRef<string | null>(null);
+  const pendingPlannerJobIdRef = useRef<string | null>(
+    typeof window !== 'undefined' ? parsePlannerDeepLinkHash(window.location.hash).jobId : null,
+  );
   const syncInFlightRef = useRef(false);
+
+  const setStagedProposal = useCallback(
+    (proposal: AiPlanProposal | null) => {
+      if (!proposal) {
+        const prevJobId = stagedProposalJobIdRef.current;
+        stagedProposalJobIdRef.current = null;
+        if (user?.id) clearStoredAiJobMeta(user.id);
+        if (prevJobId) {
+          void apiAcknowledgeAiPlanJob(prevJobId).catch(() => undefined);
+        }
+      }
+      setStagedProposalState(proposal);
+    },
+    [user?.id],
+  );
 
   useEffect(() => {
     return () => {
@@ -585,6 +727,24 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const syncFromHash = () => {
+      const plannerLink = parsePlannerDeepLinkHash(window.location.hash);
+      if (plannerLink.isPlanner) {
+        setActiveTab('planner');
+        if (plannerLink.instructorId && canSwitchInstructor) {
+          if (plannerLink.jobId) {
+            pendingPlannerJobIdRef.current = plannerLink.jobId;
+          }
+          setTargetInstructorHeader(plannerLink.instructorId);
+          setTargetInstructorIdState(plannerLink.instructorId);
+          if (user?.id) {
+            window.sessionStorage.setItem(targetStorageKey(user.id), plannerLink.instructorId);
+          }
+          void reloadWorkspace(plannerLink.instructorId);
+        } else {
+          void syncLatestAiPlanJobRef.current(plannerLink.jobId);
+        }
+        return;
+      }
       const parsed = parseCalendarDeepLinkHash(window.location.hash);
       if (parsed.date) {
         setSelectedDate(parsed.date);
@@ -661,8 +821,11 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       setTargetInstructorIdState(next);
       pollRunIdRef.current += 1;
       activeJobIdRef.current = null;
+      stagedProposalJobIdRef.current = null;
+      lastSyncedTargetRef.current = null;
+      wakePollRef.current?.();
       setAiJobState(null);
-      setStagedProposal(null);
+      setStagedProposalState(null);
       if (typeof window !== 'undefined') {
         window.sessionStorage.setItem(targetStorageKey(user.id), next);
       }
@@ -677,7 +840,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         isSchoolAdminRole(user.role) || isDispatcherRole(user.role);
       let initialTarget: string | null = isDispatcherRole(user.role) ? null : user.id;
       if (canSwitch && typeof window !== 'undefined') {
-        const deepLinkInstructor = parseCalendarDeepLinkHash(window.location.hash).instructorId;
+        const deepLinkInstructor =
+          parseCalendarDeepLinkHash(window.location.hash).instructorId ??
+          parsePlannerDeepLinkHash(window.location.hash).instructorId;
         const stored = window.sessionStorage.getItem(targetStorageKey(user.id));
         if (deepLinkInstructor) {
           initialTarget = deepLinkInstructor;
@@ -692,6 +857,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       setTargetInstructorHeader(canSwitch ? initialTarget : null);
       void reloadWorkspace(initialTarget);
     } else {
+      pollRunIdRef.current += 1;
+      activeJobIdRef.current = null;
+      stagedProposalJobIdRef.current = null;
+      lastSyncedTargetRef.current = null;
+      setAiJobState(null);
+      setStagedProposalState(null);
       setTargetInstructorHeader(null);
       setTargetInstructorIdState(null);
       setWorkspace(null);
@@ -716,6 +887,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             type?: string;
             targetHash?: string;
             data?: {
+              type?: string;
+              job_id?: string;
               date?: string;
               ride_id?: string;
               open_gap_filler?: boolean;
@@ -724,6 +897,32 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         | undefined;
       if (!msg || msg.type !== 'PUSH_NOTIFICATION_CLICK') return;
+
+      const parsedPlannerFromHash = msg.targetHash
+        ? parsePlannerDeepLinkHash(msg.targetHash)
+        : { isPlanner: false, jobId: null, instructorId: null };
+      if (
+        msg.data?.type === 'ai_plan_completed' ||
+        msg.data?.type === 'ai_plan_failed' ||
+        parsedPlannerFromHash.isPlanner
+      ) {
+        const jobIdFromPush = parsedPlannerFromHash.jobId ?? msg.data?.job_id ?? null;
+        const instrFromPush =
+          parsedPlannerFromHash.instructorId ?? msg.data?.instructor_id ?? null;
+        setActiveTab('planner');
+        if (instrFromPush && canSwitchInstructor && instrFromPush !== targetInstructorId) {
+          if (jobIdFromPush) {
+            pendingPlannerJobIdRef.current = jobIdFromPush;
+          }
+          setTargetInstructorHeader(instrFromPush);
+          setTargetInstructorIdState(instrFromPush);
+          window.sessionStorage.setItem(targetStorageKey(user.id), instrFromPush);
+          void reloadWorkspace(instrFromPush);
+        } else {
+          void syncLatestAiPlanJobRef.current(jobIdFromPush);
+        }
+        return;
+      }
 
       const parsedFromHash = msg.targetHash
         ? parseCalendarDeepLinkHash(msg.targetHash)
@@ -1770,16 +1969,28 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const syncLatestAiPlanJobRef = useRef<(explicitJobId?: string | null) => Promise<void>>(
+    async () => undefined,
+  );
+
   const clearAiJobState = useCallback(() => {
+    const prevJobId = activeJobIdRef.current ?? aiJobState?.jobId ?? null;
     pollRunIdRef.current += 1;
     activeJobIdRef.current = null;
+    wakePollRef.current?.();
+    if (user?.id) clearStoredAiJobMeta(user.id);
+    if (prevJobId) {
+      void apiAcknowledgeAiPlanJob(prevJobId).catch(() => undefined);
+    }
     setAiJobState(null);
-  }, []);
+  }, [aiJobState?.jobId, user?.id]);
 
   const cancelAiPlanJob = useCallback(async () => {
-    const jobId = activeJobIdRef.current;
+    const jobId = activeJobIdRef.current ?? aiJobState?.jobId ?? null;
     pollRunIdRef.current += 1;
     activeJobIdRef.current = null;
+    wakePollRef.current?.();
+    if (user?.id) clearStoredAiJobMeta(user.id);
     setAiJobState((prev) =>
       prev
         ? {
@@ -1796,7 +2007,216 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     if (jobId) {
       await apiCancelAiPlanJob(jobId).catch(() => undefined);
     }
-  }, []);
+  }, [aiJobState?.jobId, user?.id]);
+
+  const runPollLoopForJob = useCallback(
+    async (params: {
+      jobId: string;
+      instructorId: string;
+      initialReasoningOffset: number;
+      initialElapsedMs: number;
+      initialTimeoutMs: number;
+      requestParams: AiJobUiState['requestParams'];
+      myRunId: number;
+      fromBackgroundResume: boolean;
+    }): Promise<AiPlanProposal> => {
+      const { jobId, myRunId } = params;
+      const clientStartAt = Date.now() - Math.max(0, params.initialElapsedMs);
+      let reasoningOffset = Math.max(0, Math.floor(params.initialReasoningOffset));
+      let transientErrorCount = 0;
+      let visibleOutageStartedAt: number | null = null;
+      let currentTimeoutMs = params.initialTimeoutMs || 300_000;
+
+      const clockTimer = window.setInterval(() => {
+        if (pollRunIdRef.current !== myRunId) return;
+        setAiJobState((prev) =>
+          prev && prev.status === 'running'
+            ? { ...prev, elapsedMs: Date.now() - clientStartAt }
+            : prev,
+        );
+      }, 1_000);
+
+      try {
+        while (pollRunIdRef.current === myRunId) {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            await waitUntilWakeOrDelay(
+              1_050,
+              () => pollRunIdRef.current !== myRunId,
+              (fn) => {
+                wakePollRef.current = fn;
+              },
+            );
+            continue;
+          }
+
+          let poll: AiPlanJobPollResponseDto;
+          try {
+            poll = await apiPollAiPlanJob(jobId, reasoningOffset);
+            transientErrorCount = 0;
+            visibleOutageStartedAt = null;
+          } catch (err) {
+            if (pollRunIdRef.current !== myRunId) {
+              throw new Error('KI-Planung wurde abgebrochen.');
+            }
+            const status = err instanceof ApiError ? err.status : 0;
+            const isPermanent = status === 401 || status === 403 || status === 404;
+            if (!isPermanent) {
+              transientErrorCount += 1;
+              if (visibleOutageStartedAt === null) {
+                visibleOutageStartedAt = Date.now();
+              }
+              const outageMs = Date.now() - visibleOutageStartedAt;
+              const maxOutageMs = Math.max(120_000, currentTimeoutMs + 90_000);
+              if (outageMs < maxOutageMs) {
+                setAiJobState((prev) =>
+                  prev && prev.status === 'running'
+                    ? {
+                        ...prev,
+                        phaseDetail:
+                          'Verbindung wird nach App-Wechsel wiederhergestellt…',
+                        elapsedMs: Date.now() - clientStartAt,
+                      }
+                    : prev,
+                );
+                const retryDelay =
+                  transientErrorCount <= 1 ? 1_500 : transientErrorCount === 2 ? 3_000 : 5_000;
+                await waitUntilWakeOrDelay(
+                  retryDelay,
+                  () => pollRunIdRef.current !== myRunId,
+                  (fn) => {
+                    wakePollRef.current = fn;
+                  },
+                );
+                continue;
+              }
+            }
+
+            const errMsg =
+              err instanceof Error
+                ? err.message
+                : 'Verbindung beim Abrufen des Planungsstatus verloren.';
+            activeJobIdRef.current = null;
+            if (user?.id && isPermanent) clearStoredAiJobMeta(user.id);
+            setAiJobState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: 'failed',
+                    phase: 'failed',
+                    phaseLabel: 'Statusabfrage fehlgeschlagen',
+                    error: errMsg,
+                    errorCode:
+                      err instanceof ApiError && err.code
+                        ? err.code
+                        : status === 0
+                          ? 'POLL_NETWORK_ERROR'
+                          : `HTTP_${status}`,
+                    httpStatus: status || null,
+                    elapsedMs: Date.now() - clientStartAt,
+                  }
+                : prev,
+            );
+            throw err;
+          }
+
+          if (pollRunIdRef.current !== myRunId) {
+            throw new Error('KI-Planung wurde abgebrochen.');
+          }
+
+          currentTimeoutMs = poll.timeoutMs || currentTimeoutMs;
+          reasoningOffset = poll.reasoningOffset;
+          const resolvedRequestParams: AiJobUiState['requestParams'] = {
+            rangeStart: params.requestParams.rangeStart || poll.rangeStart || '',
+            rangeEnd: params.requestParams.rangeEnd || poll.rangeEnd || '',
+            selectedStudentIds: params.requestParams.selectedStudentIds,
+            customInstructionLength: params.requestParams.customInstructionLength,
+          };
+
+          setAiJobState((prev) => {
+            const baseText = prev?.reasoningText ?? '';
+            const appendedText = poll.reasoningDelta
+              ? (baseText + poll.reasoningDelta).slice(0, 64_000)
+              : baseText;
+            return {
+              jobId: poll.jobId,
+              status: poll.status,
+              phase: poll.phase,
+              phaseLabel: poll.phaseLabel,
+              phaseDetail: poll.phaseDetail ?? null,
+              attempt: poll.attempt,
+              model: poll.model ?? null,
+              reasoningEffort: poll.reasoningEffort ?? null,
+              timeoutMs: poll.timeoutMs,
+              studentCount: poll.studentCount,
+              geocodingProgress: poll.geocodingProgress ?? null,
+              detectedRidesCount: poll.detectedRidesCount,
+              reasoningChars: poll.reasoningChars,
+              reasoningText: appendedText,
+              reasoningTruncated: poll.reasoningTruncated,
+              elapsedMs: Math.max(poll.elapsedMs, Date.now() - clientStartAt),
+              phaseTimings: poll.phaseTimings,
+              error: poll.error ?? null,
+              errorCode: poll.errorCode ?? null,
+              httpStatus: null,
+              diagnosticReportId: poll.diagnosticReportId ?? null,
+              diagnosticReportCode: poll.diagnosticReportCode ?? null,
+              requestParams: resolvedRequestParams,
+            };
+          });
+
+          if (poll.status === 'completed' && poll.proposal) {
+            activeJobIdRef.current = null;
+            stagedProposalJobIdRef.current = poll.jobId;
+            if (user?.id) clearStoredAiJobMeta(user.id);
+            setStagedProposalState(poll.proposal);
+            setAiJobState(null);
+            void apiGetInstructorWorkspace()
+              .then((ws) => setWorkspace(ws))
+              .catch(() => {});
+            if (params.fromBackgroundResume) {
+              pushToast(
+                poll.proposal.usedFallback ? 'warning' : 'success',
+                poll.proposal.usedFallback
+                  ? 'Hintergrund-Planung mit lokalem Optimierungs-Fallback fertiggestellt.'
+                  : `KI-Planung fertig (${poll.proposal.lessons.length} Fahrstunden vorgeschlagen).`,
+              );
+            }
+            return poll.proposal;
+          }
+
+          if (poll.status === 'cancelled') {
+            activeJobIdRef.current = null;
+            if (user?.id) clearStoredAiJobMeta(user.id);
+            throw new Error('KI-Planung wurde abgebrochen.');
+          }
+
+          if (poll.status === 'failed') {
+            activeJobIdRef.current = null;
+            if (user?.id) clearStoredAiJobMeta(user.id);
+            const failMsg = poll.error || 'KI-Planung fehlgeschlagen.';
+            if (params.fromBackgroundResume) {
+              pushToast('error', failMsg);
+            }
+            throw new Error(failMsg);
+          }
+
+          await waitUntilWakeOrDelay(
+            1_050,
+            () => pollRunIdRef.current !== myRunId,
+            (fn) => {
+              wakePollRef.current = fn;
+            },
+          );
+        }
+
+        throw new Error('KI-Planung wurde abgebrochen.');
+      } finally {
+        wakePollRef.current = null;
+        window.clearInterval(clockTimer);
+      }
+    },
+    [pushToast, user?.id],
+  );
 
   const generateAiPlan = useCallback(
     async (payload: {
@@ -1809,6 +2229,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       const myRunId = pollRunIdRef.current + 1;
       pollRunIdRef.current = myRunId;
       activeJobIdRef.current = null;
+      stagedProposalJobIdRef.current = null;
       const clientStartAt = Date.now();
       const requestParams = {
         rangeStart: payload.rangeStart,
@@ -1843,22 +2264,27 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         requestParams,
       });
 
-      const clockTimer = window.setInterval(() => {
-        if (pollRunIdRef.current !== myRunId) return;
-        setAiJobState((prev) =>
-          prev && prev.status === 'running'
-            ? { ...prev, elapsedMs: Date.now() - clientStartAt }
-            : prev,
-        );
-      }, 1_000);
-
       try {
         const started = await apiStartAiPlanJob(payload);
         if (pollRunIdRef.current !== myRunId) {
           throw new Error('KI-Planung wurde abgebrochen.');
         }
 
+        const effectiveInstrId =
+          workspace?.targetInstructorId ?? workspace?.instructorProfile.id ?? user?.id ?? '';
         activeJobIdRef.current = started.jobId;
+        if (user?.id) {
+          saveStoredAiJobMeta(user.id, {
+            jobId: started.jobId,
+            instructorId: effectiveInstrId,
+            rangeStart: payload.rangeStart,
+            rangeEnd: payload.rangeEnd,
+            selectedStudentIds: payload.selectedStudentIds,
+            customInstructionLength: requestParams.customInstructionLength,
+            startedAt: clientStartAt,
+          });
+        }
+
         setAiJobState((prev) =>
           prev
             ? {
@@ -1873,113 +2299,16 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             : prev,
         );
 
-        let reasoningOffset = 0;
-        let consecutiveErrors = 0;
-
-        while (pollRunIdRef.current === myRunId) {
-          let poll;
-          try {
-            poll = await apiPollAiPlanJob(started.jobId, reasoningOffset);
-            consecutiveErrors = 0;
-          } catch (err) {
-            if (pollRunIdRef.current !== myRunId) {
-              throw new Error('KI-Planung wurde abgebrochen.');
-            }
-            const status = err instanceof ApiError ? err.status : 0;
-            const isPermanent = status === 401 || status === 403 || status === 404;
-            consecutiveErrors += 1;
-            if (!isPermanent && consecutiveErrors < 3) {
-              await new Promise((r) => setTimeout(r, 1_500));
-              continue;
-            }
-            const errMsg =
-              err instanceof Error
-                ? err.message
-                : 'Verbindung beim Abrufen des Planungsstatus verloren.';
-            setAiJobState((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    status: 'failed',
-                    phase: 'failed',
-                    phaseLabel: 'Statusabfrage fehlgeschlagen',
-                    error: errMsg,
-                    errorCode:
-                      err instanceof ApiError && err.code
-                        ? err.code
-                        : status === 0
-                          ? 'POLL_NETWORK_ERROR'
-                          : `HTTP_${status}`,
-                    httpStatus: status || null,
-                    elapsedMs: Date.now() - clientStartAt,
-                  }
-                : prev,
-            );
-            throw err;
-          }
-
-          if (pollRunIdRef.current !== myRunId) {
-            throw new Error('KI-Planung wurde abgebrochen.');
-          }
-
-          reasoningOffset = poll.reasoningOffset;
-          setAiJobState((prev) => {
-            const baseText = prev?.reasoningText ?? '';
-            const appendedText = poll.reasoningDelta
-              ? (baseText + poll.reasoningDelta).slice(0, 64_000)
-              : baseText;
-            return {
-              jobId: poll.jobId,
-              status: poll.status,
-              phase: poll.phase,
-              phaseLabel: poll.phaseLabel,
-              phaseDetail: poll.phaseDetail ?? null,
-              attempt: poll.attempt,
-              model: poll.model ?? null,
-              reasoningEffort: poll.reasoningEffort ?? null,
-              timeoutMs: poll.timeoutMs,
-              studentCount: poll.studentCount,
-              geocodingProgress: poll.geocodingProgress ?? null,
-              detectedRidesCount: poll.detectedRidesCount,
-              reasoningChars: poll.reasoningChars,
-              reasoningText: appendedText,
-              reasoningTruncated: poll.reasoningTruncated,
-              elapsedMs: Math.max(poll.elapsedMs, Date.now() - clientStartAt),
-              phaseTimings: poll.phaseTimings,
-              error: poll.error ?? null,
-              errorCode: poll.errorCode ?? null,
-              httpStatus: null,
-              diagnosticReportId: poll.diagnosticReportId ?? null,
-              diagnosticReportCode: poll.diagnosticReportCode ?? null,
-              requestParams,
-            };
-          });
-
-          if (poll.status === 'completed' && poll.proposal) {
-            activeJobIdRef.current = null;
-            setStagedProposal(poll.proposal);
-            setAiJobState(null);
-            // Sync any server-side auto-geocoded branch/student/lesson coordinates silently
-            void apiGetInstructorWorkspace()
-              .then((ws) => setWorkspace(ws))
-              .catch(() => {});
-            return poll.proposal;
-          }
-
-          if (poll.status === 'cancelled') {
-            activeJobIdRef.current = null;
-            throw new Error('KI-Planung wurde abgebrochen.');
-          }
-
-          if (poll.status === 'failed') {
-            activeJobIdRef.current = null;
-            throw new Error(poll.error || 'KI-Planung fehlgeschlagen.');
-          }
-
-          await new Promise((r) => setTimeout(r, 1_050));
-        }
-
-        throw new Error('KI-Planung wurde abgebrochen.');
+        return await runPollLoopForJob({
+          jobId: started.jobId,
+          instructorId: effectiveInstrId,
+          initialReasoningOffset: 0,
+          initialElapsedMs: Date.now() - clientStartAt,
+          initialTimeoutMs: started.timeoutMs,
+          requestParams,
+          myRunId,
+          fromBackgroundResume: false,
+        });
       } catch (err) {
         activeJobIdRef.current = null;
         if (pollRunIdRef.current === myRunId) {
@@ -2006,12 +2335,226 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         }
         throw err;
-      } finally {
-        window.clearInterval(clockTimer);
       }
     },
-    [],
+    [
+      runPollLoopForJob,
+      user?.id,
+      workspace?.instructorProfile.id,
+      workspace?.targetInstructorId,
+    ],
   );
+
+  const syncLatestAiPlanJob = useCallback(
+    async (explicitJobId?: string | null) => {
+      if (!user || !isSchoolStaffRole(user.role)) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const currentActiveId = activeJobIdRef.current;
+      if (currentActiveId && (!explicitJobId || explicitJobId === currentActiveId)) {
+        wakePollRef.current?.();
+        return;
+      }
+      if (syncLatestInFlightRef.current) return;
+
+      syncLatestInFlightRef.current = true;
+      try {
+        const effectiveInstrId =
+          workspace?.targetInstructorId ?? workspace?.instructorProfile.id ?? targetInstructorId ?? user.id;
+        const stored = loadStoredAiJobMeta(user.id);
+        const storedMatchesInstr =
+          stored && (!stored.instructorId || stored.instructorId === effectiveInstrId)
+            ? stored
+            : null;
+        const requestedId = explicitJobId ?? storedMatchesInstr?.jobId ?? null;
+
+        let poll: AiPlanJobPollResponseDto | null = null;
+        if (requestedId) {
+          try {
+            poll = await apiPollAiPlanJob(requestedId, 0);
+          } catch (err) {
+            if (!(err instanceof ApiError && err.status === 404)) {
+              return;
+            }
+          }
+        }
+        if (!poll) {
+          const latestRes = await apiGetLatestAiPlanJob(0);
+          poll = latestRes.job;
+        }
+        if (!poll) {
+          if (storedMatchesInstr && !activeJobIdRef.current) {
+            clearStoredAiJobMeta(user.id);
+          }
+          return;
+        }
+        if (poll.acknowledgedAt || poll.status === 'cancelled') {
+          if (storedMatchesInstr?.jobId === poll.jobId) {
+            clearStoredAiJobMeta(user.id);
+          }
+          return;
+        }
+
+        const requestParams: AiJobUiState['requestParams'] = {
+          rangeStart: poll.rangeStart || storedMatchesInstr?.rangeStart || '',
+          rangeEnd: poll.rangeEnd || storedMatchesInstr?.rangeEnd || '',
+          selectedStudentIds: storedMatchesInstr?.selectedStudentIds,
+          customInstructionLength: storedMatchesInstr?.customInstructionLength ?? 0,
+        };
+
+        if (poll.status === 'completed' && poll.proposal) {
+          if (stagedProposalJobIdRef.current === poll.jobId) return;
+          activeJobIdRef.current = null;
+          stagedProposalJobIdRef.current = poll.jobId;
+          clearStoredAiJobMeta(user.id);
+          setAiJobState(null);
+          setStagedProposalState(poll.proposal);
+          pushToast(
+            poll.proposal.usedFallback ? 'warning' : 'success',
+            poll.proposal.usedFallback
+              ? 'Hintergrund-Planung mit lokalem Optimierungs-Fallback fertiggestellt.'
+              : `KI-Planung fertig (${poll.proposal.lessons.length} Fahrstunden vorgeschlagen).`,
+          );
+          void apiGetInstructorWorkspace()
+            .then((ws) => setWorkspace(ws))
+            .catch(() => {});
+          return;
+        }
+
+        if (poll.status === 'failed') {
+          activeJobIdRef.current = null;
+          clearStoredAiJobMeta(user.id);
+          setAiJobState((prev) =>
+            prev?.jobId === poll.jobId && prev.status === 'failed'
+              ? prev
+              : {
+                  jobId: poll.jobId,
+                  status: 'failed',
+                  phase: poll.phase,
+                  phaseLabel: poll.phaseLabel,
+                  phaseDetail: poll.phaseDetail ?? null,
+                  attempt: poll.attempt,
+                  model: poll.model ?? null,
+                  reasoningEffort: poll.reasoningEffort ?? null,
+                  timeoutMs: poll.timeoutMs,
+                  studentCount: poll.studentCount,
+                  geocodingProgress: poll.geocodingProgress ?? null,
+                  detectedRidesCount: poll.detectedRidesCount,
+                  reasoningChars: poll.reasoningChars,
+                  reasoningText: poll.reasoningDelta ?? '',
+                  reasoningTruncated: poll.reasoningTruncated,
+                  elapsedMs: poll.elapsedMs,
+                  phaseTimings: poll.phaseTimings,
+                  error: poll.error ?? 'KI-Planung fehlgeschlagen.',
+                  errorCode: poll.errorCode ?? null,
+                  httpStatus: null,
+                  diagnosticReportId: poll.diagnosticReportId ?? null,
+                  diagnosticReportCode: poll.diagnosticReportCode ?? null,
+                  requestParams,
+                },
+          );
+          return;
+        }
+
+        if (poll.status === 'running') {
+          if (activeJobIdRef.current === poll.jobId) {
+            wakePollRef.current?.();
+            return;
+          }
+          const myRunId = pollRunIdRef.current + 1;
+          pollRunIdRef.current = myRunId;
+          activeJobIdRef.current = poll.jobId;
+          saveStoredAiJobMeta(user.id, {
+            jobId: poll.jobId,
+            instructorId: effectiveInstrId,
+            rangeStart: requestParams.rangeStart,
+            rangeEnd: requestParams.rangeEnd,
+            selectedStudentIds: requestParams.selectedStudentIds,
+            customInstructionLength: requestParams.customInstructionLength,
+            startedAt: Date.now() - poll.elapsedMs,
+          });
+          setAiJobState({
+            jobId: poll.jobId,
+            status: 'running',
+            phase: poll.phase,
+            phaseLabel: poll.phaseLabel,
+            phaseDetail: poll.phaseDetail ?? null,
+            attempt: poll.attempt,
+            model: poll.model ?? null,
+            reasoningEffort: poll.reasoningEffort ?? null,
+            timeoutMs: poll.timeoutMs,
+            studentCount: poll.studentCount,
+            geocodingProgress: poll.geocodingProgress ?? null,
+            detectedRidesCount: poll.detectedRidesCount,
+            reasoningChars: poll.reasoningChars,
+            reasoningText: poll.reasoningDelta ?? '',
+            reasoningTruncated: poll.reasoningTruncated,
+            elapsedMs: poll.elapsedMs,
+            phaseTimings: poll.phaseTimings,
+            error: null,
+            errorCode: null,
+            httpStatus: null,
+            diagnosticReportId: poll.diagnosticReportId ?? null,
+            diagnosticReportCode: poll.diagnosticReportCode ?? null,
+            requestParams,
+          });
+          void runPollLoopForJob({
+            jobId: poll.jobId,
+            instructorId: effectiveInstrId,
+            initialReasoningOffset: poll.reasoningOffset,
+            initialElapsedMs: poll.elapsedMs,
+            initialTimeoutMs: poll.timeoutMs,
+            requestParams,
+            myRunId,
+            fromBackgroundResume: true,
+          }).catch(() => undefined);
+        }
+      } catch {
+        // Ignore transient sync errors when returning to app
+      } finally {
+        syncLatestInFlightRef.current = false;
+      }
+    },
+    [
+      pushToast,
+      runPollLoopForJob,
+      targetInstructorId,
+      user,
+      workspace?.instructorProfile.id,
+      workspace?.targetInstructorId,
+    ],
+  );
+
+  syncLatestAiPlanJobRef.current = syncLatestAiPlanJob;
+
+  const loadedInstructorForJobSync =
+    workspace?.targetInstructorId ?? workspace?.instructorProfile.id ?? null;
+
+  useEffect(() => {
+    if (!user || !isSchoolStaffRole(user.role) || !loadedInstructorForJobSync) return;
+    if (lastSyncedTargetRef.current === loadedInstructorForJobSync) return;
+    lastSyncedTargetRef.current = loadedInstructorForJobSync;
+    const explicitJobId = pendingPlannerJobIdRef.current;
+    pendingPlannerJobIdRef.current = null;
+    void syncLatestAiPlanJob(explicitJobId);
+  }, [user, loadedInstructorForJobSync, syncLatestAiPlanJob]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user || !isSchoolStaffRole(user.role)) return undefined;
+    const handleForeground = () => {
+      if (document.visibilityState === 'hidden') return;
+      void syncLatestAiPlanJob();
+    };
+    document.addEventListener('visibilitychange', handleForeground);
+    window.addEventListener('pageshow', handleForeground);
+    window.addEventListener('online', handleForeground);
+    return () => {
+      document.removeEventListener('visibilitychange', handleForeground);
+      window.removeEventListener('pageshow', handleForeground);
+      window.removeEventListener('online', handleForeground);
+    };
+  }, [user, syncLatestAiPlanJob]);
 
   const acceptStagedProposal = useCallback(
     async (
@@ -2086,7 +2629,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         planBatch: res.planBatch ?? null,
       };
     },
-    [stagedProposal],
+    [stagedProposal, setStagedProposal],
   );
 
   const publishRides = useCallback(

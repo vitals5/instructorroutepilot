@@ -17,6 +17,12 @@ export interface CalendarDeepLinkTarget {
   instructorId: string | null;
 }
 
+export interface PlannerDeepLinkTarget {
+  isPlanner: boolean;
+  jobId: string | null;
+  instructorId: string | null;
+}
+
 /**
  * Converts a URL-safe base64 VAPID public key string into a Uint8Array for PushManager.subscribe.
  */
@@ -94,6 +100,24 @@ export function parseCalendarDeepLinkHash(hash: string): CalendarDeepLinkTarget 
   const openGapFiller = params.get('gapFiller') === '1' || params.get('gapFiller') === 'true';
   const instructorId = params.get('instructorId')?.trim() || null;
   return { date, rideId, openGapFiller, instructorId };
+}
+
+/**
+ * Parses AI planner deep-link parameters from location hash or push click targetHash.
+ */
+export function parsePlannerDeepLinkHash(hash: string): PlannerDeepLinkTarget {
+  const clean = (hash || '').trim();
+  if (!clean.includes('/planner')) {
+    return { isPlanner: false, jobId: null, instructorId: null };
+  }
+  const qIdx = clean.indexOf('?');
+  if (qIdx < 0) {
+    return { isPlanner: true, jobId: null, instructorId: null };
+  }
+  const params = new URLSearchParams(clean.slice(qIdx + 1));
+  const jobId = params.get('jobId')?.trim() || null;
+  const instructorId = params.get('instructorId')?.trim() || null;
+  return { isPlanner: true, jobId, instructorId };
 }
 
 export function isWebPushSupported(): boolean {

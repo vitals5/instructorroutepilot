@@ -10,6 +10,7 @@ import type {
   AdminStatsDto,
   AdminUserRow,
   AiDiagnosticStatus,
+  AiPlanJobLatestResponseDto,
   AiPlanJobPollResponseDto,
   AiPlanJobStartResponseDto,
   AiPlanProposal,
@@ -2037,6 +2038,25 @@ export const apiPollAiPlanJob = (jobId: string, reasoningOffset = 0) =>
     `/api/instructor/ai/plan/jobs/${encodeURIComponent(jobId)}?reasoningOffset=${Math.max(0, Math.floor(reasoningOffset))}`,
     {
       method: 'GET',
+      timeoutMs: 15_000,
+    },
+  );
+
+export const apiGetLatestAiPlanJob = (reasoningOffset = 0) =>
+  apiRequest<AiPlanJobLatestResponseDto>(
+    `/api/instructor/ai/plan/jobs/latest?reasoningOffset=${Math.max(0, Math.floor(reasoningOffset))}`,
+    {
+      method: 'GET',
+      timeoutMs: 15_000,
+    },
+  );
+
+export const apiAcknowledgeAiPlanJob = (jobId: string) =>
+  apiRequest<{ ok: boolean }>(
+    `/api/instructor/ai/plan/jobs/${encodeURIComponent(jobId)}/acknowledge`,
+    {
+      method: 'POST',
+      body: {},
       timeoutMs: 15_000,
     },
   );
