@@ -201,6 +201,7 @@ export interface AiJobUiState {
   phaseLabel: string;
   phaseDetail?: string | null;
   attempt: number;
+  maxRepairPasses: number;
   model?: string | null;
   reasoningEffort?: string | null;
   timeoutMs: number;
@@ -211,6 +212,7 @@ export interface AiJobUiState {
   reasoningText: string;
   reasoningTruncated: boolean;
   elapsedMs: number;
+  attemptElapsedMs: number;
   phaseTimings: AiPlanPhaseTimings;
   error?: string | null;
   errorCode?: string | null;
@@ -2015,6 +2017,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       instructorId: string;
       initialReasoningOffset: number;
       initialElapsedMs: number;
+      initialAttempt?: number;
+      initialAttemptElapsedMs?: number;
       initialTimeoutMs: number;
       requestParams: AiJobUiState['requestParams'];
       myRunId: number;
@@ -2022,6 +2026,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     }): Promise<AiPlanProposal> => {
       const { jobId, myRunId } = params;
       const clientStartAt = Date.now() - Math.max(0, params.initialElapsedMs);
+      let currentAttempt = params.initialAttempt ?? 1;
+      let clientAttemptStartAt =
+        Date.now() - Math.max(0, params.initialAttemptElapsedMs ?? params.initialElapsedMs);
       let reasoningOffset = Math.max(0, Math.floor(params.initialReasoningOffset));
       let transientErrorCount = 0;
       let visibleOutageStartedAt: number | null = null;
@@ -2029,9 +2036,14 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const clockTimer = window.setInterval(() => {
         if (pollRunIdRef.current !== myRunId) return;
+        const now = Date.now();
         setAiJobState((prev) =>
           prev && prev.status === 'running'
-            ? { ...prev, elapsedMs: Date.now() - clientStartAt }
+            ? {
+                ...prev,
+                elapsedMs: now - clientStartAt,
+                attemptElapsedMs: now - clientAttemptStartAt,
+              }
             : prev,
         );
       }, 1_000);
@@ -2075,6 +2087,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
                         phaseDetail:
                           'Verbindung wird nach App-Wechsel wiederhergestellt…',
                         elapsedMs: Date.now() - clientStartAt,
+                        attemptElapsedMs: Date.now() - clientAttemptStartAt,
                       }
                     : prev,
                 );
@@ -2113,6 +2126,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
                           : `HTTP_${status}`,
                     httpStatus: status || null,
                     elapsedMs: Date.now() - clientStartAt,
+                    attemptElapsedMs: Date.now() - clientAttemptStartAt,
                   }
                 : prev,
             );
@@ -2125,6 +2139,17 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
 
           currentTimeoutMs = poll.timeoutMs || currentTimeoutMs;
           reasoningOffset = poll.reasoningOffset;
+          const now = Date.now();
+          const pollAttemptElapsedMs =
+            typeof poll.attemptElapsedMs === 'number'
+              ? Math.max(0, poll.attemptElapsedMs)
+              : poll.elapsedMs;
+          if (poll.attempt !== currentAttempt) {
+            currentAttempt = poll.attempt;
+            clientAttemptStartAt = now - pollAttemptElapsedMs;
+          } else if (pollAttemptElapsedMs > now - clientAttemptStartAt + 2_000) {
+            clientAttemptStartAt = now - pollAttemptElapsedMs;
+          }
           const resolvedRequestParams: AiJobUiState['requestParams'] = {
             rangeStart: params.requestParams.rangeStart || poll.rangeStart || '',
             rangeEnd: params.requestParams.rangeEnd || poll.rangeEnd || '',
@@ -2144,6 +2169,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
               phaseLabel: poll.phaseLabel,
               phaseDetail: poll.phaseDetail ?? null,
               attempt: poll.attempt,
+              maxRepairPasses: poll.maxRepairPasses ?? prev?.maxRepairPasses ?? 5,
               model: poll.model ?? null,
               reasoningEffort: poll.reasoningEffort ?? null,
               timeoutMs: poll.timeoutMs,
@@ -2153,7 +2179,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
               reasoningChars: poll.reasoningChars,
               reasoningText: appendedText,
               reasoningTruncated: poll.reasoningTruncated,
-              elapsedMs: Math.max(poll.elapsedMs, Date.now() - clientStartAt),
+              elapsedMs: Math.max(poll.elapsedMs, now - clientStartAt),
+              attemptElapsedMs: Math.max(pollAttemptElapsedMs, now - clientAttemptStartAt),
               phaseTimings: poll.phaseTimings,
               error: poll.error ?? null,
               errorCode: poll.errorCode ?? null,
@@ -2245,6 +2272,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         phaseLabel: 'KI-Planung wird gestartet',
         phaseDetail: null,
         attempt: 1,
+        maxRepairPasses: 5,
         model: null,
         reasoningEffort: null,
         timeoutMs: 300_000,
@@ -2255,6 +2283,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         reasoningText: '',
         reasoningTruncated: false,
         elapsedMs: 0,
+        attemptElapsedMs: 0,
         phaseTimings: {},
         error: null,
         errorCode: null,
@@ -2304,6 +2333,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           instructorId: effectiveInstrId,
           initialReasoningOffset: 0,
           initialElapsedMs: Date.now() - clientStartAt,
+          initialAttempt: 1,
+          initialAttemptElapsedMs: Date.now() - clientStartAt,
           initialTimeoutMs: started.timeoutMs,
           requestParams,
           myRunId,
@@ -2330,6 +2361,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
                         : 'CLIENT_REQUEST_ERROR',
                   httpStatus: status,
                   elapsedMs: Date.now() - clientStartAt,
+                  attemptElapsedMs: Date.now() - clientStartAt,
                 }
               : prev,
           );
@@ -2435,6 +2467,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
                   phaseLabel: poll.phaseLabel,
                   phaseDetail: poll.phaseDetail ?? null,
                   attempt: poll.attempt,
+                  maxRepairPasses: poll.maxRepairPasses ?? 5,
                   model: poll.model ?? null,
                   reasoningEffort: poll.reasoningEffort ?? null,
                   timeoutMs: poll.timeoutMs,
@@ -2445,6 +2478,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
                   reasoningText: poll.reasoningDelta ?? '',
                   reasoningTruncated: poll.reasoningTruncated,
                   elapsedMs: poll.elapsedMs,
+                  attemptElapsedMs: poll.attemptElapsedMs ?? poll.elapsedMs,
                   phaseTimings: poll.phaseTimings,
                   error: poll.error ?? 'KI-Planung fehlgeschlagen.',
                   errorCode: poll.errorCode ?? null,
@@ -2481,6 +2515,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             phaseLabel: poll.phaseLabel,
             phaseDetail: poll.phaseDetail ?? null,
             attempt: poll.attempt,
+            maxRepairPasses: poll.maxRepairPasses ?? 5,
             model: poll.model ?? null,
             reasoningEffort: poll.reasoningEffort ?? null,
             timeoutMs: poll.timeoutMs,
@@ -2491,6 +2526,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             reasoningText: poll.reasoningDelta ?? '',
             reasoningTruncated: poll.reasoningTruncated,
             elapsedMs: poll.elapsedMs,
+            attemptElapsedMs: poll.attemptElapsedMs ?? poll.elapsedMs,
             phaseTimings: poll.phaseTimings,
             error: null,
             errorCode: null,
@@ -2504,6 +2540,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             instructorId: effectiveInstrId,
             initialReasoningOffset: poll.reasoningOffset,
             initialElapsedMs: poll.elapsedMs,
+            initialAttempt: poll.attempt,
+            initialAttemptElapsedMs: poll.attemptElapsedMs ?? poll.elapsedMs,
             initialTimeoutMs: poll.timeoutMs,
             requestParams,
             myRunId,

@@ -235,6 +235,8 @@ export interface OpenRouterModelInfo {
 }
 
 export const OPENROUTER_STALL_TIMEOUT_MS = 75_000;
+export const MAX_AI_REPAIR_PASSES = 5;
+export const MAX_AI_TOTAL_ATTEMPTS = 1 + MAX_AI_REPAIR_PASSES;
 const MAX_CAPTURED_REASONING_CHARS = 24_000;
 
 export class OpenRouterError extends Error {
@@ -1448,9 +1450,9 @@ export function getRepairReasoningEffort(
   return base;
 }
 
-export function getRepairTimeoutMs(remainingMs: number, totalTimeoutMs: number): number {
-  const cappedBudget = Math.max(60_000, Math.min(180_000, Math.round(totalTimeoutMs * 0.45)));
-  return Math.max(45_000, Math.min(remainingMs, cappedBudget));
+export function getRepairTimeoutMs(totalTimeoutMs: number): number {
+  const safeMs = Number.isFinite(totalTimeoutMs) ? Math.round(totalTimeoutMs) : 300_000;
+  return Math.max(60_000, Math.min(900_000, safeMs));
 }
 
 function recomputeProposedLessonNumbers(params: {
@@ -2301,7 +2303,16 @@ export async function generateAiSchedulePlan(params: {
     reasoningEffort: OpenRouterReasoningEffort;
     timeoutMs: number;
   }) => void;
-  onPhase?: (phase: AiPlanJobPhase, label: string, detail?: string) => void;
+  onPhase?: (
+    phase: AiPlanJobPhase,
+    label: string,
+    detail?: string,
+    meta?: {
+      attempt?: number;
+      maxRepairPasses?: number;
+      resetAttemptTimer?: boolean;
+    },
+  ) => void;
   onReasoningDelta?: (delta: string) => void;
   onContentProgress?: (detectedRidesCount: number) => void;
 }): Promise<AiPlanProposal> {
@@ -2707,13 +2718,22 @@ export async function generateAiSchedulePlan(params: {
     };
 
     type ParsedOutcome = ReturnType<typeof parseAndHydrateAiResponse>;
-    let lastValidParsedOutcome: ParsedOutcome | null = null;
+    let bestValidParsedOutcome: {
+      outcome: ParsedOutcome;
+      errorCount: number;
+      rawContent: string;
+    } | null = null;
     let repairFailureErr: unknown = null;
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt <= MAX_AI_REPAIR_PASSES; attempt += 1) {
       throwIfCancelled();
       currentPhase = 'validating';
-      params.onPhase?.('validating', 'Fahrplan wird gegen alle Regeln geprüft');
+      params.onPhase?.(
+        'validating',
+        attempt === 0
+          ? 'Fahrplan wird gegen alle Regeln geprüft'
+          : `Korrigierter Fahrplan wird geprüft (${attempt}/${MAX_AI_REPAIR_PASSES})`,
+      );
       const valStart = Date.now();
       const outcome = parseAndHydrateAiResponse({
         rawContent,
@@ -2744,10 +2764,21 @@ export async function generateAiSchedulePlan(params: {
       if (outcome.parseError && outcome.parseError.length > 0) {
         parseIssues = outcome.parseError;
       } else {
-        if (outcome.lessons.length > 0) {
-          lastValidParsedOutcome = outcome;
-        }
         const errors = outcome.validationIssues.filter((i) => i.severity === 'error');
+        if (outcome.lessons.length > 0) {
+          const isBetter =
+            !bestValidParsedOutcome ||
+            errors.length < bestValidParsedOutcome.errorCount ||
+            (errors.length === bestValidParsedOutcome.errorCount &&
+              outcome.lessons.length > bestValidParsedOutcome.outcome.lessons.length);
+          if (isBetter) {
+            bestValidParsedOutcome = {
+              outcome,
+              errorCount: errors.length,
+              rawContent,
+            };
+          }
+        }
         if (errors.length === 0) {
           return await buildSuccessProposal({
             summary: outcome.summary,
@@ -2761,36 +2792,43 @@ export async function generateAiSchedulePlan(params: {
         parseIssues = errors;
       }
 
-      if (attempt === 0) {
+      if (attempt < MAX_AI_REPAIR_PASSES) {
         throwIfCancelled();
-        const remainingMs = timeoutMs - (Date.now() - startedAt);
-        if (!runtime.allowAutoRepair || remainingMs < 45_000) {
-          if (lastValidParsedOutcome) {
+        if (!runtime.allowAutoRepair) {
+          if (bestValidParsedOutcome) {
             break;
           }
-          if (!runtime.allowAutoRepair) {
-            throw new OpenRouterError(
-              `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e); automatischer Korrekturlauf ist im Admin-Bereich deaktiviert.`,
-              422,
-              'VALIDATION_FAILED',
-            );
-          }
           throw new OpenRouterError(
-            `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e), aber die verbleibende Restlaufzeit (${Math.max(0, Math.round(remainingMs / 1000))} s) reicht nicht für einen Korrekturlauf.`,
-            504,
-            'OPENROUTER_TIMEOUT',
+            `KI-Vorschlag enthielt ${parseIssues.length} Konflikt(e); automatischer Korrekturlauf ist im Admin-Bereich deaktiviert.`,
+            422,
+            'VALIDATION_FAILED',
           );
         }
 
+        const repairPass = attempt + 1;
+        const repairTimeoutMs = getRepairTimeoutMs(timeoutMs);
+        attemptsDone = repairPass + 1;
         currentPhase = 'ai_repairing';
         params.onPhase?.(
           'ai_repairing',
-          'Automatischer Korrekturlauf mit der KI',
+          `Automatischer Korrekturlauf ${repairPass}/${MAX_AI_REPAIR_PASSES}`,
           `${parseIssues.length} Konflikt(e)/Hinweis(e) werden korrigiert`,
+          {
+            attempt: repairPass + 1,
+            maxRepairPasses: MAX_AI_REPAIR_PASSES,
+            resetAttemptTimer: true,
+          },
         );
+        appendCapturedReasoning(
+          `\n\n--- Korrekturlauf ${repairPass}/${MAX_AI_REPAIR_PASSES} (${parseIssues.length} Konflikt(e)) ---\n`,
+        );
+
         const repairStart = Date.now();
+        const sourceRawForRepair = rawContent.trim()
+          ? rawContent
+          : (bestValidParsedOutcome?.rawContent ?? firstRawResponse);
         const repairPrompt = buildRepairPrompt(
-          rawContent,
+          sourceRawForRepair,
           parseIssues,
           session,
           params.students,
@@ -2798,6 +2836,7 @@ export async function generateAiSchedulePlan(params: {
           params.vehicles,
           params.instructorProfile,
         );
+        let repairMaxDetectedRides = 0;
         try {
           const repaired = await callOpenRouterJson(
             runtime.apiKey,
@@ -2805,23 +2844,25 @@ export async function generateAiSchedulePlan(params: {
             [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
-              { role: 'assistant', content: rawContent },
+              { role: 'assistant', content: sourceRawForRepair },
               { role: 'user', content: repairPrompt },
             ],
             {
               temperature: runtime.temperature,
               reasoningEffort: getRepairReasoningEffort(runtime.reasoningEffort),
-              timeoutMs: getRepairTimeoutMs(remainingMs, timeoutMs),
+              timeoutMs: repairTimeoutMs,
               stallTimeoutMs: OPENROUTER_STALL_TIMEOUT_MS,
               abortSignal: params.abortSignal,
               onReasoningDelta: (delta) => appendCapturedReasoning(delta),
               onContentDelta: (_delta, detectedCount) => {
-                if (detectedCount > 0) params.onContentProgress?.(detectedCount);
+                if (detectedCount > repairMaxDetectedRides) {
+                  repairMaxDetectedRides = detectedCount;
+                  params.onContentProgress?.(detectedCount);
+                }
               },
             },
           );
-          phaseTimings.repairMs = Date.now() - repairStart;
-          attemptsDone = 2;
+          phaseTimings.repairMs = (phaseTimings.repairMs ?? 0) + (Date.now() - repairStart);
           totalPromptTokens += repaired.promptTokens ?? 0;
           totalCompletionTokens += repaired.completionTokens ?? 0;
           if (typeof repaired.reasoningTokens === 'number') {
@@ -2836,14 +2877,14 @@ export async function generateAiSchedulePlan(params: {
           latestRawResponse = repaired.content;
           latestFinishReason = repaired.finishReason ?? latestFinishReason;
         } catch (repairErr) {
-          phaseTimings.repairMs = Date.now() - repairStart;
+          phaseTimings.repairMs = (phaseTimings.repairMs ?? 0) + (Date.now() - repairStart);
           if (
             params.abortSignal?.aborted ||
             (repairErr instanceof OpenRouterError && repairErr.errorCode === 'CANCELLED')
           ) {
             throw repairErr;
           }
-          if (lastValidParsedOutcome) {
+          if (bestValidParsedOutcome) {
             repairFailureErr = repairErr;
             break;
           }
@@ -2852,12 +2893,12 @@ export async function generateAiSchedulePlan(params: {
       }
     }
 
-    if (lastValidParsedOutcome) {
+    if (bestValidParsedOutcome) {
       const salvaged = salvageConflictFreeAiSchedule({
-        lessons: lastValidParsedOutcome.lessons,
-        unscheduled: lastValidParsedOutcome.unscheduled,
-        summary: lastValidParsedOutcome.summary,
-        summaryDetails: lastValidParsedOutcome.summaryDetails,
+        lessons: bestValidParsedOutcome.outcome.lessons,
+        unscheduled: bestValidParsedOutcome.outcome.unscheduled,
+        summary: bestValidParsedOutcome.outcome.summary,
+        summaryDetails: bestValidParsedOutcome.outcome.summaryDetails,
         lockedLessons,
         validationContext,
         rangeStart: params.rangeStart,
@@ -2866,6 +2907,7 @@ export async function generateAiSchedulePlan(params: {
         workRules: params.workRules,
       });
       if (salvaged) {
+        rawContent = bestValidParsedOutcome.rawContent;
         return await buildSuccessProposal({
           summary: salvaged.summary,
           summaryDetails: salvaged.summaryDetails,
@@ -2882,7 +2924,7 @@ export async function generateAiSchedulePlan(params: {
     }
 
     throw new OpenRouterError(
-      `KI-Antwort konnte nach Korrektur nicht konfliktfrei übernommen werden (${parseIssues[0]?.code ?? 'VALIDATION'})`,
+      `KI-Antwort konnte nach ${Math.max(0, attemptsDone - 1)} Korrekturlauf/Korrekturläufen nicht konfliktfrei übernommen werden (${parseIssues[0]?.code ?? 'VALIDATION'})`,
       422,
       'VALIDATION_FAILED',
     );

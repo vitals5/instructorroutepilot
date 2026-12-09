@@ -40,6 +40,7 @@ interface StoredAiPlanJobMem {
   reasoning_chars: number;
   reasoning_truncated: boolean;
   started_at: Date;
+  attempt_started_at?: Date | null;
   finished_at: Date | null;
   phase_timings: unknown;
   proposal_json: unknown;
@@ -307,6 +308,14 @@ function runMockSql(
       reasoning_chars: Number(params[19] ?? 0),
       reasoning_truncated: Boolean(params[20]),
       started_at: params[21] instanceof Date ? params[21] : new Date(String(params[21])),
+      attempt_started_at:
+        params[30] instanceof Date
+          ? params[30]
+          : params[30]
+            ? new Date(String(params[30]))
+            : params[21] instanceof Date
+              ? params[21]
+              : new Date(String(params[21])),
       finished_at: params[22] ? (params[22] instanceof Date ? params[22] : new Date(String(params[22]))) : null,
       phase_timings: params[23] ? JSON.parse(String(params[23])) : {},
       proposal_json: params[24] ? JSON.parse(String(params[24])) : null,
@@ -563,6 +572,7 @@ describe('AI Plan Background Persistence, Mobile Resume & Completion Web Push', 
       reasoning_chars: 0,
       reasoning_truncated: false,
       started_at: new Date(Date.now() - 60_000),
+      attempt_started_at: new Date(Date.now() - 60_000),
       finished_at: null,
       phase_timings: {},
       proposal_json: null,

@@ -904,7 +904,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       </div>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft die Planung bis zu diesem Gesamtlimit weiter (bei 24 Schülern + hohem Reasoning werden ca. 450–900 s empfohlen).
+                      Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft jeder Durchlauf (inkl. jedem Korrekturlauf wieder ab 0) bis zu diesem Zeitlimit weiter (bei 24 Schülern + hohem Reasoning werden ca. 450–900 s empfohlen).
                     </p>
                   </div>
                 </div>
@@ -1127,7 +1127,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                           Auto-Reparatur bei ungültigem KI-JSON
                         </span>
                         <span className="block text-[11px] text-slate-500">
-                          Max. 1 Korrekturlauf, nur wenn noch ≥ 45 s Restzeit verbleiben. Deaktivieren spart Token bei sehr großen Läufen.
+                          Bis zu 5 automatische Korrekturläufe bei Regelkonflikten oder ungültigem JSON; jeder Korrekturlauf startet wieder mit voller Timeout-Laufzeit ab 0. Deaktivieren spart Token bei sehr großen Läufen.
                         </span>
                       </span>
                     </label>

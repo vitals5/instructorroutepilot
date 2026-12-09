@@ -2015,7 +2015,7 @@ export const AiPlannerView: React.FC = () => {
                       </span>
                       {aiJobState.attempt > 1 && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                          Korrekturlauf {aiJobState.attempt}/2
+                          Korrekturlauf {aiJobState.attempt - 1}/{aiJobState.maxRepairPasses || 5}
                         </span>
                       )}
                     </div>
@@ -2035,10 +2035,22 @@ export const AiPlannerView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800">
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800"
+                    title={
+                      aiJobState.attempt > 1
+                        ? `Aktueller Korrekturlauf startet wieder ab 0 (Gesamtlaufzeit: ${formatClockDuration(aiJobState.elapsedMs)})`
+                        : 'Aktuelle Laufzeit / Timeout pro Durchlauf'
+                    }
+                  >
                     <Clock className="h-3.5 w-3.5 text-indigo-600" />
-                    {formatClockDuration(aiJobState.elapsedMs)} /{' '}
+                    {formatClockDuration(aiJobState.attemptElapsedMs)} /{' '}
                     {formatClockDuration(aiJobState.timeoutMs)}
+                    {aiJobState.attempt > 1 && (
+                      <span className="ml-0.5 text-[10px] font-normal text-slate-500">
+                        (Ges. {formatClockDuration(aiJobState.elapsedMs)})
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -2728,6 +2740,9 @@ export const AiPlannerView: React.FC = () => {
                                     : null,
                                   dbg.phaseTimings.generationMs !== undefined
                                     ? `JSON ${(dbg.phaseTimings.generationMs / 1000).toFixed(1)}s`
+                                    : null,
+                                  dbg.phaseTimings.repairMs !== undefined
+                                    ? `Korrektur ${(dbg.phaseTimings.repairMs / 1000).toFixed(1)}s`
                                     : null,
                                 ]
                                   .filter(Boolean)

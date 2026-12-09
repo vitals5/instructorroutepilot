@@ -20,7 +20,11 @@ import {
 import { resolveSchoolDarknessOptions } from './darkness.js';
 import { resolveFahrlgComplianceConfig } from './fahrlgCompliance.js';
 import { resolveSpecialRideChainConfig } from './specialRideChains.js';
-import { OpenRouterError, generateAiSchedulePlan } from './openrouter.js';
+import {
+  MAX_AI_REPAIR_PASSES,
+  OpenRouterError,
+  generateAiSchedulePlan,
+} from './openrouter.js';
 import { ensureMissingCoordinatesForInstructor } from './routing.js';
 import { doesScheduleTimeBlockApplyToInstructor } from './scheduleTimeBlocks.js';
 import {
@@ -54,6 +58,7 @@ interface InternalAiPlanJob {
   phaseLabel: string;
   phaseDetail: string | null;
   attempt: number;
+  maxRepairPasses: number;
   model: string | null;
   reasoningEffort: OpenRouterReasoningEffort | null;
   timeoutMs: number;
@@ -66,6 +71,7 @@ interface InternalAiPlanJob {
   reasoningChars: number;
   reasoningTruncated: boolean;
   startedAt: number;
+  attemptStartedAt: number;
   finishedAt: number | null;
   phaseTimings: AiPlanPhaseTimings;
   proposal: AiPlanProposal | null;
@@ -101,6 +107,7 @@ interface StoredAiPlanJobRow {
   reasoning_chars: number;
   reasoning_truncated: boolean;
   started_at: string | Date;
+  attempt_started_at?: string | Date | null;
   finished_at: string | Date | null;
   phase_timings: unknown;
   proposal_json: unknown;
@@ -147,6 +154,7 @@ function toTimestampMs(raw: string | Date | null | undefined): number | null {
 
 function rowToInternalJob(row: StoredAiPlanJobRow): InternalAiPlanJob {
   const startedAt = toTimestampMs(row.started_at) ?? Date.now();
+  const attemptStartedAt = toTimestampMs(row.attempt_started_at) ?? startedAt;
   const finishedAt = toTimestampMs(row.finished_at);
   const acknowledgedAt = toTimestampMs(row.acknowledged_at);
   return {
@@ -160,6 +168,7 @@ function rowToInternalJob(row: StoredAiPlanJobRow): InternalAiPlanJob {
     phaseLabel: String(row.phase_label ?? ''),
     phaseDetail: row.phase_detail ? String(row.phase_detail) : null,
     attempt: Number(row.attempt ?? 1),
+    maxRepairPasses: MAX_AI_REPAIR_PASSES,
     model: row.model ? String(row.model) : null,
     reasoningEffort: (row.reasoning_effort as OpenRouterReasoningEffort | null) ?? null,
     timeoutMs: Number(row.timeout_ms ?? 300_000),
@@ -172,6 +181,7 @@ function rowToInternalJob(row: StoredAiPlanJobRow): InternalAiPlanJob {
     reasoningChars: Number(row.reasoning_chars ?? 0),
     reasoningTruncated: Boolean(row.reasoning_truncated),
     startedAt,
+    attemptStartedAt,
     finishedAt,
     phaseTimings: parseJsonValue<AiPlanPhaseTimings>(row.phase_timings) ?? {},
     proposal: parseJsonValue<AiPlanProposal>(row.proposal_json),
@@ -194,14 +204,16 @@ async function persistJobUpsert(job: InternalAiPlanJob): Promise<void> {
          timeout_ms, range_start, range_end, student_count, geocoding_progress,
          detected_rides_count, reasoning_buffer, reasoning_chars, reasoning_truncated,
          started_at, finished_at, phase_timings, proposal_json, error_message,
-         error_code, diagnostic_report_id, diagnostic_report_code, acknowledged_at, updated_at
+         error_code, diagnostic_report_id, diagnostic_report_code, acknowledged_at,
+         attempt_started_at, updated_at
        ) VALUES (
          $1, $2, $3, $4, $5,
          $6, $7, $8, $9, $10, $11, $12,
          $13, $14::date, $15::date, $16, $17::jsonb,
          $18, $19, $20, $21,
          $22, $23, $24::jsonb, $25::jsonb, $26,
-         $27, $28, $29, $30, NOW()
+         $27, $28, $29, $30,
+         $31, NOW()
        )
        ON CONFLICT (id) DO UPDATE SET
          status = EXCLUDED.status,
@@ -218,6 +230,7 @@ async function persistJobUpsert(job: InternalAiPlanJob): Promise<void> {
          reasoning_chars = EXCLUDED.reasoning_chars,
          reasoning_truncated = EXCLUDED.reasoning_truncated,
          finished_at = EXCLUDED.finished_at,
+         attempt_started_at = EXCLUDED.attempt_started_at,
          phase_timings = EXCLUDED.phase_timings,
          proposal_json = EXCLUDED.proposal_json,
          error_message = EXCLUDED.error_message,
@@ -257,6 +270,7 @@ async function persistJobUpsert(job: InternalAiPlanJob): Promise<void> {
         job.diagnosticReportId,
         job.diagnosticReportCode,
         job.acknowledgedAt ? new Date(job.acknowledgedAt) : null,
+        new Date(job.attemptStartedAt),
       ],
     );
     job.lastDbSyncAt = Date.now();
@@ -281,7 +295,7 @@ async function loadJobFromDbById(jobId: string): Promise<InternalAiPlanJob | nul
               timeout_ms, to_char(range_start, 'YYYY-MM-DD') AS range_start,
               to_char(range_end, 'YYYY-MM-DD') AS range_end, student_count,
               geocoding_progress, detected_rides_count, reasoning_buffer, reasoning_chars,
-              reasoning_truncated, started_at, finished_at, phase_timings, proposal_json,
+              reasoning_truncated, started_at, attempt_started_at, finished_at, phase_timings, proposal_json,
               error_message, error_code, diagnostic_report_id, diagnostic_report_code,
               acknowledged_at
          FROM ai_plan_jobs
@@ -307,7 +321,7 @@ async function loadLatestUnacknowledgedJobFromDb(
               timeout_ms, to_char(range_start, 'YYYY-MM-DD') AS range_start,
               to_char(range_end, 'YYYY-MM-DD') AS range_end, student_count,
               geocoding_progress, detected_rides_count, reasoning_buffer, reasoning_chars,
-              reasoning_truncated, started_at, finished_at, phase_timings, proposal_json,
+              reasoning_truncated, started_at, attempt_started_at, finished_at, phase_timings, proposal_json,
               error_message, error_code, diagnostic_report_id, diagnostic_report_code,
               acknowledged_at
          FROM ai_plan_jobs
@@ -489,6 +503,7 @@ export async function startAiPlanJob(params: {
   );
 
   const jobId = randomUUID();
+  const now = Date.now();
   const job: InternalAiPlanJob = {
     id: jobId,
     schoolId: params.schoolId,
@@ -500,6 +515,7 @@ export async function startAiPlanJob(params: {
     phaseLabel: 'KI-Planung wird vorbereitet',
     phaseDetail: `${params.selectedStudentIds.length} Schüler ausgewählt`,
     attempt: 1,
+    maxRepairPasses: MAX_AI_REPAIR_PASSES,
     model: initialModel,
     reasoningEffort: initialEffort,
     timeoutMs: initialTimeoutMs,
@@ -511,7 +527,8 @@ export async function startAiPlanJob(params: {
     reasoningBuffer: '',
     reasoningChars: 0,
     reasoningTruncated: false,
-    startedAt: Date.now(),
+    startedAt: now,
+    attemptStartedAt: now,
     finishedAt: null,
     phaseTimings: {},
     proposal: null,
@@ -711,13 +728,22 @@ async function runAiPlanJobAsync(
         job.timeoutMs = info.timeoutMs;
         void persistJobUpsert(job);
       },
-      onPhase: (phase, label, detail) => {
+      onPhase: (phase, label, detail, meta) => {
         if (signal.aborted) return;
         job.phase = phase;
         job.phaseLabel = label;
         job.phaseDetail = detail ?? null;
-        if (phase === 'ai_repairing') {
-          job.attempt = 2;
+        if (typeof meta?.attempt === 'number' && meta.attempt >= 1) {
+          job.attempt = meta.attempt;
+        } else if (phase === 'ai_repairing') {
+          job.attempt = Math.max(2, job.attempt + 1);
+        }
+        if (typeof meta?.maxRepairPasses === 'number' && meta.maxRepairPasses >= 0) {
+          job.maxRepairPasses = meta.maxRepairPasses;
+        }
+        if (meta?.resetAttemptTimer) {
+          job.attemptStartedAt = Date.now();
+          job.detectedRidesCount = 0;
         }
         void persistJobUpsert(job);
       },
@@ -846,6 +872,7 @@ function toPollResponseDto(
   );
   const reasoningDelta = job.reasoningBuffer.slice(safeOffset);
   const nextOffset = job.reasoningBuffer.length;
+  const now = job.finishedAt ?? Date.now();
 
   return {
     jobId: job.id,
@@ -854,6 +881,7 @@ function toPollResponseDto(
     phaseLabel: job.phaseLabel,
     phaseDetail: job.phaseDetail,
     attempt: job.attempt,
+    maxRepairPasses: job.maxRepairPasses,
     model: job.model,
     reasoningEffort: job.reasoningEffort,
     timeoutMs: job.timeoutMs,
@@ -864,7 +892,9 @@ function toPollResponseDto(
     reasoningDelta,
     reasoningOffset: nextOffset,
     reasoningTruncated: job.reasoningTruncated,
-    elapsedMs: (job.finishedAt ?? Date.now()) - job.startedAt,
+    elapsedMs: Math.max(0, now - job.startedAt),
+    attemptElapsedMs: Math.max(0, now - job.attemptStartedAt),
+    attemptStartedAt: new Date(job.attemptStartedAt).toISOString(),
     phaseTimings: { ...job.phaseTimings },
     proposal: job.status === 'completed' ? job.proposal : null,
     error: job.error,

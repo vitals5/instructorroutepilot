@@ -589,8 +589,10 @@ describe('openrouter new JSON schema parser and hydration', () => {
     expect(getRepairReasoningEffort('medium')).toBe('low');
     expect(getRepairReasoningEffort('low')).toBe('low');
     expect(getRepairReasoningEffort('none')).toBe('none');
-    expect(getRepairTimeoutMs(800_000, 900_000)).toBe(180_000);
-    expect(getRepairTimeoutMs(70_000, 900_000)).toBe(70_000);
+    expect(getRepairTimeoutMs(900_000)).toBe(900_000);
+    expect(getRepairTimeoutMs(300_000)).toBe(300_000);
+    expect(getRepairTimeoutMs(1_200_000)).toBe(900_000);
+    expect(getRepairTimeoutMs(30_000)).toBe(60_000);
 
     // 2) Scenario analogous to AI-20261203-5FE7: 3 valid rides + 1 ride exceeding student window
     const s11Student: StudentDto = {

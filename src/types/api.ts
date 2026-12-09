@@ -1811,6 +1811,7 @@ export interface AiPlanJobPollResponseDto {
   phaseLabel: string;
   phaseDetail?: string | null;
   attempt: number;
+  maxRepairPasses?: number;
   model?: string | null;
   reasoningEffort?: string | null;
   timeoutMs: number;
@@ -1822,6 +1823,8 @@ export interface AiPlanJobPollResponseDto {
   reasoningOffset: number;
   reasoningTruncated: boolean;
   elapsedMs: number;
+  attemptElapsedMs?: number;
+  attemptStartedAt?: string;
   phaseTimings: AiPlanPhaseTimings;
   proposal?: AiPlanProposal | null;
   error?: string | null;
