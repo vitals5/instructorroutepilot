@@ -1,6 +1,6 @@
 export const SITE_ORIGIN = 'https://instructorroutepilot.vs-net.uk';
 export const GOOGLE_SITE_VERIFICATION = '7bgMAYrYwgulIiAGJxW05F6QnE191X5HbfjDtxeF7io';
-export const SEO_LASTMOD = '2026-12-08';
+export const SEO_LASTMOD = '2026-12-09';
 export const CONTACT_EMAIL = 'instructorroutepilot@vs-net.de';
 export const TECH_API_ORIGIN = 'https://instructorroutepilot-api.vs-net.uk';
 
