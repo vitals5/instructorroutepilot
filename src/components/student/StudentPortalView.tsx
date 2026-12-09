@@ -1877,7 +1877,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   <BellOff className="h-4.5 w-4.5" />
                 )
               }
-              title="Termin-Erinnerungs-Ping (24h &amp; 2h · E-Mail &amp; Push)"
+              title="Terminerinnerungen (24 Std. &amp; 2 Std. · E-Mail &amp; Push)"
               subtitle="Erhalte rechtzeitig vor Fahrstunden eine Erinnerung inkl. Abholort-Link und optional Web-Push aufs Smartphone."
             >
               <div className="space-y-2.5">
@@ -1977,6 +1977,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       </span>
                     </button>
                   </div>
+                )}
+                {!profile.reminderEmailsEnabled && !(profile.reminderPushEnabled ?? true) && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                    Hinweis: Sowohl E-Mail- als auch Push-Erinnerungen sind aktuell deaktiviert – aktiviere mindestens einen Kanal, um 24h-/2h-Erinnerungen zu erhalten.
+                  </p>
                 )}
                 {!profile.instructorRemindersEnabled && (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">

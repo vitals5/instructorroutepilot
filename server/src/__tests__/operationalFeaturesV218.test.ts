@@ -703,6 +703,35 @@ function runQuery(rawSql: string, params: unknown[] = []): { rows: Record<string
     return { rows: u ? [{ ...u }] : [], rowCount: u ? 1 : 0 };
   }
 
+  if (sql.startsWith('UPDATE users SET reminder_24h_enabled = COALESCE')) {
+    const u = memDb.users.find((x) => x.id === String(params[2]));
+    if (u) {
+      if (params[0] !== null && params[0] !== undefined) {
+        u.reminder_24h_enabled = Boolean(params[0]);
+      }
+      if (params[1] !== null && params[1] !== undefined) {
+        u.reminder_2h_enabled = Boolean(params[1]);
+      }
+    }
+    return { rows: [], rowCount: u ? 1 : 0 };
+  }
+
+  if (sql.startsWith('UPDATE users SET reminders_master_enabled = $1,')) {
+    const inst = memDb.users.find((x) => x.id === String(params[5]));
+    if (inst) {
+      inst.reminders_master_enabled = Boolean(params[0]);
+      if (params[1] !== null && params[1] !== undefined) {
+        inst.reminder_offset_hours = Number(params[1]);
+      }
+      inst.notify_on_student_cancel = Boolean(params[2]);
+      inst.min_cancel_notice_hours = Number(params[3]);
+      if (params[4] !== null && params[4] !== undefined) {
+        inst.notify_student_on_lesson_created = Boolean(params[4]);
+      }
+    }
+    return { rows: [], rowCount: inst ? 1 : 0 };
+  }
+
   return { rows: [], rowCount: 0 };
 }
 
@@ -1565,5 +1594,59 @@ describe('v2.18.0 Operational Practices Suite (#1, #6, #11, #12, #15, #21)', () 
     expect(cfg.maxDailyPracticalMinutes).toBe(495);
     expect(typeof computeVehicleLiveLocations).toBe('function');
     expect(typeof findBestSlotsForStudent).toBe('function');
+    await app.close();
+  });
+
+  it('supports unified notification settings without legacy reminderOffsetHours and student 24h/2h stages', async () => {
+    const app = await createApp();
+    const instToken = signJwt({ sub: INSTR_A_ID, role: 'school_admin', email: 'max@fahrschule.de' });
+
+    const unifiedRes = await app.inject({
+      method: 'PUT',
+      url: '/api/instructor/notification-settings',
+      headers: { authorization: `Bearer ${instToken}` },
+      payload: {
+        remindersMasterEnabled: true,
+        notifyOnStudentCancel: false,
+        minCancelNoticeHours: 12,
+        notifyStudentOnLessonCreated: true,
+      },
+    });
+    expect(unifiedRes.statusCode).toBe(200);
+    expect(unifiedRes.json().instructorProfile.reminderOffsetHours).toBe(12);
+    expect(unifiedRes.json().instructorProfile.notifyOnStudentCancel).toBe(false);
+
+    const stuStageRes = await app.inject({
+      method: 'PUT',
+      url: `/api/instructor/students/${STU_A_ID}`,
+      headers: { authorization: `Bearer ${instToken}` },
+      payload: {
+        fullName: 'Lisa Motorrad',
+        phone: null,
+        email: 'lisa.moto@schueler.de',
+        homeStreet: 'Ringstr. 12',
+        homePostalCode: '94315',
+        homeCity: 'Straubing',
+        homeLat: 48.881,
+        homeLng: 12.572,
+        defaultBranchId: BRANCH_1_ID,
+        licenseClass: 'A',
+        completedLessonsCount: 0,
+        desiredLessonsPerWeek: 1,
+        lessonDurationMin: 90,
+        studentStatus: 'active',
+        isActive: true,
+        reminderEmailsEnabled: true,
+        reminder24hEnabled: false,
+        reminder2hEnabled: true,
+      },
+    });
+    expect(stuStageRes.statusCode).toBe(200);
+    const updatedLisa = stuStageRes
+      .json()
+      .students.find((s: { id: string }) => s.id === STU_A_ID);
+    expect(updatedLisa.reminder24hEnabled).toBe(false);
+    expect(updatedLisa.reminder2hEnabled).toBe(true);
+    await app.close();
   });
 });

@@ -35,6 +35,10 @@ import {
 } from '../../domain/dateUtils';
 import { GERMAN_STATES } from '../../domain/holidays';
 import { resolveFahrlgComplianceConfig } from '../../domain/fahrlgCompliance';
+import {
+  deriveLegacyReminderOffsetHours,
+  formatReminderSummaryLabel,
+} from '../../domain/reminderSummary';
 import { getRoleLabelDe } from '../../domain/roles';
 import { VEHICLE_TYPE_LABELS } from '../../domain/trainingRules';
 import {
@@ -105,11 +109,13 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
   const { user, markOnboardingCompleted } = useAuth();
   const {
     workspace,
+    canManageSchool,
     reloadWorkspace,
     targetInstructorId,
     setTargetInstructorId,
     updateInstructorProfile,
     updateNotificationSettings,
+    updateSchoolReminderDefaults,
     createBranch,
     createVehicle,
     updateWorkRules,
@@ -175,7 +181,8 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
 
   // Notifications & Calendar Feed
   const [remindersMaster, setRemindersMaster] = useState(true);
-  const [reminderOffset, setReminderOffset] = useState(12);
+  const [rem24hDefault, setRem24hDefault] = useState(true);
+  const [rem2hDefault, setRem2hDefault] = useState(false);
   const [notifyCancel, setNotifyCancel] = useState(true);
   const [minCancelHours, setMinCancelHours] = useState(24);
   const [notifyCreated, setNotifyCreated] = useState(false);
@@ -197,7 +204,8 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
       }),
     );
     setRemindersMaster(prof.remindersMasterEnabled ?? true);
-    setReminderOffset(prof.reminderOffsetHours ?? 12);
+    setRem24hDefault(workspace.school?.reminder24hDefaultEnabled ?? true);
+    setRem2hDefault(workspace.school?.reminder2hDefaultEnabled ?? false);
     setNotifyCancel(prof.notifyOnStudentCancel ?? true);
     setMinCancelHours(prof.minCancelNoticeHours ?? 24);
     setNotifyCreated(prof.notifyStudentOnLessonCreated ?? false);
@@ -504,11 +512,18 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
         } else if (step === 5) {
           await updateNotificationSettings({
             remindersMasterEnabled: remindersMaster,
-            reminderOffsetHours: reminderOffset,
+            reminderOffsetHours: deriveLegacyReminderOffsetHours(rem24hDefault, rem2hDefault),
             notifyOnStudentCancel: notifyCancel,
             minCancelNoticeHours: minCancelHours,
             notifyStudentOnLessonCreated: notifyCreated,
           });
+          if (canManageSchool && workspace.school) {
+            await updateSchoolReminderDefaults({
+              reminder24hDefaultEnabled: rem24hDefault,
+              reminder2hDefaultEnabled: rem2hDefault,
+              applyToExistingStudents: false,
+            });
+          }
         }
       } else if (roleKind === 'instructor') {
         if (step === 1) {
@@ -539,7 +554,10 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
         } else if (step === 3) {
           await updateNotificationSettings({
             remindersMasterEnabled: remindersMaster,
-            reminderOffsetHours: reminderOffset,
+            reminderOffsetHours: deriveLegacyReminderOffsetHours(
+              workspace.school?.reminder24hDefaultEnabled ?? true,
+              workspace.school?.reminder2hDefaultEnabled ?? false,
+            ),
             notifyOnStudentCancel: notifyCancel,
             minCancelNoticeHours: minCancelHours,
             notifyStudentOnLessonCreated: notifyCreated,
@@ -808,18 +826,41 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-            Erinnerung (Stunden vor Fahrstunde)
+            Erinnerungszeitpunkte (24 Std. &amp; 2 Std.)
           </label>
-          <select
-            value={reminderOffset}
-            onChange={(e) => setReminderOffset(Number(e.target.value) || 12)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-          >
-            <option value={4}>4 Stunden vorher</option>
-            <option value={12}>12 Stunden vorher</option>
-            <option value={24}>24 Stunden vorher</option>
-            <option value={48}>48 Stunden vorher</option>
-          </select>
+          {canManageSchool ? (
+            <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs text-slate-700">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={rem24hDefault}
+                  onChange={(e) => setRem24hDefault(e.target.checked)}
+                  className="rounded border-slate-300 text-teal-700"
+                />
+                <span>24 Std. vorher (Vortag, Standard: EIN)</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={rem2hDefault}
+                  onChange={(e) => setRem2hDefault(e.target.checked)}
+                  className="rounded border-slate-300 text-teal-700"
+                />
+                <span>2 Std. vorher (Kurz-Ping, Standard: AUS)</span>
+              </label>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] text-slate-600">
+              Schul-Standard:{' '}
+              <strong>
+                {formatReminderSummaryLabel({
+                  remindersMasterEnabled: remindersMaster,
+                  reminder24hDefaultEnabled: workspace?.school?.reminder24hDefaultEnabled ?? true,
+                  reminder2hDefaultEnabled: workspace?.school?.reminder2hDefaultEnabled ?? false,
+                })}
+              </strong>
+            </div>
+          )}
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-700">

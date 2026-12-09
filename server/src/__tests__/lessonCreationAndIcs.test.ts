@@ -188,7 +188,9 @@ function runMockQuery(
     );
     if (inst) {
       inst.reminders_master_enabled = Boolean(params[0]);
-      inst.reminder_offset_hours = Number(params[1]);
+      if (params[1] !== null && params[1] !== undefined) {
+        inst.reminder_offset_hours = Number(params[1]);
+      }
       inst.notify_on_student_cancel = Boolean(params[2]);
       inst.min_cancel_notice_hours = Number(params[3]);
       if (params[4] !== null && params[4] !== undefined) {
@@ -785,6 +787,21 @@ describe('Lesson Creation Notification Emails & .ics Attachments', () => {
     });
     expect(putSettings.statusCode).toBe(200);
     expect(putSettings.json().instructorProfile.notifyStudentOnLessonCreated).toBe(true);
+
+    // Unified settings form may omit legacy reminderOffsetHours -> preserves existing DB offset
+    const putWithoutOffset = await app.inject({
+      method: 'PUT',
+      url: '/api/instructor/notification-settings',
+      headers: { authorization: `Bearer ${instructorJwt}` },
+      payload: {
+        remindersMasterEnabled: true,
+        notifyOnStudentCancel: true,
+        minCancelNoticeHours: 24,
+        notifyStudentOnLessonCreated: true,
+      },
+    });
+    expect(putWithoutOffset.statusCode).toBe(200);
+    expect(putWithoutOffset.json().instructorProfile.reminderOffsetHours).toBe(12);
 
     // Manual lesson creation inherits default TRUE when sendCreationEmail is omitted
     const createDefault = await app.inject({

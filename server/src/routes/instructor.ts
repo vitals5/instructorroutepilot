@@ -241,7 +241,7 @@ const instructorProfileSchema = z.object({
 
 const notificationSettingsSchema = z.object({
   remindersMasterEnabled: z.boolean(),
-  reminderOffsetHours: z.number().int().min(1).max(168),
+  reminderOffsetHours: z.number().int().min(1).max(168).optional(),
   notifyOnStudentCancel: z.boolean(),
   minCancelNoticeHours: z.number().int().min(0).max(168),
   notifyStudentOnLessonCreated: z.boolean().optional(),
@@ -503,6 +503,8 @@ const studentSchema = z.object({
   notes: z.string().max(1000).nullable().optional(),
   isActive: z.boolean().default(true),
   reminderEmailsEnabled: z.boolean().optional(),
+  reminder24hEnabled: z.boolean().optional(),
+  reminder2hEnabled: z.boolean().optional(),
   sendInviteEmail: z.boolean().optional(),
   availabilities: z.array(availabilitySlotSchema).optional(),
   practicalExamDate: z.string().max(40).nullable().optional(),
@@ -824,7 +826,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       await getPool().query(
         `UPDATE users
             SET reminders_master_enabled = $1,
-                reminder_offset_hours = $2,
+                reminder_offset_hours = COALESCE($2, reminder_offset_hours),
                 notify_on_student_cancel = $3,
                 min_cancel_notice_hours = $4,
                 notify_student_on_lesson_created = COALESCE($5, notify_student_on_lesson_created),
@@ -832,7 +834,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           WHERE id = $6 AND role IN ('instructor', 'school_admin')`,
         [
           d.remindersMasterEnabled,
-          d.reminderOffsetHours,
+          d.reminderOffsetHours ?? null,
           d.notifyOnStudentCancel,
           d.minCancelNoticeHours,
           d.notifyStudentOnLessonCreated ?? null,
@@ -2360,8 +2362,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                 LIMIT 1`,
               [ctx.schoolId],
             );
-            const r24 = schDef.rows[0]?.reminder_24h_default_enabled ?? true;
-            const r2 = schDef.rows[0]?.reminder_2h_default_enabled ?? false;
+            const r24 = d.reminder24hEnabled ?? schDef.rows[0]?.reminder_24h_default_enabled ?? true;
+            const r2 = d.reminder2hEnabled ?? schDef.rows[0]?.reminder_2h_default_enabled ?? false;
             await client.query(
               `UPDATE users
                   SET reminder_24h_enabled = $1,
@@ -2975,6 +2977,27 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             }
           } catch {
             // Pre-031 schema or strict test mock without SAVEPOINT support
+          }
+        }
+        if (d.reminder24hEnabled !== undefined || d.reminder2hEnabled !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_update_student_reminder_stages');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET reminder_24h_enabled = COALESCE($1, reminder_24h_enabled),
+                        reminder_2h_enabled = COALESCE($2, reminder_2h_enabled)
+                  WHERE id = $3 AND (school_id = $4 OR instructor_id = $4)`,
+                [d.reminder24hEnabled ?? null, d.reminder2hEnabled ?? null, id, ctx.schoolId],
+              );
+              await client.query('RELEASE SAVEPOINT sp_update_student_reminder_stages');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_update_student_reminder_stages')
+                .catch(() => {});
+            }
+          } catch {
+            // Pre-034 schema or strict test mock without SAVEPOINT support
           }
         }
       });

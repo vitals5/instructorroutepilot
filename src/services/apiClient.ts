@@ -1457,6 +1457,8 @@ export interface UpsertStudentPayload {
   notes?: string | null;
   isActive: boolean;
   reminderEmailsEnabled?: boolean;
+  reminder24hEnabled?: boolean;
+  reminder2hEnabled?: boolean;
   sendInviteEmail?: boolean;
   availabilities?: AvailabilitySlotDto[];
   practicalExamDate?: string | null;
@@ -1600,7 +1602,7 @@ export const apiUpdateInstructorProfile = (payload: UpsertInstructorProfilePaylo
 
 export interface InstructorNotificationSettingsPayload {
   remindersMasterEnabled: boolean;
-  reminderOffsetHours: number;
+  reminderOffsetHours?: number;
   notifyOnStudentCancel: boolean;
   minCancelNoticeHours: number;
   notifyStudentOnLessonCreated?: boolean;

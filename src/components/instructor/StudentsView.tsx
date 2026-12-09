@@ -234,6 +234,8 @@ export const StudentsView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showManualPassword, setShowManualPassword] = useState(false);
   const [reminderEmailsEnabled, setReminderEmailsEnabled] = useState(true);
+  const [reminder24hEnabled, setReminder24hEnabled] = useState(true);
+  const [reminder2hEnabled, setReminder2hEnabled] = useState(false);
   const [openForShortNotice, setOpenForShortNotice] = useState(true);
   const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(true);
   const [allowRideBuddy, setAllowRideBuddy] = useState(true);
@@ -381,6 +383,8 @@ export const StudentsView: React.FC = () => {
     setPassword('');
     setShowManualPassword(false);
     setReminderEmailsEnabled(true);
+    setReminder24hEnabled(workspace.school?.reminder24hDefaultEnabled ?? true);
+    setReminder2hEnabled(workspace.school?.reminder2hDefaultEnabled ?? false);
     setOpenForShortNotice(true);
     setAvailabilityReminderOptIn(true);
     setAllowRideBuddy(true);
@@ -445,6 +449,12 @@ export const StudentsView: React.FC = () => {
     setPassword('');
     setShowManualPassword(false);
     setReminderEmailsEnabled(s.reminderEmailsEnabled ?? true);
+    setReminder24hEnabled(
+      s.reminder24hEnabled ?? workspace.school?.reminder24hDefaultEnabled ?? true,
+    );
+    setReminder2hEnabled(
+      s.reminder2hEnabled ?? workspace.school?.reminder2hDefaultEnabled ?? false,
+    );
     setOpenForShortNotice(s.openForShortNotice ?? true);
     setAvailabilityReminderOptIn(s.availabilityReminderOptIn ?? true);
     setAllowRideBuddy(s.allowRideBuddy ?? true);
@@ -736,6 +746,8 @@ export const StudentsView: React.FC = () => {
         notes: notes.trim() || null,
         isActive: true,
         reminderEmailsEnabled,
+        reminder24hEnabled,
+        reminder2hEnabled,
         openForShortNotice,
         availabilityReminderOptIn,
         allowRideBuddy,
@@ -2729,18 +2741,43 @@ export const StudentsView: React.FC = () => {
                 )}
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <ToggleOptionCard
-                    tone="sky"
-                    disabled={!email.trim()}
-                    checked={Boolean(email.trim()) && reminderEmailsEnabled}
-                    onChange={setReminderEmailsEnabled}
-                    title="Automatische Terminerinnerungen per E-Mail"
-                    description={
-                      email.trim()
-                        ? 'Inklusive .ics-Kalenderanhang und 1-Klick-Abmeldelink.'
-                        : 'Erst aktiv, sobald eine E-Mail-Adresse hinterlegt ist.'
-                    }
-                  />
+                  <div className="space-y-2">
+                    <ToggleOptionCard
+                      tone="sky"
+                      disabled={!email.trim()}
+                      checked={Boolean(email.trim()) && reminderEmailsEnabled}
+                      onChange={setReminderEmailsEnabled}
+                      title="Automatische Terminerinnerungen per E-Mail"
+                      description={
+                        email.trim()
+                          ? '24h-/2h-Erinnerungen inkl. .ics-Kalenderanhang, Google-Maps-Link & 1-Klick-Abmeldelink.'
+                          : 'Erst aktiv, sobald eine E-Mail-Adresse hinterlegt ist.'
+                      }
+                    />
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-700">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Zeitpunkte (E-Mail &amp; Push):
+                      </span>
+                      <label className="flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={reminder24hEnabled}
+                          onChange={(e) => setReminder24hEnabled(e.target.checked)}
+                          className="rounded border-slate-300 text-teal-700"
+                        />
+                        <span>24 Std. vorher</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={reminder2hEnabled}
+                          onChange={(e) => setReminder2hEnabled(e.target.checked)}
+                          className="rounded border-slate-300 text-teal-700"
+                        />
+                        <span>2 Std. vorher (Kurz-Ping)</span>
+                      </label>
+                    </div>
+                  </div>
                   {email.trim() && (
                     <ToggleOptionCard
                       tone="teal"
