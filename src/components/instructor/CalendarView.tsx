@@ -719,40 +719,69 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       )}
 
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2">
+      <div
+        data-testid="calendar-sticky-date-bar"
+        className="no-print sticky top-0 z-20 -mx-4 flex items-center justify-between gap-2 border-b border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-xs backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border sm:px-3.5 sm:py-2.5"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => stepDate(-1)}
-            className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+            aria-label="Vorheriger Zeitraum"
+            title="Zurück"
+            className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={() => setSelectedDate(todayIso())}
-            className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3"
           >
             Heute
           </button>
           <button
             type="button"
             onClick={() => stepDate(1)}
-            className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+            aria-label="Nächster Zeitraum"
+            title="Weiter"
+            className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
-          <div className="ml-1 text-sm font-bold text-slate-900">
-            {viewMode === 'month'
-              ? formatMonthYearDe(parsedSel.getFullYear(), parsedSel.getMonth())
-              : viewMode === 'week'
-                ? `KW ${getIsoWeekNumber(selectedDate)} (${formatDateShortDe(
-                    weekDates[0],
-                  )} – ${formatDateShortDe(weekDates[6])})`
-                : `${formatWeekdayLongDe(selectedDate)}, ${formatDateDe(selectedDate)}`}
+          <div className="relative ml-0.5 inline-flex min-w-0 items-center gap-1.5 rounded-xl px-2 py-1 text-sm font-bold text-slate-900 transition-colors hover:bg-slate-100/80 sm:ml-1">
+            <CalendarDays className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+            <span className="truncate">
+              {viewMode === 'month'
+                ? formatMonthYearDe(parsedSel.getFullYear(), parsedSel.getMonth())
+                : viewMode === 'week'
+                  ? `KW ${getIsoWeekNumber(selectedDate)} (${formatDateShortDe(
+                      weekDates[0],
+                    )} – ${formatDateShortDe(weekDates[6])})`
+                  : `${formatWeekdayLongDe(selectedDate)}, ${formatDateDe(selectedDate)}`}
+            </span>
+            <input
+              type="date"
+              aria-label="Datum direkt auswählen"
+              title="Datum direkt auswählen"
+              value={selectedDate}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDate(e.target.value);
+              }}
+              onClick={(e) => {
+                try {
+                  (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                } catch {
+                  // Ignore browsers that block or do not support showPicker()
+                }
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
           </div>
         </div>
+      </div>
 
+      <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -907,6 +936,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <span>Kalender-Abo</span>
           </button>
           <ContextHelpLink category="calendar" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           {hasTeamPool && (
             <div className="flex gap-1 rounded-xl bg-indigo-50 p-1 text-xs font-semibold">
               <button
