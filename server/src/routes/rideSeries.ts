@@ -18,6 +18,13 @@ import type { RideCategory } from '../types.js';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+const seriesOccurrenceOverrideSchema = z.object({
+  originalDate: z.string().regex(ISO_DATE_RE, 'Ungültiges Ursprungsdatum bei Einzelanpassung.'),
+  date: z.string().regex(ISO_DATE_RE, 'Ungültiges Zieldatum bei Einzelanpassung.'),
+  startTime: z.string().regex(HHMM_RE, 'Ungültige Startzeit bei Einzelanpassung.'),
+  endTime: z.string().regex(HHMM_RE, 'Ungültige Endzeit bei Einzelanpassung.'),
+});
+
 const seriesBaseSchema = z.object({
   studentId: z.string().uuid(),
   branchId: z.string().uuid().nullable().optional(),
@@ -31,9 +38,11 @@ const seriesBaseSchema = z.object({
   startTime: z.string().regex(HHMM_RE, 'Ungültige Startzeit.'),
   endTime: z.string().regex(HHMM_RE, 'Ungültige Endzeit.'),
   recurrenceIntervalWeeks: z.union([z.literal(1), z.literal(2)]).default(1),
+  weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7).optional(),
   occurrencesCount: z.coerce.number().int().min(1).max(12).optional(),
   untilDate: z.string().regex(ISO_DATE_RE).nullable().optional(),
   selectedDates: z.array(z.string().regex(ISO_DATE_RE)).max(12).optional(),
+  occurrenceOverrides: z.array(seriesOccurrenceOverrideSchema).max(12).optional(),
   pickupType: z.enum(['home', 'branch', 'meeting_point', 'custom', 'handoff']).default('home'),
   pickupLabel: z.string().max(200).optional(),
   pickupAddress: z.string().max(300).optional(),

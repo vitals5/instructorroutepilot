@@ -8,6 +8,10 @@ import type {
   StudentDto,
   StudentIntensivePeriodDto,
 } from '../types.js';
+import {
+  isAvailabilitySlotActiveOnDate,
+  resolveAvailabilityPriority,
+} from './availabilityWindows.js';
 import { getWeekdayNumber, isValidTime, normalizePgTime } from './dateUtils.js';
 
 interface RawIntensivePeriodRow {
@@ -204,10 +208,15 @@ export function getEffectivePositiveSlotsForDate(
   fromIntensivePeriod: StudentIntensivePeriodDto | null;
   hasAnyConfiguredPositiveSlots: boolean;
 } {
-  const positiveSlots = (student.availabilities ?? []).filter((a) => !a.isExclusion);
+  const allPositiveSlots = (student.availabilities ?? []).filter(
+    (a) => resolveAvailabilityPriority(a) !== 'blocked',
+  );
+  const activePositiveSlots = allPositiveSlots.filter((a) =>
+    isAvailabilitySlotActiveOnDate(a, dateIso),
+  );
   const weekdayNum = getWeekdayNumber(dateIso);
-  const specificDateSlots = positiveSlots.filter((a) => a.specificDate === dateIso);
-  const weekdaySlots = positiveSlots.filter(
+  const specificDateSlots = activePositiveSlots.filter((a) => a.specificDate === dateIso);
+  const weekdaySlots = activePositiveSlots.filter(
     (a) => a.specificDate === null && a.dayOfWeek === weekdayNum,
   );
 
@@ -226,7 +235,7 @@ export function getEffectivePositiveSlotsForDate(
   return {
     slots: [...specificDateSlots, ...weekdaySlots],
     fromIntensivePeriod: null,
-    hasAnyConfiguredPositiveSlots: positiveSlots.length > 0,
+    hasAnyConfiguredPositiveSlots: activePositiveSlots.length > 0,
   };
 }
 

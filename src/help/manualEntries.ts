@@ -953,11 +953,12 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Arbeit',
     ],
     summary:
-      'Wöchentliche Zeitfenster zeigen exakt an, an welchen Tagen und zu welchen Uhrzeiten ein Fahrschüler für Fahrstunden verfügbar ist.',
+      'Wöchentliche oder datumsbezogene Zeitfenster legen mit drei Prioritätsstufen (Wunschzeit, Möglich, Nicht verfügbar) und optionalem Ablaufdatum („Gültig bis“) exakt fest, wann ein Fahrschüler verfügbar ist oder bevorzugt verplant werden soll.',
     steps: [
-      'Öffnen Sie einen Fahrschüler und wechseln Sie zu dessen wöchentlichen Zeitfenstern.',
-      'Fügen Sie pro Wochentag ein oder mehrere Zeitfenster (z. B. Montag 15:30–19:00) hinzu oder passen Sie bestehende Fenster an.',
-      'Fahrschüler mit Portalzugang können ihre Zeitfenster zudem selbst im Schüler-Portal aktualisieren.',
+      'Öffnen Sie einen Fahrschüler und wechseln Sie zu dessen Zeitfenstern.',
+      'Wählen Sie pro Zeitfenster die Prioritätsstufe: „Wunschzeit (KI priorisiert)“, „Möglich“ oder „Nicht verfügbar / Sperrzeit“ (harte Sperre für KI & Serie).',
+      'Optional können Sie mit „Gültig bis“ ein Ablaufdatum für befristete Zeitfenster (z. B. Semesterferien oder Schichtplan) hinterlegen.',
+      'Fahrschüler mit Portalzugang können ihre Zeitfenster selbst im Portal pflegen, sofern dies unter Einstellungen / Regeln durch die Fahrschulleitung freigegeben ist.',
     ],
     tip: 'Tragen Sie realistische Puffer nach Schul- oder Arbeitsende ein, damit die KI Abholorte ohne Verspätungsrisiko verketten kann.',
     deepLink: {
@@ -2541,11 +2542,11 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Wiederholung',
     ],
     summary:
-      'Legt wöchentliche oder 14-tägige feste Stamm-Termine (bis zu 12 Termine vorab) inklusive automatischer Konfliktprüfung über alle sechs Konfliktquellen an.',
+      'Legt wöchentliche oder 14-tägige feste Stamm-Termine über einen oder mehrere Wochentage (bis zu 12 Termine vorab) inklusive automatischer Konflikt-, Feiertags- und Wunschzeit-Prüfung sowie direkter Einzelanpassung an.',
     steps: [
       'Aktivieren Sie im Termin-Dialog beim Anlegen einer Fahrstunde die Option „Als wöchentlichen Serientermin anlegen“ (Status wird standardmäßig auf „Fixiert“ gesetzt).',
-      'Wählen Sie Rhythmus (wöchentlich oder jede 2. Woche) sowie Anzahl (1–12) oder Enddatum und klicken Sie auf „Termine & Konflikte prüfen“.',
-      'Konfliktfreie Termine sind vorausgewählt; bei einzelnen Konflikten (z. B. Fahrzeug-Sperre, Theorieblock oder 495-Min.-Limit) können Sie einzelne Daten bequem abwählen.',
+      'Wählen Sie Rhythmus (wöchentlich oder jede 2. Woche), einen oder mehrere Wochentage (z. B. Di + Do), sowie Anzahl (1–12) oder Enddatum und klicken Sie auf „Termine & Konflikte prüfen“.',
+      'Die Vorschau markiert Konflikte, gesetzliche Feiertage (nach Bundesland) und Wunschzeit-Treffer des Schülers. Über „Anpassen“ können Sie einzelne Termine direkt auf ein Ausweichdatum oder eine andere Uhrzeit umlegen und sofort neu prüfen lassen.',
       'Beim Bearbeiten oder Löschen/Absagen eines Serientermins entscheiden Sie zwischen „Nur diesen einzelnen Termin“ oder „Diesen und alle zukünftigen Termine der Serie“ (quittierte Termine bleiben stets geschützt).',
     ],
     deepLink: {

@@ -169,6 +169,7 @@ import type {
   VehicleType,
 } from '../types.js';
 import { validateAiPlanRequestLimits } from '../services/aiUsage.js';
+import { resolveAvailabilityPriority } from '../services/availabilityWindows.js';
 import { aiPlanRequestSchema } from './aiPlanning.js';
 
 const branchSchema = z
@@ -476,8 +477,168 @@ const availabilitySlotSchema = z.object({
   dropoffLocationId: z.string().uuid().nullable().optional(),
   dropoffAdhocAddress: z.string().max(250).nullable().optional(),
   isExclusion: z.boolean().default(false),
+  priority: z.enum(['preferred', 'available', 'blocked']).optional(),
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   note: z.string().max(200).nullable().optional(),
 });
+
+function findInvalidAvailabilityRangeError(
+  slots: Array<z.infer<typeof availabilitySlotSchema>> | undefined,
+): string | null {
+  if (!slots) return null;
+  for (const av of slots) {
+    if (av.validFrom && av.validUntil && av.validUntil < av.validFrom) {
+      return 'Das Ablaufdatum (Gültig bis) darf nicht vor dem Startdatum (Gültig ab) liegen.';
+    }
+  }
+  return null;
+}
+
+async function insertStudentAvailabilityRowTx(
+  client: import('pg').PoolClient,
+  params: {
+    studentId: string;
+    av: z.infer<typeof availabilitySlotSchema>;
+    pLat: number | null;
+    pLng: number | null;
+    dLat: number | null;
+    dLng: number | null;
+  },
+): Promise<void> {
+  const { studentId, av, pLat, pLng, dLat, dLng } = params;
+  const norm = normalizeIncomingAvailabilitySlot(av);
+  const effPriority = resolveAvailabilityPriority({
+    isExclusion: av.isExclusion,
+    priority: av.priority,
+  });
+  const effIsExclusion = effPriority === 'blocked';
+  const needsPriorityCols =
+    effPriority !== 'available' || Boolean(av.validFrom) || Boolean(av.validUntil);
+  const hasExtendedFields =
+    Boolean(av.pickupLocationType) ||
+    Boolean(av.dropoffLocationType) ||
+    Boolean(av.pickupAdhocAddress) ||
+    Boolean(av.dropoffAdhocAddress) ||
+    av.pickupLocationId !== undefined ||
+    av.dropoffLocationId !== undefined;
+
+  const runLegacyInsert = async () => {
+    if (!hasExtendedFields) {
+      await client.query(
+        `INSERT INTO student_availabilities (
+           student_id, day_of_week, specific_date, start_time, end_time,
+           pickup_override_address, is_exclusion, note,
+           pickup_override_lat, pickup_override_lng
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          studentId,
+          av.specificDate ? null : av.dayOfWeek ?? null,
+          av.specificDate ?? null,
+          av.startTime,
+          av.endTime,
+          norm.legacyOverrideAddress,
+          effIsExclusion,
+          av.note?.trim() || null,
+          pLat,
+          pLng,
+        ],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO student_availabilities (
+           student_id, day_of_week, specific_date, start_time, end_time,
+           pickup_override_address, is_exclusion, note,
+           pickup_override_lat, pickup_override_lng,
+           pickup_location_type, pickup_location_id,
+           pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
+           dropoff_location_type, dropoff_location_id,
+           dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [
+          studentId,
+          av.specificDate ? null : av.dayOfWeek ?? null,
+          av.specificDate ?? null,
+          av.startTime,
+          av.endTime,
+          norm.legacyOverrideAddress,
+          effIsExclusion,
+          av.note?.trim() || null,
+          pLat,
+          pLng,
+          norm.pickupLocationType,
+          norm.pickupLocationId,
+          norm.pickupAdhocAddress,
+          pLat,
+          pLng,
+          norm.dropoffLocationType,
+          norm.dropoffLocationId,
+          norm.dropoffAdhocAddress,
+          dLat,
+          dLng,
+        ],
+      );
+    }
+  };
+
+  if (!needsPriorityCols) {
+    await runLegacyInsert();
+    return;
+  }
+
+  let insertedExt = false;
+  try {
+    await client.query('SAVEPOINT sp_inst_avail_priority');
+    try {
+      await client.query(
+        `INSERT INTO student_availabilities (
+           student_id, day_of_week, specific_date, start_time, end_time,
+           pickup_override_address, is_exclusion, note,
+           pickup_override_lat, pickup_override_lng,
+           pickup_location_type, pickup_location_id,
+           pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
+           dropoff_location_type, dropoff_location_id,
+           dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng,
+           priority, valid_from, valid_until
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+        [
+          studentId,
+          av.specificDate ? null : av.dayOfWeek ?? null,
+          av.specificDate ?? null,
+          av.startTime,
+          av.endTime,
+          norm.legacyOverrideAddress,
+          effIsExclusion,
+          av.note?.trim() || null,
+          pLat,
+          pLng,
+          norm.pickupLocationType,
+          norm.pickupLocationId,
+          norm.pickupAdhocAddress,
+          pLat,
+          pLng,
+          norm.dropoffLocationType,
+          norm.dropoffLocationId,
+          norm.dropoffAdhocAddress,
+          dLat,
+          dLng,
+          effPriority,
+          av.validFrom ?? null,
+          av.validUntil ?? null,
+        ],
+      );
+      await client.query('RELEASE SAVEPOINT sp_inst_avail_priority');
+      insertedExt = true;
+    } catch {
+      await client.query('ROLLBACK TO SAVEPOINT sp_inst_avail_priority').catch(() => {});
+    }
+  } catch {
+    // Mock DB client without SAVEPOINT support
+  }
+  if (!insertedExt) {
+    await runLegacyInsert();
+  }
+}
 
 const studentSchema = z.object({
   fullName: z.string().min(2).max(120),
@@ -2060,6 +2221,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
+    const createAvailRangeErr = findInvalidAvailabilityRangeError(d.availabilities);
+    if (createAvailRangeErr) {
+      return reply.code(400).send({ error: createAvailRangeErr });
+    }
+
     const passwordHash = d.password ? await hashPassword(d.password) : null;
     const initialAccountStatus = !d.isActive
       ? 'disabled'
@@ -2195,74 +2361,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         }
         if (d.availabilities && d.availabilities.length > 0) {
           for (const [idx, av] of d.availabilities.entries()) {
-            const norm = normalizeIncomingAvailabilitySlot(av);
             const pLat = createAdhocResolved.pickupCoords[idx]?.lat ?? null;
             const pLng = createAdhocResolved.pickupCoords[idx]?.lng ?? null;
             const dLat = createAdhocResolved.dropoffCoords[idx]?.lat ?? null;
             const dLng = createAdhocResolved.dropoffCoords[idx]?.lng ?? null;
-            const hasExtendedFields =
-              Boolean(av.pickupLocationType) ||
-              Boolean(av.dropoffLocationType) ||
-              Boolean(av.pickupAdhocAddress) ||
-              Boolean(av.dropoffAdhocAddress) ||
-              av.pickupLocationId !== undefined ||
-              av.dropoffLocationId !== undefined;
-
-            if (!hasExtendedFields) {
-              await client.query(
-                `INSERT INTO student_availabilities (
-                   student_id, day_of_week, specific_date, start_time, end_time,
-                   pickup_override_address, is_exclusion, note,
-                   pickup_override_lat, pickup_override_lng
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-                [
-                  studentId,
-                  av.specificDate ? null : av.dayOfWeek ?? null,
-                  av.specificDate ?? null,
-                  av.startTime,
-                  av.endTime,
-                  norm.legacyOverrideAddress,
-                  av.isExclusion,
-                  av.note?.trim() || null,
-                  pLat,
-                  pLng,
-                ],
-              );
-            } else {
-              await client.query(
-                `INSERT INTO student_availabilities (
-                   student_id, day_of_week, specific_date, start_time, end_time,
-                   pickup_override_address, is_exclusion, note,
-                   pickup_override_lat, pickup_override_lng,
-                   pickup_location_type, pickup_location_id,
-                   pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
-                   dropoff_location_type, dropoff_location_id,
-                   dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-                [
-                  studentId,
-                  av.specificDate ? null : av.dayOfWeek ?? null,
-                  av.specificDate ?? null,
-                  av.startTime,
-                  av.endTime,
-                  norm.legacyOverrideAddress,
-                  av.isExclusion,
-                  av.note?.trim() || null,
-                  pLat,
-                  pLng,
-                  norm.pickupLocationType,
-                  norm.pickupLocationId,
-                  norm.pickupAdhocAddress,
-                  pLat,
-                  pLng,
-                  norm.dropoffLocationType,
-                  norm.dropoffLocationId,
-                  norm.dropoffAdhocAddress,
-                  dLat,
-                  dLng,
-                ],
-              );
-            }
+            await insertStudentAvailabilityRowTx(client, {
+              studentId,
+              av,
+              pLat,
+              pLng,
+              dLat,
+              dLng,
+            });
           }
         }
         if (
@@ -2564,6 +2674,11 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
+    const updateAvailRangeErr = findInvalidAvailabilityRangeError(d.availabilities);
+    if (updateAvailRangeErr) {
+      return reply.code(400).send({ error: updateAvailRangeErr });
+    }
+
     const nextPasswordHash = d.password
       ? await hashPassword(d.password)
       : cleanEmail
@@ -2811,74 +2926,18 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         if (d.availabilities) {
           await client.query('DELETE FROM student_availabilities WHERE student_id = $1', [id]);
           for (const [idx, av] of d.availabilities.entries()) {
-            const norm = normalizeIncomingAvailabilitySlot(av);
             const pLat = updateAdhocResolved?.pickupCoords[idx]?.lat ?? null;
             const pLng = updateAdhocResolved?.pickupCoords[idx]?.lng ?? null;
             const dLat = updateAdhocResolved?.dropoffCoords[idx]?.lat ?? null;
             const dLng = updateAdhocResolved?.dropoffCoords[idx]?.lng ?? null;
-            const hasExtendedFields =
-              Boolean(av.pickupLocationType) ||
-              Boolean(av.dropoffLocationType) ||
-              Boolean(av.pickupAdhocAddress) ||
-              Boolean(av.dropoffAdhocAddress) ||
-              av.pickupLocationId !== undefined ||
-              av.dropoffLocationId !== undefined;
-
-            if (!hasExtendedFields) {
-              await client.query(
-                `INSERT INTO student_availabilities (
-                   student_id, day_of_week, specific_date, start_time, end_time,
-                   pickup_override_address, is_exclusion, note,
-                   pickup_override_lat, pickup_override_lng
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-                [
-                  id,
-                  av.specificDate ? null : av.dayOfWeek ?? null,
-                  av.specificDate ?? null,
-                  av.startTime,
-                  av.endTime,
-                  norm.legacyOverrideAddress,
-                  av.isExclusion,
-                  av.note?.trim() || null,
-                  pLat,
-                  pLng,
-                ],
-              );
-            } else {
-              await client.query(
-                `INSERT INTO student_availabilities (
-                   student_id, day_of_week, specific_date, start_time, end_time,
-                   pickup_override_address, is_exclusion, note,
-                   pickup_override_lat, pickup_override_lng,
-                   pickup_location_type, pickup_location_id,
-                   pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
-                   dropoff_location_type, dropoff_location_id,
-                   dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-                [
-                  id,
-                  av.specificDate ? null : av.dayOfWeek ?? null,
-                  av.specificDate ?? null,
-                  av.startTime,
-                  av.endTime,
-                  norm.legacyOverrideAddress,
-                  av.isExclusion,
-                  av.note?.trim() || null,
-                  pLat,
-                  pLng,
-                  norm.pickupLocationType,
-                  norm.pickupLocationId,
-                  norm.pickupAdhocAddress,
-                  pLat,
-                  pLng,
-                  norm.dropoffLocationType,
-                  norm.dropoffLocationId,
-                  norm.dropoffAdhocAddress,
-                  dLat,
-                  dLng,
-                ],
-              );
-            }
+            await insertStudentAvailabilityRowTx(client, {
+              studentId: id,
+              av,
+              pLat,
+              pLng,
+              dLat,
+              dLng,
+            });
           }
         }
 

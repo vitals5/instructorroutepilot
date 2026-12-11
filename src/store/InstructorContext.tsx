@@ -87,6 +87,7 @@ import {
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSchoolNightRideRules,
   apiUpdateSchoolSpecialRideChains,
+  apiUpdateSchoolStudentPortalAvailability,
   apiUpdateSchoolTrafficProfile,
   apiApplyTrafficCalibration,
   apiUpdateSchoolReminderDefaults,
@@ -379,6 +380,9 @@ interface InstructorContextValue {
   updateSchoolB197Guard: (payload: {
     b197ExamGuardMode: B197ExamGuardMode;
     b197RequiredManualMinutes: number;
+  }) => Promise<DrivingSchoolDto | null>;
+  updateSchoolStudentPortalAvailability: (payload: {
+    allowStudentPreferredSlots: boolean;
   }) => Promise<DrivingSchoolDto | null>;
   issueB197Certificate: (studentId: string) => Promise<{
     certificateIssuedAt: string;
@@ -1360,6 +1364,15 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       b197RequiredManualMinutes: number;
     }) => {
       const res = await apiUpdateSchoolB197Guard(payload);
+      setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+      return res.school;
+    },
+    [],
+  );
+
+  const updateSchoolStudentPortalAvailability = useCallback(
+    async (payload: { allowStudentPreferredSlots: boolean }) => {
+      const res = await apiUpdateSchoolStudentPortalAvailability(payload);
       setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
       return res.school;
     },
@@ -3149,6 +3162,7 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSchoolNightRideRules,
         updateSchoolSpecialRideChains,
         updateSchoolB197Guard,
+        updateSchoolStudentPortalAvailability,
         issueB197Certificate,
         updateTrafficProfile,
         applyTrafficCalibration,

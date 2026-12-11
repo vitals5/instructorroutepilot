@@ -30,6 +30,10 @@ import {
   sanitizeFreeTextForAi,
 } from './anonymizer.js';
 import {
+  isAvailabilitySlotActiveOnDate,
+  resolveAvailabilityPriority,
+} from './availabilityWindows.js';
+import {
   buildDarknessWindowsForRange,
   type DarknessCalculationOptions,
 } from './darkness.js';
@@ -119,8 +123,9 @@ Deine Aufgabe ist es, für einen gegebenen Planungszeitraum einen maximal effizi
    - **Ausnahme Verbund- / Doppelstunde desselben Schülers:** Mehrere direkt aufeinanderfolgende Einheiten desselben Schülers (oder direkt vor/nach einem \`existing_locked_ride\` desselben Schülers mit selbem Fahrzeug/Gespann und gleicher Kategorie) gelten als **zusammenhängender Verbundblock ohne Pufferunterbrechung**, sofern Zeitfenster und Fahrzeug-/Getrieberegel dies zulassen.
    - **Ausnahme Ride-Buddy-Fahrgemeinschaft (\`ride_buddy_pairs\`):** Direkt aufeinanderfolgende Fahrten zweier in \`ride_buddy_pairs\` verknüpfter Schüler auf demselben Fahrzeug/Gespann dürfen mit **0 Minuten Puffer und 0 Minuten Leerfahrt** („Direkte Übergabe“, \`pickup_type: "handoff"\`, \`estimated_empty_drive_min: 0\`) nahtlos aneinandergereiht werden.
    - **Maximale Blockgröße (\`max_block_units\`):** Eine einzelne Fahrstunde oder nahtlos aneinandergrenzende Termine desselben Schülers (Abstand < \`buffer_minutes\`) dürfen insgesamt **NIEMALS länger als \`planning_options.max_block_units\` Einheiten ({{max_block_units}} Std. = {{max_block_minutes}} Min.)** am Stück dauern. **Ausnahme Ferien-/Intensivkurs-Modus (\`is_intensive_course: true\`):** An Tagen innerhalb \`intensive_period\` gilt die am Schüler angegebene \`intensive_max_block_units\` (maximal 4 Einheiten = 180 Min. am Stück), unter strikter Einhaltung der Arbeitszeiten und E-Auto-Ladepausen (\`max_consecutive_drive_minutes\`).
-3. **Schüler-Verfügbarkeit, Ausschlusszeiten & Wochenkontingent:**
-   - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Ausschlusszeiten (\`exclusions\`) eingeplant werden.
+3. **Schüler-Verfügbarkeit, Ausschlusszeiten, Wunsch-Slots & Wochenkontingent:**
+   - Ein Fahrschüler darf ausschließlich innerhalb seiner angegebenen Zeitfenster (\`availabilities\`) und niemals in seinen Ausschlusszeiten / gesperrten Fenstern (\`exclusions\` / \`priority: "blocked"\`) eingeplant werden.
+   - Prüfe bei jedem Zeitfenster optional \`priority\` (\`"preferred"\` = Wunschzeit des Schülers vs. \`"available"\` = möglich) und \`is_preferred\`: Wenn mehrere passende Zeitfenster desselben Schülers zur Auswahl stehen und ähnliche Transfer-/Kettenkosten aufweisen, **bevorzuge gezielt Zeitfenster mit \`priority: "preferred"\` (\`is_preferred: true\`)**.
    - Beachte \`desired_lessons_per_week\`, \`already_locked_units_this_week\` und \`remaining_units_target\` sowie die Einheitendauer (\`lesson_duration_min\`).
 4. **Variabler Fahrzeugpool, Getriebe, Gespanne & B197:**
    - Es dürfen ausschließlich Fahrzeuge aus \`vehicles\` (\`vehicle_id\`, \`vehicle_type\`, \`transmission\`, \`compatible_classes\`, \`home_location\`) verwendet werden.
@@ -981,6 +986,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
           ? pickupNode.nodeId
           : undefined;
 
+      const effPriority = resolveAvailabilityPriority(a);
       return {
         day_of_week: effSpecific ? null : a.dayOfWeek,
         weekday: effSpecific
@@ -991,6 +997,9 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         specific_date: effSpecific,
         start_time: a.startTime,
         end_time: a.endTime,
+        priority: effPriority,
+        is_preferred: effPriority === 'preferred',
+        ...(a.validUntil ? { valid_until: a.validUntil } : {}),
         pickup_node_id: pickupNode.nodeId,
         pickup_label: pickupNode.anonLabel,
         dropoff_node_id: dropoffNode.nodeId,
@@ -1013,11 +1022,19 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
             return eff.slots.map((slot) => mapResolvedSlotToPayload(slot, d));
           })
         : s.availabilities
-            .filter((a) => !a.isExclusion)
+            .filter(
+              (a) =>
+                resolveAvailabilityPriority(a) !== 'blocked' &&
+                dates.some((d) => isAvailabilitySlotActiveOnDate(a, d)),
+            )
             .map((a) => mapResolvedSlotToPayload(a));
 
     const exclusions = s.availabilities
-      .filter((a) => a.isExclusion)
+      .filter(
+        (a) =>
+          resolveAvailabilityPriority(a) === 'blocked' &&
+          dates.some((d) => isAvailabilitySlotActiveOnDate(a, d)),
+      )
       .map((e) => ({
         day_of_week: e.specificDate ? null : e.dayOfWeek,
         weekday: e.specificDate
@@ -1028,6 +1045,8 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         specific_date: e.specificDate,
         start_time: e.startTime,
         end_time: e.endTime,
+        priority: 'blocked' as const,
+        ...(e.validUntil ? { valid_until: e.validUntil } : {}),
       }));
 
     return {

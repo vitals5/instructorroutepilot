@@ -19,7 +19,12 @@ import {
   SINGLE_LINE_ADDRESS_PLACEHOLDER,
 } from '../../domain/address';
 import { BILLING_SYNC_STATUS_LABELS } from '../../domain/billingSyncExport';
-import { formatDateDe, minutesToTime, timeToMinutes } from '../../domain/dateUtils';
+import {
+  formatDateDe,
+  getWeekdayNumber,
+  minutesToTime,
+  timeToMinutes,
+} from '../../domain/dateUtils';
 import {
   evaluateInstructorDayFahrlg,
   resolveFahrlgComplianceConfig,
@@ -39,7 +44,10 @@ import {
   MAX_SERIES_OCCURRENCES,
   SERIES_INTERVAL_LABELS,
 } from '../../domain/rideSeries';
-import type { RideSeriesPreviewResponseDto } from '../../types/api';
+import type {
+  RideSeriesOccurrenceOverride,
+  RideSeriesPreviewResponseDto,
+} from '../../types/api';
 import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import {
   estimateHaversineMinutes,
@@ -81,6 +89,16 @@ import type {
 import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { LessonTopicPicker } from './LessonTopicPicker';
+
+const SERIES_WEEKDAY_PILLS: Array<{ num: number; label: string }> = [
+  { num: 1, label: 'Mo' },
+  { num: 2, label: 'Di' },
+  { num: 3, label: 'Mi' },
+  { num: 4, label: 'Do' },
+  { num: 5, label: 'Fr' },
+  { num: 6, label: 'Sa' },
+  { num: 7, label: 'So' },
+];
 
 interface LessonModalProps {
   isOpen: boolean;
@@ -155,6 +173,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [seriesPreview, setSeriesPreview] = useState<RideSeriesPreviewResponseDto | null>(null);
   const [seriesLoadingPreview, setSeriesLoadingPreview] = useState(false);
   const [selectedSeriesDates, setSelectedSeriesDates] = useState<string[]>([]);
+  const [seriesWeekdays, setSeriesWeekdays] = useState<number[]>(() => [
+    getWeekdayNumber(prefillDate ?? new Date().toISOString().slice(0, 10)),
+  ]);
+  const [seriesOverrides, setSeriesOverrides] = useState<RideSeriesOccurrenceOverride[]>([]);
+  const [editingSeriesOrigDate, setEditingSeriesOrigDate] = useState<string | null>(null);
+  const [overrideDraftDate, setOverrideDraftDate] = useState('');
+  const [overrideDraftStart, setOverrideDraftStart] = useState('');
+  const [overrideDraftEnd, setOverrideDraftEnd] = useState('');
   const [seriesEditScope, setSeriesEditScope] = useState<'single' | 'this_and_future'>('single');
   const [seriesCancellingFuture, setSeriesCancellingFuture] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -212,6 +238,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setSeriesEnabled(false);
       setSeriesPreview(null);
       setSelectedSeriesDates([]);
+      setSeriesWeekdays([getWeekdayNumber(initialLesson.date)]);
+      setSeriesOverrides([]);
+      setEditingSeriesOrigDate(null);
       setSeriesEditScope('single');
     } else {
       const sorted = workspace.students
@@ -231,7 +260,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           : firstStu?.nextLessonVehicle.secondaryVehicleId ?? '',
       );
       setCategory('regular');
-      setDate(prefillDate ?? new Date().toISOString().slice(0, 10));
+      const initDate = prefillDate ?? new Date().toISOString().slice(0, 10);
+      setDate(initDate);
       setStartTime(start);
       setEndTime(minutesToTime(timeToMinutes(start) + dur));
       setPickupType('home');
@@ -259,6 +289,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setSeriesUntilDate('');
       setSeriesPreview(null);
       setSelectedSeriesDates([]);
+      setSeriesWeekdays([getWeekdayNumber(initDate)]);
+      setSeriesOverrides([]);
+      setEditingSeriesOrigDate(null);
       setSeriesEditScope('single');
     }
   }, [isOpen, initialLesson, prefillDate, prefillStartTime, prefillStudentId, workspace]);
@@ -667,6 +700,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!seriesEnabled) return;
+    setSeriesWeekdays((prev) => (prev.length <= 1 ? [getWeekdayNumber(date)] : prev));
+  }, [date, seriesEnabled]);
+
   const plannedSeriesDates = useMemo(() => {
     if (initialLesson || !seriesEnabled) return [];
     return generateSeriesOccurrenceDates({
@@ -674,6 +712,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       recurrenceIntervalWeeks: seriesIntervalWeeks,
       occurrencesCount: seriesEndMode === 'count' ? seriesCount : undefined,
       untilDate: seriesEndMode === 'until' ? seriesUntilDate || null : undefined,
+      weekdays: seriesWeekdays,
     });
   }, [
     initialLesson,
@@ -683,11 +722,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     seriesEndMode,
     seriesCount,
     seriesUntilDate,
+    seriesWeekdays,
   ]);
 
   useEffect(() => {
     setSeriesPreview(null);
     setSelectedSeriesDates([]);
+    setSeriesOverrides([]);
+    setEditingSeriesOrigDate(null);
   }, [
     studentId,
     branchId,
@@ -699,14 +741,16 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     endTime,
     seriesEnabled,
     seriesIntervalWeeks,
+    seriesWeekdays,
     seriesEndMode,
     seriesCount,
     seriesUntilDate,
   ]);
 
-  const buildSeriesPayload = () => {
+  const buildSeriesPayload = (overridesArg?: RideSeriesOccurrenceOverride[]) => {
     const isPickupFree = pickupType === 'custom' || pickupType === 'meeting_point';
     const isDropoffFree = dropoffType === 'custom' || dropoffType === 'meeting_point';
+    const activeOverrides = overridesArg ?? seriesOverrides;
     return {
       studentId,
       branchId: branchId || null,
@@ -718,9 +762,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       startTime,
       endTime,
       recurrenceIntervalWeeks: seriesIntervalWeeks,
+      weekdays: seriesWeekdays,
       ...(seriesEndMode === 'count'
         ? { occurrencesCount: seriesCount }
         : { untilDate: seriesUntilDate || null }),
+      ...(activeOverrides.length > 0 ? { occurrenceOverrides: activeOverrides } : {}),
       pickupType,
       pickupLabel:
         pickupLabel.trim() ||
@@ -752,7 +798,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     };
   };
 
-  const handleLoadSeriesPreview = async () => {
+  const handleLoadSeriesPreview = async (
+    overridesOverride?: RideSeriesOccurrenceOverride[],
+    preserveSelectionForOrigDate?: string,
+  ) => {
     if (!studentId) {
       pushToast('error', 'Bitte zuerst einen Fahrschüler auswählen.');
       return;
@@ -760,9 +809,25 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     setSeriesLoadingPreview(true);
     setSaveError(null);
     try {
-      const res = await previewRideSeries(buildSeriesPayload());
+      const res = await previewRideSeries(buildSeriesPayload(overridesOverride));
       setSeriesPreview(res);
-      setSelectedSeriesDates(res.occurrences.filter((o) => !o.hasConflict).map((o) => o.date));
+      if (preserveSelectionForOrigDate) {
+        const updatedOcc = res.occurrences.find(
+          (o) => (o.originalDate ?? o.date) === preserveSelectionForOrigDate,
+        );
+        setSelectedSeriesDates((prev) => {
+          const validKeys = new Set(res.occurrences.map((o) => o.originalDate ?? o.date));
+          const kept = prev.filter((k) => validKeys.has(k) && k !== preserveSelectionForOrigDate);
+          if (updatedOcc && !updatedOcc.hasConflict) {
+            kept.push(preserveSelectionForOrigDate);
+          }
+          return kept.sort();
+        });
+      } else {
+        setSelectedSeriesDates(
+          res.occurrences.filter((o) => !o.hasConflict).map((o) => o.originalDate ?? o.date),
+        );
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Serienprüfung fehlgeschlagen.';
       setSaveError(msg);
@@ -772,10 +837,59 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     }
   };
 
-  const toggleSeriesDate = (isoDate: string) => {
+  const toggleSeriesDate = (origDate: string) => {
     setSelectedSeriesDates((prev) =>
-      prev.includes(isoDate) ? prev.filter((d) => d !== isoDate) : [...prev, isoDate].sort(),
+      prev.includes(origDate) ? prev.filter((d) => d !== origDate) : [...prev, origDate].sort(),
     );
+  };
+
+  const toggleSeriesWeekday = (wd: number) => {
+    setSeriesWeekdays((prev) => {
+      if (prev.includes(wd)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((d) => d !== wd);
+      }
+      return [...prev, wd].sort((a, b) => a - b);
+    });
+  };
+
+  const startEditSeriesOccurrence = (occ: RideSeriesPreviewResponseDto['occurrences'][number]) => {
+    const origKey = occ.originalDate ?? occ.date;
+    setEditingSeriesOrigDate(origKey);
+    setOverrideDraftDate(occ.date);
+    setOverrideDraftStart(occ.startTime);
+    setOverrideDraftEnd(occ.endTime);
+  };
+
+  const applySeriesOccurrenceOverride = () => {
+    if (!editingSeriesOrigDate) return;
+    if (!overrideDraftDate || !overrideDraftStart || !overrideDraftEnd || overrideDraftEnd <= overrideDraftStart) {
+      pushToast('error', 'Bitte gültiges Datum und eine Endzeit nach der Startzeit wählen.');
+      return;
+    }
+    const nextOverride: RideSeriesOccurrenceOverride = {
+      originalDate: editingSeriesOrigDate,
+      date: overrideDraftDate,
+      startTime: overrideDraftStart,
+      endTime: overrideDraftEnd,
+    };
+    const nextOverrides = [
+      ...seriesOverrides.filter((o) => o.originalDate !== editingSeriesOrigDate),
+      nextOverride,
+    ];
+    const targetOrig = editingSeriesOrigDate;
+    setSeriesOverrides(nextOverrides);
+    setEditingSeriesOrigDate(null);
+    void handleLoadSeriesPreview(nextOverrides, targetOrig);
+  };
+
+  const resetSeriesOccurrenceOverride = (origDate: string) => {
+    const nextOverrides = seriesOverrides.filter((o) => o.originalDate !== origDate);
+    setSeriesOverrides(nextOverrides);
+    if (editingSeriesOrigDate === origDate) {
+      setEditingSeriesOrigDate(null);
+    }
+    void handleLoadSeriesPreview(nextOverrides, origDate);
   };
 
   const handleCancelFutureSeries = async () => {
@@ -2154,6 +2268,33 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Wochentage (Mehrfachauswahl möglich)
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {SERIES_WEEKDAY_PILLS.map((wd) => {
+                        const active = seriesWeekdays.includes(wd.num);
+                        return (
+                          <button
+                            key={wd.num}
+                            type="button"
+                            onClick={() => toggleSeriesWeekday(wd.num)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'border-indigo-600 bg-indigo-700 text-white'
+                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {wd.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-600">
                     Vorgeschlagene Daten: {plannedSeriesDates.map(formatDateDe).join(', ') || '—'}
                   </span>
@@ -2177,51 +2318,148 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     <div className="font-semibold text-slate-900">
                       {seriesPreview.summaryText} · Ausgewählt: {selectedSeriesDates.length}
                     </div>
-                    <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto">
                       {seriesPreview.occurrences.map((occ) => {
-                        const checked = selectedSeriesDates.includes(occ.date);
+                        const origKey = occ.originalDate ?? occ.date;
+                        const checked = selectedSeriesDates.includes(origKey);
+                        const isEditing = editingSeriesOrigDate === origKey;
                         return (
-                          <label
-                            key={occ.date}
-                            className={`flex cursor-pointer items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                          <div
+                            key={origKey}
+                            className={`rounded-lg border px-2.5 py-1.5 ${
                               occ.hasConflict
                                 ? 'border-amber-300 bg-amber-50/70'
                                 : 'border-emerald-200 bg-emerald-50/50'
                             }`}
                           >
-                            <div className="flex items-start gap-2">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleSeriesDate(occ.date)}
-                                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-700"
-                              />
-                              <div>
-                                <div className="font-semibold text-slate-900">
-                                  {formatDateDe(occ.date)} · {occ.startTime}–{occ.endTime}
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <label className="flex flex-1 cursor-pointer items-start gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleSeriesDate(origKey)}
+                                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-700"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                                    <span>
+                                      {formatDateDe(occ.date)} · {occ.startTime}–{occ.endTime}
+                                    </span>
+                                    {occ.isAdjusted && (
+                                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                                        Angepasst (statt {formatDateDe(origKey)})
+                                      </span>
+                                    )}
+                                    {occ.holidayName && (
+                                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+                                        Feiertag: {occ.holidayName}
+                                      </span>
+                                    )}
+                                    {occ.preferenceMatch === 'preferred' && (
+                                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                        Wunschzeit
+                                      </span>
+                                    )}
+                                    {occ.preferenceMatch === 'blocked' && (
+                                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+                                        Gesperrt
+                                      </span>
+                                    )}
+                                  </div>
+                                  {occ.conflicts.length > 0 && (
+                                    <div className="text-[11px] text-amber-900">
+                                      Konflikt: {occ.conflicts.join(' · ')}
+                                    </div>
+                                  )}
+                                  {occ.warnings.length > 0 && (
+                                    <div className="text-[11px] text-slate-600">
+                                      Hinweis: {occ.warnings.join(' · ')}
+                                    </div>
+                                  )}
                                 </div>
-                                {occ.conflicts.length > 0 && (
-                                  <div className="text-[11px] text-amber-900">
-                                    Konflikt: {occ.conflicts.join(' · ')}
-                                  </div>
+                              </label>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditSeriesOccurrence(occ)}
+                                  className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  Anpassen
+                                </button>
+                                {occ.isAdjusted && (
+                                  <button
+                                    type="button"
+                                    onClick={() => resetSeriesOccurrenceOverride(origKey)}
+                                    className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                                  >
+                                    Zurücksetzen
+                                  </button>
                                 )}
-                                {occ.warnings.length > 0 && (
-                                  <div className="text-[11px] text-slate-600">
-                                    Hinweis: {occ.warnings.join(' · ')}
-                                  </div>
-                                )}
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    occ.hasConflict
+                                      ? 'bg-amber-200 text-amber-950'
+                                      : 'bg-emerald-200 text-emerald-950'
+                                  }`}
+                                >
+                                  {occ.hasConflict ? 'Konflikt' : 'Frei'}
+                                </span>
                               </div>
                             </div>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                occ.hasConflict
-                                  ? 'bg-amber-200 text-amber-950'
-                                  : 'bg-emerald-200 text-emerald-950'
-                              }`}
-                            >
-                              {occ.hasConflict ? 'Konflikt' : 'Frei'}
-                            </span>
-                          </label>
+
+                            {isEditing && (
+                              <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-200/80 pt-2">
+                                <div>
+                                  <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">
+                                    Ausweichdatum
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={overrideDraftDate}
+                                    onChange={(e) => setOverrideDraftDate(e.target.value)}
+                                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">
+                                    Start
+                                  </label>
+                                  <input
+                                    type="time"
+                                    value={overrideDraftStart}
+                                    onChange={(e) => setOverrideDraftStart(e.target.value)}
+                                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">
+                                    Ende
+                                  </label>
+                                  <input
+                                    type="time"
+                                    value={overrideDraftEnd}
+                                    onChange={(e) => setOverrideDraftEnd(e.target.value)}
+                                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={seriesLoadingPreview}
+                                  onClick={applySeriesOccurrenceOverride}
+                                  className="rounded-lg bg-indigo-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+                                >
+                                  Übernehmen &amp; neu prüfen
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSeriesOrigDate(null)}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  Abbrechen
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                     </div>

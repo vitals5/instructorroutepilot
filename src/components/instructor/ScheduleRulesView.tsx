@@ -6,6 +6,7 @@ import {
   ArrowUp,
   BatteryCharging,
   BookOpen,
+  Calendar,
   CalendarOff,
   CarFront,
   Check,
@@ -148,6 +149,7 @@ export const ScheduleRulesView: React.FC = () => {
     updateSchoolNightRideRules,
     updateSchoolSpecialRideChains,
     updateSchoolB197Guard,
+    updateSchoolStudentPortalAvailability,
     createBlockedPeriod,
     deleteBlockedPeriod,
     createTopicTemplate,
@@ -181,6 +183,10 @@ export const ScheduleRulesView: React.FC = () => {
     () => workspace?.school?.b197RequiredManualMinutes ?? DEFAULT_B197_REQUIRED_MINUTES,
   );
   const [savingB197Guard, setSavingB197Guard] = useState(false);
+  const [allowStudentPreferredSlotsDraft, setAllowStudentPreferredSlotsDraft] = useState<boolean>(
+    () => workspace?.school?.allowStudentPreferredSlots ?? true,
+  );
+  const [savingPortalAvailability, setSavingPortalAvailability] = useState(false);
 
   useEffect(() => {
     setFahrlgDraft(resolveFahrlgComplianceConfig(workspace?.school));
@@ -190,7 +196,25 @@ export const ScheduleRulesView: React.FC = () => {
     const resolvedB197 = resolveB197GuardConfig(workspace?.school);
     setB197GuardModeDraft(workspace?.school?.b197ExamGuardMode ?? 'warn_confirm');
     setB197RequiredMinutesDraft(resolvedB197.requiredManualMinutes);
+    setAllowStudentPreferredSlotsDraft(workspace?.school?.allowStudentPreferredSlots ?? true);
   }, [workspace?.school]);
+
+  const handleSavePortalAvailability = async () => {
+    setSavingPortalAvailability(true);
+    try {
+      const saved = await updateSchoolStudentPortalAvailability({
+        allowStudentPreferredSlots: allowStudentPreferredSlotsDraft,
+      });
+      if (saved?.allowStudentPreferredSlots !== undefined) {
+        setAllowStudentPreferredSlotsDraft(saved.allowStudentPreferredSlots);
+      }
+      pushToast('success', 'Einstellung für Schüler-Wunsch-Zeitfenster gespeichert.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingPortalAvailability(false);
+    }
+  };
 
   const handleSaveB197Guard = async () => {
     setSavingB197Guard(true);
@@ -1780,6 +1804,44 @@ export const ScheduleRulesView: React.FC = () => {
               />
             </div>
           </div>
+        </SectionCard>
+
+        <SectionCard
+          tone="teal"
+          icon={<Calendar className="h-4.5 w-4.5" />}
+          title="Schüler-Portal: Wunsch-Zeitfenster & Verfügbarkeiten"
+          subtitle="Steuert, ob Fahrschüler im Portal ihre eigenen Wunschzeiten, verfügbaren Fenster und Sperrzeiten bearbeiten dürfen."
+          action={
+            canManageSchool ? (
+              <button
+                type="button"
+                disabled={savingPortalAvailability}
+                onClick={() => void handleSavePortalAvailability()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingPortalAvailability ? 'Speichere…' : 'Portal-Regel speichern'}</span>
+              </button>
+            ) : undefined
+          }
+        >
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+            <input
+              type="checkbox"
+              disabled={!canManageSchool}
+              checked={allowStudentPreferredSlotsDraft}
+              onChange={(e) => setAllowStudentPreferredSlotsDraft(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500 disabled:opacity-50"
+            />
+            <span>
+              <strong className="block text-slate-900">
+                Schüler dürfen Wunsch-Zeitfenster &amp; Verfügbarkeiten im Portal selbst pflegen
+              </strong>
+              <span className="text-slate-600">
+                Wenn deaktiviert, sind die Zeitfenster im Schüler-Portal schreibgeschützt und können nur noch durch Fahrlehrer oder Zuteiler geändert werden.
+              </span>
+            </span>
+          </label>
         </SectionCard>
 
         <SectionCard

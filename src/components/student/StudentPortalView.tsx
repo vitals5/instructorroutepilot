@@ -33,6 +33,10 @@ import {
 } from 'lucide-react';
 import { formatSingleLineAddress } from '../../domain/address';
 import {
+  isAvailabilitySlotExpired,
+  resolveAvailabilityPriority,
+} from '../../domain/availabilityWindows';
+import {
   addDays,
   formatDateDe,
   formatWeekdayShortDe,
@@ -84,6 +88,7 @@ import { HelpProvider, useHelp } from '../../store/HelpContext';
 import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
 import type {
+  AvailabilityPriority,
   AvailabilitySlotDto,
   SlotSwapOfferDto,
   StudentPortalLesson,
@@ -293,7 +298,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     }
   }, [profile]);
 
-  const addSlot = (mode: 'weekly' | 'date' | 'exclusion') => {
+  const addSlot = (mode: 'preferred' | 'weekly' | 'date' | 'exclusion') => {
+    if (profile?.allowStudentPreferredSlots === false) return;
     setSlots((prev) => [
       ...prev,
       {
@@ -303,6 +309,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         endTime: mode === 'exclusion' ? '13:00' : '18:00',
         pickupOverrideAddress: null,
         isExclusion: mode === 'exclusion',
+        priority:
+          mode === 'preferred'
+            ? 'preferred'
+            : mode === 'exclusion'
+              ? 'blocked'
+              : 'available',
+        validUntil: null,
         note: null,
       },
     ]);
@@ -315,10 +328,27 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   };
 
   const removeSlot = (index: number) => {
+    if (profile?.allowStudentPreferredSlots === false) return;
     setSlots((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleSaveSlots = async () => {
+    if (profile?.allowStudentPreferredSlots === false) {
+      pushToast(
+        'error',
+        'Die Selbstpflege der Zeitfenster ist durch deine Fahrschule deaktiviert.',
+      );
+      return;
+    }
+    for (const slot of slots) {
+      if (slot.validFrom && slot.validUntil && slot.validUntil < slot.validFrom) {
+        pushToast(
+          'error',
+          'Das Ablaufdatum (Gültig bis) darf nicht vor dem Startdatum (Gültig ab) liegen.',
+        );
+        return;
+      }
+    }
     setSavingSlots(true);
     try {
       const res = await apiSaveStudentAvailabilities(slots);
@@ -581,6 +611,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         endTime: '23:59',
         pickupOverrideAddress: null,
         isExclusion: true,
+        priority: 'blocked',
         note: vacationReason.trim() || 'Verreist / Sperrzeit',
       });
       cursor = addDays(cursor, 1);
@@ -1655,37 +1686,66 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   Deine verfügbaren Zeiten &amp; Abhol-/Zielorte
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Lege pro Zeitfenster fest, wo deine Fahrstunde starten und enden soll (z. B.
-                  Berufsschule → Wohnort oder Flexibel).
+                  Markiere deine Wunschzeiten (KI priorisiert), mögliche Zeitfenster oder
+                  Sperrzeiten samt optionalem Ablaufdatum sowie Abhol-/Zielort.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  disabled={profile?.allowStudentPreferredSlots === false}
+                  onClick={() => addSlot('preferred')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>+ Wunschzeit</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={profile?.allowStudentPreferredSlots === false}
                   onClick={() => addSlot('weekly')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                  className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Wöchentlich</span>
                 </button>
                 <button
                   type="button"
+                  disabled={profile?.allowStudentPreferredSlots === false}
                   onClick={() => addSlot('date')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Einzeldatum</span>
                 </button>
                 <button
                   type="button"
+                  disabled={profile?.allowStudentPreferredSlots === false}
                   onClick={() => addSlot('exclusion')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Sperrzeit</span>
                 </button>
               </div>
             </div>
+
+            {profile?.allowStudentPreferredSlots === false && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+              >
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <p className="font-semibold">Zeitfenster schreibgeschützt</p>
+                  <p>
+                    Deine Fahrschule hat die Selbstpflege von Wunsch-Zeitfenstern und
+                    Verfügbarkeiten im Schüler-Portal deaktiviert. Bitte wende dich für
+                    Änderungen direkt an deinen Fahrlehrer.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {slotGeocodingWarning && (
               <div
@@ -1707,131 +1767,200 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   der Arbeitszeiten deines Fahrlehrers).
                 </p>
               ) : (
-                slots.map((slot, idx) => (
-                  <div
-                    key={idx}
-                    className={`rounded-xl border p-3.5 ${
-                      slot.isExclusion
-                        ? 'border-rose-200 bg-rose-50/40'
-                        : 'border-slate-200 bg-slate-50/60'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          slot.isExclusion
-                            ? 'bg-rose-100 text-rose-800'
-                            : slot.specificDate
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-teal-100 text-teal-800'
-                        }`}
-                      >
-                        {slot.isExclusion
-                          ? 'Ausschluss / Sperrzeit'
-                          : slot.specificDate
-                            ? 'Konkretes Datum'
-                            : 'Wöchentlich'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removeSlot(idx)}
-                        className="rounded-lg p-1 text-rose-600 hover:bg-rose-100"
-                        title="Eintrag entfernen"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
+                slots.map((slot, idx) => {
+                  const canEditSlots = profile?.allowStudentPreferredSlots !== false;
+                  const effPrio = resolveAvailabilityPriority(slot);
+                  const expired = isAvailabilitySlotExpired(slot, todayIso());
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-xl border p-3.5 ${
+                        effPrio === 'blocked'
+                          ? 'border-rose-200 bg-rose-50/40'
+                          : effPrio === 'preferred'
+                            ? 'border-emerald-300 bg-emerald-50/45'
+                            : 'border-slate-200 bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                              effPrio === 'blocked'
+                                ? 'bg-rose-100 text-rose-800'
+                                : effPrio === 'preferred'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-800'
+                            }`}
+                          >
+                            {effPrio === 'blocked'
+                              ? 'Nicht verfügbar / Sperrzeit'
+                              : effPrio === 'preferred'
+                                ? 'Wunschzeit'
+                                : 'Möglich'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                              slot.specificDate
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-teal-100 text-teal-800'
+                            }`}
+                          >
+                            {slot.specificDate ? 'Konkretes Datum' : 'Wöchentlich'}
+                          </span>
+                          {expired && slot.validUntil && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                              Abgelaufen ({formatDateDe(slot.validUntil)})
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canEditSlots}
+                          onClick={() => removeSlot(idx)}
+                          className="rounded-lg p-1 text-rose-600 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          title="Eintrag entfernen"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
 
-                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      {slot.specificDate !== null ? (
+                      <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        {slot.specificDate !== null ? (
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                              Datum
+                            </label>
+                            <input
+                              type="date"
+                              disabled={!canEditSlots}
+                              value={slot.specificDate}
+                              onChange={(e) =>
+                                updateSlot(idx, { specificDate: e.target.value, dayOfWeek: null })
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                              Wochentag
+                            </label>
+                            <select
+                              disabled={!canEditSlots}
+                              value={slot.dayOfWeek ?? 1}
+                              onChange={(e) =>
+                                updateSlot(idx, {
+                                  dayOfWeek: Number(e.target.value),
+                                  specificDate: null,
+                                })
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            >
+                              {DAY_OPTIONS.map((d) => (
+                                <option key={d.num} value={d.num}>
+                                  {d.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Datum
+                            Von
+                          </label>
+                          <input
+                            type="time"
+                            disabled={!canEditSlots}
+                            value={slot.startTime}
+                            onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Bis
+                          </label>
+                          <input
+                            type="time"
+                            disabled={!canEditSlots}
+                            value={slot.endTime}
+                            onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Priorität
+                          </label>
+                          <select
+                            disabled={!canEditSlots}
+                            value={effPrio}
+                            onChange={(e) => {
+                              const nextPrio = e.target.value as AvailabilityPriority;
+                              updateSlot(idx, {
+                                priority: nextPrio,
+                                isExclusion: nextPrio === 'blocked',
+                              });
+                            }}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                          >
+                            <option value="preferred">Wunschzeit (KI priorisiert)</option>
+                            <option value="available">Möglich</option>
+                            <option value="blocked">Nicht verfügbar / Sperrzeit</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Gültig bis (optional)
                           </label>
                           <input
                             type="date"
-                            value={slot.specificDate}
+                            disabled={!canEditSlots}
+                            value={slot.validUntil ?? ''}
                             onChange={(e) =>
-                              updateSlot(idx, { specificDate: e.target.value, dayOfWeek: null })
+                              updateSlot(idx, { validUntil: e.target.value || null })
                             }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
                           />
                         </div>
-                      ) : (
-                        <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Wochentag
-                          </label>
-                          <select
-                            value={slot.dayOfWeek ?? 1}
-                            onChange={(e) =>
-                              updateSlot(idx, {
-                                dayOfWeek: Number(e.target.value),
-                                specificDate: null,
-                              })
+                      </div>
+
+                      {effPrio !== 'blocked' && (
+                        <fieldset
+                          disabled={!canEditSlots}
+                          className={`mt-2.5 ${!canEditSlots ? 'pointer-events-none opacity-65' : ''}`}
+                        >
+                          <AvailabilityLocationSelector
+                            slot={slot}
+                            onChange={(next) => updateSlot(idx, next)}
+                            homeAddress={
+                              profile ? formatSingleLineAddress(profile.homeAddress) : ''
                             }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                          >
-                            {DAY_OPTIONS.map((d) => (
-                              <option key={d.num} value={d.num}>
-                                {d.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                            savedLocations={profile?.savedLocations ?? []}
+                            branches={profile?.schoolBranches ?? []}
+                            specialLocations={profile?.schoolSpecialLocations ?? []}
+                            compact
+                          />
+                        </fieldset>
                       )}
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Von
-                        </label>
-                        <input
-                          type="time"
-                          value={slot.startTime}
-                          onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Bis
-                        </label>
-                        <input
-                          type="time"
-                          value={slot.endTime}
-                          onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
                     </div>
-
-                    {!slot.isExclusion && (
-                      <div className="mt-2.5">
-                        <AvailabilityLocationSelector
-                          slot={slot}
-                          onChange={(next) => updateSlot(idx, next)}
-                          homeAddress={
-                            profile ? formatSingleLineAddress(profile.homeAddress) : ''
-                          }
-                          savedLocations={profile?.savedLocations ?? []}
-                          branches={profile?.schoolBranches ?? []}
-                          specialLocations={profile?.schoolSpecialLocations ?? []}
-                          compact
-                        />
-                      </div>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
             <div className="flex justify-end">
               <button
                 type="button"
-                disabled={savingSlots}
+                disabled={savingSlots || profile?.allowStudentPreferredSlots === false}
                 onClick={() => void handleSaveSlots()}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 <span>{savingSlots ? 'Speichere…' : 'Zeitfenster speichern'}</span>

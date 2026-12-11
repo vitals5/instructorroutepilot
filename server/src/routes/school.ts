@@ -45,6 +45,11 @@ const updateSchoolSchema = z.object({
   specialRideChainMode: z.enum(['prefer_bundled', 'strict_bundled']).optional(),
   b197ExamGuardMode: z.enum(['warn_only', 'warn_confirm', 'strict_block']).optional(),
   b197RequiredManualMinutes: z.number().int().min(45).max(1800).optional(),
+  allowStudentPreferredSlots: z.boolean().optional(),
+});
+
+const studentPortalAvailabilitySchema = z.object({
+  allowStudentPreferredSlots: z.boolean(),
 });
 
 const b197GuardSchema = z.object({
@@ -454,6 +459,18 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
         .catch(() => undefined);
     }
 
+    if (parsed.data.allowStudentPreferredSlots !== undefined) {
+      await getPool()
+        .query(
+          `UPDATE driving_schools
+              SET allow_student_preferred_slots = $1,
+                  updated_at = NOW()
+            WHERE id = $2`,
+          [parsed.data.allowStudentPreferredSlots, schoolId],
+        )
+        .catch(() => undefined);
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
@@ -792,6 +809,49 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
           maxCandidates: d.maxCandidates,
           cutoffMinutes: d.cutoffMinutes,
           waiveFeeOnFill: d.waiveFeeOnFill,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/student-portal-availability',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = studentPortalAvailabilitySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Ungültige Einstellungen für Schüler-Wunsch-Zeitfenster.',
+        });
+      }
+      const { allowStudentPreferredSlots } = parsed.data;
+      await getPool()
+        .query(
+          `UPDATE driving_schools
+              SET allow_student_preferred_slots = $1,
+                  updated_at = NOW()
+            WHERE id = $2`,
+          [allowStudentPreferredSlots, schoolId],
+        )
+        .catch(() => undefined);
+
+      await recordSecurityAuditEvent({
+        eventType: 'SCHOOL_PORTAL_AVAILABILITY_POLICY_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          allowStudentPreferredSlots,
         },
       });
 

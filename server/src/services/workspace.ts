@@ -4,6 +4,7 @@ import type {
   AccountStatus,
   AvailabilityDropoffLocationType,
   AvailabilityPickupLocationType,
+  AvailabilityPriority,
   AvailabilitySlotDto,
   AiPlanningBatchDto,
   B197ExamGuardMode,
@@ -59,6 +60,7 @@ import {
   loadStudentCompetencyChecksByStudentIds,
   normalizeCompetencyAreasConfig,
 } from './competencies.js';
+import { resolveAvailabilityPriority } from './availabilityWindows.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
 import {
   computeStudentB197Progress,
@@ -380,6 +382,21 @@ export async function loadDrivingSchool(
       // Ignore if test mock or pre-039 schema omits b197 guard columns
     }
 
+    let allowStudentPreferredSlots = true;
+    try {
+      const ext040 = await db.query<{ allow_student_preferred_slots?: boolean | null }>(
+        `SELECT allow_student_preferred_slots
+           FROM driving_schools
+          WHERE id = $1`,
+        [schoolId],
+      );
+      if (typeof ext040.rows?.[0]?.allow_student_preferred_slots === 'boolean') {
+        allowStudentPreferredSlots = ext040.rows[0].allow_student_preferred_slots;
+      }
+    } catch {
+      // Ignore if test mock or pre-040 schema omits allow_student_preferred_slots
+    }
+
     return {
       id: row.id,
       name: row.name,
@@ -416,6 +433,7 @@ export async function loadDrivingSchool(
       ...(b197RequiredManualMinutes !== undefined
         ? { b197RequiredManualMinutes }
         : {}),
+      allowStudentPreferredSlots,
     };
   } catch {
     return null;
@@ -1006,6 +1024,9 @@ export async function loadInstructorStudents(
         dropoff_adhoc_lat?: number | null;
         dropoff_adhoc_lng?: number | null;
         is_exclusion: boolean;
+        priority?: AvailabilityPriority | null;
+        valid_from?: Date | string | null;
+        valid_until?: Date | string | null;
         note: string | null;
       }>(
         'SELECT * FROM student_availabilities WHERE student_id = ANY($1::uuid[]) ORDER BY specific_date ASC NULLS LAST, day_of_week ASC NULLS LAST, start_time ASC',
@@ -1073,7 +1094,13 @@ export async function loadInstructorStudents(
         dropoffAdhocAddress: a.dropoff_adhoc_address ?? null,
         dropoffAdhocLat: a.dropoff_adhoc_lat ?? null,
         dropoffAdhocLng: a.dropoff_adhoc_lng ?? null,
-        isExclusion: a.is_exclusion,
+        isExclusion: Boolean(a.is_exclusion) || a.priority === 'blocked',
+        priority: resolveAvailabilityPriority({
+          isExclusion: Boolean(a.is_exclusion),
+          priority: a.priority ?? undefined,
+        }),
+        validFrom: a.valid_from ? String(a.valid_from).slice(0, 10) : null,
+        validUntil: a.valid_until ? String(a.valid_until).slice(0, 10) : null,
         note: a.note,
       };
       const arr = availByStudent.get(a.student_id) ?? [];

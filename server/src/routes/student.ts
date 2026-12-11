@@ -14,6 +14,7 @@ import {
   computeStudentB197Progress,
   DEFAULT_B197_REQUIRED_MINUTES,
 } from '../services/b197Progress.js';
+import { resolveAvailabilityPriority } from '../services/availabilityWindows.js';
 import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
 import { parseSingleLineAddress } from '../services/distance.js';
 import { resolveSpecialRideChainConfig } from '../services/specialRideChains.js';
@@ -108,6 +109,9 @@ const studentAvailabilityUpdateSchema = z.object({
         dropoffLocationId: z.string().uuid().nullable().optional(),
         dropoffAdhocAddress: z.string().max(250).nullable().optional(),
         isExclusion: z.boolean().default(false),
+        priority: z.enum(['preferred', 'available', 'blocked']).optional(),
+        validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         note: z.string().max(200).nullable().optional(),
       }),
     )
@@ -231,6 +235,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       studentOfferOptRes,
       studentStageRes,
       b197MetaRes,
+      portalPrefPolicyRes,
       portalLessons,
     ] = await Promise.all([
       loadInstructorVehicles(vehicleScopeId),
@@ -348,6 +353,18 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
             b197_required_manual_minutes?: number | null;
           }>,
         })),
+      row.school_id
+        ? getPool()
+            .query<{ allow_student_preferred_slots?: boolean | null }>(
+              'SELECT allow_student_preferred_slots FROM driving_schools WHERE id = $1 LIMIT 1',
+              [row.school_id],
+            )
+            .catch(() => ({
+              rows: [] as Array<{ allow_student_preferred_slots?: boolean | null }>,
+            }))
+        : Promise.resolve({
+            rows: [] as Array<{ allow_student_preferred_slots?: boolean | null }>,
+          }),
       loadStudentLessonsForPortal(studentId).catch(() => []),
     ]);
     const schoolExt = schoolExtRes.rows[0];
@@ -625,6 +642,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         b197CertificateIssuedAt,
         b197CertificateNumber,
         ...(b197Progress ? { b197Progress } : {}),
+        allowStudentPreferredSlots:
+          portalPrefPolicyRes.rows[0]?.allow_student_preferred_slots ?? true,
         intensivePeriods,
         savedLocations,
         schoolBranches,
@@ -1172,6 +1191,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       dropoff_adhoc_lat?: number | null;
       dropoff_adhoc_lng?: number | null;
       is_exclusion: boolean;
+      priority?: 'preferred' | 'available' | 'blocked' | null;
+      valid_from?: Date | string | null;
+      valid_until?: Date | string | null;
       note: string | null;
     }>(
       'SELECT * FROM student_availabilities WHERE student_id = $1 ORDER BY specific_date ASC NULLS LAST, day_of_week ASC NULLS LAST, start_time ASC',
@@ -1205,7 +1227,13 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         dropoffAdhocAddress: a.dropoff_adhoc_address ?? null,
         dropoffAdhocLat: a.dropoff_adhoc_lat ?? null,
         dropoffAdhocLng: a.dropoff_adhoc_lng ?? null,
-        isExclusion: a.is_exclusion,
+        isExclusion: Boolean(a.is_exclusion) || a.priority === 'blocked',
+        priority: resolveAvailabilityPriority({
+          isExclusion: Boolean(a.is_exclusion),
+          priority: a.priority ?? undefined,
+        }),
+        validFrom: a.valid_from ? String(a.valid_from).slice(0, 10) : null,
+        validUntil: a.valid_until ? String(a.valid_until).slice(0, 10) : null,
         note: a.note,
       };
     });
@@ -1221,6 +1249,24 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       return reply.code(400).send({ error: 'Ungültige Zeitfensterdaten.' });
     }
     const studentId = request.authUser!.id;
+    const schoolScopeId = request.authUser!.schoolId ?? request.authUser!.instructorId;
+
+    if (request.authUser!.schoolId) {
+      const policyRes = await getPool()
+        .query<{ allow_student_preferred_slots?: boolean | null }>(
+          'SELECT allow_student_preferred_slots FROM driving_schools WHERE id = $1 LIMIT 1',
+          [request.authUser!.schoolId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{ allow_student_preferred_slots?: boolean | null }>,
+        }));
+      if (policyRes.rows[0]?.allow_student_preferred_slots === false) {
+        return reply.code(403).send({
+          error:
+            'Die eigenständige Pflege von Wunsch-Zeitfenstern im Schüler-Portal wurde von Ihrer Fahrschule deaktiviert.',
+        });
+      }
+    }
 
     for (const av of parsed.data.availabilities) {
       if (av.endTime <= av.startTime) {
@@ -1231,6 +1277,11 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       if (!av.specificDate && !av.dayOfWeek) {
         return reply.code(400).send({
           error: 'Bitte Wochentag oder konkretes Datum angeben.',
+        });
+      }
+      if (av.validFrom && av.validUntil && av.validUntil < av.validFrom) {
+        return reply.code(400).send({
+          error: 'Das Ablaufdatum des Zeitfensters darf nicht vor dem Startdatum liegen.',
         });
       }
     }
@@ -1263,7 +1314,6 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       }> }));
 
     // Validate any referenced student saved location / branch / special location IDs
-    const schoolScopeId = request.authUser!.schoolId ?? request.authUser!.instructorId;
     const [ownLocations, schoolBranches, schoolSpecials] = await Promise.all([
       loadStudentSavedLocations(studentId).catch(() => []),
       schoolScopeId ? loadInstructorBranches(schoolScopeId).catch(() => []) : Promise.resolve([]),
@@ -1330,6 +1380,10 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         const pLng = adhocResolved.pickupCoords[idx]?.lng ?? null;
         const dLat = adhocResolved.dropoffCoords[idx]?.lat ?? null;
         const dLng = adhocResolved.dropoffCoords[idx]?.lng ?? null;
+        const effPriority = resolveAvailabilityPriority(av);
+        const effIsExclusion = effPriority === 'blocked';
+        const needsPriorityCols =
+          effPriority !== 'available' || Boolean(av.validFrom) || Boolean(av.validUntil);
         const hasExtendedFields =
           Boolean(av.pickupLocationType) ||
           Boolean(av.dropoffLocationType) ||
@@ -1338,60 +1392,119 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
           av.pickupLocationId !== undefined ||
           av.dropoffLocationId !== undefined;
 
-        if (!hasExtendedFields) {
-          await client.query(
-            `INSERT INTO student_availabilities (
-               student_id, day_of_week, specific_date, start_time, end_time,
-               pickup_override_address, is_exclusion, note,
-               pickup_override_lat, pickup_override_lng
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-            [
-              studentId,
-              av.specificDate ? null : av.dayOfWeek ?? null,
-              av.specificDate ?? null,
-              av.startTime,
-              av.endTime,
-              norm.legacyOverrideAddress,
-              av.isExclusion,
-              av.note?.trim() || null,
-              pLat,
-              pLng,
-            ],
-          );
+        const runLegacyInsert = async () => {
+          if (!hasExtendedFields) {
+            await client.query(
+              `INSERT INTO student_availabilities (
+                 student_id, day_of_week, specific_date, start_time, end_time,
+                 pickup_override_address, is_exclusion, note,
+                 pickup_override_lat, pickup_override_lng
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [
+                studentId,
+                av.specificDate ? null : av.dayOfWeek ?? null,
+                av.specificDate ?? null,
+                av.startTime,
+                av.endTime,
+                norm.legacyOverrideAddress,
+                effIsExclusion,
+                av.note?.trim() || null,
+                pLat,
+                pLng,
+              ],
+            );
+          } else {
+            await client.query(
+              `INSERT INTO student_availabilities (
+                 student_id, day_of_week, specific_date, start_time, end_time,
+                 pickup_override_address, is_exclusion, note,
+                 pickup_override_lat, pickup_override_lng,
+                 pickup_location_type, pickup_location_id,
+                 pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
+                 dropoff_location_type, dropoff_location_id,
+                 dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+              [
+                studentId,
+                av.specificDate ? null : av.dayOfWeek ?? null,
+                av.specificDate ?? null,
+                av.startTime,
+                av.endTime,
+                norm.legacyOverrideAddress,
+                effIsExclusion,
+                av.note?.trim() || null,
+                pLat,
+                pLng,
+                norm.pickupLocationType,
+                norm.pickupLocationId,
+                norm.pickupAdhocAddress,
+                pLat,
+                pLng,
+                norm.dropoffLocationType,
+                norm.dropoffLocationId,
+                norm.dropoffAdhocAddress,
+                dLat,
+                dLng,
+              ],
+            );
+          }
+        };
+
+        if (!needsPriorityCols) {
+          await runLegacyInsert();
         } else {
-          await client.query(
-            `INSERT INTO student_availabilities (
-               student_id, day_of_week, specific_date, start_time, end_time,
-               pickup_override_address, is_exclusion, note,
-               pickup_override_lat, pickup_override_lng,
-               pickup_location_type, pickup_location_id,
-               pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
-               dropoff_location_type, dropoff_location_id,
-               dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-            [
-              studentId,
-              av.specificDate ? null : av.dayOfWeek ?? null,
-              av.specificDate ?? null,
-              av.startTime,
-              av.endTime,
-              norm.legacyOverrideAddress,
-              av.isExclusion,
-              av.note?.trim() || null,
-              pLat,
-              pLng,
-              norm.pickupLocationType,
-              norm.pickupLocationId,
-              norm.pickupAdhocAddress,
-              pLat,
-              pLng,
-              norm.dropoffLocationType,
-              norm.dropoffLocationId,
-              norm.dropoffAdhocAddress,
-              dLat,
-              dLng,
-            ],
-          );
+          let insertedExt = false;
+          try {
+            await client.query('SAVEPOINT sp_stu_avail_priority');
+            try {
+              await client.query(
+                `INSERT INTO student_availabilities (
+                   student_id, day_of_week, specific_date, start_time, end_time,
+                   pickup_override_address, is_exclusion, note,
+                   pickup_override_lat, pickup_override_lng,
+                   pickup_location_type, pickup_location_id,
+                   pickup_adhoc_address, pickup_adhoc_lat, pickup_adhoc_lng,
+                   dropoff_location_type, dropoff_location_id,
+                   dropoff_adhoc_address, dropoff_adhoc_lat, dropoff_adhoc_lng,
+                   priority, valid_from, valid_until
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+                [
+                  studentId,
+                  av.specificDate ? null : av.dayOfWeek ?? null,
+                  av.specificDate ?? null,
+                  av.startTime,
+                  av.endTime,
+                  norm.legacyOverrideAddress,
+                  effIsExclusion,
+                  av.note?.trim() || null,
+                  pLat,
+                  pLng,
+                  norm.pickupLocationType,
+                  norm.pickupLocationId,
+                  norm.pickupAdhocAddress,
+                  pLat,
+                  pLng,
+                  norm.dropoffLocationType,
+                  norm.dropoffLocationId,
+                  norm.dropoffAdhocAddress,
+                  dLat,
+                  dLng,
+                  effPriority,
+                  av.validFrom ?? null,
+                  av.validUntil ?? null,
+                ],
+              );
+              await client.query('RELEASE SAVEPOINT sp_stu_avail_priority');
+              insertedExt = true;
+            } catch {
+              await client.query('ROLLBACK TO SAVEPOINT sp_stu_avail_priority').catch(() => {});
+            }
+          } catch {
+            // Mock client
+          }
+          if (!insertedExt) {
+            await runLegacyInsert();
+          }
         }
       }
     });

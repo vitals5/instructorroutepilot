@@ -131,7 +131,8 @@ export type SecurityAuditEventType =
   | 'B197_TEST_DRIVE_RECORDED'
   | 'B197_CERTIFICATE_ISSUED'
   | 'B197_EXAM_GUARD_OVERRIDE_CONFIRMED'
-  | 'B197_GUARD_CONFIG_UPDATED';
+  | 'B197_GUARD_CONFIG_UPDATED'
+  | 'SCHOOL_PORTAL_AVAILABILITY_POLICY_UPDATED';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 

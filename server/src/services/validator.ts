@@ -20,6 +20,10 @@ import type {
 } from '../types.js';
 import { isTimeRangeInDarkness } from './darkness.js';
 import {
+  isAvailabilitySlotActiveOnDate,
+  resolveAvailabilityPriority,
+} from './availabilityWindows.js';
+import {
   formatDateDe,
   getDatesInRange,
   getIsoWeekNumber,
@@ -266,7 +270,11 @@ export function isStudentAvailableForWindow(
     }
   }
 
-  const exclusions = student.availabilities.filter((a) => a.isExclusion);
+  const exclusions = student.availabilities.filter(
+    (a) =>
+      resolveAvailabilityPriority(a) === 'blocked' &&
+      isAvailabilitySlotActiveOnDate(a, date),
+  );
   for (const excl of exclusions) {
     const applies =
       (excl.specificDate !== null && excl.specificDate === date) ||

@@ -7,6 +7,7 @@ import type {
   RideSeriesCreateResponseDto,
   RideSeriesDto,
   RideSeriesFutureMutationResponseDto,
+  RideSeriesOccurrenceOverride,
   RideSeriesPreviewOccurrenceDto,
   RideSeriesPreviewResponseDto,
   RideTransmissionType,
@@ -18,6 +19,7 @@ import type {
   VehicleDto,
 } from '../types.js';
 import { recordSecurityAuditEvent } from './audit.js';
+import { evaluateStudentSlotPreference } from './availabilityWindows.js';
 import { checkRideConflictsTx } from './conflicts.js';
 import {
   addDays,
@@ -38,6 +40,7 @@ import {
   evaluateInstructorDayFahrlg,
   loadSchoolFahrlgConfig,
 } from './fahrlgCompliance.js';
+import { getHolidayOnDate } from './holidays.js';
 import {
   cancelPendingCreatedNoticeJobs,
   cancelRideReminderJobs,
@@ -57,6 +60,7 @@ import {
 } from './scheduleTimeBlocks.js';
 import { isRideSigned } from './trainingProof.js';
 import { RIDE_CATEGORY_LABELS, isRideActiveStatus } from './trainingRules.js';
+import { isStudentAvailableForWindow } from './validator.js';
 import {
   checkVehicleSlotAvailability,
   loadSchoolVehicleAvailabilityRules,
@@ -87,9 +91,11 @@ export interface RideSeriesCommonInput {
   startTime: string;
   endTime: string;
   recurrenceIntervalWeeks: 1 | 2;
+  weekdays?: number[];
   occurrencesCount?: number;
   untilDate?: string | null;
   selectedDates?: string[];
+  occurrenceOverrides?: RideSeriesOccurrenceOverride[];
   pickupType: LessonLocationType;
   pickupLabel?: string;
   pickupAddress?: string;
@@ -110,15 +116,26 @@ export interface RideSeriesCommonInput {
   confirmFahrlgOverride?: boolean;
 }
 
+function normalizeSeriesWeekdays(startDate: string, weekdays?: number[] | null): number[] {
+  const startWd = getWeekdayNumber(startDate);
+  if (!weekdays || weekdays.length === 0) return [startWd];
+  const valid = Array.from(
+    new Set(weekdays.filter((w) => Number.isInteger(w) && w >= 1 && w <= 7)),
+  ).sort((a, b) => a - b);
+  return valid.length > 0 ? valid : [startWd];
+}
+
 /**
  * Generates up to MAX_SERIES_OCCURRENCES calendar dates starting from `startDate`
- * spaced by `recurrenceIntervalWeeks * 7` days (or bounded by `untilDate`).
+ * spaced by `recurrenceIntervalWeeks * 7` days (or bounded by `untilDate`),
+ * optionally distributed across multiple `weekdays` (1 = Mon .. 7 = Sun).
  */
 export function generateSeriesOccurrenceDates(params: {
   startDate: string;
   recurrenceIntervalWeeks: 1 | 2;
   occurrencesCount?: number | null;
   untilDate?: string | null;
+  weekdays?: number[] | null;
 }): string[] {
   if (!isValidIsoDate(params.startDate)) {
     throw new Error('Ungültiges Startdatum für den Serientermin.');
@@ -129,26 +146,58 @@ export function generateSeriesOccurrenceDates(params: {
       ? Math.max(1, Math.min(MAX_SERIES_OCCURRENCES, Math.round(params.occurrencesCount)))
       : MAX_SERIES_OCCURRENCES;
 
-  if (params.untilDate?.trim()) {
-    const until = params.untilDate.trim();
-    if (!isValidIsoDate(until) || until < params.startDate) {
-      throw new Error('Das Enddatum der Serie muss am oder nach dem Startdatum liegen.');
+  const startWd = getWeekdayNumber(params.startDate);
+  const effWeekdays = normalizeSeriesWeekdays(params.startDate, params.weekdays);
+  const isSingleStartWeekday = effWeekdays.length === 1 && effWeekdays[0] === startWd;
+
+  const until = params.untilDate?.trim() || null;
+  if (until && (!isValidIsoDate(until) || until < params.startDate)) {
+    throw new Error('Das Enddatum der Serie muss am oder nach dem Startdatum liegen.');
+  }
+
+  if (isSingleStartWeekday) {
+    if (until) {
+      const dates: string[] = [];
+      for (let i = 0; i < MAX_SERIES_OCCURRENCES; i += 1) {
+        const cand = addDays(params.startDate, i * interval * 7);
+        if (cand > until) break;
+        dates.push(cand);
+      }
+      if (dates.length === 0) {
+        return [params.startDate];
+      }
+      return dates;
     }
+
     const dates: string[] = [];
-    for (let i = 0; i < MAX_SERIES_OCCURRENCES; i += 1) {
-      const cand = addDays(params.startDate, i * interval * 7);
-      if (cand > until) break;
-      dates.push(cand);
-    }
-    if (dates.length === 0) {
-      return [params.startDate];
+    for (let i = 0; i < maxByCount; i += 1) {
+      dates.push(addDays(params.startDate, i * interval * 7));
     }
     return dates;
   }
 
+  const weekMonday = addDays(params.startDate, -(startWd - 1));
   const dates: string[] = [];
-  for (let i = 0; i < maxByCount; i += 1) {
-    dates.push(addDays(params.startDate, i * interval * 7));
+  const cap = until ? MAX_SERIES_OCCURRENCES : maxByCount;
+  for (let weekIdx = 0; weekIdx < 60 && dates.length < cap; weekIdx += interval) {
+    const baseMonday = addDays(weekMonday, weekIdx * 7);
+    for (const wd of effWeekdays) {
+      const cand = addDays(baseMonday, wd - 1);
+      if (cand < params.startDate) continue;
+      if (until && cand > until) {
+        break;
+      }
+      dates.push(cand);
+      if (dates.length >= cap) break;
+    }
+    if (until && addDays(baseMonday, 6) >= until) {
+      break;
+    }
+  }
+  if (dates.length === 0) {
+    throw new Error(
+      'Im gewählten Zeitraum bis zum Enddatum liegt kein Termin an den gewählten Wochentagen.',
+    );
   }
   return dates;
 }
@@ -309,6 +358,7 @@ async function resolveSeriesEndpoints(params: {
 
   return {
     student,
+    workRules,
     vehicles,
     branchId: branch?.id ?? null,
     vehicleId: resolvedVeh.vehicleId,
@@ -329,7 +379,7 @@ async function resolveSeriesEndpoints(params: {
 }
 
 /**
- * Checks all 6 conflict/compliance dimensions across every occurrence of a proposed ride series.
+ * Checks all 8 conflict/compliance/holiday/preference dimensions across every occurrence of a proposed ride series.
  */
 export async function previewRideSeries(params: {
   schoolId: string;
@@ -342,11 +392,41 @@ export async function previewRideSeries(params: {
   if (!isValidTime(input.startTime) || !isValidTime(input.endTime) || input.endTime <= input.startTime) {
     throw new Error('Die Endzeit muss nach der Startzeit liegen.');
   }
+  const effWeekdays = normalizeSeriesWeekdays(input.startDate, input.weekdays);
   const dates = generateSeriesOccurrenceDates({
     startDate: input.startDate,
     recurrenceIntervalWeeks: input.recurrenceIntervalWeeks,
     occurrencesCount: input.occurrencesCount,
     untilDate: input.untilDate,
+    weekdays: effWeekdays,
+  });
+
+  const overrideMap = new Map<string, RideSeriesOccurrenceOverride>();
+  for (const ov of input.occurrenceOverrides ?? []) {
+    if (!isValidIsoDate(ov.date) || !isValidTime(ov.startTime) || !isValidTime(ov.endTime) || ov.endTime <= ov.startTime) {
+      throw new Error('Ungültige Zeit- oder Datumsangabe bei der Einzelanpassung.');
+    }
+    overrideMap.set(ov.originalDate, ov);
+  }
+
+  const resolvedSlots = dates.map((originalDate) => {
+    const ov = overrideMap.get(originalDate);
+    const effDate = ov?.date ?? originalDate;
+    const effStartTime = ov?.startTime ?? input.startTime;
+    const effEndTime = ov?.endTime ?? input.endTime;
+    const isAdjusted = Boolean(
+      ov &&
+        (effDate !== originalDate ||
+          effStartTime !== input.startTime ||
+          effEndTime !== input.endTime),
+    );
+    return {
+      originalDate,
+      date: effDate,
+      startTime: effStartTime,
+      endTime: effEndTime,
+      isAdjusted,
+    };
   });
 
   const hydrated = await resolveSeriesEndpoints({
@@ -359,10 +439,9 @@ export async function previewRideSeries(params: {
     throw new Error('Fahrschüler oder Fahrzeug gehört nicht zu dieser Fahrschule.');
   }
 
-  const minDate = dates[0];
-  const maxDate = dates[dates.length - 1];
-  const reqStart = timeToMinutes(input.startTime);
-  const reqEnd = timeToMinutes(input.endTime);
+  const sortedDates = resolvedSlots.map((s) => s.date).sort();
+  const minDate = sortedDates[0];
+  const maxDate = sortedDates[sortedDates.length - 1];
 
   const [
     schoolLessons,
@@ -400,9 +479,28 @@ export async function previewRideSeries(params: {
       ? evaluateExamMilestoneWarnings(hydrated.student).map((w) => w.message)
       : [];
 
-  const occurrences: RideSeriesPreviewOccurrenceDto[] = dates.map((dateIso) => {
+  const occurrences: RideSeriesPreviewOccurrenceDto[] = resolvedSlots.map((slot, slotIdx) => {
+    const dateIso = slot.date;
+    const reqStart = timeToMinutes(slot.startTime);
+    const reqEnd = timeToMinutes(slot.endTime);
+    const effDurationMin = Math.max(15, reqEnd - reqStart);
     const conflicts: string[] = [];
     const warnings: string[] = [...milestoneWarnings];
+
+    // 0. Check self-overlap with other adjusted/planned occurrences in this same series
+    for (let j = 0; j < resolvedSlots.length; j += 1) {
+      if (j === slotIdx) continue;
+      const other = resolvedSlots[j];
+      if (
+        other.date === dateIso &&
+        rangesOverlap(reqStart, reqEnd, timeToMinutes(other.startTime), timeToMinutes(other.endTime))
+      ) {
+        conflicts.push(
+          `Überschneidung mit anderem Serientermin (${other.startTime}–${other.endTime} Uhr)`,
+        );
+        break;
+      }
+    }
 
     // 1. Existing active rides & exam sessions
     for (const existing of schoolLessons) {
@@ -459,8 +557,8 @@ export async function previewRideSeries(params: {
           rules: vehicleAvailabilityRules,
           instructorId: params.instructorId,
           dateIso,
-          startTime: input.startTime,
-          endTime: input.endTime,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
         });
         if (!avail.available) {
           const msg = avail.assignedInstructorName
@@ -472,8 +570,8 @@ export async function previewRideSeries(params: {
     }
 
     // 5. Vehicle blocked periods (workshop / HU / charging)
-    const startUtc = berlinLocalToUtcDate(dateIso, input.startTime);
-    const endUtc = berlinLocalToUtcDate(dateIso, input.endTime);
+    const startUtc = berlinLocalToUtcDate(dateIso, slot.startTime);
+    const endUtc = berlinLocalToUtcDate(dateIso, slot.endTime);
     if (startUtc && endUtc) {
       for (const vb of vehicleBlockers) {
         if (vb.vehicleId !== hydrated.vehicleId && vb.vehicleId !== hydrated.secondaryVehicleId) {
@@ -508,9 +606,9 @@ export async function previewRideSeries(params: {
         id: `series-preview-${dateIso}`,
         instructorId: params.instructorId,
         date: dateIso,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        durationMin: hydrated.durationMin,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        durationMin: effDurationMin,
         category: hydrated.category,
         status: 'locked' as LessonStatus,
       },
@@ -533,13 +631,39 @@ export async function previewRideSeries(params: {
       warnings.push(...fahrlgStatus.warnings);
     }
 
+    // 7. Statutory German public holiday check (based on school federalState)
+    const holiday = getHolidayOnDate(dateIso, hydrated.workRules.federalState);
+    if (holiday) {
+      conflicts.push(`Feiertag (${holiday.name} am ${formatDateDe(dateIso)})`);
+    }
+
+    // 8. Student availability / blocked / preferred slot match
+    const preferenceMatch = evaluateStudentSlotPreference(
+      hydrated.student,
+      dateIso,
+      reqStart,
+      reqEnd,
+    );
+    const availCheck = isStudentAvailableForWindow(hydrated.student, dateIso, reqStart, reqEnd);
+    if (preferenceMatch === 'blocked') {
+      conflicts.push(
+        availCheck.reason || `${hydrated.student.fullName} hat eine blockierte Ausschlusszeit.`,
+      );
+    } else if (!availCheck.available && availCheck.reason) {
+      warnings.push(availCheck.reason);
+    }
+
     return {
       date: dateIso,
-      startTime: input.startTime,
-      endTime: input.endTime,
+      originalDate: slot.originalDate,
+      isAdjusted: slot.isAdjusted,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
       hasConflict: conflicts.length > 0,
       conflicts,
       warnings: Array.from(new Set(warnings)),
+      holidayName: holiday?.name ?? null,
+      preferenceMatch,
       fahrlgStatus,
     };
   });
@@ -556,6 +680,7 @@ export async function previewRideSeries(params: {
   return {
     recurrenceIntervalWeeks: input.recurrenceIntervalWeeks,
     weekday: getWeekdayNumber(input.startDate),
+    weekdays: effWeekdays,
     startTime: input.startTime,
     endTime: input.endTime,
     durationMin: hydrated.durationMin,
@@ -583,23 +708,94 @@ export async function createRideSeries(params: {
     });
   }
 
+  const effWeekdays = normalizeSeriesWeekdays(input.startDate, input.weekdays);
   const allDates = generateSeriesOccurrenceDates({
     startDate: input.startDate,
     recurrenceIntervalWeeks: input.recurrenceIntervalWeeks,
     occurrencesCount: input.occurrencesCount,
     untilDate: input.untilDate,
+    weekdays: effWeekdays,
   });
 
-  const selectedDates =
-    input.selectedDates && input.selectedDates.length > 0
-      ? allDates.filter((d) => input.selectedDates!.includes(d))
-      : allDates;
+  const overrideMap = new Map<string, RideSeriesOccurrenceOverride>();
+  for (const ov of input.occurrenceOverrides ?? []) {
+    if (
+      !isValidIsoDate(ov.date) ||
+      !isValidTime(ov.startTime) ||
+      !isValidTime(ov.endTime) ||
+      ov.endTime <= ov.startTime
+    ) {
+      throw Object.assign(
+        new Error('Ungültige Zeit- oder Datumsangabe bei der Einzelanpassung.'),
+        { statusCode: 400 },
+      );
+    }
+    overrideMap.set(ov.originalDate, ov);
+  }
 
-  if (selectedDates.length === 0) {
+  const allPlanned = allDates.map((originalDate) => {
+    const ov = overrideMap.get(originalDate);
+    const date = ov?.date ?? originalDate;
+    const startTime = ov?.startTime ?? input.startTime;
+    const endTime = ov?.endTime ?? input.endTime;
+    const durationMin = Math.max(15, timeToMinutes(endTime) - timeToMinutes(startTime));
+    return {
+      originalDate,
+      date,
+      startTime,
+      endTime,
+      durationMin,
+      isAdjusted: Boolean(ov),
+    };
+  });
+
+  const selectedPlanned =
+    input.selectedDates && input.selectedDates.length > 0
+      ? allPlanned.filter((occ) => {
+          if (input.selectedDates!.includes(occ.originalDate)) return true;
+          if (
+            occ.isAdjusted &&
+            input.selectedDates!.includes(occ.date) &&
+            !allPlanned.some(
+              (other) =>
+                other.originalDate === occ.date &&
+                input.selectedDates!.includes(other.originalDate),
+            )
+          ) {
+            return true;
+          }
+          return false;
+        })
+      : allPlanned;
+
+  if (selectedPlanned.length === 0) {
     throw Object.assign(
       new Error('Bitte mindestens einen Termin aus der Serie zum Speichern auswählen.'),
       { statusCode: 400 },
     );
+  }
+
+  for (let i = 0; i < selectedPlanned.length; i += 1) {
+    for (let j = i + 1; j < selectedPlanned.length; j += 1) {
+      const a = selectedPlanned[i];
+      const b = selectedPlanned[j];
+      if (
+        a.date === b.date &&
+        rangesOverlap(
+          timeToMinutes(a.startTime),
+          timeToMinutes(a.endTime),
+          timeToMinutes(b.startTime),
+          timeToMinutes(b.endTime),
+        )
+      ) {
+        throw Object.assign(
+          new Error(
+            `Zwei ausgewählte Serientermine überschneiden sich am ${formatDateDe(a.date)}.`,
+          ),
+          { statusCode: 400 },
+        );
+      }
+    }
   }
 
   const hydrated = await resolveSeriesEndpoints({
@@ -629,14 +825,14 @@ export async function createRideSeries(params: {
   const txRes = await withTransaction(async (client) => {
     await checkRideConflictsTx(client, {
       schoolId: params.schoolId,
-      candidates: selectedDates.map((dateIso) => ({
+      candidates: selectedPlanned.map((occ) => ({
         instructorId: params.instructorId,
         studentId: input.studentId,
         vehicleId: hydrated.vehicleId,
         secondaryVehicleId: hydrated.secondaryVehicleId,
-        date: dateIso,
-        startTime: input.startTime,
-        endTime: input.endTime,
+        date: occ.date,
+        startTime: occ.startTime,
+        endTime: occ.endTime,
         status: effectiveStatus,
       })),
     });
@@ -644,12 +840,12 @@ export async function createRideSeries(params: {
     const fahrlgCheck = await checkFahrlgDailyLimitTx(client, {
       schoolId: params.schoolId,
       confirmFahrlgOverride: input.confirmFahrlgOverride,
-      candidates: selectedDates.map((dateIso) => ({
+      candidates: selectedPlanned.map((occ) => ({
         instructorId: params.instructorId,
-        date: dateIso,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        durationMin: hydrated.durationMin,
+        date: occ.date,
+        startTime: occ.startTime,
+        endTime: occ.endTime,
+        durationMin: occ.durationMin,
         category: hydrated.category,
         status: effectiveStatus,
       })),
@@ -683,8 +879,38 @@ export async function createRideSeries(params: {
     const seriesId = seriesIns.rows[0].id;
     const seriesCreatedAt = new Date(seriesIns.rows[0].created_at).toISOString();
 
+    const hasExtendedSeriesMeta =
+      Boolean(input.weekdays && input.weekdays.length > 0) ||
+      input.occurrencesCount !== undefined ||
+      input.untilDate !== undefined;
+    if (hasExtendedSeriesMeta) {
+      try {
+        await client.query('SAVEPOINT sp_ride_series_meta');
+        try {
+          await client.query(
+            `UPDATE ride_series
+                SET weekdays = $2,
+                    occurrences_count = $3,
+                    until_date = $4::date
+              WHERE id = $1`,
+            [
+              seriesId,
+              effWeekdays,
+              input.occurrencesCount ?? null,
+              input.untilDate?.trim() || null,
+            ],
+          );
+          await client.query('RELEASE SAVEPOINT sp_ride_series_meta');
+        } catch {
+          await client.query('ROLLBACK TO SAVEPOINT sp_ride_series_meta').catch(() => {});
+        }
+      } catch {
+        // Pre-040 schema or mock DB without SAVEPOINT
+      }
+    }
+
     const createdRideIds: string[] = [];
-    for (const dateIso of selectedDates) {
+    for (const occ of selectedPlanned) {
       const rideIns = await client.query<{ id: string }>(
         `INSERT INTO planned_rides (
            school_id, instructor_id, created_by_user_id, student_id, branch_id,
@@ -707,10 +933,10 @@ export async function createRideSeries(params: {
           hydrated.secondaryVehicleId,
           hydrated.transmission,
           hydrated.category,
-          dateIso,
-          input.startTime,
-          input.endTime,
-          hydrated.durationMin,
+          occ.date,
+          occ.startTime,
+          occ.endTime,
+          occ.durationMin,
           input.pickupType,
           hydrated.pickupLabel,
           hydrated.pickupAddress,
@@ -745,7 +971,7 @@ export async function createRideSeries(params: {
       await linkBuddyHandoverRidesTx(client, {
         schoolId: params.schoolId,
         instructorId: params.instructorId,
-        dates: selectedDates,
+        dates: selectedPlanned.map((o) => o.date),
         students: instStudents,
         rideBuddies: buddies,
       }).catch(() => 0);
@@ -765,6 +991,9 @@ export async function createRideSeries(params: {
       vehicleId: hydrated.vehicleId,
       recurrenceIntervalWeeks: input.recurrenceIntervalWeeks,
       weekday,
+      weekdays: effWeekdays,
+      occurrencesCount: input.occurrencesCount ?? null,
+      untilDate: input.untilDate?.trim() || null,
       startTime: input.startTime,
       durationMin: hydrated.durationMin,
       createdByUserId: params.callerUserId,
@@ -790,22 +1019,25 @@ export async function createRideSeries(params: {
           ? hydrated.vehicles.find((v) => v.id === hydrated.vehicleId)
           : undefined;
         const vehLabel = veh ? `${veh.code} (${veh.label})` : 'Ausbildungsfahrzeug';
-        const items = txRes.createdRideIds.map((rid, idx) => ({
-          lessonId: rid,
-          lessonDate: selectedDates[idx],
-          dateLabel: formatWeekdayDateDe(selectedDates[idx]),
-          startTime: input.startTime,
-          endTime: input.endTime,
-          durationMin: hydrated.durationMin,
-          categoryLabel: RIDE_CATEGORY_LABELS[hydrated.category] ?? 'Fahrstunde',
-          lessonTopic: input.lessonTopic?.trim() || null,
-          vehicleLabel: vehLabel,
-          instructorName: txRes.instructorName,
-          pickupLabel: hydrated.pickupLabel,
-          pickupAddress: hydrated.pickupAddress,
-          dropoffLabel: hydrated.dropoffLabel,
-          dropoffAddress: hydrated.dropoffAddress,
-        }));
+        const items = txRes.createdRideIds.map((rid, idx) => {
+          const occ = selectedPlanned[idx];
+          return {
+            lessonId: rid,
+            lessonDate: occ.date,
+            dateLabel: formatWeekdayDateDe(occ.date),
+            startTime: occ.startTime,
+            endTime: occ.endTime,
+            durationMin: occ.durationMin,
+            categoryLabel: RIDE_CATEGORY_LABELS[hydrated.category] ?? 'Fahrstunde',
+            lessonTopic: input.lessonTopic?.trim() || null,
+            vehicleLabel: vehLabel,
+            instructorName: txRes.instructorName,
+            pickupLabel: hydrated.pickupLabel,
+            pickupAddress: hydrated.pickupAddress,
+            dropoffLabel: hydrated.dropoffLabel,
+            dropoffAddress: hydrated.dropoffAddress,
+          };
+        });
         const res = await enqueueWeeklyPlanPublishedNotice({
           instructorId: params.instructorId,
           studentId: hydrated.student.id,

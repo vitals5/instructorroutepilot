@@ -278,6 +278,7 @@ export interface DrivingSchoolDto {
   specialRideChainMode?: SpecialRideChainMode;
   b197ExamGuardMode?: B197ExamGuardMode;
   b197RequiredManualMinutes?: number;
+  allowStudentPreferredSlots?: boolean;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -470,6 +471,8 @@ export interface SpecialLocationDto {
   createdAt?: string;
 }
 
+export type AvailabilityPriority = 'preferred' | 'available' | 'blocked';
+
 export interface AvailabilitySlotDto {
   id?: string;
   studentId?: string;
@@ -491,6 +494,9 @@ export interface AvailabilitySlotDto {
   dropoffAdhocLat?: number | null;
   dropoffAdhocLng?: number | null;
   isExclusion: boolean;
+  priority?: AvailabilityPriority;
+  validFrom?: string | null;
+  validUntil?: string | null;
   note: string | null;
 }
 
@@ -1382,6 +1388,7 @@ export interface StudentPortalProfile {
   b197CertificateIssuedAt?: string | null;
   b197CertificateNumber?: string | null;
   b197Progress?: B197ProgressSummaryDto | null;
+  allowStudentPreferredSlots?: boolean;
   competencyAreas?: CompetencyAreaConfigDto[];
   competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
@@ -3287,6 +3294,13 @@ export interface InstructorAbsenceApplyResponseDto {
   scheduleTimeBlocks: ScheduleTimeBlockDto[];
 }
 
+export interface RideSeriesOccurrenceOverride {
+  originalDate: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
 export interface RideSeriesDto {
   id: string;
   schoolId: string;
@@ -3295,6 +3309,9 @@ export interface RideSeriesDto {
   vehicleId: string | null;
   recurrenceIntervalWeeks: 1 | 2;
   weekday: number;
+  weekdays?: number[] | null;
+  occurrencesCount?: number | null;
+  untilDate?: string | null;
   startTime: string;
   durationMin: number;
   createdByUserId: string | null;
@@ -3312,9 +3329,11 @@ export interface RideSeriesPayload {
   startTime: string;
   endTime: string;
   recurrenceIntervalWeeks: 1 | 2;
+  weekdays?: number[];
   occurrencesCount?: number;
   untilDate?: string | null;
   selectedDates?: string[];
+  occurrenceOverrides?: RideSeriesOccurrenceOverride[];
   pickupType: LessonLocationType;
   pickupLabel?: string;
   pickupAddress?: string;
@@ -3337,17 +3356,22 @@ export interface RideSeriesPayload {
 
 export interface RideSeriesPreviewOccurrenceDto {
   date: string;
+  originalDate?: string;
+  isAdjusted?: boolean;
   startTime: string;
   endTime: string;
   hasConflict: boolean;
   conflicts: string[];
   warnings: string[];
+  holidayName?: string | null;
+  preferenceMatch?: 'preferred' | 'available' | 'blocked' | 'unspecified';
   fahrlgStatus?: FahrlgDailyStatusDto;
 }
 
 export interface RideSeriesPreviewResponseDto {
   recurrenceIntervalWeeks: 1 | 2;
   weekday: number;
+  weekdays?: number[];
   startTime: string;
   endTime: string;
   durationMin: number;

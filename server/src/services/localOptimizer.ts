@@ -25,6 +25,7 @@ import type {
   WorkRulesDto,
 } from '../types.js';
 import type { AnonymizationSession } from './anonymizer.js';
+import { evaluateStudentSlotPreference } from './availabilityWindows.js';
 import {
   buildDarknessWindowsForRange,
   type DarknessCalculationOptions,
@@ -1265,6 +1266,9 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             let score =
               deadheadEst.minutes * (isPeakRegime ? 7 : 4) +
               deadheadEst.km * (isPeakRegime ? 1.5 : 1);
+            if (evaluateStudentSlotPreference(s, date, startMin, endMin) === 'preferred') {
+              score -= 8;
+            }
             if (
               hasTrafficProfileActive &&
               prevRide &&

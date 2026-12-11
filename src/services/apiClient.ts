@@ -1373,6 +1373,14 @@ export const apiUpdateSchoolB197Guard = (payload: {
     body: payload,
   });
 
+export const apiUpdateSchoolStudentPortalAvailability = (payload: {
+  allowStudentPreferredSlots: boolean;
+}) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/student-portal-availability', {
+    method: 'PATCH',
+    body: payload,
+  });
+
 export const apiUpdateSchoolReminderDefaults = (payload: {
   reminder24hDefaultEnabled: boolean;
   reminder2hDefaultEnabled: boolean;
