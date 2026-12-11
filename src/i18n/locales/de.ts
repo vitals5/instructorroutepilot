@@ -198,6 +198,42 @@ export const deMessages: TranslationDictionary = {
     'Steuert Portalsprache, Termin-E-Mails, .ics-Kalender und Push-Erinnerungen. Behördliche PDF-Ausdrucke bleiben auf Deutsch.',
   'proof.bilingualToggleLabel':
     'Zweisprachige Lesehilfe im Ausdruck (Deutsch verbindlich + {{language}})',
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': 'WhatsApp-, SMS- & Push-Benachrichtigungen (Opt-In & Kaskade)',
+  'messaging.studentCardSubtitle':
+    'Lege deine Einwilligung (DSGVO Double-Opt-In) für WhatsApp/SMS sowie die Prioritäts-Kaskade deiner Benachrichtigungen fest. Abmeldung jederzeit per STOP möglich.',
+  'messaging.whatsappLabel': 'WhatsApp',
+  'messaging.smsLabel': 'SMS',
+  'messaging.webPushLabel': 'Web-Push',
+  'messaging.emailLabel': 'E-Mail',
+  'messaging.statusNone': 'Nicht angemeldet',
+  'messaging.statusPending': 'Bestätigung ausstehend',
+  'messaging.statusConfirmed': 'Aktiv (Opt-In bestätigt)',
+  'messaging.statusOptedOut': 'Abgemeldet (STOP)',
+  'messaging.requestOptInBtn': 'Double-Opt-In anfordern',
+  'messaging.confirmOptInBtn': 'Opt-In jetzt bestätigen',
+  'messaging.optOutStopBtn': 'STOP / Abmelden',
+  'messaging.noPhoneHint':
+    'Bitte hinterlege zuerst eine gültige Handynummer in deiner Schülerkartei bzw. über deine Fahrschule.',
+  'messaging.cascadeHeading': 'Prioritäts-Kaskade',
+  'messaging.cascadeHint':
+    'Reihenfolge der Zustellung bei Terminerinnerungen. Bei unbestätigtem Web-Push erfolgt nach der Wartezeit automatisch der Fallback auf den nächsten bestätigten Kanal.',
+  'messaging.fallbackMinutesLabel': 'Fallback-Wartezeit nach Web-Push (Minuten)',
+  'messaging.saveCascadeBtn': 'Kaskade speichern',
+  'messaging.cascadeSavedToast': 'Benachrichtigungs-Kaskade gespeichert.',
+  'messaging.optInRequestedToast': 'Bestätigungsnachricht angefordert.',
+  'messaging.optInConfirmedToast': 'Kanal per Double-Opt-In aktiviert.',
+  'messaging.optedOutToast': 'Kanal erfolgreich abgemeldet (STOP).',
+  'messaging.optInConfirmTitle': 'Benachrichtigungs-Einwilligung (Double-Opt-In)',
+  'messaging.optInConfirmSuccess':
+    'Vielen Dank! Dein Benachrichtigungskanal wurde erfolgreich bestätigt und aktiviert.',
+  'messaging.optInConfirmInvalid':
+    'Der Bestätigungslink ist ungültig oder abgelaufen.',
+  'messaging.optInConfirmLoading': 'Bestätige Benachrichtigungs-Einwilligung…',
+  'messaging.delayBtnLabel': '+10 Min. Verspätung',
+  'messaging.delaySentToast': 'Verspätungs-Info gesendet.',
+  'messaging.standbyBroadcastBtn': 'An ausgewählte Nachrücker senden (WhatsApp / SMS / Push)',
 };
 
 export default deMessages;

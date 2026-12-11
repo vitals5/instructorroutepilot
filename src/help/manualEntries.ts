@@ -2923,4 +2923,37 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Schülerkartei & Spracheinstellungen öffnen',
     },
   },
+  {
+    id: 'multichannel-whatsapp-sms-push',
+    title: 'WhatsApp Business Cloud API, EU-SMS-Gateway & Prioritäts-Kaskade',
+    roles: ['instructor', 'student', 'admin'],
+    category: 'student-portal',
+    keywords: [
+      'WhatsApp',
+      'SMS',
+      'Web-Push',
+      'Kaskade',
+      'Double-Opt-In',
+      'STOP',
+      'seven.io',
+      'Twilio EU',
+      'Sipgate',
+      'Verspätung',
+      'Nachrücker',
+      'Kostenlimit',
+    ],
+    summary:
+      'Fahrschulen können optional die offizielle Meta WhatsApp Business Cloud API sowie ein DSGVO-konformes EU-SMS-Gateway (seven.io, Twilio EU, sipgate) verschlüsselt hinterlegen. Schüler steuern ihr Double-Opt-In und ihre Prioritäts-Kaskade direkt im Portal.',
+    steps: [
+      'Fahrschulleitung hinterlegt unter „Einstellungen → Benachrichtigungen“ API-Zugangsdaten (AES-256-GCM verschlüsselt gespeichert), monatliche Nachrichten-/EUR-Budgets und prüft das Versandprotokoll.',
+      'Fahrschüler bestätigen im Schüler-Portal unter „Profil & Benachrichtigungen“ per Double-Opt-In ihren WhatsApp-/SMS-Empfang, wählen ihre Prioritäts-Kaskade (z. B. Erst Web-Push, bei Nichtbestätigung nach 30 Min. Fallback auf WhatsApp/SMS) und können sich jederzeit per STOP abmelden.',
+      'Fahrlehrer senden im Tageskalender per 1-Klick-Button „+10 Min. Verspätung“ eine lokalisierte Nachricht direkt an den Schüler.',
+      'Im Spontan-Nachrücker-Radar lassen sich bis zu 5 Kandidaten gleichzeitig per WhatsApp/SMS/Web-Push anfunken – die erste Bestätigung bucht atomar (HTTP 409 Schutz für alle weiteren Kandidaten).',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'settings',
+      label: 'Messaging-Integrationen öffnen',
+    },
+  },
 ];

@@ -18,6 +18,7 @@ import { registerInstructorAbsenceRoutes } from './routes/instructorAbsence.js';
 import { registerIntensivePeriodRoutes } from './routes/intensivePeriods.js';
 import { registerLegalRoutes } from './routes/legal.js';
 import { registerLocationRoutes } from './routes/locations.js';
+import { registerMessagingRoutes } from './routes/messaging.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerReportRoutes } from './routes/reports.js';
 import { registerRideBuddyRoutes } from './routes/rideBuddies.js';
@@ -204,6 +205,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerInstructorRoutes(app);
   await registerInstructorAbsenceRoutes(app);
   await registerLocationRoutes(app);
+  await registerMessagingRoutes(app);
   await registerSchoolRoutes(app);
   await registerStudentRoutes(app);
   await registerStudentImportRoutes(app);

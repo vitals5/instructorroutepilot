@@ -15,6 +15,7 @@ import {
   Moon,
   Radar,
   RefreshCw,
+  Send,
   Star,
   UserPlus,
   Users,
@@ -32,13 +33,18 @@ import {
   ALL_RIDE_CATEGORIES,
   RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
-import { apiGetInstructorSwapOffers } from '../../services/apiClient';
+import {
+  apiBroadcastGapFillerOffers,
+  apiGetInstructorSwapOffers,
+} from '../../services/apiClient';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   GapFillerCandidateDto,
   GapFillerRequestDto,
   GapFillerSearchResponseDto,
+  MessagingChannel,
+  PlannableRideCategory,
   RideCategory,
   SlotSwapOfferDto,
 } from '../../types/api';
@@ -89,6 +95,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
   const [emailedStudentIds, setEmailedStudentIds] = useState<Set<string>>(() => new Set());
   const [bookingStudentId, setBookingStudentId] = useState<string | null>(null);
   const [autoSwapOffers, setAutoSwapOffers] = useState<SlotSwapOfferDto[]>([]);
+  const [selectedBroadcastIds, setSelectedBroadcastIds] = useState<Set<string>>(() => new Set());
+  const [broadcastSendEmailFallback, setBroadcastSendEmailFallback] = useState(true);
+  const [broadcastingOffers, setBroadcastingOffers] = useState(false);
+  const [broadcastResultsByStudentId, setBroadcastResultsByStudentId] = useState<
+    Record<string, { deliveredChannels: MessagingChannel[] }>
+  >({});
 
   useEffect(() => {
     if (!isOpen || !initialRequest) return;
@@ -149,6 +161,8 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
       .then((res) => {
         if (cancelled) return;
         setResult(res);
+        setSelectedBroadcastIds(new Set(res.candidates.slice(0, 5).map((c) => c.studentId)));
+        setBroadcastResultsByStudentId({});
       })
       .catch((err) => {
         if (cancelled) return;
@@ -194,6 +208,78 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
       c.suggestedTopic ??
       ''
     );
+  };
+
+  const handleToggleBroadcastStudent = (studentId: string) => {
+    setSelectedBroadcastIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(studentId)) {
+        next.delete(studentId);
+      } else {
+        if (next.size >= 5) {
+          pushToast('warning', 'Maximal 5 Nachrücker gleichzeitig für die Blitzanfrage auswählbar.');
+          return prev;
+        }
+        next.add(studentId);
+      }
+      return next;
+    });
+  };
+
+  const handleBroadcastSelectedOffers = async (visibleCandidates: GapFillerCandidateDto[]) => {
+    if (!result) return;
+    const chosen = visibleCandidates
+      .filter((c) => selectedBroadcastIds.has(c.studentId))
+      .slice(0, 5);
+    if (chosen.length === 0) {
+      pushToast('warning', 'Bitte mindestens einen Nachrücker-Kandidaten auswählen.');
+      return;
+    }
+
+    const first = chosen[0];
+    const rawCat = getCandidateCategory(first);
+    const plannableCat: PlannableRideCategory =
+      rawCat === 'practical_exam' ? 'regular' : rawCat;
+    const topic = getCandidateTopic(first).trim() || null;
+
+    setBroadcastingOffers(true);
+    try {
+      const res = await apiBroadcastGapFillerOffers({
+        studentIds: chosen.map((c) => c.studentId),
+        date: result.slot.date,
+        startTime: result.slot.startTime,
+        endTime: result.slot.endTime,
+        vehicleId: first.vehicleMatch.vehicleId,
+        secondaryVehicleId: first.vehicleMatch.secondaryVehicleId,
+        category: plannableCat,
+        lessonTopic: topic,
+        filledCancelledRideId: result.slot.cancelledRideId,
+        sendEmailFallback: broadcastSendEmailFallback,
+      });
+      const resultMap: Record<string, { deliveredChannels: MessagingChannel[] }> = {};
+      const nextEmailed = new Set(emailedStudentIds);
+      for (const item of res.results) {
+        resultMap[item.studentId] = { deliveredChannels: item.deliveredChannels };
+        if (item.deliveredChannels.includes('email')) {
+          nextEmailed.add(item.studentId);
+        }
+      }
+      setBroadcastResultsByStudentId((prev) => ({ ...prev, ...resultMap }));
+      setEmailedStudentIds(nextEmailed);
+      pushToast(
+        'success',
+        `Einmal-Buchungslink gleichzeitig an ${res.dispatchedCount} von ${res.totalRequested} Nachrücker(n) gesendet (First-Come, First-Served).`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Multi-Channel-Nachrückeranfrage fehlgeschlagen.',
+      );
+    } finally {
+      setBroadcastingOffers(false);
+    }
   };
 
   const handleCopyMessenger = async (c: GapFillerCandidateDto) => {
@@ -329,6 +415,8 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
     const isBooking = bookingStudentId === c.studentId;
     const isSendingMail = sendingEmailId === c.studentId;
     const emailAlreadySent = emailedStudentIds.has(c.studentId);
+    const broadcastItem = broadcastResultsByStudentId[c.studentId];
+    const isSelectedForBroadcast = selectedBroadcastIds.has(c.studentId);
     const canSendMail = c.accountStatus === 'active' && Boolean(c.email?.trim());
     const waUrl = c.whatsappPhone
       ? `https://wa.me/${c.whatsappPhone}?text=${encodeURIComponent(c.messengerText)}`
@@ -350,6 +438,15 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
+              {!isFarther && (
+                <input
+                  type="checkbox"
+                  checked={isSelectedForBroadcast}
+                  onChange={() => handleToggleBroadcastStudent(c.studentId)}
+                  aria-label={`Nachrücker ${c.fullName} für Multi-Channel-Anfrage auswählen`}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                />
+              )}
               <span className="text-sm font-bold text-slate-900">{c.fullName}</span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
                 Klasse {c.licenseClass}
@@ -547,6 +644,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             )}
             <span>{emailAlreadySent ? 'Angefragt ✓' : 'Per E-Mail anfragen'}</span>
           </button>
+          {broadcastItem && broadcastItem.deliveredChannels.length > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-900">
+              <CheckCircle2 className="h-3 w-3" />
+              {broadcastItem.deliveredChannels.join(' + ')}
+            </span>
+          )}
           <button
             type="button"
             disabled={isBooking || slotHardBlocked || fahrlgHardBlocked}
@@ -891,6 +994,51 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   </span>
                 )}
               </div>
+
+              {visibleCandidates.length > 0 &&
+                !result.slot.slotAlreadyOccupied &&
+                !timeBlockConflict &&
+                !fahrlgHardBlocked && (() => {
+                  const selectedVisibleCount = visibleCandidates.filter((c) =>
+                    selectedBroadcastIds.has(c.studentId),
+                  ).length;
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs">
+                      <div className="space-y-0.5 text-teal-950">
+                        <div className="font-bold">
+                          Multi-Channel-Blitzanfrage ({selectedVisibleCount}/5 ausgewählt · First-Come, First-Served)
+                        </div>
+                        <div className="text-[11px] text-teal-800">
+                          Versendet den Einmal-Buchungslink gleichzeitig per WhatsApp, SMS &amp; Web-Push. Der erste Klick bucht den Termin fest ein (HTTP 409 für alle anderen).
+                        </div>
+                        <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-900">
+                          <input
+                            type="checkbox"
+                            checked={broadcastSendEmailFallback}
+                            onChange={(e) => setBroadcastSendEmailFallback(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+                          />
+                          <span>Zusätzlich E-Mail-Fallback einreihen</span>
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={selectedVisibleCount === 0 || broadcastingOffers}
+                        onClick={() => void handleBroadcastSelectedOffers(visibleCandidates)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
+                      >
+                        {broadcastingOffers ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          An {selectedVisibleCount} Nachrücker senden (WhatsApp / SMS / Push)
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
 
               {visibleCandidates.length === 0 ? (
                 <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-600">

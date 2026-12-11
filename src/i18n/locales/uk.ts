@@ -196,6 +196,41 @@ export const ukMessages: TranslationDictionary = {
     'Керує мовою порталу, листів, календаря .ics і push-нагадувань. Офіційні PDF-бланки залишаються німецькою.',
   'proof.bilingualToggleLabel':
     'Двомовна підказка для друку (німецька обов’язкова + {{language}})',
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': 'Сповіщення WhatsApp, SMS і Push (Згода та каскад)',
+  'messaging.studentCardSubtitle':
+    'Керуйте подвійною згодою (Double Opt-In) для WhatsApp/SMS і пріоритетом каналів сповіщень. Відписатися можна будь-коли через STOP.',
+  'messaging.whatsappLabel': 'WhatsApp',
+  'messaging.smsLabel': 'SMS',
+  'messaging.webPushLabel': 'Web-Push',
+  'messaging.emailLabel': 'Ел. пошта',
+  'messaging.statusNone': 'Не підключено',
+  'messaging.statusPending': 'Очікує підтвердження',
+  'messaging.statusConfirmed': 'Активно (підтверджено)',
+  'messaging.statusOptedOut': 'Відписано (STOP)',
+  'messaging.requestOptInBtn': 'Запросити Double Opt-In',
+  'messaging.confirmOptInBtn': 'Підтвердити зараз',
+  'messaging.optOutStopBtn': 'STOP / Відписатися',
+  'messaging.noPhoneHint':
+    'Спочатку попросіть вашу автошколу додати дійсний номер мобільного телефону до вашого профілю.',
+  'messaging.cascadeHeading': 'Пріоритет каналів (каскад)',
+  'messaging.cascadeHint':
+    'Порядок надсилання нагадувань. Якщо Web-Push не підтверджено після часу очікування, система автоматично переходить до наступного активного каналу.',
+  'messaging.fallbackMinutesLabel': 'Очікування після Web-Push (хвилин)',
+  'messaging.saveCascadeBtn': 'Зберегти каскад',
+  'messaging.cascadeSavedToast': 'Пріоритет сповіщень збережено.',
+  'messaging.optInRequestedToast': 'Повідомлення підтвердження надіслано.',
+  'messaging.optInConfirmedToast': 'Канал успішно активовано.',
+  'messaging.optedOutToast': 'Канал успішно відключено (STOP).',
+  'messaging.optInConfirmTitle': 'Підтвердження згоди (Double Opt-In)',
+  'messaging.optInConfirmSuccess':
+    'Дякуємо! Ваш канал сповіщень успішно підтверджено та активовано.',
+  'messaging.optInConfirmInvalid': 'Посилання підтвердження недійсне або термін дії вийшов.',
+  'messaging.optInConfirmLoading': 'Підтвердження згоди на сповіщення…',
+  'messaging.delayBtnLabel': '+10 хв затримка',
+  'messaging.delaySentToast': 'Повідомлення про затримку надіслано.',
+  'messaging.standbyBroadcastBtn': 'Надіслати обраним кандидатам (WhatsApp / SMS / Push)',
 };
 
 export default ukMessages;

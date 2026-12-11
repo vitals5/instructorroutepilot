@@ -50,6 +50,7 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 import { AutoSlotSwapSettingsCard } from './AutoSlotSwapSettingsCard';
 import { CancellationPolicySettingsCard } from './CancellationPolicySettingsCard';
 import { AvailabilityReminderSettingsCard } from './AvailabilityReminderSettingsCard';
+import { MessagingIntegrationsCard } from './MessagingIntegrationsCard';
 import { PushNotificationsCard } from './PushNotificationsCard';
 import { WeeklyBriefingSettingsCard } from './WeeklyBriefingSettingsCard';
 
@@ -273,6 +274,8 @@ export const SettingsView: React.FC = () => {
           <CancellationPolicySettingsCard />
 
           <AutoSlotSwapSettingsCard />
+
+          <MessagingIntegrationsCard />
 
           <SectionCard
             tone="sky"

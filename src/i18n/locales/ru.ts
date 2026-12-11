@@ -197,6 +197,41 @@ export const ruMessages: TranslationDictionary = {
     'Управляет языком портала, писем, календаря .ics и уведомлений. Официальные PDF-формуляры остаются на немецком.',
   'proof.bilingualToggleLabel':
     'Двуязычная подсказка при печати (немецкий обязательный + {{language}})',
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': 'Уведомления WhatsApp, SMS и Push (Согласие и каскад)',
+  'messaging.studentCardSubtitle':
+    'Настройте двойное согласие (Double Opt-In) для WhatsApp/SMS и приоритет каналов уведомлений. Отписка возможна в любой момент по команде STOP.',
+  'messaging.whatsappLabel': 'WhatsApp',
+  'messaging.smsLabel': 'SMS',
+  'messaging.webPushLabel': 'Web-Push',
+  'messaging.emailLabel': 'Эл. почта',
+  'messaging.statusNone': 'Не подключено',
+  'messaging.statusPending': 'Ожидает подтверждения',
+  'messaging.statusConfirmed': 'Активно (подтверждено)',
+  'messaging.statusOptedOut': 'Отписано (STOP)',
+  'messaging.requestOptInBtn': 'Запросить Double Opt-In',
+  'messaging.confirmOptInBtn': 'Подтвердить сейчас',
+  'messaging.optOutStopBtn': 'STOP / Отписаться',
+  'messaging.noPhoneHint':
+    'Сначала попросите вашу автошколу указать действующий номер мобильного телефона в вашем профиле.',
+  'messaging.cascadeHeading': 'Приоритет каналов (каскад)',
+  'messaging.cascadeHint':
+    'Порядок отправки напоминаний. Если Web-Push не подтверждён по истечении времени ожидания, используется следующий подтверждённый канал.',
+  'messaging.fallbackMinutesLabel': 'Ожидание после Web-Push (минут)',
+  'messaging.saveCascadeBtn': 'Сохранить каскад',
+  'messaging.cascadeSavedToast': 'Приоритет каналов сохранён.',
+  'messaging.optInRequestedToast': 'Сообщение подтверждения запрошено.',
+  'messaging.optInConfirmedToast': 'Канал успешно активирован.',
+  'messaging.optedOutToast': 'Канал успешно отключён (STOP).',
+  'messaging.optInConfirmTitle': 'Подтверждение уведомлений (Double Opt-In)',
+  'messaging.optInConfirmSuccess':
+    'Спасибо! Ваш канал уведомлений успешно подтверждён и активирован.',
+  'messaging.optInConfirmInvalid': 'Ссылка подтверждения недействительна или истекла.',
+  'messaging.optInConfirmLoading': 'Подтверждение согласия на уведомления…',
+  'messaging.delayBtnLabel': '+10 мин. задержка',
+  'messaging.delaySentToast': 'Уведомление о задержке отправлено.',
+  'messaging.standbyBroadcastBtn': 'Отправить выбранным кандидатам (WhatsApp / SMS / Push)',
 };
 
 export default ruMessages;

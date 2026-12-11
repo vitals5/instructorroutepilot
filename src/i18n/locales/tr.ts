@@ -196,6 +196,41 @@ export const trMessages: TranslationDictionary = {
     'Portal dilini, ders e-postalarını, .ics takvimini ve bildirimleri belirler. Resmi PDF çıktıları Almanca kalır.',
   'proof.bilingualToggleLabel':
     'Yazdırmada iki dilli okuma yardımı (Resmi Almanca + {{language}})',
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': 'WhatsApp, SMS ve Push Bildirimleri (Onay & Sıralama)',
+  'messaging.studentCardSubtitle':
+    'WhatsApp/SMS için KVKK/GDPR çift onayınızı ve bildirim öncelik sıranızı yönetin. İstediğiniz zaman STOP ile iptal edebilirsiniz.',
+  'messaging.whatsappLabel': 'WhatsApp',
+  'messaging.smsLabel': 'SMS',
+  'messaging.webPushLabel': 'Web Push',
+  'messaging.emailLabel': 'E-posta',
+  'messaging.statusNone': 'Kayıtlı değil',
+  'messaging.statusPending': 'Onay bekleniyor',
+  'messaging.statusConfirmed': 'Aktif (Çift onaylı)',
+  'messaging.statusOptedOut': 'İptal edildi (STOP)',
+  'messaging.requestOptInBtn': 'Çift Onay İste',
+  'messaging.confirmOptInBtn': 'Onayı Şimdi Tamamla',
+  'messaging.optOutStopBtn': 'STOP / İptal Et',
+  'messaging.noPhoneHint':
+    'Lütfen önce sürücü kursunuzdan profilinize geçerli bir cep telefonu numarası eklemesini isteyin.',
+  'messaging.cascadeHeading': 'Öncelik Sıralaması',
+  'messaging.cascadeHint':
+    'Ders hatırlatmaları için gönderim sırası. Web Push onaylanmazsa bekleme süresinden sonra sonraki onaylı kanala geçilir.',
+  'messaging.fallbackMinutesLabel': 'Web Push sonrası bekleme süresi (dakika)',
+  'messaging.saveCascadeBtn': 'Sıralamayı Kaydet',
+  'messaging.cascadeSavedToast': 'Bildirim öncelik sırası kaydedildi.',
+  'messaging.optInRequestedToast': 'Onay mesajı gönderildi.',
+  'messaging.optInConfirmedToast': 'Kanal çift onay ile etkinleştirildi.',
+  'messaging.optedOutToast': 'Kanal aboneliği iptal edildi (STOP).',
+  'messaging.optInConfirmTitle': 'Bildirim Onayı (Çift Onay)',
+  'messaging.optInConfirmSuccess':
+    'Teşekkürler! Bildirim kanalınız başarıyla onaylandı ve etkinleştirildi.',
+  'messaging.optInConfirmInvalid': 'Bu onay bağlantısı geçersiz veya süresi dolmuş.',
+  'messaging.optInConfirmLoading': 'Bildirim onayı doğrulanıyor…',
+  'messaging.delayBtnLabel': '+10 dk gecikme',
+  'messaging.delaySentToast': 'Gecikme bildirimi gönderildi.',
+  'messaging.standbyBroadcastBtn': 'Seçilen adaylara gönder (WhatsApp / SMS / Push)',
 };
 
 export default trMessages;

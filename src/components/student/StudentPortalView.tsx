@@ -16,6 +16,7 @@ import {
   Loader2,
   LogOut,
   MapPin,
+  MessageCircle,
   Moon,
   PenTool,
   Plane,
@@ -60,6 +61,7 @@ import {
   apiAcceptSlotSwapOffer,
   apiBookStudentOpenSlot,
   apiConfirmStudentLessonProof,
+  apiConfirmStudentMessagingOptIn,
   apiCreateStudentIntensivePeriod,
   apiCreateStudentLocation,
   apiCreateStudentSlotRequest,
@@ -70,18 +72,22 @@ import {
   apiGetStudentAvailabilities,
   apiGetStudentDataExport,
   apiGetStudentLessons,
+  apiGetStudentMessagingPreferences,
   apiGetStudentOpenSlots,
   apiGetStudentProfile,
   apiGetStudentPushSubscriptions,
   apiGetStudentSlotRequests,
   apiGetStudentSwapOffers,
   apiGetStudentVapidPublicKey,
+  apiOptOutStudentMessaging,
+  apiRequestStudentMessagingOptIn,
   apiSaveStudentAvailabilities,
   apiSubscribeStudentPush,
   apiUnsubscribeStudentPushEndpoint,
   apiUpdateStudentIntensivePeriod,
   apiUpdateStudentLessonStatus,
   apiUpdateStudentLocation,
+  apiUpdateStudentMessagingPreferences,
   apiUpdateStudentPreferences,
   apiWithdrawStudentSlotRequest,
 } from '../../services/apiClient';
@@ -105,10 +111,14 @@ import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilityPriority,
   AvailabilitySlotDto,
+  ExternalMessagingChannel,
+  MessagingChannel,
+  MessagingOptInStatus,
   OpenBookingSlotDto,
   RideCategory,
   SlotRequestDto,
   SlotSwapOfferDto,
+  StudentMessagingPreferencesDto,
   StudentPortalLesson,
   StudentPortalProfile,
   SupportedLanguage,
@@ -283,19 +293,47 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const onboardingAutoOpenedRef = useRef(false);
+  const [messagingPrefs, setMessagingPrefs] =
+    useState<StudentMessagingPreferencesDto | null>(null);
+  const [cascadeDraft, setCascadeDraft] = useState<MessagingChannel[]>([
+    'web_push',
+    'whatsapp',
+    'sms',
+    'email',
+  ]);
+  const [cascadeFallbackMinDraft, setCascadeFallbackMinDraft] = useState(30);
+  const [busyOptInChannel, setBusyOptInChannel] =
+    useState<ExternalMessagingChannel | null>(null);
+  const [savingCascade, setSavingCascade] = useState(false);
+
+  const applyMessagingPrefsState = useCallback(
+    (prefs: StudentMessagingPreferencesDto | null | undefined) => {
+      if (!prefs) return;
+      setMessagingPrefs(prefs);
+      if (Array.isArray(prefs.notificationChannelCascade) && prefs.notificationChannelCascade.length > 0) {
+        setCascadeDraft(prefs.notificationChannelCascade);
+      }
+      if (typeof prefs.notificationCascadeFallbackMinutes === 'number') {
+        setCascadeFallbackMinDraft(prefs.notificationCascadeFallbackMinutes);
+      }
+    },
+    [],
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pRes, lRes, aRes, sRes, osRes, srRes] = await Promise.all([
+      const [pRes, lRes, aRes, sRes, osRes, srRes, msgRes] = await Promise.all([
         apiGetStudentProfile(),
         apiGetStudentLessons(),
         apiGetStudentAvailabilities(),
         apiGetStudentSwapOffers().catch(() => ({ offers: [] as SlotSwapOfferDto[] })),
         apiGetStudentOpenSlots().catch(() => ({ slots: [] as OpenBookingSlotDto[] })),
         apiGetStudentSlotRequests().catch(() => ({ requests: [] as SlotRequestDto[] })),
+        apiGetStudentMessagingPreferences().catch(() => null),
       ]);
       setProfile(pRes.profile);
+      applyMessagingPrefsState(msgRes?.preferences ?? pRes.profile.messagingPreferences);
       if (pRes.profile.licenseClass === 'B197') {
         if (pRes.profile.b197Progress) {
           setOfflineB197Progress(pRes.profile.b197Progress);
@@ -319,7 +357,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [pushToast]);
+  }, [applyMessagingPrefsState, pushToast]);
 
   const loadStudentPushStatus = useCallback(async () => {
     try {
@@ -2694,6 +2732,241 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 />
               </div>
             </SectionCard>
+
+            {messagingPrefs && (
+              <SectionCard
+                tone="indigo"
+                icon={<MessageCircle className="h-4.5 w-4.5" />}
+                title={t('messaging.studentCardTitle')}
+                subtitle={t('messaging.studentCardSubtitle')}
+              >
+                <div className="space-y-4">
+                  {!messagingPrefs.hasPhone && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      {t('messaging.noPhoneHint')}
+                    </div>
+                  )}
+
+                  {messagingPrefs.phoneMasked && (
+                    <div className="text-xs text-slate-600">
+                      <strong>Tel:</strong> <code>{messagingPrefs.phoneMasked}</code>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {(['whatsapp', 'sms'] as ExternalMessagingChannel[]).map((ch) => {
+                      const status: MessagingOptInStatus =
+                        ch === 'whatsapp'
+                          ? messagingPrefs.whatsappOptInStatus
+                          : messagingPrefs.smsOptInStatus;
+                      const isBusyCh = busyOptInChannel === ch;
+                      const label =
+                        ch === 'whatsapp'
+                          ? t('messaging.whatsappLabel')
+                          : t('messaging.smsLabel');
+                      const statusLabel =
+                        status === 'confirmed'
+                          ? t('messaging.statusConfirmed')
+                          : status === 'pending_confirmation'
+                            ? t('messaging.statusPending')
+                            : status === 'opted_out'
+                              ? t('messaging.statusOptedOut')
+                              : t('messaging.statusNone');
+                      const badgeCls =
+                        status === 'confirmed'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : status === 'pending_confirmation'
+                            ? 'bg-amber-100 text-amber-900'
+                            : status === 'opted_out'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-slate-100 text-slate-700';
+
+                      return (
+                        <div
+                          key={ch}
+                          className="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">{label}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${badgeCls}`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(status === 'none' || status === 'opted_out') && (
+                              <button
+                                type="button"
+                                disabled={!messagingPrefs.hasPhone || isBusyCh}
+                                onClick={async () => {
+                                  setBusyOptInChannel(ch);
+                                  try {
+                                    const res = await apiRequestStudentMessagingOptIn(ch);
+                                    applyMessagingPrefsState(res.preferences);
+                                    pushToast('success', t('messaging.optInRequestedToast'));
+                                  } catch (err) {
+                                    pushToast(
+                                      'error',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Opt-In konnte nicht angefordert werden.',
+                                    );
+                                  } finally {
+                                    setBusyOptInChannel(null);
+                                  }
+                                }}
+                                className="rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                              >
+                                {isBusyCh ? '…' : t('messaging.requestOptInBtn')}
+                              </button>
+                            )}
+                            {status === 'pending_confirmation' && (
+                              <button
+                                type="button"
+                                disabled={isBusyCh}
+                                onClick={async () => {
+                                  setBusyOptInChannel(ch);
+                                  try {
+                                    const res = await apiConfirmStudentMessagingOptIn(ch);
+                                    applyMessagingPrefsState(res.preferences);
+                                    pushToast('success', t('messaging.optInConfirmedToast'));
+                                  } catch (err) {
+                                    pushToast(
+                                      'error',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Bestätigung fehlgeschlagen.',
+                                    );
+                                  } finally {
+                                    setBusyOptInChannel(null);
+                                  }
+                                }}
+                                className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                {isBusyCh ? '…' : t('messaging.confirmOptInBtn')}
+                              </button>
+                            )}
+                            {(status === 'confirmed' || status === 'pending_confirmation') && (
+                              <button
+                                type="button"
+                                disabled={isBusyCh}
+                                onClick={async () => {
+                                  setBusyOptInChannel(ch);
+                                  try {
+                                    const res = await apiOptOutStudentMessaging(ch);
+                                    applyMessagingPrefsState(res.preferences);
+                                    pushToast('info', t('messaging.optedOutToast'));
+                                  } catch (err) {
+                                    pushToast(
+                                      'error',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Abmeldung fehlgeschlagen.',
+                                    );
+                                  } finally {
+                                    setBusyOptInChannel(null);
+                                  }
+                                }}
+                                className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                              >
+                                {t('messaging.optOutStopBtn')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+                    <div className="font-semibold text-slate-900">
+                      {t('messaging.cascadeHeading')}
+                    </div>
+                    <p className="text-[11px] text-slate-500">{t('messaging.cascadeHint')}</p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <select
+                          value={cascadeDraft.join(',')}
+                          onChange={(e) =>
+                            setCascadeDraft(
+                              e.target.value.split(',') as MessagingChannel[],
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="web_push,whatsapp,sms,email">
+                            {`${t('messaging.webPushLabel')} → ${t('messaging.whatsappLabel')} → ${t('messaging.smsLabel')} → ${t('messaging.emailLabel')}`}
+                          </option>
+                          <option value="whatsapp,web_push,sms,email">
+                            {`${t('messaging.whatsappLabel')} → ${t('messaging.webPushLabel')} → ${t('messaging.smsLabel')} → ${t('messaging.emailLabel')}`}
+                          </option>
+                          <option value="sms,web_push,whatsapp,email">
+                            {`${t('messaging.smsLabel')} → ${t('messaging.webPushLabel')} → ${t('messaging.whatsappLabel')} → ${t('messaging.emailLabel')}`}
+                          </option>
+                          <option value="email,web_push,whatsapp,sms">
+                            {`${t('messaging.emailLabel')} → ${t('messaging.webPushLabel')} → ${t('messaging.whatsappLabel')} → ${t('messaging.smsLabel')}`}
+                          </option>
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="text-[11px] text-slate-600">
+                          {t('messaging.fallbackMinutesLabel')}:
+                        </label>
+                        <select
+                          value={cascadeFallbackMinDraft}
+                          onChange={(e) =>
+                            setCascadeFallbackMinDraft(Number(e.target.value))
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          <option value={15}>15 Min.</option>
+                          <option value={30}>30 Min.</option>
+                          <option value={45}>45 Min.</option>
+                          <option value={60}>60 Min.</option>
+                          <option value={90}>90 Min.</option>
+                          <option value={120}>120 Min.</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingCascade}
+                        onClick={async () => {
+                          setSavingCascade(true);
+                          try {
+                            const res = await apiUpdateStudentMessagingPreferences({
+                              notificationChannelCascade: cascadeDraft,
+                              notificationCascadeFallbackMinutes: cascadeFallbackMinDraft,
+                            });
+                            applyMessagingPrefsState(res.preferences);
+                            pushToast('success', t('messaging.cascadeSavedToast'));
+                          } catch (err) {
+                            pushToast(
+                              'error',
+                              err instanceof Error
+                                ? err.message
+                                : 'Kaskade konnte nicht gespeichert werden.',
+                            );
+                          } finally {
+                            setSavingCascade(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+                      >
+                        {savingCascade ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Save className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t('messaging.saveCascadeBtn')}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </SectionCard>
+            )}
 
             <SectionCard
               tone="teal"

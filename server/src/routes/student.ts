@@ -18,6 +18,7 @@ import {
   loadUserPreferredLanguage,
   SUPPORTED_LANGUAGES,
 } from '../services/i18n.js';
+import { loadStudentMessagingPreferences } from '../services/notificationDispatcher.js';
 import {
   computeAndStoreStandbyRadarForCancelledRide,
   type StandbyRadarTriggerResult,
@@ -680,6 +681,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
             }
           : {}),
         preferredLanguage: await loadUserPreferredLanguage(studentId),
+        messagingPreferences: await loadStudentMessagingPreferences(studentId).catch(() => undefined),
         intensivePeriods,
         savedLocations,
         schoolBranches,

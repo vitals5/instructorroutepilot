@@ -147,6 +147,7 @@ export interface AuthUser {
   isActive: boolean;
   onboardingCompletedAt?: string | null;
   preferredLanguage?: SupportedLanguage;
+  messagingPreferences?: StudentMessagingPreferencesDto;
 }
 
 export type FahrlgEnforcementMode = 'strict_block' | 'warn_only';
@@ -687,6 +688,7 @@ export interface StudentDto {
   onboardingCompletedAt?: string | null;
   customFreeCancellationHours?: number | null;
   preferredLanguage?: SupportedLanguage;
+  messagingPreferences?: StudentMessagingPreferencesDto;
 }
 
 export interface LessonTopicTemplateDto {
@@ -1409,6 +1411,7 @@ export interface StudentPortalProfile {
   competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
   preferredLanguage?: SupportedLanguage;
+  messagingPreferences?: StudentMessagingPreferencesDto;
 }
 
 export interface StudentPortalLesson {
@@ -3949,4 +3952,126 @@ export interface SlotRequestDto {
   createdRideId: string | null;
   createdAt: string;
   feasibility?: SlotRequestFeasibilityDto | null;
+}
+
+export type MessagingChannel = 'web_push' | 'whatsapp' | 'sms' | 'email';
+export type ExternalMessagingChannel = 'whatsapp' | 'sms';
+export type ExternalMessagingProvider =
+  | 'meta_whatsapp_cloud'
+  | 'seven_io'
+  | 'twilio_eu'
+  | 'sipgate';
+export type MessagingProvider = ExternalMessagingProvider | 'smtp' | 'web_push';
+export type MessagingOptInStatus =
+  | 'none'
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'opted_out';
+export type NotificationLogStatus =
+  | 'queued'
+  | 'sent'
+  | 'delivered'
+  | 'read'
+  | 'failed'
+  | 'skipped_budget'
+  | 'skipped_opt_out';
+export type NotificationEventType =
+  | 'ride_reminder_24h'
+  | 'ride_reminder_2h'
+  | 'short_notice_offer'
+  | 'slot_swap_offer'
+  | 'delay_notice'
+  | 'opt_in_confirmation'
+  | 'test_message';
+
+export interface SchoolIntegrationConfigDto {
+  apiVersion?: string;
+  phoneNumberId?: string;
+  wabaId?: string;
+  senderId?: string;
+  region?: string;
+  templateReminder24h?: string;
+  templateReminder2h?: string;
+  templateShortNotice?: string;
+  templateSlotSwap?: string;
+  templateDelayNotice?: string;
+  templateOptIn?: string;
+}
+
+export interface SchoolIntegrationSummaryDto {
+  id?: string | null;
+  schoolId: string;
+  channel: ExternalMessagingChannel;
+  provider: ExternalMessagingProvider;
+  isEnabled: boolean;
+  configured: boolean;
+  credentialsMasked: Record<string, string>;
+  config: SchoolIntegrationConfigDto;
+  monthlyMessageLimit: number;
+  monthlyCostLimitEur: number;
+  estimatedCostPerMessageEur: number;
+  monthMessagesSent: number;
+  monthEstimatedCostEur: number;
+  updatedAt: string | null;
+}
+
+export interface NotificationLogDto {
+  id: string;
+  schoolId: string;
+  userId: string | null;
+  userName?: string | null;
+  lessonId: string | null;
+  jobId: string | null;
+  eventType: NotificationEventType;
+  channel: MessagingChannel;
+  provider: string;
+  status: NotificationLogStatus;
+  providerMessageId: string | null;
+  recipientHash: string | null;
+  language: SupportedLanguage;
+  estimatedCostEur: number;
+  errorMessage: string | null;
+  metadata: Record<string, unknown>;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface StudentMessagingPreferencesDto {
+  hasPhone: boolean;
+  phoneMasked: string | null;
+  whatsappOptInStatus: MessagingOptInStatus;
+  whatsappOptInAt: string | null;
+  whatsappOptOutAt: string | null;
+  smsOptInStatus: MessagingOptInStatus;
+  smsOptInAt: string | null;
+  smsOptOutAt: string | null;
+  notificationChannelCascade: MessagingChannel[];
+  notificationCascadeFallbackMinutes: number;
+  schoolWhatsappEnabled?: boolean;
+  schoolSmsEnabled?: boolean;
+}
+
+export interface DelayNoticeResponseDto {
+  ok: boolean;
+  lessonId: string;
+  delayMinutes: number;
+  newExpectedStartTime: string;
+  newExpectedEndTime: string;
+  deliveredChannels: MessagingChannel[];
+  skippedChannels: Array<{ channel: MessagingChannel; reason: string }>;
+}
+
+export interface BroadcastGapOffersResponseDto {
+  ok: boolean;
+  totalRequested: number;
+  dispatchedCount: number;
+  results: Array<{
+    studentId: string;
+    studentName: string;
+    offerToken: string;
+    deliveredChannels: MessagingChannel[];
+    skippedChannels: Array<{ channel: MessagingChannel; reason: string }>;
+  }>;
 }

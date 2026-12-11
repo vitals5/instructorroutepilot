@@ -24,6 +24,7 @@ import {
   LockOpen,
   Map as MapIcon,
   MapPin,
+  MessageCircle,
   Moon,
   Pencil,
   PenTool,
@@ -91,6 +92,7 @@ import {
   getVehicleBlockBadgeClass,
 } from '../../domain/vehicleBlockers';
 import { computeVehicleUnavailableWindowsForDate } from '../../domain/vehicleAvailability';
+import { apiSendRideDelayNotice } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
 import { ShieldAlert as FahrlgShieldIcon } from 'lucide-react';
 import {
@@ -224,6 +226,44 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [submittedTrafficFeedbackById, setSubmittedTrafficFeedbackById] = useState<
     Record<string, number>
   >({});
+  const [delayNoticeBusyId, setDelayNoticeBusyId] = useState<string | null>(null);
+  const [sentDelayNoticeById, setSentDelayNoticeById] = useState<
+    Record<string, { delayMinutes: number; newExpectedStartTime: string }>
+  >({});
+
+  const handleSendDelayNotice = async (lesson: PlannedRideDto, delayMinutes = 10) => {
+    const studentName =
+      workspace?.students.find((s) => s.id === lesson.studentId)?.fullName || 'Schüler';
+    setDelayNoticeBusyId(lesson.id);
+    try {
+      const res = await apiSendRideDelayNotice(lesson.id, { delayMinutes });
+      setSentDelayNoticeById((prev) => ({
+        ...prev,
+        [lesson.id]: {
+          delayMinutes: res.delayMinutes,
+          newExpectedStartTime: res.newExpectedStartTime,
+        },
+      }));
+      if (res.deliveredChannels.length > 0) {
+        pushToast(
+          'success',
+          `Verspätungs-Info (+${res.delayMinutes} Min., neu ca. ${res.newExpectedStartTime} Uhr) an ${studentName} gesendet (${res.deliveredChannels.join(', ')}).`,
+        );
+      } else {
+        pushToast(
+          'warning',
+          `Keine aktive Push-/WhatsApp-/SMS-Verbindung für ${studentName} gefunden (Opt-In/Push prüfen).`,
+        );
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Verspätungs-Info konnte nicht gesendet werden.',
+      );
+    } finally {
+      setDelayNoticeBusyId(null);
+    }
+  };
 
   const handleReportLessonTraffic = async (
     lesson: PlannedRideDto,
@@ -2180,6 +2220,36 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             </span>
                           </button>
                         )}
+
+                        {isOwnTargetLesson &&
+                          isRideActiveStatus(lesson.status) &&
+                          lesson.status !== 'completed' && (
+                            <button
+                              type="button"
+                              disabled={delayNoticeBusyId === lesson.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleSendDelayNotice(lesson, 10);
+                              }}
+                              title="1-Klick-Verspätungsinfo (+10 Min.) per WhatsApp / SMS / Push an diesen Schüler senden"
+                              className={`no-print inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                                sentDelayNoticeById[lesson.id]
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                  : 'border-sky-200 bg-sky-50/80 text-sky-900 hover:bg-sky-100'
+                              }`}
+                            >
+                              {delayNoticeBusyId === lesson.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <MessageCircle className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {sentDelayNoticeById[lesson.id]
+                                  ? `Verspätung +${sentDelayNoticeById[lesson.id].delayMinutes} Min. ✓`
+                                  : '+10 Min. Verspätung'}
+                              </span>
+                            </button>
+                          )}
 
                         {isOwnTargetLesson &&
                           (submittedTrafficFeedbackById[lesson.id] ? (

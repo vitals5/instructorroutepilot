@@ -282,6 +282,37 @@ export interface TranslationDictionary {
   'students.preferredLanguageLabel': string;
   'students.preferredLanguageHint': string;
   'proof.bilingualToggleLabel': string;
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': string;
+  'messaging.studentCardSubtitle': string;
+  'messaging.whatsappLabel': string;
+  'messaging.smsLabel': string;
+  'messaging.webPushLabel': string;
+  'messaging.emailLabel': string;
+  'messaging.statusNone': string;
+  'messaging.statusPending': string;
+  'messaging.statusConfirmed': string;
+  'messaging.statusOptedOut': string;
+  'messaging.requestOptInBtn': string;
+  'messaging.confirmOptInBtn': string;
+  'messaging.optOutStopBtn': string;
+  'messaging.noPhoneHint': string;
+  'messaging.cascadeHeading': string;
+  'messaging.cascadeHint': string;
+  'messaging.fallbackMinutesLabel': string;
+  'messaging.saveCascadeBtn': string;
+  'messaging.cascadeSavedToast': string;
+  'messaging.optInRequestedToast': string;
+  'messaging.optInConfirmedToast': string;
+  'messaging.optedOutToast': string;
+  'messaging.optInConfirmTitle': string;
+  'messaging.optInConfirmSuccess': string;
+  'messaging.optInConfirmInvalid': string;
+  'messaging.optInConfirmLoading': string;
+  'messaging.delayBtnLabel': string;
+  'messaging.delaySentToast': string;
+  'messaging.standbyBroadcastBtn': string;
 }
 
 export type TranslationKey = keyof TranslationDictionary;

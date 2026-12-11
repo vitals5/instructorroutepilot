@@ -86,3 +86,27 @@ export function extractSlotSwapOfferTokenFromUrl(loc?: {
   }
   return null;
 }
+
+/**
+ * Extracts a Double-Opt-In confirmation token from hash (`#/messaging-opt-in?token=...`) or query (`?messaging_opt_in=...`).
+ */
+export function extractMessagingOptInTokenFromUrl(loc?: {
+  search?: string;
+  hash?: string;
+}): string | null {
+  const src = loc ?? (typeof window !== 'undefined' ? window.location : null);
+  if (!src) return null;
+  const searchTok = src.search
+    ? new URLSearchParams(src.search).get('messaging_opt_in')?.trim()
+    : '';
+  if (searchTok) return searchTok;
+  const hash = src.hash || '';
+  if (hash.includes('messaging-opt-in')) {
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      const tok = new URLSearchParams(hash.slice(qIdx + 1)).get('token')?.trim();
+      if (tok) return tok;
+    }
+  }
+  return null;
+}

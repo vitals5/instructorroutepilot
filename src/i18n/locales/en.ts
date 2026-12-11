@@ -197,6 +197,41 @@ export const enMessages: TranslationDictionary = {
     'Controls portal UI, lesson emails, .ics calendars and push reminders. Official German A4 printouts stay in German.',
   'proof.bilingualToggleLabel':
     'Bilingual reading aid in printout (official German + {{language}})',
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': 'WhatsApp, SMS & Push Notifications (Opt-In & Cascade)',
+  'messaging.studentCardSubtitle':
+    'Manage your GDPR double opt-in consent for WhatsApp/SMS and choose your preferred notification priority cascade. Reply or click STOP at any time.',
+  'messaging.whatsappLabel': 'WhatsApp',
+  'messaging.smsLabel': 'SMS',
+  'messaging.webPushLabel': 'Web Push',
+  'messaging.emailLabel': 'Email',
+  'messaging.statusNone': 'Not enrolled',
+  'messaging.statusPending': 'Confirmation pending',
+  'messaging.statusConfirmed': 'Active (Opt-In confirmed)',
+  'messaging.statusOptedOut': 'Opted out (STOP)',
+  'messaging.requestOptInBtn': 'Request Double Opt-In',
+  'messaging.confirmOptInBtn': 'Confirm Opt-In now',
+  'messaging.optOutStopBtn': 'STOP / Opt out',
+  'messaging.noPhoneHint':
+    'Please ask your driving school to add a valid mobile phone number to your profile first.',
+  'messaging.cascadeHeading': 'Priority Cascade',
+  'messaging.cascadeHint':
+    'Delivery order for lesson reminders. If Web Push goes unread/unconfirmed after the wait time, the system falls back to the next confirmed channel.',
+  'messaging.fallbackMinutesLabel': 'Fallback wait after Web Push (minutes)',
+  'messaging.saveCascadeBtn': 'Save Cascade',
+  'messaging.cascadeSavedToast': 'Notification cascade saved.',
+  'messaging.optInRequestedToast': 'Confirmation message requested.',
+  'messaging.optInConfirmedToast': 'Channel activated via Double Opt-In.',
+  'messaging.optedOutToast': 'Channel opted out successfully (STOP).',
+  'messaging.optInConfirmTitle': 'Notification Consent (Double Opt-In)',
+  'messaging.optInConfirmSuccess':
+    'Thank you! Your notification channel has been confirmed and activated.',
+  'messaging.optInConfirmInvalid': 'This confirmation link is invalid or has expired.',
+  'messaging.optInConfirmLoading': 'Confirming notification consent…',
+  'messaging.delayBtnLabel': '+10 min delay',
+  'messaging.delaySentToast': 'Delay notice sent.',
+  'messaging.standbyBroadcastBtn': 'Notify selected candidates (WhatsApp / SMS / Push)',
 };
 
 export default enMessages;

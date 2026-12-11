@@ -39,6 +39,7 @@ import type {
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
+  BroadcastGapOffersResponseDto,
   CalendarFeedSettingsDto,
   CancellationPolicyDto,
   CopyPrevWeekTimeBlocksPayload,
@@ -58,6 +59,7 @@ import type {
   CsvMappingTemplateDto,
   CsvSuggestMappingResponseDto,
   CsvUploadSessionResponseDto,
+  DelayNoticeResponseDto,
   DiskSpaceInfoDto,
   DrivingSchoolDto,
   EfficiencyReportResponseDto,
@@ -65,6 +67,8 @@ import type {
   EndOfDayAnchorType,
   EndOfDayWeight,
   ExamSessionDto,
+  ExternalMessagingChannel,
+  ExternalMessagingProvider,
   FahrlgComplianceConfig,
   FahrlgDailyStatusDto,
   FahrlgEnforcementMode,
@@ -88,11 +92,15 @@ import type {
   LegalOperatorConfigDto,
   LessonTopicTemplateDto,
   LicenseClass,
+  MessagingChannel,
   MyConsentsResponseDto,
   NightRideRuleMode,
+  NotificationLogDto,
+  NotificationLogStatus,
   OpenBookingSlotDto,
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
+  PlannableRideCategory,
   PlannedRideDto,
   PublishRidesPayload,
   PublishRidesResponseDto,
@@ -112,6 +120,8 @@ import type {
   ScheduleTimeBlockConflictRideDto,
   ScheduleTimeBlockDto,
   ScheduleTimeBlockMutationResponseDto,
+  SchoolIntegrationConfigDto,
+  SchoolIntegrationSummaryDto,
   SchoolInstructorSummaryDto,
   SchoolStaffMemberDto,
   ShortNoticeOfferClaimResponseDto,
@@ -130,6 +140,7 @@ import type {
   StudentDto,
   StudentIntensivePeriodDto,
   StudentLocationCategory,
+  StudentMessagingPreferencesDto,
   StudentPortalLesson,
   StudentPortalProfile,
   StudentRideBuddyDto,
@@ -3696,4 +3707,166 @@ export const apiSubmitLessonTrafficFeedback = (
   }>(`/api/lessons/${encodeURIComponent(lessonId)}/traffic-feedback`, {
     method: 'POST',
     body: payload,
+  });
+
+// --- Multi-Channel Messaging (WhatsApp Cloud API, EU SMS, Cascade & Logs) ---
+
+export const apiGetSchoolMessagingIntegrations = () =>
+  apiRequest<{ integrations: SchoolIntegrationSummaryDto[] }>(
+    '/api/school/integrations/messaging',
+  );
+
+export const apiUpdateSchoolMessagingIntegration = (
+  channel: ExternalMessagingChannel,
+  payload: {
+    provider: ExternalMessagingProvider;
+    isEnabled: boolean;
+    clearCredentials?: boolean;
+    credentials?: {
+      accessToken?: string;
+      appSecret?: string;
+      webhookVerifyToken?: string;
+      apiKey?: string;
+      accountSid?: string;
+      authToken?: string;
+      tokenId?: string;
+      tokenSecret?: string;
+    };
+    config?: SchoolIntegrationConfigDto;
+    monthlyMessageLimit?: number;
+    monthlyCostLimitEur?: number;
+    estimatedCostPerMessageEur?: number;
+  },
+) =>
+  apiRequest<{ ok: boolean; integration: SchoolIntegrationSummaryDto }>(
+    `/api/school/integrations/messaging/${encodeURIComponent(channel)}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiTestSchoolMessagingIntegration = (
+  channel: ExternalMessagingChannel,
+  payload: { toPhone: string; customText?: string },
+) =>
+  apiRequest<{ ok: boolean; providerMessageId: string | null }>(
+    `/api/school/integrations/messaging/${encodeURIComponent(channel)}/test`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiGetNotificationLogs = (params?: {
+  channel?: MessagingChannel | '';
+  status?: NotificationLogStatus | '';
+  limit?: number;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.channel) qs.set('channel', params.channel);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const queryStr = qs.toString();
+  return apiRequest<{
+    logs: NotificationLogDto[];
+    monthlySummary: {
+      totalSent: number;
+      totalDelivered: number;
+      totalRead: number;
+      totalFailed: number;
+      whatsappCount: number;
+      smsCount: number;
+      webPushCount: number;
+      emailCount: number;
+      estimatedCostEur: number;
+    };
+  }>(`/api/school/notification-logs${queryStr ? `?${queryStr}` : ''}`);
+};
+
+export const apiSendRideDelayNotice = (
+  lessonId: string,
+  payload: { delayMinutes?: number; note?: string | null },
+) =>
+  apiRequest<DelayNoticeResponseDto>(
+    `/api/rides/${encodeURIComponent(lessonId)}/delay-notice`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiBroadcastGapFillerOffers = (payload: {
+  studentIds: string[];
+  date: string;
+  startTime: string;
+  endTime: string;
+  vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
+  category: PlannableRideCategory;
+  lessonTopic?: string | null;
+  filledCancelledRideId?: string | null;
+  customMessage?: string | null;
+  sendEmailFallback?: boolean;
+}) =>
+  apiRequest<BroadcastGapOffersResponseDto>('/api/rides/gap-fillers/broadcast-offers', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiGetStudentMessagingPreferences = () =>
+  apiRequest<{ preferences: StudentMessagingPreferencesDto }>(
+    '/api/student/messaging-preferences',
+  );
+
+export const apiUpdateStudentMessagingPreferences = (payload: {
+  notificationChannelCascade?: MessagingChannel[];
+  notificationCascadeFallbackMinutes?: number;
+}) =>
+  apiRequest<{ ok: boolean; preferences: StudentMessagingPreferencesDto }>(
+    '/api/student/messaging-preferences',
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
+
+export const apiRequestStudentMessagingOptIn = (channel: ExternalMessagingChannel) =>
+  apiRequest<{
+    ok: boolean;
+    channel: ExternalMessagingChannel;
+    status: string;
+    preferences: StudentMessagingPreferencesDto;
+    error?: string | null;
+  }>(`/api/student/messaging-opt-in/${encodeURIComponent(channel)}/request`, {
+    method: 'POST',
+    body: {},
+  });
+
+export const apiConfirmStudentMessagingOptIn = (channel: ExternalMessagingChannel) =>
+  apiRequest<{ ok: boolean; preferences: StudentMessagingPreferencesDto }>(
+    `/api/student/messaging-opt-in/${encodeURIComponent(channel)}/confirm`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+
+export const apiOptOutStudentMessaging = (channel: ExternalMessagingChannel) =>
+  apiRequest<{ ok: boolean; preferences: StudentMessagingPreferencesDto }>(
+    `/api/student/messaging-opt-out/${encodeURIComponent(channel)}`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+
+export const apiPublicConfirmMessagingOptIn = (token: string) =>
+  apiRequest<{
+    ok: boolean;
+    channel: ExternalMessagingChannel;
+    userId: string;
+  }>('/api/public/messaging/confirm-opt-in', {
+    method: 'POST',
+    body: { token },
   });

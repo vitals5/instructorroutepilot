@@ -195,6 +195,40 @@ export const arMessages: TranslationDictionary = {
     'تتحكم في لغة البوابة ورسائل المواعيد وتقويم .ics والتنبيهات. تبقى مطبوعات PDF الرسمية بالألمانية.',
   'proof.bilingualToggleLabel':
     'مساعدة قراءة ثنائية اللغة في المطبوع (الألمانية ملزمة + {{language}})',
+
+  // Multi-channel Messaging & Double-Opt-In (LH-M05)
+  'messaging.studentCardTitle': 'إشعارات واتساب ورسائل SMS وPush (الموافقة والأولوية)',
+  'messaging.studentCardSubtitle':
+    'قم بإدارة موافقتك المزدوجة (Double Opt-In) لواتساب وSMS وترتيب أولوية القنوات. يمكنك الإلغاء في أي وقت عبر STOP.',
+  'messaging.whatsappLabel': 'واتساب',
+  'messaging.smsLabel': 'رسالة SMS',
+  'messaging.webPushLabel': 'إشعار المتصفح (Push)',
+  'messaging.emailLabel': 'البريد الإلكتروني',
+  'messaging.statusNone': 'غير مفعّل',
+  'messaging.statusPending': 'بانتظار التأكيد',
+  'messaging.statusConfirmed': 'نشط (تم التأكيد)',
+  'messaging.statusOptedOut': 'تم الإلغاء (STOP)',
+  'messaging.requestOptInBtn': 'طلب تأكيد الاشتراك',
+  'messaging.confirmOptInBtn': 'تأكيد الاشتراك الآن',
+  'messaging.optOutStopBtn': 'STOP / إلغاء الاشتراك',
+  'messaging.noPhoneHint':
+    'يرجى إضافة رقم هاتف جوال صالح في ملفك الشخصي عبر مدرسة القيادة أولاً.',
+  'messaging.cascadeHeading': 'ترتيب أولوية القنوات',
+  'messaging.cascadeHint':
+    'ترتيب إرسال التذكيرات. إذا لم يُؤكَّد إشعار Web Push بعد مدة الانتظار، ينتقل النظام تلقائيًا للقناة التالية المفعّلة.',
+  'messaging.fallbackMinutesLabel': 'مدة الانتظار بعد Web Push (بالدقائق)',
+  'messaging.saveCascadeBtn': 'حفظ الأولوية',
+  'messaging.cascadeSavedToast': 'تم حفظ ترتيب الإشعارات.',
+  'messaging.optInRequestedToast': 'تم إرسال رسالة التأكيد.',
+  'messaging.optInConfirmedToast': 'تم تفعيل القناة بنجاح.',
+  'messaging.optedOutToast': 'تم إلغاء الاشتراك في القناة (STOP).',
+  'messaging.optInConfirmTitle': 'تأكيد الموافقة على الإشعارات (Double Opt-In)',
+  'messaging.optInConfirmSuccess': 'شكرًا لك! تم تأكيد وتفعيل قناة الإشعارات بنجاح.',
+  'messaging.optInConfirmInvalid': 'رابط التأكيد غير صالح أو منتهي الصلاحية.',
+  'messaging.optInConfirmLoading': 'جارٍ تأكيد الموافقة على الإشعارات…',
+  'messaging.delayBtnLabel': 'تأخير +10 دقائق',
+  'messaging.delaySentToast': 'تم إرسال تنبيه التأخير.',
+  'messaging.standbyBroadcastBtn': 'إرسال للمرشحين المحددين (WhatsApp / SMS / Push)',
 };
 
 export default arMessages;

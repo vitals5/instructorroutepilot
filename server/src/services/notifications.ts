@@ -14,6 +14,10 @@ import {
 import { formatWeekdayDateLocalized, loadUserPreferredLanguage } from './i18n.js';
 import { getBerlinTodayIso } from './lessonStatus.js';
 import {
+  dispatchMultiChannelNotification,
+  type MultiChannelMessagePayload,
+} from './notificationDispatcher.js';
+import {
   describeSmtpError,
   sendPracticalExamReminderEmail,
   sendRideCancelledEmail,
@@ -1859,7 +1863,65 @@ export async function processDueNotificationJobs(options?: {
           }
         }
 
-        if (!deliveredEmail && deliveredPushCount === 0) {
+        let deliveredExternalCount = 0;
+        let reminderSchoolId = payload.schoolId ? String(payload.schoolId).trim() : '';
+        if (!reminderSchoolId && lessonId) {
+          const schoolRes = await db
+            .query(`SELECT school_id FROM planned_rides WHERE id = $1 LIMIT 1`, [lessonId])
+            .catch(() => ({ rows: [] as Array<{ school_id?: string | null }> }));
+          reminderSchoolId = schoolRes.rows[0]?.school_id
+            ? String(schoolRes.rows[0].school_id)
+            : '';
+        }
+        if (reminderSchoolId && job.student_id) {
+          const multiRes = await dispatchMultiChannelNotification(
+            {
+              schoolId: reminderSchoolId,
+              studentId: String(job.student_id),
+              lessonId,
+              jobId,
+              mode: 'cascade',
+              scheduleCascadeFallback: true,
+              skipEmailChannel: true,
+              alreadyDeliveredPush: deliveredPushCount > 0,
+              message: {
+                eventType: stage === '2h' ? 'ride_reminder_2h' : 'ride_reminder_24h',
+                language: studentLang,
+                studentName: String(payload.studentName ?? 'Fahrschüler'),
+                instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+                schoolName: payload.schoolName ? String(payload.schoolName) : null,
+                lessonDate: effectiveLessonDate,
+                startTime: effectiveStartTime,
+                endTime: effectiveEndTime,
+                durationMin: effectiveDurationMin,
+                category: (payload.category as RideCategory | undefined) ?? undefined,
+                categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+                lessonTopic:
+                  live.lesson_topic !== undefined
+                    ? live.lesson_topic
+                      ? String(live.lesson_topic).trim()
+                      : null
+                    : payload.lessonTopic
+                      ? String(payload.lessonTopic).trim()
+                      : null,
+                lessonTopicI18nKey: payload.lessonTopicI18nKey
+                  ? String(payload.lessonTopicI18nKey)
+                  : null,
+                pickupAddress: String(payload.pickupAddress ?? ''),
+              },
+            },
+            { db, now },
+          ).catch(() => ({
+            deliveredChannels: [] as string[],
+            skippedChannels: [],
+            fallbackScheduled: false,
+          }));
+          deliveredExternalCount = multiRes.deliveredChannels.filter(
+            (ch) => ch === 'whatsapp' || ch === 'sms',
+          ).length;
+        }
+
+        if (!deliveredEmail && deliveredPushCount === 0 && deliveredExternalCount === 0) {
           await db.query(
             `UPDATE notification_jobs
                 SET status = 'cancelled',
@@ -2629,6 +2691,40 @@ export async function processDueNotificationJobs(options?: {
           config: smtpConfig,
         });
 
+        if (payload.schoolId && job.student_id) {
+          await dispatchMultiChannelNotification(
+            {
+              schoolId: String(payload.schoolId),
+              studentId: String(job.student_id),
+              lessonId: job.lesson_id ? String(job.lesson_id) : null,
+              jobId,
+              mode: 'broadcast',
+              alreadyDeliveredPush: true,
+              skipEmailChannel: true,
+              message: {
+                eventType: 'slot_swap_offer',
+                language: studentLang,
+                studentName: String(payload.studentName ?? 'Fahrschüler'),
+                instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+                schoolName: payload.schoolName ? String(payload.schoolName) : null,
+                lessonDate: swapDate || undefined,
+                startTime: String(payload.startTime ?? ''),
+                endTime: String(payload.endTime ?? ''),
+                durationMin: Number(payload.durationMin ?? 45),
+                category: (payload.category as RideCategory | undefined) ?? undefined,
+                categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+                lessonTopic: payload.lessonTopic ? String(payload.lessonTopic) : null,
+                lessonTopicI18nKey: payload.lessonTopicI18nKey
+                  ? String(payload.lessonTopicI18nKey)
+                  : null,
+                pickupAddress: String(payload.pickupAddress ?? ''),
+                offerToken: String(payload.offerToken ?? ''),
+              },
+            },
+            { db, now },
+          ).catch(() => {});
+        }
+
         await db.query(
           `UPDATE notification_jobs
               SET status = 'sent',
@@ -2735,6 +2831,116 @@ export async function processDueNotificationJobs(options?: {
             publishedLessonsCount: Number(payload.publishedLessonsCount ?? 0),
           },
         });
+        summary.sent += 1;
+      } else if (jobType === 'cascade_fallback') {
+        const fbSchoolId = payload.schoolId ? String(payload.schoolId) : '';
+        const fbStudentId = job.student_id ? String(job.student_id) : '';
+        const fbLessonId = job.lesson_id ? String(job.lesson_id) : null;
+        const rawMessage = payload.message as MultiChannelMessagePayload | undefined;
+        const preferredFallbackChannels = Array.isArray(payload.preferredFallbackChannels)
+          ? (payload.preferredFallbackChannels.filter(
+              (c: unknown): c is 'whatsapp' | 'sms' => c === 'whatsapp' || c === 'sms',
+            ) as Array<'whatsapp' | 'sms'>)
+          : (['whatsapp', 'sms'] as Array<'whatsapp' | 'sms'>);
+
+        if (!fbSchoolId || !fbStudentId || !rawMessage || preferredFallbackChannels.length === 0) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Unvollständiger Cascade-Fallback-Payload',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        let cancelReason: string | null = null;
+        if (fbLessonId) {
+          const liveRideRes = await db
+            .query(
+              `SELECT status, COALESCE(is_published, TRUE) AS is_published
+                 FROM planned_rides
+                WHERE id = $1
+                LIMIT 1`,
+              [fbLessonId],
+            )
+            .catch(() => ({ rows: [] as Array<{ status?: string; is_published?: boolean }> }));
+          const liveRide = liveRideRes.rows[0];
+          if (
+            liveRide &&
+            (!isRideActiveStatus(liveRide.status as LessonStatus) ||
+              liveRide.is_published === false)
+          ) {
+            cancelReason = 'Termin inzwischen abgesagt oder nicht mehr aktiv';
+          }
+          if (!cancelReason) {
+            const readRes = await db
+              .query(
+                `SELECT 1 FROM notification_logs
+                  WHERE school_id = $1 AND user_id = $2 AND lesson_id = $3 AND status = 'read'
+                  LIMIT 1`,
+                [fbSchoolId, fbStudentId, fbLessonId],
+              )
+              .catch(() => ({ rows: [] }));
+            if (readRes.rows.length > 0) {
+              cancelReason = 'Bereits als gelesen/bestätigt protokolliert';
+            }
+          }
+        }
+
+        if (cancelReason) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = $2,
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId, cancelReason],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        const fbRes = await dispatchMultiChannelNotification(
+          {
+            schoolId: fbSchoolId,
+            studentId: fbStudentId,
+            lessonId: fbLessonId,
+            jobId,
+            mode: 'cascade',
+            scheduleCascadeFallback: false,
+            skipEmailChannel: true,
+            cascadeOverride: preferredFallbackChannels,
+            message: rawMessage,
+          },
+          { db, now },
+        );
+
+        if (fbRes.deliveredChannels.length === 0) {
+          await db.query(
+            `UPDATE notification_jobs
+                SET status = 'cancelled',
+                    last_error = 'Kein aktiver Fallback-Kanal (WhatsApp/SMS) zustellbar',
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [jobId],
+          );
+          summary.cancelled += 1;
+          continue;
+        }
+
+        await db.query(
+          `UPDATE notification_jobs
+              SET status = 'sent',
+                  sent_at = NOW(),
+                  attempts = attempts + 1,
+                  last_error = NULL,
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [jobId],
+        );
         summary.sent += 1;
       }
 

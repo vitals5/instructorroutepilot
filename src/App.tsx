@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
+  extractMessagingOptInTokenFromUrl,
   extractShortNoticeOfferTokenFromUrl,
   extractSlotSwapOfferTokenFromUrl,
   extractUnsubscribeTokenFromUrl,
@@ -36,6 +37,9 @@ const SlotSwapOfferView = lazyComponent(() =>
 const UnsubscribeRemindersView = lazyComponent(() =>
   import('./components/auth/UnsubscribeRemindersView').then((m) => m.UnsubscribeRemindersView),
 );
+const MessagingOptInConfirmView = lazyComponent(() =>
+  import('./components/auth/MessagingOptInConfirmView').then((m) => m.MessagingOptInConfirmView),
+);
 const LegalDocumentModal = lazyComponent(() =>
   import('./components/legal/LegalDocumentModal').then((m) => m.LegalDocumentModal),
 );
@@ -61,6 +65,9 @@ const AppContent: React.FC = () => {
   const [slotSwapOfferRouteActive, setSlotSwapOfferRouteActive] = useState<boolean>(() =>
     Boolean(extractSlotSwapOfferTokenFromUrl()),
   );
+  const [messagingOptInRouteActive, setMessagingOptInRouteActive] = useState<boolean>(() =>
+    Boolean(extractMessagingOptInTokenFromUrl()),
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -68,6 +75,7 @@ const AppContent: React.FC = () => {
       setUnsubscribeRouteActive(Boolean(extractUnsubscribeTokenFromUrl()));
       setShortNoticeOfferRouteActive(Boolean(extractShortNoticeOfferTokenFromUrl()));
       setSlotSwapOfferRouteActive(Boolean(extractSlotSwapOfferTokenFromUrl()));
+      setMessagingOptInRouteActive(Boolean(extractMessagingOptInTokenFromUrl()));
     };
     window.addEventListener('hashchange', checkRoute);
     return () => window.removeEventListener('hashchange', checkRoute);
@@ -78,6 +86,20 @@ const AppContent: React.FC = () => {
       <LegalDocumentModal />
     </Suspense>
   ) : null;
+
+  if (messagingOptInRouteActive) {
+    return (
+      <>
+        <div className="app-shell-print-hide">
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <MessagingOptInConfirmView />
+          </Suspense>
+        </div>
+        {legalModalNode}
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (slotSwapOfferRouteActive) {
     return (
