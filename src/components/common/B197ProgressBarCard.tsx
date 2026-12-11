@@ -1,7 +1,7 @@
 import React from 'react';
 import { Award, CheckCircle2, Clock, FileCheck2, Printer, WifiOff } from 'lucide-react';
 import type { B197ProgressSummaryDto } from '../../types/api';
-import { formatDateDe } from '../../domain/dateUtils';
+import { useI18n } from '../../store/I18nContext';
 
 interface B197ProgressBarCardProps {
   progress: B197ProgressSummaryDto;
@@ -20,6 +20,7 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
   issuing = false,
   onIssueAndPrint,
 }) => {
+  const { t, formatDateLocalized } = useI18n();
   if (!progress.applicable) return null;
 
   const pct = Math.max(
@@ -32,10 +33,10 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
 
   const tdPassed = progress.testDriveStatus === 'passed';
   const tdDateLabel = progress.testDrivePassedAt
-    ? formatDateDe(progress.testDrivePassedAt.slice(0, 10))
+    ? formatDateLocalized(progress.testDrivePassedAt.slice(0, 10))
     : null;
   const certIssuedLabel = progress.certificateIssuedAt
-    ? formatDateDe(progress.certificateIssuedAt.slice(0, 10))
+    ? formatDateLocalized(progress.certificateIssuedAt.slice(0, 10))
     : null;
 
   return (
@@ -54,14 +55,14 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
             }`}
           />
           <span className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
-            B197-Schaltkompetenz (§ 17a FeV)
+            {t('progress.b197CardTitle')}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {isOfflineCached && (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
               <WifiOff className="h-3 w-3" />
-              Offline-Stand
+              Offline
             </span>
           )}
           <span
@@ -74,10 +75,10 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
             }`}
           >
             {progress.certificateStatus === 'issued'
-              ? `Anlage 7 ausgestellt${progress.certificateNumber ? ` (${progress.certificateNumber})` : ''}`
+              ? `${t('progress.b197CertIssued')}${progress.certificateNumber ? ` (${progress.certificateNumber})` : ''}`
               : progress.readyForPracticalExam
-                ? 'Anlage 7 bereit zum Druck'
-                : 'Voraussetzungen offen'}
+                ? t('progress.b197CertReady')
+                : t('progress.b197Open')}
           </span>
         </div>
       </div>
@@ -86,14 +87,14 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
       <div className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
           <span className="font-semibold text-slate-700">
-            Schalt-Einheiten: <strong>{progress.completedManualUnits}</strong> /{' '}
-            {progress.requiredUnits} Einheiten (<strong>{progress.completedManualMinutes}</strong> /{' '}
-            {progress.requiredMinutes} Min.)
+            {t('progress.b197ShiftUnits')}: <strong>{progress.completedManualUnits}</strong> /{' '}
+            {progress.requiredUnits} {t('common.unitsShort')} (<strong>{progress.completedManualMinutes}</strong> /{' '}
+            {progress.requiredMinutes} {t('common.minShort')})
           </span>
           <span className="text-[11px] font-bold text-slate-600">
             {progress.manualRequirementFulfilled
-              ? `${pct}% erfüllt`
-              : `noch ${progress.missingManualMinutes} Min. (${progress.missingManualUnits} Einh.)`}
+              ? `${pct}%`
+              : `${progress.missingManualMinutes} ${t('common.minShort')} (${progress.missingManualUnits} ${t('common.unitsShort')})`}
           </span>
         </div>
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/90 border border-slate-200/80">
@@ -127,17 +128,17 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           )}
           <div className="min-w-0">
-            <div className="font-bold">15-Min.-Testfahrt</div>
+            <div className="font-bold">{t('progress.b197TestDrive')}</div>
             {tdPassed ? (
               <div className="text-[11px] text-emerald-800">
-                Bestanden am <strong>{tdDateLabel}</strong>
-                {progress.testDriveDurationMin ? ` (${progress.testDriveDurationMin} Min.)` : ''}
+                {t('progress.b197PassedOn', { date: tdDateLabel ?? '' })}
+                {progress.testDriveDurationMin
+                  ? ` (${progress.testDriveDurationMin} ${t('common.minShort')})`
+                  : ''}
                 {progress.testDriveVehicleCode ? ` · ${progress.testDriveVehicleCode}` : ''}
               </div>
             ) : (
-              <div className="text-[11px] text-slate-600">
-                Offen (min. 15 Min. innerorts &amp; außerorts auf Schaltwagen, quittiert)
-              </div>
+              <div className="text-[11px] text-slate-600">{t('progress.b197Open')}</div>
             )}
           </div>
         </div>
@@ -156,16 +157,19 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
               }`}
             />
             <div className="min-w-0">
-              <div className="font-bold">B197-Bescheinigung (Anlage 7 FeV)</div>
+              <div className="font-bold">{t('progress.b197Certificate')}</div>
               {progress.certificateStatus === 'issued' ? (
                 <div className="text-[11px] text-emerald-800">
-                  Ausgestellt{certIssuedLabel ? ` am ${certIssuedLabel}` : ''}
+                  {t('progress.b197CertIssued')}
+                  {certIssuedLabel ? ` (${certIssuedLabel})` : ''}
                   {progress.certificateNumber ? ` · Nr. ${progress.certificateNumber}` : ''}
                 </div>
               ) : progress.readyForPracticalExam ? (
-                <div className="text-[11px] text-emerald-800">Bereit zum Druck / Ausstellung</div>
+                <div className="text-[11px] text-emerald-800">{t('progress.b197CertReady')}</div>
               ) : (
-                <div className="text-[11px] text-slate-600">Noch nicht prüfungsreif</div>
+                <div className="text-[11px] text-slate-600">
+                  {t('progress.b197CertMissing', { units: progress.requiredUnits })}
+                </div>
               )}
             </div>
           </div>

@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarClock, CheckCircle2, Loader2, MapPin, ShieldAlert } from 'lucide-react';
 import { extractShortNoticeOfferTokenFromUrl } from '../../domain/authRoute';
-import { formatDateDe, formatWeekdayShortDe } from '../../domain/dateUtils';
 import {
   ApiError,
   apiClaimShortNoticeOffer,
   apiGetShortNoticeOfferStatus,
 } from '../../services/apiClient';
+import { useI18n } from '../../store/I18nContext';
 import type { ShortNoticeOfferStatusDto } from '../../types/api';
 import { BrandLogo } from '../common/BrandLogo';
+import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { LegalFooter } from '../legal/LegalFooter';
 
 export { extractShortNoticeOfferTokenFromUrl };
 
 export const ShortNoticeOfferView: React.FC = () => {
+  const { t, formatDateLocalized, formatWeekdayShortLocalized } = useI18n();
   const [token] = useState<string>(() => extractShortNoticeOfferTokenFromUrl() ?? '');
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<ShortNoticeOfferStatusDto | null>(null);
@@ -93,21 +95,24 @@ export const ShortNoticeOfferView: React.FC = () => {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-slate-50 via-teal-50/40 to-slate-100 p-4">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl sm:p-8">
-        <div className="flex items-center gap-3">
-          <BrandLogo className="h-11 w-11 rounded-2xl" />
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900">
-              Fahrschulen RoutePilot
-            </h1>
-            <p className="text-xs text-slate-500">Spontan-Termin (Nachrücker-Angebot)</p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <BrandLogo className="h-11 w-11 rounded-2xl" />
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                Fahrschulen RoutePilot
+              </h1>
+              <p className="text-xs text-slate-500">{t('offer.shortNoticeTitle')}</p>
+            </div>
           </div>
+          <LanguageSwitcher compact persistToServer={false} />
         </div>
 
         <div className="mt-6">
           {loading ? (
             <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs font-medium text-slate-600">
               <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-              <span>Verfügbarkeit wird live geprüft…</span>
+              <span>{t('offer.loadingText')}</span>
             </div>
           ) : error ? (
             <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
@@ -120,21 +125,23 @@ export const ShortNoticeOfferView: React.FC = () => {
                 onClick={handleBackToApp}
                 className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
               >
-                Zur Anmeldung / App
+                {t('offer.openPortalBtn')}
               </button>
             </div>
           ) : claimedMessage ? (
             <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
               <div className="flex items-start gap-2 text-sm font-bold">
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
-                <span>{claimedMessage}</span>
+                <span>{t('offer.acceptedTitle')}</span>
               </div>
+              <p className="text-xs text-emerald-800">{claimedMessage}</p>
               {status?.date && (
                 <p className="text-slate-700">
-                  <strong>Termin:</strong> {formatWeekdayShortDe(status.date)},{' '}
-                  {formatDateDe(status.date)} · {status.startTime}–{status.endTime} Uhr
+                  <strong>{t('common.date')}:</strong>{' '}
+                  {formatWeekdayShortLocalized(status.date)}, {formatDateLocalized(status.date)} ·{' '}
+                  <span className="ltr-content">{status.startTime}–{status.endTime}</span>
                   <br />
-                  <strong>Abholung:</strong> {status.pickupAddress || 'Wie vereinbart'}
+                  <strong>{t('common.pickup')}:</strong> {status.pickupAddress || '—'}
                 </p>
               )}
               <button
@@ -142,14 +149,14 @@ export const ShortNoticeOfferView: React.FC = () => {
                 onClick={handleBackToApp}
                 className="w-full rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800"
               >
-                Zum Schüler-Portal
+                {t('offer.openPortalBtn')}
               </button>
             </div>
           ) : alreadyTakenMessage ? (
             <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
               <div className="flex items-start gap-2 text-sm font-bold">
                 <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-                <span>Termin leider schon vergeben</span>
+                <span>{t('offer.alreadyTakenTitle')}</span>
               </div>
               <p className="leading-relaxed text-amber-900">{alreadyTakenMessage}</p>
               <button
@@ -157,28 +164,31 @@ export const ShortNoticeOfferView: React.FC = () => {
                 onClick={handleBackToApp}
                 className="w-full rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
               >
-                Zum Schüler-Portal
+                {t('offer.openPortalBtn')}
               </button>
             </div>
           ) : (
             <div className="space-y-4">
               {status?.studentFirstName && (
                 <p className="text-sm text-slate-700">
-                  Hallo <strong>{status.studentFirstName}</strong>,
+                  {t('student.welcome', { name: status.studentFirstName })}
                 </p>
               )}
+              <p className="text-xs leading-relaxed text-slate-600">
+                {t('offer.shortNoticeSubtitle')}
+              </p>
               <div className="space-y-2 rounded-2xl border border-teal-200 bg-teal-50/50 p-4 text-xs text-slate-700">
                 <div className="flex items-center gap-2 font-bold text-teal-900">
-                  <CalendarClock className="h-4 w-4" />
+                  <CalendarClock className="h-4 w-4 shrink-0" />
                   <span>
                     {status?.date
-                      ? `${formatWeekdayShortDe(status.date)}, ${formatDateDe(status.date)} · ${status.startTime}–${status.endTime} Uhr`
-                      : 'Kurzfristig freier Termin'}
+                      ? `${formatWeekdayShortLocalized(status.date)}, ${formatDateLocalized(status.date)} · ${status.startTime}–${status.endTime}`
+                      : t('offer.shortNoticeTitle')}
                   </span>
                 </div>
                 {status?.instructorName && (
                   <div>
-                    <strong>Fahrlehrer:</strong> {status.instructorName}
+                    <strong>{t('common.instructor')}:</strong> {status.instructorName}
                   </div>
                 )}
                 {status?.pickupAddress && (
@@ -200,7 +210,7 @@ export const ShortNoticeOfferView: React.FC = () => {
                 ) : (
                   <CheckCircle2 className="h-4 w-4" />
                 )}
-                <span>Termin jetzt verbindlich annehmen</span>
+                <span>{claiming ? t('offer.acceptingBtn') : t('offer.acceptBtn')}</span>
               </button>
             </div>
           )}

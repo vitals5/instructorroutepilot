@@ -8,6 +8,7 @@ import {
   INVITE_TOKEN_TTL_DAYS,
 } from './crypto.js';
 import { describeSmtpError, sendStudentInviteEmail } from './mailer.js';
+import { loadUserPreferredLanguage } from './i18n.js';
 
 export interface IssueStudentInviteResult {
   inviteToken: string;
@@ -78,6 +79,7 @@ export async function issueAndMaybeSendStudentInvite(params: {
   const instructorName = instRes.rows[0]?.full_name || 'Deine Fahrschule';
 
   try {
+    const studentLang = await loadUserPreferredLanguage(params.studentId);
     await sendStudentInviteEmail({
       to: cleanEmail,
       studentName: params.studentName,
@@ -85,6 +87,7 @@ export async function issueAndMaybeSendStudentInvite(params: {
       licenseClass: params.licenseClass,
       inviteToken,
       expiresInDays: INVITE_TOKEN_TTL_DAYS,
+      language: studentLang,
     });
     await getPool().query(
       `UPDATE users

@@ -9,6 +9,7 @@ import type {
   StudentTrainingProofCategorySummaryDto,
   StudentTrainingProofDto,
   StudentTrainingProofRideDto,
+  SupportedLanguage,
 } from '../types.js';
 import { computeStudentB197Progress } from './b197Progress.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
@@ -165,6 +166,7 @@ export function computeStudentTrainingProof(params: {
     defaultBranchName: string | null;
     b197CertificateIssuedAt?: string | null;
     b197CertificateNumber?: string | null;
+    preferredLanguage?: SupportedLanguage;
   };
   b197RequiredManualUnits?: number | null;
   b197RequiredManualMinutes?: number | null;

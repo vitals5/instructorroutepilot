@@ -32,6 +32,7 @@ import {
   type StudentInviteInfo,
 } from '../../services/apiClient';
 import { useAuth } from '../../store/AuthContext';
+import { useI18n } from '../../store/I18nContext';
 import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
 import {
@@ -40,6 +41,7 @@ import {
   BrandBenefitBadge,
   BrandLogo,
 } from '../common/BrandLogo';
+import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { LegalFooter } from '../legal/LegalFooter';
 
 const processedVerifyTokens = new Set<string>();
@@ -133,6 +135,7 @@ declare global {
 
 export const AuthView: React.FC = () => {
   const { login, registerInstructor, acceptStudentInvite, acceptStaffInvite } = useAuth();
+  const { t } = useI18n();
   const { consent, grantExternalSecurityConsent, openLegalDocument } = useLegal();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
@@ -647,15 +650,18 @@ export const AuthView: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h1 className="sr-only">Fahrschulen RoutePilot</h1>
                 <BrandLogo variant="horizontal" className="h-11 w-auto" />
-                <a
-                  href="./landing.html"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition hover:border-teal-300 hover:bg-teal-50"
-                >
-                  Produktübersicht
-                </a>
+                <div className="flex items-center gap-2">
+                  <LanguageSwitcher compact persistToServer={false} />
+                  <a
+                    href="./landing.html"
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition hover:border-teal-300 hover:bg-teal-50"
+                  >
+                    Produktübersicht
+                  </a>
+                </div>
               </div>
               <p className="text-xs font-medium text-slate-500">
-                KI-Fahrtenplanung für Fahrschulen
+                {t('auth.brandTagline')}
               </p>
             </div>
 
@@ -924,7 +930,7 @@ export const AuthView: React.FC = () => {
                 >
                   <Lock className="h-4 w-4" />
                   <span>
-                    {submitting ? 'Aktiviere Mitarbeiter-Konto…' : 'Zugang aktivieren & anmelden'}
+                    {submitting ? t('common.loading') : t('auth.submitStaffActivate')}
                   </span>
                 </button>
 
@@ -933,7 +939,7 @@ export const AuthView: React.FC = () => {
                   onClick={clearStaffInviteFromUrl}
                   className="w-full text-center text-xs font-medium text-slate-500 hover:text-slate-800"
                 >
-                  Stattdessen normal anmelden
+                  {t('auth.backToLogin')}
                 </button>
               </form>
             )}
@@ -942,7 +948,7 @@ export const AuthView: React.FC = () => {
           <div className="mt-5 space-y-4">
             <div className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
               <KeyRound className="h-4 w-4 text-teal-700" />
-              <span>Fahrschüler-Einladung annehmen</span>
+              <span>{t('auth.tabStudentActivate')}</span>
             </div>
 
             {inviteLoading ? (
@@ -1110,7 +1116,7 @@ export const AuthView: React.FC = () => {
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 disabled:opacity-50"
                 >
                   <Lock className="h-4 w-4" />
-                  <span>{submitting ? 'Aktiviere Zugang…' : 'Zugang aktivieren & anmelden'}</span>
+                  <span>{submitting ? t('common.loading') : t('auth.submitStudentActivate')}</span>
                 </button>
 
                 <button
@@ -1118,7 +1124,7 @@ export const AuthView: React.FC = () => {
                   onClick={clearInviteFromUrl}
                   className="w-full text-center text-xs font-medium text-slate-500 hover:text-slate-800"
                 >
-                  Stattdessen normal anmelden
+                  {t('auth.backToLogin')}
                 </button>
               </form>
             )}
@@ -1140,7 +1146,7 @@ export const AuthView: React.FC = () => {
                 }`}
               >
                 <LogIn className="h-3.5 w-3.5" />
-                <span>Anmelden</span>
+                <span>{t('auth.tabLogin')}</span>
               </button>
               <button
                 type="button"
@@ -1157,7 +1163,7 @@ export const AuthView: React.FC = () => {
                 }`}
               >
                 <UserPlus className="h-3.5 w-3.5" />
-                <span>Fahrlehrer-Konto</span>
+                <span>{t('auth.tabRegister')}</span>
               </button>
             </div>
 
@@ -1172,7 +1178,7 @@ export const AuthView: React.FC = () => {
                 <>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Ihr vollständiger Name
+                      {t('auth.fullNameLabel')}
                     </label>
                     <input
                       type="text"
@@ -1186,7 +1192,7 @@ export const AuthView: React.FC = () => {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Name der Fahrschule (optional)
+                      {t('auth.schoolNameLabel')} ({t('common.optional')})
                     </label>
                     <input
                       type="text"
@@ -1205,7 +1211,7 @@ export const AuthView: React.FC = () => {
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  E-Mail-Adresse
+                  {t('auth.emailLabel')}
                 </label>
                 <input
                   type="email"
@@ -1237,7 +1243,7 @@ export const AuthView: React.FC = () => {
               ) : (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Passwort
+                    {t('auth.passwordLabel')}
                   </label>
                   <input
                     type="password"
@@ -1360,12 +1366,12 @@ export const AuthView: React.FC = () => {
                 )}
                 <span>
                   {submitting
-                    ? 'Bitte warten…'
+                    ? t('auth.submitLoggingIn')
                     : mode === 'login'
-                      ? 'Anmelden'
+                      ? t('auth.submitLogin')
                       : mode === 'register'
-                        ? 'Als Fahrlehrer registrieren'
-                        : 'E-Mail-Adresse bestätigen'}
+                        ? t('auth.submitRegister')
+                        : t('auth.verifySubmit')}
                 </span>
               </button>
 

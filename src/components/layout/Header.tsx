@@ -35,6 +35,7 @@ import type {
   ActiveInstructorTab,
   SchoolInstructorSummaryDto,
 } from '../../types/api';
+import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { UI_TONE_STYLES, type UiTone } from '../common/UiChrome';
 
 function getInstructorStatusMeta(
@@ -421,6 +422,8 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
             </div>
           )}
+
+          <LanguageSwitcher compact className="lg:hidden" />
 
           <span
             className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-500 lg:hidden"

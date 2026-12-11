@@ -2890,4 +2890,37 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Terminwünsche & Slots im Kalender öffnen',
     },
   },
+  {
+    id: 'i18n-multilingual-portal',
+    title: 'Mehrsprachigkeit (i18n: de, en, tr, ar RTL, ru, uk) & zweisprachiger Ausdruck',
+    roles: ['instructor', 'student', 'admin'],
+    category: 'student-portal',
+    keywords: [
+      'Sprache',
+      'Mehrsprachigkeit',
+      'i18n',
+      'Arabisch',
+      'RTL',
+      'Türkisch',
+      'Englisch',
+      'Russisch',
+      'Ukrainisch',
+      'Lesehilfe',
+      'Ausbildungsnachweis',
+      'preferredLanguage',
+    ],
+    summary:
+      'Schüler-Portal, Termin-E-Mails, .ics-Kalendereinträge, Push-Erinnerungen und Fahrstundenthemen stehen in 6 Sprachen (Deutsch, Englisch, Türkisch, Arabisch inkl. RTL, Russisch, Ukrainisch) inkl. Offline-Caching bereit. Behördliche A4-Ausbildungsnachweise bleiben für TÜV/DEKRA stets verbindlich auf Deutsch.',
+    steps: [
+      'Schüler oder Fahrlehrer wählen in der Schülerkartei („Bevorzugte Sprache“) bzw. im Schüler-Portal („Profil & Sprache“) oder über die Sprachauswahl im Header eine der 6 Sprachen.',
+      'Bei Arabisch (ar) schaltet die Oberfläche sowie HTML-E-Mails automatisch auf rechtsbündige Darstellung (dir="rtl"), während Uhrzeiten, Datumsangaben und Kartenansichten lesbar links-nach-rechts bleiben.',
+      'Alle Sprachpakete werden bei Auswahl dynamisch geladen und im Service Worker (sw.js) sowie lokalem Speicher für den Offline-Einsatz im Fahrschulwagen gepuffert.',
+      'Beim Drucken des Sammel-Ausbildungsnachweises bleibt Deutsch immer Hauptsprache (<html lang="de" dir="ltr">); bei nicht-deutschen Schülern kann im Druck-Dialog optional „Zweisprachige Lesehilfe“ aktiviert werden.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'students',
+      label: 'Schülerkartei & Spracheinstellungen öffnen',
+    },
+  },
 ];

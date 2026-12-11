@@ -16,7 +16,11 @@ import {
   setStoredRefreshToken,
   setTargetInstructorHeader,
 } from '../services/apiClient';
-import type { AuthUser, RegisterInstructorResponseDto } from '../types/api';
+import type {
+  AuthUser,
+  RegisterInstructorResponseDto,
+  SupportedLanguage,
+} from '../types/api';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -45,6 +49,7 @@ interface AuthContextValue {
   logout: () => void;
   refreshMe: () => Promise<void>;
   markOnboardingCompleted: (completedAt: string) => void;
+  updatePreferredLanguage: (preferredLanguage: SupportedLanguage) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -162,6 +167,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser((prev) => (prev ? { ...prev, onboardingCompletedAt: completedAt } : prev));
   }, []);
 
+  const updatePreferredLanguage = useCallback((preferredLanguage: SupportedLanguage) => {
+    setUser((prev) => (prev ? { ...prev, preferredLanguage } : prev));
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -174,6 +183,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         refreshMe,
         markOnboardingCompleted,
+        updatePreferredLanguage,
       }}
     >
       {children}

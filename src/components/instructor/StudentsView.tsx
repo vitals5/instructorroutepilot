@@ -96,6 +96,11 @@ import {
   isStudentTrainingActive,
 } from '../../domain/fahrlgCompliance';
 import { isRideActiveStatus as isRideActiveForArchiveCheck } from '../../domain/trainingRules';
+import {
+  SUPPORTED_LANGUAGES,
+  SUPPORTED_LANGUAGE_META,
+} from '../../i18n/types';
+import { useI18n } from '../../store/I18nContext';
 import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilityPriority,
@@ -105,6 +110,7 @@ import type {
   PracticalExamStatus,
   StudentDto,
   StudentStatus,
+  SupportedLanguage,
   TransmissionType,
 } from '../../types/api';
 import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSelector';
@@ -246,6 +252,8 @@ export const StudentsView: React.FC = () => {
   const [customFreeCancellationHours, setCustomFreeCancellationHours] = useState('');
   const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(true);
   const [allowRideBuddy, setAllowRideBuddy] = useState(true);
+  const [preferredLanguage, setPreferredLanguage] = useState<SupportedLanguage>('de');
+  const { t } = useI18n();
   const [theoryExamPassed, setTheoryExamPassed] = useState(false);
   const [theoryExamPassedDate, setTheoryExamPassedDate] = useState('');
   const [basicTrainingCompleted, setBasicTrainingCompleted] = useState(false);
@@ -396,6 +404,7 @@ export const StudentsView: React.FC = () => {
     setCustomFreeCancellationHours('');
     setAvailabilityReminderOptIn(true);
     setAllowRideBuddy(true);
+    setPreferredLanguage('de');
     setTheoryExamPassed(false);
     setTheoryExamPassedDate('');
     setBasicTrainingCompleted(false);
@@ -471,6 +480,7 @@ export const StudentsView: React.FC = () => {
     );
     setAvailabilityReminderOptIn(s.availabilityReminderOptIn ?? true);
     setAllowRideBuddy(s.allowRideBuddy ?? true);
+    setPreferredLanguage(s.preferredLanguage ?? 'de');
     setTheoryExamPassed(Boolean(s.theoryExamPassed));
     setTheoryExamPassedDate(s.theoryExamPassedDate ?? '');
     setBasicTrainingCompleted(Boolean(s.basicTrainingCompleted));
@@ -768,6 +778,7 @@ export const StudentsView: React.FC = () => {
             : Math.max(0, Math.min(168, Math.round(Number(customFreeCancellationHours) || 0))),
         availabilityReminderOptIn,
         allowRideBuddy,
+        preferredLanguage,
         theoryExamPassed,
         theoryExamPassedDate: theoryExamPassed && theoryExamPassedDate.trim() ? theoryExamPassedDate.trim() : null,
         basicTrainingCompleted,
@@ -1285,6 +1296,15 @@ export const StudentsView: React.FC = () => {
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
                           Klasse {stu.licenseClass}
                         </span>
+                        {stu.preferredLanguage && stu.preferredLanguage !== 'de' && (
+                          <span
+                            title={`Portalsprache & E-Mails: ${SUPPORTED_LANGUAGE_META[stu.preferredLanguage]?.germanLabel ?? stu.preferredLanguage}`}
+                            className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-800"
+                          >
+                            {SUPPORTED_LANGUAGE_META[stu.preferredLanguage]?.shortBadge ??
+                              stu.preferredLanguage.toUpperCase()}
+                          </span>
+                        )}
                         {schoolInstructors.length > 1 &&
                           stu.primaryInstructorName && (
                             <span
@@ -2017,6 +2037,29 @@ export const StudentsView: React.FC = () => {
                     onChange={(e) => setHomeAddress(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white/90 p-3">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('students.preferredLanguageLabel')}
+                  </label>
+                  <select
+                    value={preferredLanguage}
+                    onChange={(e) => setPreferredLanguage(e.target.value as SupportedLanguage)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                  >
+                    {SUPPORTED_LANGUAGES.map((code) => {
+                      const meta = SUPPORTED_LANGUAGE_META[code];
+                      return (
+                        <option key={code} value={code}>
+                          {meta.nativeLabel} ({meta.germanLabel})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {t('students.preferredLanguageHint')}
+                  </p>
                 </div>
                 <div className="mt-2 font-mono text-[11px] text-slate-500">
                   {!homeAddress.trim()
@@ -2775,6 +2818,29 @@ export const StudentsView: React.FC = () => {
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white/90 p-3">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('students.preferredLanguageLabel')}
+                  </label>
+                  <select
+                    value={preferredLanguage}
+                    onChange={(e) => setPreferredLanguage(e.target.value as SupportedLanguage)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                  >
+                    {SUPPORTED_LANGUAGES.map((code) => {
+                      const meta = SUPPORTED_LANGUAGE_META[code];
+                      return (
+                        <option key={code} value={code}>
+                          {meta.nativeLabel} ({meta.germanLabel})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {t('students.preferredLanguageHint')}
+                  </p>
                 </div>
 
                 {!email.trim() && (

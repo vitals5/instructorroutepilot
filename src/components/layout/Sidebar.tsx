@@ -21,10 +21,12 @@ import { getRoleBadgeClass, getRoleLabelDe } from '../../domain/roles';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { getPlatformLabel, isElectronEnvironment } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
+import { useI18n } from '../../store/I18nContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { ActiveInstructorTab } from '../../types/api';
 import { BrandLogo } from '../common/BrandLogo';
+import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { UI_TONE_STYLES, type UiTone } from '../common/UiChrome';
 
 interface SidebarProps {
@@ -43,6 +45,7 @@ interface NavGroupItem {
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user, logout } = useAuth();
+  const { t } = useI18n();
   const {
     workspace,
     canManageSchool,
@@ -72,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       items: [
         {
           id: 'calendar',
-          label: 'Terminkalender',
+          label: t('nav.calendar'),
           icon: <CalendarDays className="h-4 w-4" />,
           tone: 'teal',
           badge:
@@ -87,7 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         },
         {
           id: 'planner',
-          label: 'KI-Planer',
+          label: t('nav.planner'),
           icon: <Sparkles className="h-4 w-4" />,
           tone: 'indigo',
           badge: stagedCount > 0 ? stagedCount : undefined,
@@ -103,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         },
         {
           id: 'reports',
-          label: 'Wirtschaftlichkeit',
+          label: t('nav.economy'),
           icon: <BarChart3 className="h-4 w-4" />,
           tone: 'sky',
         },
@@ -114,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       items: [
         {
           id: 'students',
-          label: 'Fahrschüler',
+          label: t('nav.students'),
           icon: <Users className="h-4 w-4" />,
           tone: 'emerald',
           badge: activeStudentsCount,
@@ -122,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         },
         {
           id: 'branches',
-          label: 'Filialen',
+          label: t('nav.locations'),
           icon: <Building2 className="h-4 w-4" />,
           tone: 'sky',
           badge: activeBranchesCount,
@@ -130,7 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         },
         {
           id: 'rules',
-          label: 'Fahrzeuge & Regeln',
+          label: t('nav.fleet'),
           icon: <CarFront className="h-4 w-4" />,
           tone: 'amber',
           badge:
@@ -143,7 +146,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           ? [
               {
                 id: 'team' as const,
-                label: 'Fahrschule & Team',
+                label: t('nav.schoolAdmin'),
                 icon: <Users className="h-4 w-4" />,
                 tone: 'indigo' as const,
                 badge: schoolInstructorsCount > 0 ? schoolInstructorsCount : undefined,
@@ -158,13 +161,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       items: [
         {
           id: 'settings',
-          label: 'Einstellungen & Export',
+          label: t('nav.settings'),
           icon: <Settings className="h-4 w-4" />,
           tone: 'slate',
         },
         {
           id: 'help',
-          label: 'Hilfe & Handbuch',
+          label: t('nav.help'),
           icon: <BookOpen className="h-4 w-4" />,
           tone: 'teal',
         },
@@ -184,7 +187,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   };
 
   const content = (
-    <div className="flex h-full flex-col border-r border-slate-200/90 bg-white/95 backdrop-blur-xs">
+    <div className="flex h-full flex-col border-e border-slate-200/90 bg-white/95 backdrop-blur-xs">
       <div className="flex items-center justify-between border-b border-slate-200/80 bg-gradient-to-br from-[#072f53]/[0.06] via-white to-teal-50/50 px-5 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <BrandLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
@@ -237,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                       setActiveTab(item.id);
                       onCloseMobile();
                     }}
-                    className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-medium transition-all ${
+                    className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-sm font-medium transition-all ${
                       isActive
                         ? `${palette.toggleActiveCard} text-slate-900 shadow-xs`
                         : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
@@ -246,10 +249,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className={`absolute top-2 bottom-2 left-0.5 w-1 rounded-full ${palette.topBar}`}
+                        className={`absolute top-2 bottom-2 start-0.5 w-1 rounded-full ${palette.topBar}`}
                       />
                     )}
-                    <span className="flex items-center gap-2.5 pl-1">
+                    <span className="flex items-center gap-2.5 ps-1">
                       <span
                         className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
                           isActive
@@ -292,12 +295,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           </span>
         </div>
 
+        <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+          <LanguageSwitcher showLabel selectClassName="border-0 bg-transparent py-0.5 pe-1 shadow-none" />
+        </div>
+
         <button
           type="button"
           onClick={logout}
-          className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+          className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-start font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
         >
-          <span>Abmelden</span>
+          <span>{t('common.logout')}</span>
           <LogOut className="h-3.5 w-3.5" />
         </button>
 
@@ -305,9 +312,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           <button
             type="button"
             onClick={pwa.reloadForUpdate}
-            className="flex w-full items-center justify-between rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-left font-medium text-teal-800 transition-colors hover:bg-teal-100"
+            className="flex w-full items-center justify-between rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-start font-medium text-teal-800 transition-colors hover:bg-teal-100"
           >
-            <span>Update verfügbar · Neu laden</span>
+            <span>{t('nav.updateApp')}</span>
             <RefreshCw className="h-3.5 w-3.5 shrink-0" />
           </button>
         ) : (
@@ -316,9 +323,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             <button
               type="button"
               onClick={() => void handleInstallClick()}
-              className="flex w-full items-center justify-between rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2 text-left font-medium text-teal-800 transition-colors hover:bg-teal-50"
+              className="flex w-full items-center justify-between rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2 text-start font-medium text-teal-800 transition-colors hover:bg-teal-50"
             >
-              <span>Als App installieren</span>
+              <span>{t('nav.installApp')}</span>
               <Download className="h-3.5 w-3.5 shrink-0" />
             </button>
           ) : (

@@ -28,6 +28,10 @@ import {
 import { isRideActiveStatus } from '../services/trainingRules.js';
 import { getRideUnitsCount } from '../services/vehicles.js';
 import {
+  loadUserPreferredLanguage,
+  resolveLessonTopicI18nKey,
+} from '../services/i18n.js';
+import {
   loadDrivingSchool,
   loadHydratedSchoolStudents,
   loadInstructorLessons,
@@ -870,6 +874,7 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         secondaryVehicleCode: r.secondary_vehicle_code?.trim() || null,
         instructorName: r.instructor_name?.trim() || 'Fahrlehrer',
         lessonTopic: r.lesson_topic?.trim() || null,
+        lessonTopicI18nKey: resolveLessonTopicI18nKey(r.lesson_topic),
         signatureStatus: r.signature_status ?? 'unsigned',
         signedAt: r.signed_at ? new Date(r.signed_at).toISOString() : null,
         studentSignatureData: r.student_signature_data ?? null,
@@ -897,6 +902,7 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
           defaultBranchName: stu.default_branch_name ?? null,
           b197CertificateIssuedAt: certIssuedIso,
           b197CertificateNumber: stu.b197_certificate_number ?? null,
+          preferredLanguage: await loadUserPreferredLanguage(stu.id),
         },
         b197RequiredManualUnits: workRules?.b197ManualLessonCount ?? 10,
         b197RequiredManualMinutes:

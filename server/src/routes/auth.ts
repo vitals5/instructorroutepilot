@@ -87,7 +87,11 @@ import {
   isSchoolAdminRole,
   isStudentRole,
 } from '../services/roles.js';
-import type { AuthUser, LicenseClass, UserRole } from '../types.js';
+import {
+  loadUserPreferredLanguage,
+  SUPPORTED_LANGUAGES,
+} from '../services/i18n.js';
+import type { AuthUser, LicenseClass, SupportedLanguage, UserRole } from '../types.js';
 
 const VERIFICATION_MAX_CODE_ATTEMPTS = 5;
 const UNIFIED_REGISTER_MESSAGE =
@@ -210,11 +214,15 @@ async function issueSessionTokens(
   expiresIn: number;
   user: AuthUser;
 }> {
-  const onboardingCompletedAt =
+  const [onboardingCompletedAt, preferredLanguage] = await Promise.all([
     user.onboardingCompletedAt !== undefined
-      ? user.onboardingCompletedAt
-      : await loadUserOnboardingCompletedAt(db, user.id);
-  const enrichedUser: AuthUser = { ...user, onboardingCompletedAt };
+      ? Promise.resolve(user.onboardingCompletedAt)
+      : loadUserOnboardingCompletedAt(db, user.id),
+    user.preferredLanguage !== undefined
+      ? Promise.resolve(user.preferredLanguage)
+      : loadUserPreferredLanguage(user.id, db),
+  ]);
+  const enrichedUser: AuthUser = { ...user, onboardingCompletedAt, preferredLanguage };
   const expiresIn = getAccessTokenTtlSeconds();
   const accessToken = signJwt(
     {
@@ -1422,16 +1430,48 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/me', { preHandler: authenticateRequest }, async (request) => {
-    const onboardingCompletedAt = await loadUserOnboardingCompletedAt(
-      getPool(),
-      request.authUser!.id,
-    );
+    const [onboardingCompletedAt, preferredLanguage] = await Promise.all([
+      loadUserOnboardingCompletedAt(getPool(), request.authUser!.id),
+      loadUserPreferredLanguage(request.authUser!.id),
+    ]);
     return {
       user: {
         ...request.authUser!,
         onboardingCompletedAt,
+        preferredLanguage,
       },
     };
+  });
+
+  app.patch('/api/auth/language', { preHandler: authenticateRequest }, async (request, reply) => {
+    const langSchema = z.object({
+      preferredLanguage: z.enum(SUPPORTED_LANGUAGES as ['de', ...SupportedLanguage[]]),
+    });
+    const parsed = langSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Ungültiger Sprachcode.' });
+    }
+    const authUser = request.authUser!;
+    const nextLang = parsed.data.preferredLanguage;
+    await getPool()
+      .query(
+        `UPDATE users
+            SET preferred_language = $1,
+                updated_at = NOW()
+          WHERE id = $2`,
+        [nextLang, authUser.id],
+      )
+      .catch(() => undefined);
+
+    await recordSecurityAuditEvent({
+      eventType: 'USER_LANGUAGE_UPDATED',
+      userId: authUser.id,
+      email: authUser.email,
+      ip: extractClientIp(request),
+      details: { preferredLanguage: nextLang, role: authUser.role },
+    });
+
+    return reply.send({ preferredLanguage: nextLang });
   });
 
   app.post('/api/auth/onboarding/complete', { preHandler: authenticateRequest }, async (request, reply) => {

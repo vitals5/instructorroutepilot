@@ -1,6 +1,8 @@
 import React from 'react';
 import { Car, CarFront, Caravan, Motorbike, Van } from 'lucide-react';
 import { RIDE_CATEGORY_SHORT_LABELS } from '../../domain/trainingRules';
+import { translateRideCategory } from '../../i18n/lessonTopicsI18n';
+import { useI18n } from '../../store/I18nContext';
 import type { RideCategory, RideTransmissionType, VehicleType } from '../../types/api';
 
 export function resolveEffectiveVehicleType(
@@ -119,6 +121,7 @@ export const CategoryBadge: React.FC<CategoryBadgeProps> = ({
   compact = false,
   showRegular = false,
 }) => {
+  const { language } = useI18n();
   if (category === 'regular' && !showRegular) {
     return null;
   }
@@ -132,13 +135,16 @@ export const CategoryBadge: React.FC<CategoryBadgeProps> = ({
     practical_exam: 'border-rose-300 bg-rose-600 text-white',
   };
 
+  const label =
+    language !== 'de' ? translateRideCategory(category, language) : RIDE_CATEGORY_SHORT_LABELS[category];
+
   return (
     <span
       className={`inline-flex items-center rounded-full border font-semibold ${
         compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[10px]'
       } ${styleMap[category]}`}
     >
-      {RIDE_CATEGORY_SHORT_LABELS[category]}
+      {label}
     </span>
   );
 };

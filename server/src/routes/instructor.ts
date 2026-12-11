@@ -116,6 +116,10 @@ import {
   isRideSigned,
 } from '../services/trainingProof.js';
 import {
+  resolveLessonTopicI18nKey,
+  SUPPORTED_LANGUAGES,
+} from '../services/i18n.js';
+import {
   ALL_CALENDAR_RIDE_CATEGORIES,
   ALL_LICENSE_CLASSES,
   ALL_RIDE_CATEGORIES,
@@ -163,6 +167,7 @@ import type {
   RideCategory,
   RideTransmissionType,
   SignatureStatus,
+  SupportedLanguage,
   TrainingStatus,
   VehicleAvailabilityMode,
   VehicleAvailabilityRuleDto,
@@ -692,6 +697,7 @@ const studentSchema = z.object({
   removeExamCalendarBlock: z.boolean().optional(),
   openForShortNotice: z.boolean().optional(),
   customFreeCancellationHours: z.number().int().min(0).max(168).nullable().optional(),
+  preferredLanguage: z.enum(SUPPORTED_LANGUAGES as ['de', ...SupportedLanguage[]]).optional(),
   availabilityReminderOptIn: z.boolean().optional(),
   allowRideBuddy: z.boolean().optional(),
   theoryExamPassed: z.boolean().optional(),
@@ -2372,6 +2378,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             // Mock or pre-041 schema
           }
         }
+        if (d.preferredLanguage !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_create_student_lang');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET preferred_language = $1
+                  WHERE id = $2`,
+                [d.preferredLanguage, studentId],
+              );
+              await client.query('RELEASE SAVEPOINT sp_create_student_lang');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_create_student_lang')
+                .catch(() => {});
+            }
+          } catch {
+            // Mock or pre-042 schema
+          }
+        }
         if (d.addToFavorites !== false) {
           const favOwner = primaryInstructorId ?? instructorId;
           await client.query(
@@ -2962,6 +2988,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             }
           } catch {
             // Mock or pre-041 schema
+          }
+        }
+        if (d.preferredLanguage !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_update_student_lang');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET preferred_language = $1
+                  WHERE id = $2`,
+                [d.preferredLanguage, id],
+              );
+              await client.query('RELEASE SAVEPOINT sp_update_student_lang');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_update_student_lang')
+                .catch(() => {});
+            }
+          } catch {
+            // Mock or pre-042 schema
           }
         }
 
@@ -4139,6 +4185,23 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
 
     const ins = await client.query<{ id: string }>(insertSql, insertParams);
     const lessonId = ins.rows[0].id;
+    const topicI18nKey = resolveLessonTopicI18nKey(item.lessonTopic);
+    if (topicI18nKey) {
+      try {
+        await client.query('SAVEPOINT sp_ride_topic_i18n');
+        try {
+          await client.query(
+            'UPDATE planned_rides SET lesson_topic_i18n_key = $1 WHERE id = $2',
+            [topicI18nKey, lessonId],
+          );
+          await client.query('RELEASE SAVEPOINT sp_ride_topic_i18n');
+        } catch {
+          await client.query('ROLLBACK TO SAVEPOINT sp_ride_topic_i18n').catch(() => {});
+        }
+      } catch {
+        // pre-042 or mock
+      }
+    }
     const effectiveIsPublished = options?.isPublished ?? (effectiveStatus !== 'draft');
     if (!effectiveIsPublished || options?.buddyHandoverRideId) {
       try {
@@ -5204,6 +5267,13 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       }
 
       if (hasTopic) {
+        const nextTopicI18nKey = resolveLessonTopicI18nKey(cleanTopic);
+        await getPool()
+          .query('UPDATE planned_rides SET lesson_topic_i18n_key = $1 WHERE id = $2', [
+            nextTopicI18nKey,
+            id,
+          ])
+          .catch(() => {});
         await syncRideReminderJob(id).catch(() => {});
       }
 
@@ -5492,6 +5562,7 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       const schema = z.object({
         category: z.enum(ALL_RIDE_CATEGORIES as ['regular', ...RideCategory[]]),
         title: z.string().trim().min(2, 'Titel muss mindestens 2 Zeichen lang sein.').max(160),
+        i18nKey: z.string().trim().max(120).nullable().optional(),
         sortOrder: z.number().int().min(0).max(10000).optional(),
       });
       const parsed = schema.safeParse(request.body ?? {});
@@ -5508,11 +5579,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           .filter((t) => t.category === parsed.data.category)
           .reduce((max, t) => Math.max(max, t.sortOrder), -1) + 1;
 
-      await getPool().query(
+      const insRes = await getPool().query<{ id: string }>(
         `INSERT INTO lesson_topic_templates (school_id, category, title, sort_order)
-         VALUES ($1, $2, $3, $4)`,
+         VALUES ($1, $2, $3, $4)
+         RETURNING id`,
         [ctx.schoolId, parsed.data.category, parsed.data.title, nextSortOrder],
       );
+      const resolvedKey = resolveLessonTopicI18nKey(parsed.data.title, parsed.data.i18nKey);
+      if (resolvedKey && insRes.rows[0]?.id) {
+        await getPool()
+          .query('UPDATE lesson_topic_templates SET i18n_key = $1 WHERE id = $2', [
+            resolvedKey,
+            insRes.rows[0].id,
+          ])
+          .catch(() => {});
+      }
 
       const topicTemplates = await loadLessonTopicTemplates(ctx.schoolId);
       return reply.code(201).send({ topicTemplates });

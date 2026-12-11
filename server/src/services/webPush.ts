@@ -1,7 +1,12 @@
 import { isIP } from 'node:net';
 import { sendNotification } from 'web-push';
 import { getPool } from '../db.js';
-import type { PushSubscriptionDto } from '../types.js';
+import type { PushSubscriptionDto, SupportedLanguage } from '../types.js';
+import {
+  formatWeekdayDateLocalized,
+  getEmailBundle,
+  normalizeSupportedLanguage,
+} from './i18n.js';
 
 export interface QueryRunner {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -277,6 +282,67 @@ export function buildTestPushPayload(): WebPushPayload {
     data: {
       type: 'test_push',
       open_gap_filler: false,
+    },
+  };
+}
+
+/**
+ * Builds a localized GDPR-minimized reminder Web Push payload for a student.
+ */
+export function buildStudentReminderPushPayload(params: {
+  stage: '24h' | '2h';
+  lessonId: string;
+  lessonDate: string;
+  startTime: string;
+  instructorName: string;
+  pickupLabel?: string | null;
+  language?: SupportedLanguage;
+}): WebPushPayload {
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
+  const dateLabel = formatWeekdayDateLocalized(params.lessonDate, lang);
+  const jobType = params.stage === '2h' ? 'ride_reminder_2h' : 'ride_reminder_24h';
+  const pickupShort = String(params.pickupLabel ?? '').trim();
+
+  if (lang === 'de') {
+    const pickupText = pickupShort || 'Treffpunkt laut Portal';
+    return {
+      title:
+        params.stage === '2h'
+          ? `Fahrstunde in 2 Std. (${params.startTime} Uhr)`
+          : `Erinnerung: Fahrstunde morgen (${params.startTime} Uhr)`,
+      body: `${dateLabel} · ${params.instructorName} · Abholort: ${pickupText}`,
+      icon: './icons/icon-192-v2.png',
+      badge: './icons/icon-192-v2.png',
+      tag: `irp-${jobType}-${params.lessonId}`,
+      data: {
+        type: jobType,
+        ride_id: params.lessonId,
+        date: params.lessonDate,
+        target_url: '#/student',
+      },
+    };
+  }
+
+  const baseBody =
+    params.stage === '2h'
+      ? b.pushRem2h(params.startTime)
+      : b.pushRem24h(dateLabel, params.startTime);
+  const body = pickupShort
+    ? `${baseBody} · ${b.pickupLabel}: ${pickupShort}`
+    : baseBody;
+
+  return {
+    title: b.pushRemTitle,
+    body,
+    icon: './icons/icon-192-v2.png',
+    badge: './icons/icon-192-v2.png',
+    tag: `irp-${jobType}-${params.lessonId}`,
+    data: {
+      type: jobType,
+      ride_id: params.lessonId,
+      date: params.lessonDate,
+      target_url: `#/student?lang=${encodeURIComponent(lang)}`,
     },
   };
 }

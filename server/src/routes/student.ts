@@ -15,6 +15,10 @@ import {
   loadSchoolCancellationPolicy,
 } from '../services/cancellationPolicies.js';
 import {
+  loadUserPreferredLanguage,
+  SUPPORTED_LANGUAGES,
+} from '../services/i18n.js';
+import {
   computeAndStoreStandbyRadarForCancelledRide,
   type StandbyRadarTriggerResult,
 } from '../services/standbyRadar.js';
@@ -82,6 +86,7 @@ import type {
   LessonStatus,
   LicenseClass,
   PracticalExamStatus,
+  SupportedLanguage,
   TransmissionType,
 } from '../types.js';
 
@@ -674,6 +679,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
                 customCancelHoursRes.rows[0].custom_free_cancellation_hours,
             }
           : {}),
+        preferredLanguage: await loadUserPreferredLanguage(studentId),
         intensivePeriods,
         savedLocations,
         schoolBranches,
@@ -709,6 +715,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         allowSpontaneousSlotOffers: z.boolean().optional(),
         availabilityReminderOptIn: z.boolean().optional(),
         allowRideBuddy: z.boolean().optional(),
+        preferredLanguage: z.enum(SUPPORTED_LANGUAGES as ['de', ...SupportedLanguage[]]).optional(),
       })
       .refine(
         (v) =>
@@ -719,7 +726,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
           v.openForShortNotice !== undefined ||
           v.allowSpontaneousSlotOffers !== undefined ||
           v.availabilityReminderOptIn !== undefined ||
-          v.allowRideBuddy !== undefined,
+          v.allowRideBuddy !== undefined ||
+          v.preferredLanguage !== undefined,
         { message: 'Mindestens eine Einstellung muss angegeben werden.' },
       );
     const parsed = schema.safeParse(request.body);
@@ -736,6 +744,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       allowSpontaneousSlotOffers,
       availabilityReminderOptIn,
       allowRideBuddy,
+      preferredLanguage,
     } = parsed.data;
     const effectiveShortNotice = allowSpontaneousSlotOffers ?? openForShortNotice;
 
@@ -797,6 +806,15 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         .catch(() => {});
     }
 
+    if (preferredLanguage !== undefined) {
+      await getPool()
+        .query(
+          `UPDATE users SET preferred_language = $1, updated_at = NOW() WHERE id = $2 AND role = 'student'`,
+          [preferredLanguage, studentId],
+        )
+        .catch(() => {});
+    }
+
     if (
       reminderEmailsEnabled === true ||
       reminder24hEnabled !== undefined ||
@@ -824,6 +842,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         : {}),
       ...(availabilityReminderOptIn !== undefined ? { availabilityReminderOptIn } : {}),
       ...(allowRideBuddy !== undefined ? { allowRideBuddy } : {}),
+      ...(preferredLanguage !== undefined ? { preferredLanguage } : {}),
     });
   });
 

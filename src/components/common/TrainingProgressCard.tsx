@@ -2,6 +2,7 @@ import React from 'react';
 import { Award, CheckCircle2, Clock3, Compass, FileCheck2 } from 'lucide-react';
 import type { StudentDto, StudentPortalProfile, UpdateStudentMilestonesPayload } from '../../types/api';
 import { computeStudentTrainingProgress } from '../../domain/trainingProgress';
+import { useI18n } from '../../store/I18nContext';
 
 interface TrainingProgressCardProps {
   student: StudentDto | StudentPortalProfile;
@@ -14,20 +15,22 @@ interface TrainingProgressCardProps {
 
 export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
   student,
-  title = 'Ausbildungsstand & Prüfungsreife',
+  title,
   compact = false,
   editable = false,
   saving = false,
   onUpdate,
 }) => {
+  const { t } = useI18n();
   const summary = computeStudentTrainingProgress(student);
+  const resolvedTitle = title ?? t('progress.title');
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-700">
           <Award className="h-4 w-4 text-teal-700" />
-          <span>{title}</span>
+          <span>{resolvedTitle}</span>
         </div>
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -91,7 +94,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
           <div className="flex items-center gap-2">
             <Compass className="h-3.5 w-3.5 shrink-0 text-sky-600" />
             <div>
-              <div className="font-semibold text-slate-800">Pflicht-Sonderfahrten</div>
+              <div className="font-semibold text-slate-800">{t('progress.mandatorySpecialDrives')}</div>
               <div className="text-[11px] text-slate-600">{summary.specialRowText}</div>
             </div>
           </div>
@@ -118,7 +121,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
             />
             <div>
               <div className="font-semibold text-slate-800">
-                {summary.isB197 ? 'Grundausbildung & B197-Schaltanteil' : 'Grundausbildung'}
+                {summary.isB197 ? t('progress.b197Manual') : t('progress.regularLessons')}
               </div>
               <div className="text-[11px] text-slate-600">{summary.basicOrB197RowText}</div>
             </div>

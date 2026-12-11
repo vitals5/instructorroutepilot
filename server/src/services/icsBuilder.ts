@@ -1,4 +1,11 @@
+import type { RideCategory, SupportedLanguage } from '../types.js';
 import { minutesToTime, normalizePgTime, timeToMinutes } from './dateUtils.js';
+import {
+  getEmailBundle,
+  normalizeSupportedLanguage,
+  translateLessonTopic,
+  translateRideCategory,
+} from './i18n.js';
 
 export interface SingleLessonIcsParams {
   lessonId: string;
@@ -6,8 +13,11 @@ export interface SingleLessonIcsParams {
   startTime: string;
   endTime?: string;
   durationMin: number;
+  category?: RideCategory;
   categoryLabel: string;
   lessonTopic?: string | null;
+  lessonTopicI18nKey?: string | null;
+  language?: SupportedLanguage;
   vehicleLabel: string;
   studentName: string;
   instructorName: string;
@@ -113,42 +123,52 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
   const dtEnd = toBerlinIcsLocalStamp(params.lessonDate, endClean);
   const dtStamp = toUtcDtstamp(params.now ?? new Date());
 
-  const cleanTopic = params.lessonTopic?.trim() || '';
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
+  const effectiveCategoryLabel =
+    lang !== 'de' && params.category
+      ? translateRideCategory(params.category, lang)
+      : params.categoryLabel;
+  const rawTopic = params.lessonTopic?.trim() || '';
+  const cleanTopic =
+    rawTopic && lang !== 'de'
+      ? (translateLessonTopic(rawTopic, lang, params.lessonTopicI18nKey) ?? rawTopic)
+      : rawTopic;
   const summary = cleanTopic
-    ? `Fahrstunde (${params.categoryLabel}: ${cleanTopic}) · ${params.instructorName}`
-    : `Fahrstunde (${params.categoryLabel}) · ${params.instructorName}`;
+    ? `${b.icsSummaryPrefix} (${effectiveCategoryLabel}: ${cleanTopic}) · ${params.instructorName}`
+    : `${b.icsSummaryPrefix} (${effectiveCategoryLabel}) · ${params.instructorName}`;
   const location =
-    params.pickupAddress.trim() || params.pickupLabel.trim() || 'Treffpunkt laut Fahrschule';
+    params.pickupAddress.trim() || params.pickupLabel.trim() || b.icsLocationFallback;
   const pickupDisplay = formatLocationDisplay(params.pickupLabel, params.pickupAddress);
   const dropoffDisplay = formatLocationDisplay(params.dropoffLabel, params.dropoffAddress);
-  const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || 'Abholort';
-  const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || 'Zielort';
+  const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || b.icsPickupShort;
+  const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || b.icsEndShort;
   const isOneWay =
     pickupDisplay.toLowerCase() !== dropoffDisplay.toLowerCase() ||
     pickupShort.toLowerCase() !== dropoffShort.toLowerCase();
 
   const descriptionLines = [
-    `Schüler: ${params.studentName}`,
-    `Fahrlehrer: ${params.instructorName}`,
-    `Ausbildungsart: ${params.categoryLabel}`,
-    ...(cleanTopic ? [`Thema: ${cleanTopic}`] : []),
-    `Fahrzeug: ${params.vehicleLabel}`,
-    `Dauer: ${durationMin} Min.`,
-    ...(isOneWay ? [`Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
-    `Abholort: ${pickupDisplay}`,
-    `Absetzort: ${dropoffDisplay}`,
+    `${b.icsStudent}: ${params.studentName}`,
+    `${b.icsInstructor}: ${params.instructorName}`,
+    `${b.icsCategory}: ${effectiveCategoryLabel}`,
+    ...(cleanTopic ? [`${b.icsTopic}: ${cleanTopic}`] : []),
+    `${b.icsVehicle}: ${params.vehicleLabel}`,
+    `${b.icsDuration}: ${durationMin} ${b.minUnit}`,
+    ...(isOneWay ? [`${b.icsOneWay}: ${pickupShort} | ${b.icsEndShort}: ${dropoffShort}`] : []),
+    `${b.icsPickup}: ${pickupDisplay}`,
+    `${b.icsDropoff}: ${dropoffDisplay}`,
     ...(params.buddyFirstName?.trim()
-      ? [`Fahrgemeinschaft: Direkte Übergabe mit ${params.buddyFirstName.trim()}`]
+      ? [`${b.icsBuddy} ${params.buddyFirstName.trim()}`]
       : []),
   ];
 
   const rawLines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Fahrschulen RoutePilot//Driving School Scheduler//DE',
+    `PRODID:-//Fahrschulen RoutePilot//Driving School Scheduler//${lang.toUpperCase()}`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:Fahrschulen RoutePilot Fahrstunde',
+    `X-WR-CALNAME:${b.icsCalendarName}`,
     'X-WR-TIMEZONE:Europe/Berlin',
     ...BERLIN_VTIMEZONE_LINES,
     'BEGIN:VEVENT',
@@ -163,7 +183,7 @@ export function buildSingleLessonIcs(params: SingleLessonIcsParams): GeneratedIc
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
     'TRIGGER:-PT60M',
-    'DESCRIPTION:Erinnerung: Fahrstunde in 60 Minuten',
+    `DESCRIPTION:${escapeIcsText(b.icsValarmDesc)}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',

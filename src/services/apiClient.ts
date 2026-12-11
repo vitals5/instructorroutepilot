@@ -135,6 +135,7 @@ import type {
   StudentRideBuddyDto,
   StudentSavedLocationDto,
   StudentTrainingProofDto,
+  SupportedLanguage,
   TrainingStatus,
   UpdateScheduleTimeBlockPayload,
   UpdateStudentMilestonesPayload,
@@ -591,6 +592,12 @@ export const apiLogout = (refreshToken?: string | null) =>
 
 export const apiFetchMe = () =>
   apiRequest<{ user: AuthUser }>('/api/auth/me');
+
+export const apiUpdateUserLanguage = (preferredLanguage: SupportedLanguage) =>
+  apiRequest<{ ok?: boolean; preferredLanguage: SupportedLanguage }>('/api/auth/language', {
+    method: 'PATCH',
+    body: { preferredLanguage },
+  });
 
 export const apiChangePassword = async (currentPassword: string, newPassword: string) => {
   const res = await apiRequest<{
@@ -1545,6 +1552,7 @@ export interface UpsertStudentPayload {
   theoryExamPassedDate?: string | null;
   basicTrainingCompleted?: boolean;
   examReadinessApproved?: boolean;
+  preferredLanguage?: SupportedLanguage;
 }
 
 export interface QuickCreateStudentPayload {
@@ -2200,6 +2208,7 @@ export const apiUpdateStudentPreferences = (payload: {
   allowSpontaneousSlotOffers?: boolean;
   availabilityReminderOptIn?: boolean;
   allowRideBuddy?: boolean;
+  preferredLanguage?: SupportedLanguage;
 }) =>
   apiRequest<{
     reminderEmailsEnabled?: boolean;
@@ -2210,6 +2219,7 @@ export const apiUpdateStudentPreferences = (payload: {
     allowSpontaneousSlotOffers?: boolean;
     availabilityReminderOptIn?: boolean;
     allowRideBuddy?: boolean;
+    preferredLanguage?: SupportedLanguage;
   }>(
     '/api/student/preferences',
     {

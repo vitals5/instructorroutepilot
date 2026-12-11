@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getPool } from '../db.js';
-import type { LessonStatus, RideCategory } from '../types.js';
+import type { LessonStatus, RideCategory, SupportedLanguage } from '../types.js';
 import { recordSecurityAuditEvent } from './audit.js';
 import { signReminderUnsubscribeToken } from './crypto.js';
 import {
@@ -11,6 +11,7 @@ import {
   normalizePgTime,
   timeToMinutes,
 } from './dateUtils.js';
+import { formatWeekdayDateLocalized, loadUserPreferredLanguage } from './i18n.js';
 import { getBerlinTodayIso } from './lessonStatus.js';
 import {
   describeSmtpError,
@@ -32,6 +33,7 @@ import { getEffectiveSmtpConfig } from './smtpSettings.js';
 import { isRideActiveStatus, RIDE_CATEGORY_LABELS } from './trainingRules.js';
 import {
   buildCancellationPushPayload,
+  buildStudentReminderPushPayload,
   dispatchPushToUserSubscriptions,
   getVapidConfig,
 } from './webPush.js';
@@ -59,6 +61,19 @@ let rerunWorkerRequested = false;
 
 function getDb(db?: QueryRunner): QueryRunner {
   return db ?? getPool();
+}
+
+function resolveLocalizedDateLabel(
+  isoDate: string,
+  fallbackLabel: unknown,
+  lang: SupportedLanguage,
+): string {
+  const cleanIso = String(isoDate ?? '').trim();
+  if (lang !== 'de' && /^\d{4}-\d{2}-\d{2}/.test(cleanIso)) {
+    return formatWeekdayDateLocalized(cleanIso.slice(0, 10), lang);
+  }
+  const fb = typeof fallbackLabel === 'string' ? fallbackLabel.trim() : '';
+  return fb || formatWeekdayDateLocalized(cleanIso, lang);
 }
 
 async function loadBuddyFirstNameForRideSafe(
@@ -1615,6 +1630,7 @@ export async function processDueNotificationJobs(options?: {
         }
 
         const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const studentLang = await loadUserPreferredLanguage(String(job.student_id), db);
         const effectiveLessonDate = String(payload.lessonDate ?? live.lesson_date ?? '');
         const effectiveStartTime = String(
           payload.startTime ?? normalizePgTime(String(live.start_time)),
@@ -1631,10 +1647,11 @@ export async function processDueNotificationJobs(options?: {
           studentName: String(payload.studentName ?? 'Fahrschüler'),
           instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
           lessonDate: effectiveLessonDate,
-          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(effectiveLessonDate)),
+          dateLabel: resolveLocalizedDateLabel(effectiveLessonDate, payload.dateLabel, studentLang),
           startTime: effectiveStartTime,
           endTime: effectiveEndTime,
           durationMin: effectiveDurationMin,
+          category: (payload.category as RideCategory | undefined) ?? undefined,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
           lessonTopic:
             live.lesson_topic !== undefined
@@ -1644,6 +1661,10 @@ export async function processDueNotificationJobs(options?: {
               : payload.lessonTopic
                 ? String(payload.lessonTopic).trim()
                 : null,
+          lessonTopicI18nKey: payload.lessonTopicI18nKey
+            ? String(payload.lessonTopicI18nKey)
+            : null,
+          language: studentLang,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),
@@ -1753,6 +1774,10 @@ export async function processDueNotificationJobs(options?: {
 
         let deliveredEmail = false;
         let deliveredPushCount = 0;
+        const studentLang =
+          shouldSendEmail || shouldSendPush
+            ? await loadUserPreferredLanguage(String(job.student_id), db)
+            : 'de';
 
         if (shouldSendEmail) {
           const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
@@ -1763,10 +1788,11 @@ export async function processDueNotificationJobs(options?: {
             studentName: String(payload.studentName ?? 'Fahrschüler'),
             instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
             lessonDate: effectiveLessonDate,
-            dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(effectiveLessonDate)),
+            dateLabel: resolveLocalizedDateLabel(effectiveLessonDate, payload.dateLabel, studentLang),
             startTime: effectiveStartTime,
             endTime: effectiveEndTime,
             durationMin: effectiveDurationMin,
+            category: (payload.category as RideCategory | undefined) ?? undefined,
             categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
             lessonTopic:
               live.lesson_topic !== undefined
@@ -1776,6 +1802,10 @@ export async function processDueNotificationJobs(options?: {
                 : payload.lessonTopic
                   ? String(payload.lessonTopic).trim()
                   : null,
+            lessonTopicI18nKey: payload.lessonTopicI18nKey
+              ? String(payload.lessonTopicI18nKey)
+              : null,
+            language: studentLang,
             vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
             pickupLabel: String(payload.pickupLabel ?? ''),
             pickupAddress: String(payload.pickupAddress ?? ''),
@@ -1804,27 +1834,18 @@ export async function processDueNotificationJobs(options?: {
             const pickupShort =
               String(payload.pickupLabel ?? '').trim() ||
               String(payload.pickupAddress ?? '').trim() ||
-              'Treffpunkt laut Portal';
+              '';
             const pushRes = await dispatchPushToUserSubscriptions({
               userId: String(job.student_id),
-              payload: {
-                title:
-                  stage === '2h'
-                    ? `Fahrstunde in 2 Std. (${effectiveStartTime} Uhr)`
-                    : `Erinnerung: Fahrstunde morgen (${effectiveStartTime} Uhr)`,
-                body: `${String(payload.dateLabel ?? effectiveLessonDate)} · ${String(
-                  payload.instructorName ?? 'Fahrlehrer',
-                )} · Abholort: ${pickupShort}`,
-                icon: './icons/icon-192-v2.png',
-                badge: './icons/icon-192-v2.png',
-                tag: `irp-${jobType}-${lessonId}`,
-                data: {
-                  type: jobType,
-                  ride_id: lessonId,
-                  date: effectiveLessonDate,
-                  target_url: '#/student',
-                },
-              },
+              payload: buildStudentReminderPushPayload({
+                stage,
+                lessonId,
+                lessonDate: effectiveLessonDate,
+                startTime: effectiveStartTime,
+                instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
+                pickupLabel: pickupShort || null,
+                language: studentLang,
+              }),
               vapidConfig: vapid,
               db,
             }).catch(() => ({
@@ -1926,6 +1947,7 @@ export async function processDueNotificationJobs(options?: {
           minutesToTime(timeToMinutes(liveStartTime) + durationMin);
         const studentEmail = String(live.student_email).trim().toLowerCase();
         const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const studentLang = await loadUserPreferredLanguage(String(job.student_id), db);
 
         await sendRideCreatedEmail({
           to: studentEmail,
@@ -1934,10 +1956,11 @@ export async function processDueNotificationJobs(options?: {
           studentName: String(payload.studentName ?? 'Fahrschüler'),
           instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
           lessonDate: liveLessonDate,
-          dateLabel: formatWeekdayDateDe(liveLessonDate),
+          dateLabel: resolveLocalizedDateLabel(liveLessonDate, null, studentLang),
           startTime: liveStartTime,
           endTime: liveEndTime,
           durationMin,
+          category: (payload.category as RideCategory | undefined) ?? undefined,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
           lessonTopic:
             live.lesson_topic !== undefined
@@ -1947,6 +1970,10 @@ export async function processDueNotificationJobs(options?: {
               : payload.lessonTopic
                 ? String(payload.lessonTopic).trim()
                 : null,
+          lessonTopicI18nKey: payload.lessonTopicI18nKey
+            ? String(payload.lessonTopicI18nKey)
+            : null,
+          language: studentLang,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),
@@ -1977,6 +2004,7 @@ export async function processDueNotificationJobs(options?: {
       } else if (jobType === 'ride_cancelled_notice') {
         const studentEmail = String(job.recipient_email ?? '').trim().toLowerCase();
         const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const studentLang = await loadUserPreferredLanguage(String(job.student_id), db);
         const cancelLessonId = String(payload.lessonId ?? job.lesson_id ?? '');
         const cancelDate = String(payload.lessonDate ?? '');
         await sendRideCancelledEmail({
@@ -1986,11 +2014,13 @@ export async function processDueNotificationJobs(options?: {
           studentName: String(payload.studentName ?? 'Fahrschüler'),
           instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
           lessonDate: cancelDate,
-          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(cancelDate)),
+          dateLabel: resolveLocalizedDateLabel(cancelDate, payload.dateLabel, studentLang),
           startTime: String(payload.startTime ?? ''),
           endTime: String(payload.endTime ?? ''),
           durationMin: Math.max(15, Number(payload.durationMin ?? 45)),
+          category: (payload.category as RideCategory | undefined) ?? undefined,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          language: studentLang,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),
@@ -2025,6 +2055,7 @@ export async function processDueNotificationJobs(options?: {
       } else if (jobType === 'ride_reassigned_notice') {
         const studentEmail = String(job.recipient_email ?? '').trim().toLowerCase();
         const unsubscribeToken = signReminderUnsubscribeToken(String(job.student_id));
+        const studentLang = await loadUserPreferredLanguage(String(job.student_id), db);
         const reassignedLessonId = String(payload.lessonId ?? job.lesson_id ?? '');
         const reassignedDate = String(payload.lessonDate ?? '');
         await sendRideReassignedEmail({
@@ -2035,11 +2066,13 @@ export async function processDueNotificationJobs(options?: {
           newInstructorName: String(payload.newInstructorName ?? 'Vertretungsfahrlehrer'),
           originalInstructorName: String(payload.originalInstructorName ?? 'Bisheriger Fahrlehrer'),
           lessonDate: reassignedDate,
-          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(reassignedDate)),
+          dateLabel: resolveLocalizedDateLabel(reassignedDate, payload.dateLabel, studentLang),
           startTime: String(payload.startTime ?? ''),
           endTime: String(payload.endTime ?? ''),
           durationMin: Math.max(15, Number(payload.durationMin ?? 45)),
+          category: (payload.category as RideCategory | undefined) ?? undefined,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
+          language: studentLang,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupLabel: String(payload.pickupLabel ?? ''),
           pickupAddress: String(payload.pickupAddress ?? ''),
@@ -2140,17 +2173,24 @@ export async function processDueNotificationJobs(options?: {
         }
 
         const recipient = String(job.recipient_email ?? '').trim().toLowerCase();
+        const studentLang = await loadUserPreferredLanguage(String(job.student_id), db);
         await sendShortNoticeOfferEmail({
           to: recipient,
           studentId: String(job.student_id),
           studentName: String(payload.studentName ?? 'Fahrschüler'),
           instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
-          dateLabel: String(payload.dateLabel ?? formatWeekdayDateDe(offerDate)),
+          lessonDate: offerDate,
+          dateLabel: resolveLocalizedDateLabel(offerDate, payload.dateLabel, studentLang),
           startTime: offerStart,
           endTime: offerEnd,
           durationMin: Number(payload.durationMin ?? 45),
+          category: (payload.category as RideCategory | undefined) ?? undefined,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
           lessonTopic: payload.lessonTopic ? String(payload.lessonTopic) : null,
+          lessonTopicI18nKey: payload.lessonTopicI18nKey
+            ? String(payload.lessonTopicI18nKey)
+            : null,
+          language: studentLang,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupAddress: String(payload.pickupAddress ?? ''),
           customMessage: payload.customMessage ? String(payload.customMessage) : null,
@@ -2558,18 +2598,31 @@ export async function processDueNotificationJobs(options?: {
         }
 
         const recipient = String(job.recipient_email ?? '').trim().toLowerCase();
+        const studentLang = await loadUserPreferredLanguage(
+          job.student_id ? String(job.student_id) : null,
+          db,
+        );
+        const swapDate = String(payload.lessonDate ?? '');
         await sendSlotSwapOfferEmail({
           to: recipient,
           studentId: String(job.student_id ?? ''),
           studentName: String(payload.studentName ?? 'Fahrschüler'),
           instructorName: String(payload.instructorName ?? 'Fahrlehrer'),
           schoolName: payload.schoolName ? String(payload.schoolName) : null,
-          dateLabel: String(payload.dateLabel ?? ''),
+          lessonDate: swapDate || undefined,
+          dateLabel: swapDate
+            ? resolveLocalizedDateLabel(swapDate, payload.dateLabel, studentLang)
+            : String(payload.dateLabel ?? ''),
           startTime: String(payload.startTime ?? ''),
           endTime: String(payload.endTime ?? ''),
           durationMin: Number(payload.durationMin ?? 45),
+          category: (payload.category as RideCategory | undefined) ?? undefined,
           categoryLabel: String(payload.categoryLabel ?? 'Fahrstunde'),
           lessonTopic: payload.lessonTopic ? String(payload.lessonTopic) : null,
+          lessonTopicI18nKey: payload.lessonTopicI18nKey
+            ? String(payload.lessonTopicI18nKey)
+            : null,
+          language: studentLang,
           vehicleLabel: String(payload.vehicleLabel ?? 'Ausbildungsfahrzeug'),
           pickupAddress: String(payload.pickupAddress ?? ''),
           offerToken: String(payload.offerToken ?? ''),

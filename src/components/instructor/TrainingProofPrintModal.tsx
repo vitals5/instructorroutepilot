@@ -6,7 +6,9 @@ import {
   downloadComprehensiveTrainingProofHtml,
   openComprehensiveTrainingProofPrintView,
 } from '../../domain/trainingProofExport';
+import { SUPPORTED_LANGUAGE_META } from '../../i18n/types';
 import { apiGetStudentTrainingProof } from '../../services/apiClient';
+import { useI18n } from '../../store/I18nContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { LicenseClass, StudentTrainingProofDto } from '../../types/api';
@@ -28,10 +30,12 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
   onClose,
 }) => {
   const { pushToast } = useToast();
+  const { t } = useI18n();
   const { issueB197Certificate } = useInstructor();
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
   const [onlySpecialRides, setOnlySpecialRides] = useState(false);
+  const [includeBilingualAid, setIncludeBilingualAid] = useState(false);
   const [proof, setProof] = useState<StudentTrainingProofDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [issuingB197, setIssuingB197] = useState(false);
@@ -42,6 +46,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
     setStartDate(initialStartDate);
     setEndDate(initialEndDate);
     setOnlySpecialRides(false);
+    setIncludeBilingualAid(false);
   }, [isOpen, initialStartDate, initialEndDate]);
 
   const loadProof = useCallback(async () => {
@@ -73,9 +78,16 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
 
   if (!student) return null;
 
+  const studentPreferredLang =
+    proof?.student.preferredLanguage && proof.student.preferredLanguage !== 'de'
+      ? proof.student.preferredLanguage
+      : null;
+
   const handlePrint = () => {
     if (!proof) return;
-    const ok = openComprehensiveTrainingProofPrintView(proof);
+    const ok = openComprehensiveTrainingProofPrintView(proof, {
+      bilingualStudentLanguage: includeBilingualAid ? studentPreferredLang : null,
+    });
     if (!ok) {
       pushToast(
         'warning',
@@ -86,7 +98,9 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
 
   const handleDownloadHtml = () => {
     if (!proof) return;
-    const ok = downloadComprehensiveTrainingProofHtml(proof);
+    const ok = downloadComprehensiveTrainingProofHtml(proof, {
+      bilingualStudentLanguage: includeBilingualAid ? studentPreferredLang : null,
+    });
     if (ok) {
       pushToast('success', 'Ausbildungsnachweis als HTML-Datei heruntergeladen.');
     }
@@ -167,6 +181,21 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             />
             <span>Nur Pflicht-Sonderfahrten anzeigen (Überland, Autobahn, Nacht, Klassen-SF)</span>
           </label>
+          {studentPreferredLang && (
+            <label className="sm:col-span-2 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-teal-900">
+              <input
+                type="checkbox"
+                checked={includeBilingualAid}
+                onChange={(e) => setIncludeBilingualAid(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+              />
+              <span>
+                {t('proof.bilingualToggleLabel', {
+                  language: SUPPORTED_LANGUAGE_META[studentPreferredLang].nativeLabel,
+                })}
+              </span>
+            </label>
+          )}
         </div>
 
         {loading ? (

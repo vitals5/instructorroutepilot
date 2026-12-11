@@ -1,8 +1,19 @@
-import type { RideCategory, SignatureStatus, StudentTrainingProofDto } from '../types/api';
+import type {
+  RideCategory,
+  SignatureStatus,
+  StudentTrainingProofDto,
+  SupportedLanguage,
+} from '../types/api';
 import { formatDateDe } from './dateUtils';
 import { BILLING_CATEGORY_SHORT_CODES } from './billingSyncExport';
+import { getBilingualTopicLine, translateRideCategory } from '../i18n/lessonTopicsI18n';
+import { isRtlLanguage, SUPPORTED_LANGUAGE_META } from '../i18n/types';
 import { downloadHtmlDocument, printHtmlDocument } from './printHtmlDocument';
 import { LICENSE_CLASS_LABELS, RIDE_CATEGORY_LABELS } from './trainingRules';
+
+export interface ComprehensiveTrainingProofPrintOptions {
+  bilingualStudentLanguage?: SupportedLanguage | null;
+}
 
 export function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? '')
@@ -75,7 +86,16 @@ function renderProofSignatureCell(
   return '<div class="sig-unsigned">Offen</div>';
 }
 
-export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofDto): string {
+export function buildComprehensiveTrainingProofHtml(
+  proof: StudentTrainingProofDto,
+  options?: ComprehensiveTrainingProofPrintOptions,
+): string {
+  const bilingualLang =
+    options?.bilingualStudentLanguage && options.bilingualStudentLanguage !== 'de'
+      ? options.bilingualStudentLanguage
+      : null;
+  const bilingualDir = bilingualLang && isRtlLanguage(bilingualLang) ? 'rtl' : 'ltr';
+  const bilingualMeta = bilingualLang ? SUPPORTED_LANGUAGE_META[bilingualLang] : null;
   const generatedLabel = formatDateDe(proof.generatedAt.slice(0, 10));
   const periodLabel =
     proof.filters.startDate && proof.filters.endDate
@@ -102,9 +122,14 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
   const categoryRowsHtml = catOrder
     .map(({ key, cat, shortCode }) => {
       const m = proof.summary.categories[key];
+      const catAid = bilingualLang ? translateRideCategory(cat, bilingualLang) : null;
       return `
       <tr>
-        <td><span class="badge">${escapeHtml(shortCode)}</span> ${escapeHtml(RIDE_CATEGORY_LABELS[cat])}</td>
+        <td><span class="badge">${escapeHtml(shortCode)}</span> ${escapeHtml(RIDE_CATEGORY_LABELS[cat])}${
+          catAid && catAid !== RIDE_CATEGORY_LABELS[cat]
+            ? `<span class="bilingual-aid" dir="${bilingualDir}" lang="${escapeHtml(bilingualLang)}">${escapeHtml(catAid)}</span>`
+            : ''
+        }</td>
         <td class="num">${escapeHtml(m.ridesCount)}</td>
         <td class="num"><strong>${escapeHtml(m.completedUnits)}</strong></td>
         <td class="num">${m.requiredUnits !== null ? escapeHtml(m.requiredUnits) : '—'}</td>
@@ -119,6 +144,14 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
       const veh = r.secondaryVehicleCode
         ? `${r.vehicleCode} + ${r.secondaryVehicleCode}`
         : r.vehicleCode;
+      const topicPair = bilingualLang
+        ? getBilingualTopicLine(r.lessonTopic, bilingualLang, r.lessonTopicI18nKey)
+        : { german: r.lessonTopic, translated: null };
+      const germanTopic = topicPair.german || r.lessonTopic || '—';
+      const topicAid =
+        bilingualLang && topicPair.translated
+          ? `<span class="bilingual-aid" dir="${bilingualDir}" lang="${escapeHtml(bilingualLang)}">${escapeHtml(topicPair.translated)}</span>`
+          : '';
       return `
       <tr>
         <td class="num">${idx + 1}</td>
@@ -127,7 +160,7 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
         <td class="num">${escapeHtml(r.unitsCount)} (${escapeHtml(r.durationMin)} Min.)</td>
         <td><span class="badge">${escapeHtml(code)}</span></td>
         <td><strong>${escapeHtml(veh)}</strong><br/><span class="muted">${escapeHtml(formatTransmissionShort(r.transmission))}</span></td>
-        <td>${escapeHtml(r.lessonTopic || '—')}<br/><span class="muted">${escapeHtml(r.instructorName)}</span></td>
+        <td>${escapeHtml(germanTopic)}${topicAid}<br/><span class="muted">${escapeHtml(r.instructorName)}</span></td>
         <td class="sig-col">${renderProofSignatureCell(r.signatureStatus, r.signedAt, r.studentSignatureData)}</td>
       </tr>`;
     })
@@ -149,7 +182,7 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
     : '';
 
   return `<!DOCTYPE html>
-<html lang="de">
+<html lang="de" dir="ltr">
 <head>
   <meta charset="utf-8" />
   <title>Ausbildungsnachweis – ${escapeHtml(proof.student.fullName)}</title>
@@ -174,6 +207,7 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
     }
     .header h1 { margin: 0 0 2px; font-size: 17px; color: #0f172a; }
     .muted { color: #64748b; font-size: 9.5px; }
+    .bilingual-aid { display: block; font-size: 9px; color: #475569; margin-top: 1px; font-weight: 400; }
     .meta-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -240,7 +274,11 @@ export function buildComprehensiveTrainingProofHtml(proof: StudentTrainingProofD
     <div>
       <h1>Digitaler Ausbildungsnachweis</h1>
       <div><strong>${escapeHtml(proof.school.name)}</strong>${proof.school.address ? ` · ${escapeHtml(proof.school.address)}` : ''}</div>
-      <div class="muted">Filter: ${escapeHtml(periodLabel)}${proof.filters.onlySpecialRides ? ' · Nur Pflicht-Sonderfahrten' : ''} · Quittiert: ${escapeHtml(proof.summary.signedRidesCount)} / ${escapeHtml(proof.summary.totalRides)} Fahrten</div>
+      <div class="muted">Filter: ${escapeHtml(periodLabel)}${proof.filters.onlySpecialRides ? ' · Nur Pflicht-Sonderfahrten' : ''} · Quittiert: ${escapeHtml(proof.summary.signedRidesCount)} / ${escapeHtml(proof.summary.totalRides)} Fahrten</div>${
+        bilingualLang && bilingualMeta
+          ? `<div class="muted">Zweisprachige Lesehilfe: Deutsch (rechtsverbindlich) + <span dir="${bilingualDir}" lang="${escapeHtml(bilingualLang)}">${escapeHtml(bilingualMeta.nativeLabel)}</span></div>`
+          : ''
+      }
     </div>
     <div class="muted" style="text-align:right">
       Erstellt am ${escapeHtml(generatedLabel)}<br/>
@@ -334,13 +372,19 @@ function buildSafeFilenameSlug(name: string): string {
   return ascii || 'fahrschueler';
 }
 
-export function openComprehensiveTrainingProofPrintView(proof: StudentTrainingProofDto): boolean {
-  const html = buildComprehensiveTrainingProofHtml(proof);
+export function openComprehensiveTrainingProofPrintView(
+  proof: StudentTrainingProofDto,
+  options?: ComprehensiveTrainingProofPrintOptions,
+): boolean {
+  const html = buildComprehensiveTrainingProofHtml(proof, options);
   return printHtmlDocument(html);
 }
 
-export function downloadComprehensiveTrainingProofHtml(proof: StudentTrainingProofDto): boolean {
-  const html = buildComprehensiveTrainingProofHtml(proof);
+export function downloadComprehensiveTrainingProofHtml(
+  proof: StudentTrainingProofDto,
+  options?: ComprehensiveTrainingProofPrintOptions,
+): boolean {
+  const html = buildComprehensiveTrainingProofHtml(proof, options);
   const slug = buildSafeFilenameSlug(proof.student.fullName);
   const datePart = proof.generatedAt.slice(0, 10) || 'export';
   return downloadHtmlDocument(html, `ausbildungsnachweis-${slug}-${datePart}.html`);

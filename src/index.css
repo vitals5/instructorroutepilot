@@ -136,3 +136,21 @@
     page-break-inside: avoid;
   }
 }
+
+/* RTL (Arabic) safety rules: keep maps, numeric times/dates, email/phone inputs LTR */
+[dir="rtl"] .ltr-content,
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="time"],
+[dir="rtl"] input[type="date"],
+[dir="rtl"] .leaflet-container {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="time"],
+[dir="rtl"] input[type="date"] {
+  text-align: left;
+}

@@ -41,7 +41,6 @@ import { evaluateCancellationPolicy } from '../../domain/cancellationPolicies';
 import {
   addDays,
   formatDateDe,
-  formatWeekdayShortDe,
   todayIso,
 } from '../../domain/dateUtils';
 import { formatExamCountdownLabel } from '../../domain/examCountdown';
@@ -55,7 +54,6 @@ import {
   ALL_RIDE_CATEGORIES,
   getB197PhaseInfo,
   isRideActiveStatus,
-  RIDE_CATEGORY_LABELS,
 } from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
@@ -93,10 +91,15 @@ import {
   subscribeBrowserPush,
   unsubscribeBrowserPush,
 } from '../../services/webPush';
-import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
+import {
+  translateLessonTopic,
+  translateRideCategory,
+} from '../../i18n/lessonTopicsI18n';
+import { SUPPORTED_LANGUAGE_META } from '../../i18n/types';
 import { exportTextToFile } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
 import { HelpProvider, useHelp } from '../../store/HelpContext';
+import { useI18n } from '../../store/I18nContext';
 import { useLegal } from '../../store/LegalContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -108,6 +111,7 @@ import type {
   SlotSwapOfferDto,
   StudentPortalLesson,
   StudentPortalProfile,
+  SupportedLanguage,
 } from '../../types/api';
 import { LegalFooter } from '../legal/LegalFooter';
 import { AvailabilityLocationSelector } from '../common/AvailabilityLocationSelector';
@@ -117,6 +121,7 @@ import { BrandLogo } from '../common/BrandLogo';
 import { CompetencyChecklistCard } from '../common/CompetencyChecklistCard';
 import { DateRangeExportPanel } from '../common/DateRangeExportPanel';
 import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
+import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
@@ -220,6 +225,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   onTriggerIntensiveCreate,
 }) => {
   const { logout } = useAuth();
+  const {
+    language,
+    languageMeta,
+    setLanguage,
+    t,
+    formatDateLocalized,
+    formatWeekdayShortLocalized,
+  } = useI18n();
   const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
@@ -542,6 +555,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       reminder24hEnabled?: boolean;
       reminder2hEnabled?: boolean;
       reminderPushEnabled?: boolean;
+      preferredLanguage?: SupportedLanguage;
     },
     successMsg: string,
   ) => {
@@ -562,6 +576,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 res.reminder2hEnabled ?? patch.reminder2hEnabled ?? prev.reminder2hEnabled,
               reminderPushEnabled:
                 res.reminderPushEnabled ?? patch.reminderPushEnabled ?? prev.reminderPushEnabled,
+              preferredLanguage:
+                res.preferredLanguage ?? patch.preferredLanguage ?? prev.preferredLanguage,
             }
           : prev,
       );
@@ -834,7 +850,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             <BrandLogo className="h-10 w-10 rounded-xl" />
             <div>
               <h1 className="text-base font-bold text-slate-900 sm:text-lg">
-                {profile ? `Hallo, ${profile.fullName}` : 'Fahrschüler-Portal'}
+                {profile
+                  ? t('student.welcome', { name: profile.fullName })
+                  : t('student.portalTitle')}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span>{profile?.schoolName || 'Fahrschulen RoutePilot'}</span>
@@ -849,6 +867,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <LanguageSwitcher compact />
             {pwa.hasUpdate ? (
               <button
                 type="button"
@@ -910,7 +929,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Abmelden</span>
+              <span>{t('common.logout')}</span>
             </button>
           </div>
         </div>
@@ -1070,8 +1089,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       </span>
                       {cd.examDateIso && !isPassed && !isFailed && (
                         <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-indigo-800 ring-1 ring-indigo-200">
-                          {formatExamCountdownLabel(cd.daysUntilExam)} ({formatDateDe(cd.examDateIso)}
-                          {cd.examTime ? ` · ${cd.examTime} Uhr` : ''})
+                          {language === 'de'
+                            ? formatExamCountdownLabel(cd.daysUntilExam)
+                            : cd.daysUntilExam === 0
+                              ? t('student.examCountdownToday')
+                              : t('student.examCountdownDays', { days: cd.daysUntilExam ?? 0 })}{' '}
+                          ({formatDateLocalized(cd.examDateIso)}
+                          {cd.examTime ? ` · ${cd.examTime}` : ''})
                         </span>
                       )}
                     </div>
@@ -1089,13 +1113,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     ) : !isPassed ? (
                       <div className="space-y-1 text-xs text-slate-700">
                         <p>
-                          Empfohlenes Pensum bis zur Prüfung:{' '}
-                          <strong className="font-mono text-slate-900">
-                            {cd.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Woche
-                          </strong>{' '}
-                          ({cd.totalRemainingUnits} noch einzuplanende{' '}
-                          {cd.totalRemainingUnits === 1 ? 'Einheit' : 'Einheiten'}).
+                          {t('student.examTargetRate', {
+                            rate: cd.requiredUnitsPerWeek.toFixed(1),
+                            open: cd.totalRemainingUnits,
+                          })}
                           {(isRed || isYellow) &&
+                            language === 'de' &&
                             ' Bitte trage möglichst viele freie Zeitfenster ein, damit alle Pflicht- und Übungsfahrten rechtzeitig stattfinden können.'}
                         </p>
                         {cd.nightDriveWarning && (
@@ -1129,7 +1152,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
           items={[
             {
               id: 'lessons',
-              label: 'Fahrstunden',
+              label: t('student.tabRides'),
               icon: <CalendarDays className="h-4 w-4" />,
               badge: upcomingLessons.length,
               tone: 'teal',
@@ -1140,7 +1163,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               ? [
                   {
                     id: 'requests' as const,
-                    label: 'Terminwünsche',
+                    label: t('student.tabBooking'),
                     icon: <CalendarPlus className="h-4 w-4" />,
                     badge:
                       studentOpenSlots.length +
@@ -1151,20 +1174,20 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               : []),
             {
               id: 'availability',
-              label: 'Zeitfenster',
+              label: t('student.tabAvailability'),
               icon: <Clock3 className="h-4 w-4" />,
               badge: slots.length,
               tone: 'sky',
             },
             {
               id: 'profile',
-              label: 'Profil',
+              label: t('student.tabProfile'),
               icon: <User className="h-4 w-4" />,
               tone: 'emerald',
             },
             {
               id: 'help',
-              label: 'Handbuch',
+              label: t('nav.help'),
               icon: <BookOpen className="h-4 w-4" />,
               tone: 'slate',
             },
@@ -1187,13 +1210,18 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     >
                       <div>
                         <div className="font-semibold text-slate-900">
-                          {offer.date ? `${formatWeekdayShortDe(offer.date)}, ${formatDateDe(offer.date)}` : 'Freier Termin'} ·{' '}
-                          {offer.startTime}–{offer.endTime} Uhr
+                          {offer.date
+                            ? `${formatWeekdayShortLocalized(offer.date)}, ${formatDateLocalized(offer.date)}`
+                            : t('offer.slotSwapTitle')}{' '}
+                          ·{' '}
+                          <span className="ltr-content">
+                            {offer.startTime}–{offer.endTime}
+                          </span>
                         </div>
                         <div className="text-[11px] text-slate-600">
-                          {offer.instructorName ? `Fahrlehrer: ${offer.instructorName}` : ''}
+                          {offer.instructorName ? `${t('common.instructor')}: ${offer.instructorName}` : ''}
                           {offer.vehicleLabel ? ` · ${offer.vehicleLabel}` : ''}
-                          {offer.pickupAddress ? ` · Abholung: ${offer.pickupAddress}` : ''}
+                          {offer.pickupAddress ? ` · ${t('common.pickup')}: ${offer.pickupAddress}` : ''}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1245,37 +1273,45 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             {upcomingLessons.length === 0 && cancelledUpcomingLessons.length === 0 ? (
               <EmptyState
                 icon={<CalendarDays className="h-6 w-6" />}
-                title="Noch keine kommenden Fahrstunden"
-                description="Trage im Tab „Zeitfenster“ ein, wann du Zeit hast — dein Fahrlehrer plant dann deine nächsten Stunden ein."
+                title={t('student.upcomingHeading')}
+                description={t('student.noUpcoming')}
               />
             ) : (
               <div className="space-y-3">
                 {upcomingLessons.length === 0 ? (
                   <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600">
-                    Aktuell keine aktiven kommenden Fahrstunden.
+                    {t('student.noUpcoming')}
                   </div>
                 ) : (
                   upcomingLessons.map((lesson) => {
                     const isBusy = busyLessonId === lesson.id;
+                    const localizedTopic = lesson.lessonTopic?.trim()
+                      ? translateLessonTopic(
+                          lesson.lessonTopic.trim(),
+                          language,
+                          lesson.lessonTopicI18nKey,
+                        )
+                      : null;
                     return (
                       <div
                         key={lesson.id}
-                        className={`rounded-2xl border border-slate-200 border-l-4 ${
+                        className={`rounded-2xl border border-slate-200 border-s-4 ${
                           lesson.status === 'locked'
-                            ? 'border-l-emerald-500'
+                            ? 'border-s-emerald-500'
                             : lesson.status === 'draft'
-                              ? 'border-l-amber-400'
-                              : 'border-l-teal-600'
+                              ? 'border-s-amber-400'
+                              : 'border-s-teal-600'
                         } bg-white p-4 shadow-xs`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-bold text-slate-900">
-                              {formatWeekdayShortDe(lesson.date)},{' '}
-                              {formatDateDe(lesson.date)}
+                              {formatWeekdayShortLocalized(lesson.date)},{' '}
+                              {formatDateLocalized(lesson.date)}
                             </span>
-                            <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
-                              {lesson.startTime}–{lesson.endTime} ({lesson.durationMin} Min.)
+                            <span className="ltr-content rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
+                              {lesson.startTime}–{lesson.endTime} ({lesson.durationMin}{' '}
+                              {t('common.minShort')})
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -1289,17 +1325,17 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                               }`}
                             >
                               {lesson.status === 'completed'
-                                ? 'Absolviert'
+                                ? t('student.statusCompleted')
                                 : lesson.status === 'locked'
-                                  ? 'Fixiert'
+                                  ? t('student.statusLocked')
                                   : lesson.status === 'confirmed'
-                                    ? 'Bestätigt'
-                                    : 'Entwurf'}
+                                    ? t('student.statusConfirmed')
+                                    : t('student.statusPlanned')}
                             </span>
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.instructorName && (
                               <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                                Fahrlehrer: {lesson.instructorName}
+                                {t('common.instructor')}: {lesson.instructorName}
                               </span>
                             )}
                             {lesson.originalInstructorName && (
@@ -1322,7 +1358,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             )}
                             {lesson.buddyHandoverFirstName && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">
-                                🤝 Direkte Übergabe mit {lesson.buddyHandoverFirstName}
+                                🤝{' '}
+                                {t('student.rideBuddyBadge', {
+                                  name: lesson.buddyHandoverFirstName,
+                                })}
                               </span>
                             )}
                           </div>
@@ -1334,11 +1373,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             transmission={lesson.transmission}
                           />
                         </div>
-                        {lesson.lessonTopic?.trim() && (
+                        {localizedTopic && (
                           <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-xs font-medium text-teal-900">
                             <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-700" />
                             <span>
-                              <strong>Thema:</strong> {lesson.lessonTopic.trim()}
+                              <strong>{t('common.topic')}:</strong> {localizedTopic}
                             </span>
                           </div>
                         )}
@@ -1347,7 +1386,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
                             <div>
                               <span className="font-semibold text-slate-800">
-                                Abholung:
+                                {t('common.pickup')}:
                               </span>{' '}
                               {lesson.pickupLabel}
                               {lesson.pickupAddress ? ` (${lesson.pickupAddress})` : ''}
@@ -1356,7 +1395,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                           <div className="flex items-start gap-1.5">
                             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                             <div>
-                              <span className="font-semibold text-slate-800">Ziel:</span>{' '}
+                              <span className="font-semibold text-slate-800">
+                                {t('common.dropoff')}:
+                              </span>{' '}
                               {lesson.dropoffLabel}
                               {lesson.dropoffAddress
                                 ? ` (${lesson.dropoffAddress})`
@@ -1369,7 +1410,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                           const ce = evaluateLessonCancel(lesson);
                           const dl = new Date(ce.deadlineIso);
                           const dlLabel = !Number.isNaN(dl.getTime())
-                            ? dl.toLocaleString('de-DE', {
+                            ? dl.toLocaleString(languageMeta.localeTag, {
                                 day: '2-digit',
                                 month: '2-digit',
                                 hour: '2-digit',
@@ -1389,14 +1430,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                   <Clock3 className="h-3 w-3 shrink-0" />
                                   {ce.isLateCancellation
                                     ? ce.isBillable
-                                      ? 'Absagefrist abgelaufen · ggf. kostenpflichtig'
-                                      : 'Kurzfristige Absage (Frist abgelaufen)'
+                                      ? t('student.statusCancelledBillable')
+                                      : ce.effectiveRuleLabel
                                     : dlLabel
-                                      ? `Kostenfrei absagbar bis ${dlLabel} Uhr`
+                                      ? `${t('student.cancelModalFreeBadge', { hours: ce.effectiveFreeCancellationHours })} · ${dlLabel}`
                                       : ce.effectiveRuleLabel}
                                 </span>
                               )}
-                              <div className="ml-auto flex flex-wrap items-center gap-2">
+                              <div className="ms-auto flex flex-wrap items-center gap-2">
                                 {lesson.status === 'draft' ? (
                                   <button
                                     type="button"
@@ -1431,7 +1472,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                                 >
                                   <XCircle className="h-3.5 w-3.5" />
-                                  <span>Termin absagen</span>
+                                  <span>{t('student.cancelButton')}</span>
                                 </button>
                               </div>
                             </div>
@@ -1455,10 +1496,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-700">
-                              {formatWeekdayShortDe(lesson.date)},{' '}
-                              {formatDateDe(lesson.date)}
+                              {formatWeekdayShortLocalized(lesson.date)},{' '}
+                              {formatDateLocalized(lesson.date)}
                             </span>
-                            <span className="rounded-lg bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold text-slate-600 line-through">
+                            <span className="ltr-content rounded-lg bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold text-slate-600 line-through">
                               {lesson.startTime}–{lesson.endTime}
                             </span>
                             <span
@@ -1469,16 +1510,16 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                               }`}
                             >
                               {lesson.status === 'no_show'
-                                ? 'Nicht erschienen'
+                                ? t('student.statusNoShow')
                                 : lesson.status === 'cancelled_by_student'
-                                  ? 'Von dir abgesagt'
+                                  ? t('student.statusCancelledStudent')
                                   : lesson.status === 'cancelled_by_school'
-                                    ? 'Fahrschulseitig abgesagt'
+                                    ? t('student.statusCancelledSchool')
                                     : lesson.status === 'cancelled_billable'
-                                      ? 'Kostenpflichtig abgesagt'
+                                      ? t('student.statusCancelledBillable')
                                       : lesson.status === 'cancelled_free'
-                                        ? 'Kostenfrei storniert (Slot übernommen)'
-                                        : 'Abgesagt'}
+                                        ? t('student.statusCancelledFree')
+                                        : t('student.statusCancelledStudent')}
                             </span>
                             {lesson.originalInstructorName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
@@ -1545,7 +1586,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
-                    Meine absolvierten Fahrten &amp; Quittungen ({completedLessons.length})
+                    {t('student.pastHeading')} ({completedLessons.length})
                   </h2>
                   {unsignedCompletedCount > 0 ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
@@ -1573,38 +1614,48 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-slate-900">
-                              {formatDateDe(l.date)} · {l.startTime}–{l.endTime} ({l.durationMin}{' '}
-                              Min.)
+                              {formatDateLocalized(l.date)} ·{' '}
+                              <span className="ltr-content">
+                                {l.startTime}–{l.endTime}
+                              </span>{' '}
+                              ({l.durationMin} {t('common.minShort')})
                               {l.instructorName ? ` · ${l.instructorName}` : ''}
                             </span>
                             <CategoryBadge category={l.category ?? 'regular'} compact />
                             {sigStatus === 'signed_in_car' ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
                                 <CheckCircle2 className="h-3 w-3" />
-                                Im Fahrzeug unterschrieben
+                                {t('student.proofSigned')}
                               </span>
                             ) : sigStatus === 'confirmed_via_portal' ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 ring-1 ring-sky-200">
                                 <CheckCircle2 className="h-3 w-3" />
-                                Über Portal bestätigt
+                                {t('student.proofSigned')}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
                                 <Clock3 className="h-3 w-3" />
-                                Noch nicht bestätigt
+                                {t('progress.b197Open')}
                               </span>
                             )}
                           </div>
                           {l.lessonTopic?.trim() && (
                             <div className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-800">
                               <BookOpen className="h-3 w-3 shrink-0 text-teal-700" />
-                              <span>Thema: {l.lessonTopic.trim()}</span>
+                              <span>
+                                {t('common.topic')}:{' '}
+                                {translateLessonTopic(
+                                  l.lessonTopic.trim(),
+                                  language,
+                                  l.lessonTopicI18nKey,
+                                )}
+                              </span>
                             </div>
                           )}
                           {isSigned && l.signedAt && (
                             <div className="text-[11px] text-slate-500">
-                              {formatSignatureStatusLabel(sigStatus)} am{' '}
-                              {new Date(l.signedAt).toLocaleString('de-DE', {
+                              {t('student.proofSigned')}:{' '}
+                              {new Date(l.signedAt).toLocaleString(languageMeta.localeTag, {
                                 dateStyle: 'short',
                                 timeStyle: 'short',
                               })}
@@ -1631,7 +1682,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
                             >
                               <PenTool className="h-3.5 w-3.5" />
-                              <span>Bestätigen / Unterschreiben</span>
+                              <span>{t('student.confirmProofButton')}</span>
                             </button>
                           )}
                         </div>
@@ -1653,7 +1704,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span>
-                            {formatDateDe(l.date)} · {l.startTime}–{l.endTime}
+                            {formatDateLocalized(l.date)} ·{' '}
+                            <span className="ltr-content">
+                              {l.startTime}–{l.endTime}
+                            </span>
                             {l.instructorName ? ` · ${l.instructorName}` : ''}
                           </span>
                           <CategoryBadge category={l.category ?? 'regular'} compact />
@@ -1661,7 +1715,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         {l.lessonTopic?.trim() && (
                           <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-teal-800">
                             <BookOpen className="h-3 w-3 shrink-0 text-teal-700" />
-                            <span>Thema: {l.lessonTopic.trim()}</span>
+                            <span>
+                              {t('common.topic')}:{' '}
+                              {translateLessonTopic(
+                                l.lessonTopic.trim(),
+                                language,
+                                l.lessonTopicI18nKey,
+                              )}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -1692,12 +1753,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             <SectionCard
               tone="teal"
               icon={<Sparkles className="h-4.5 w-4.5" />}
-              title="Freie Buchungs-Slots – Sofort buchbar"
-              subtitle="Von deinem Fahrlehrer freigegebene freie Zeitfenster passend zu deiner Führerscheinklasse und Getriebephase (First-Come-First-Served)."
+              title={t('student.openSlotsHeading')}
+              subtitle="First-Come-First-Served"
             >
               {studentOpenSlots.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
-                  Aktuell sind keine direkt buchbaren offenen Slots für deine Klasse hinterlegt. Nutze gerne das Wunsch-Formular darunter!
+                  {t('student.noOpenSlots')}
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -1709,16 +1770,17 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-slate-900">
-                            {formatWeekdayShortDe(slot.slotDate)}, {formatDateDe(slot.slotDate)}
+                            {formatWeekdayShortLocalized(slot.slotDate)},{' '}
+                            {formatDateLocalized(slot.slotDate)}
                           </span>
-                          <span className="rounded-lg bg-white px-2 py-0.5 font-mono font-semibold text-slate-800 ring-1 ring-slate-200">
-                            {slot.startTime}–{slot.endTime} ({slot.durationMin} Min.)
+                          <span className="ltr-content rounded-lg bg-white px-2 py-0.5 font-mono font-semibold text-slate-800 ring-1 ring-slate-200">
+                            {slot.startTime}–{slot.endTime} ({slot.durationMin} {t('common.minShort')})
                           </span>
                           <CategoryBadge category={slot.category} compact />
                         </div>
                         <div className="text-[11px] text-slate-600">
-                          {slot.instructorName ? `Fahrlehrer: ${slot.instructorName}` : ''}
-                          {slot.vehicleLabel ? ` · Fahrzeug: ${slot.vehicleLabel}` : ''}
+                          {slot.instructorName ? `${t('common.instructor')}: ${slot.instructorName}` : ''}
+                          {slot.vehicleLabel ? ` · ${t('common.vehicle')}: ${slot.vehicleLabel}` : ''}
                           {slot.pickupNote ? ` · ${slot.pickupNote}` : ''}
                         </div>
                       </div>
@@ -1733,7 +1795,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         ) : (
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         )}
-                        <span>Jetzt verbindlich buchen</span>
+                        <span>{t('student.bookSlotBtn')}</span>
                       </button>
                     </div>
                   ))}
@@ -1745,13 +1807,15 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               <SectionCard
                 tone="indigo"
                 icon={<CalendarPlus className="h-4.5 w-4.5" />}
-                title="Unverbindlichen Terminwunsch anfragen"
-                subtitle="Schlage ein konkretes Datum und Zeitfenster vor — das Büro / dein Fahrlehrer prüft die Route und übernimmt den Termin mit 1 Klick."
+                title={t('student.requestHeading')}
+                subtitle={t('student.requestNotesLabel')}
               >
                 <form onSubmit={(e) => void handleCreateSlotRequest(e)} className="space-y-3 text-xs">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block font-semibold text-slate-700">Wunschdatum</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {t('student.requestPreferredDate')}
+                      </label>
                       <input
                         type="date"
                         required
@@ -1762,7 +1826,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Frühestens ab</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {t('student.requestWindowFrom')}
+                      </label>
                       <input
                         type="time"
                         required
@@ -1772,7 +1838,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Spätestens bis</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {t('student.requestWindowTo')}
+                      </label>
                       <input
                         type="time"
                         required
@@ -1782,19 +1850,23 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Dauer</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {t('common.duration')}
+                      </label>
                       <select
                         value={reqDurationMin}
                         onChange={(e) => setReqDurationMin(Number(e.target.value))}
                         className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
                       >
-                        <option value={45}>45 Min. (1 Einh.)</option>
-                        <option value={90}>90 Min. (2 Einh.)</option>
-                        <option value={135}>135 Min. (3 Einh.)</option>
+                        <option value={45}>45 {t('common.minShort')} (1 {t('common.unitsShort')})</option>
+                        <option value={90}>90 {t('common.minShort')} (2 {t('common.unitsShort')})</option>
+                        <option value={135}>135 {t('common.minShort')} (3 {t('common.unitsShort')})</option>
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Art der Fahrt</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {t('common.category')}
+                      </label>
                       <select
                         value={reqCategory}
                         onChange={(e) => setReqCategory(e.target.value as RideCategory)}
@@ -1802,7 +1874,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       >
                         {ALL_RIDE_CATEGORIES.map((cat) => (
                           <option key={cat} value={cat}>
-                            {RIDE_CATEGORY_LABELS[cat]}
+                            {translateRideCategory(cat, language)}
                           </option>
                         ))}
                       </select>
@@ -1811,7 +1883,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Abholort</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {t('student.requestPickupLabel')}
+                      </label>
                       <select
                         value={reqPickupType}
                         onChange={(e) =>
@@ -1865,7 +1939,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       ) : (
                         <Plus className="h-3.5 w-3.5" />
                       )}
-                      <span>Terminwunsch senden</span>
+                      <span>{t('student.requestSubmitBtn')}</span>
                     </button>
                   </div>
                 </form>
@@ -1873,7 +1947,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 {studentSlotRequests.length > 0 && (
                   <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Deine bisherigen Terminwünsche ({studentSlotRequests.length})
+                      {t('student.myRequestsHeading')} ({studentSlotRequests.length})
                     </h3>
                     {studentSlotRequests.map((sr) => (
                       <div
@@ -1883,10 +1957,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         <div className="space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-slate-900">
-                              {formatWeekdayShortDe(sr.requestedDate)}, {formatDateDe(sr.requestedDate)}
+                              {formatWeekdayShortLocalized(sr.requestedDate)},{' '}
+                              {formatDateLocalized(sr.requestedDate)}
                             </span>
-                            <span className="font-mono text-slate-700">
-                              {sr.windowStart}–{sr.windowEnd} ({sr.preferredDurationMin} Min.)
+                            <span className="ltr-content font-mono text-slate-700">
+                              {sr.windowStart}–{sr.windowEnd} ({sr.preferredDurationMin}{' '}
+                              {t('common.minShort')})
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -1900,17 +1976,17 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                               }`}
                             >
                               {sr.status === 'pending'
-                                ? 'In Prüfung'
+                                ? t('student.requestStatusPending')
                                 : sr.status === 'approved'
-                                  ? 'Übernommen'
+                                  ? t('student.requestStatusApproved')
                                   : sr.status === 'rejected'
-                                    ? 'Abgelehnt'
-                                    : 'Zurückgezogen'}
+                                    ? t('student.requestStatusRejected')
+                                    : t('student.requestStatusWithdrawn')}
                             </span>
                           </div>
                           {sr.decisionNote && (
                             <p className="text-[11px] text-slate-600">
-                              Antwort der Fahrschule: {sr.decisionNote}
+                              {sr.decisionNote}
                             </p>
                           )}
                         </div>
@@ -1922,7 +1998,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                           >
                             <Trash2 className="h-3 w-3" />
-                            <span>Zurückziehen</span>
+                            <span>{t('student.withdrawRequestBtn')}</span>
                           </button>
                         )}
                       </div>
@@ -1949,7 +2025,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 <button
                   type="button"
                   onClick={() => setVacationFormOpen((v) => !v)}
-                  className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
+                  className={`flex items-start gap-3 rounded-xl border p-3 text-start transition-all ${
                     vacationFormOpen
                       ? 'border-rose-400 bg-rose-50/80 ring-2 ring-rose-200'
                       : 'border-rose-200 bg-white hover:bg-rose-50/50'
@@ -1974,7 +2050,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     setVacationFormOpen(false);
                     onTriggerIntensiveCreate();
                   }}
-                  className="flex items-start gap-3 rounded-xl border border-amber-300 bg-white p-3 text-left transition-all hover:bg-amber-50/70"
+                  className="flex items-start gap-3 rounded-xl border border-amber-300 bg-white p-3 text-start transition-all hover:bg-amber-50/70"
                 >
                   <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
                     <Flame className="h-4 w-4" />
@@ -2108,11 +2184,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  Deine verfügbaren Zeiten &amp; Abhol-/Zielorte
+                  {t('student.availabilityHeading')}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Markiere deine Wunschzeiten (KI priorisiert), mögliche Zeitfenster oder
-                  Sperrzeiten samt optionalem Ablaufdatum sowie Abhol-/Zielort.
+                  {t('student.availabilityHint')}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -2219,10 +2294,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             }`}
                           >
                             {effPrio === 'blocked'
-                              ? 'Nicht verfügbar / Sperrzeit'
+                              ? t('student.priorityBlocked')
                               : effPrio === 'preferred'
-                                ? 'Wunschzeit'
-                                : 'Möglich'}
+                                ? t('student.priorityPreferred')
+                                : t('student.priorityAvailable')}
                           </span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -2335,9 +2410,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             }}
                             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
                           >
-                            <option value="preferred">Wunschzeit (KI priorisiert)</option>
-                            <option value="available">Möglich</option>
-                            <option value="blocked">Nicht verfügbar / Sperrzeit</option>
+                            <option value="preferred">{t('student.priorityPreferred')}</option>
+                            <option value="available">{t('student.priorityAvailable')}</option>
+                            <option value="blocked">{t('student.priorityBlocked')}</option>
                           </select>
                         </div>
                         <div>
@@ -2388,7 +2463,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
-                <span>{savingSlots ? 'Speichere…' : 'Zeitfenster speichern'}</span>
+                <span>
+                  {savingSlots ? t('common.saving') : t('student.saveAvailabilityBtn')}
+                </span>
               </button>
             </div>
           </section>
@@ -2396,6 +2473,51 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
         {tab === 'profile' && profile && (
           <div className="space-y-5">
+            <section className="rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/60 via-white to-slate-50 p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {t('student.languageCardTitle')}
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600">
+                    {t('student.languageCardHint')}
+                  </p>
+                </div>
+                <LanguageSwitcher
+                  showLabel
+                  persistToServer={false}
+                  selectClassName="border-slate-300"
+                />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {(Object.keys(SUPPORTED_LANGUAGE_META) as SupportedLanguage[]).map((code) => {
+                  const meta = SUPPORTED_LANGUAGE_META[code];
+                  const active = language === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      disabled={savingReminderPref}
+                      onClick={async () => {
+                        await setLanguage(code, { persistToServer: true });
+                        await handleToggleStudentPrefField(
+                          { preferredLanguage: code },
+                          t('student.languageSavedToast', { label: meta.nativeLabel }),
+                        );
+                      }}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'border-teal-600 bg-teal-700 text-white shadow-2xs'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50'
+                      }`}
+                    >
+                      {meta.nativeLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
                 Ausbildungsprofil &amp; Zuordnung
@@ -2457,8 +2579,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   <BellOff className="h-4.5 w-4.5" />
                 )
               }
-              title="Terminerinnerungen (24 Std. &amp; 2 Std. · E-Mail &amp; Push)"
-              subtitle="Erhalte rechtzeitig vor Fahrstunden eine Erinnerung inkl. Abholort-Link und optional Web-Push aufs Smartphone."
+              title={t('student.remindersHeading')}
+              subtitle={t('student.reminderEmails')}
             >
               <div className="space-y-2.5">
                 <ToggleOptionCard
@@ -2469,16 +2591,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     void handleToggleStudentPrefField(
                       { reminderEmailsEnabled: checked },
                       checked
-                        ? 'E-Mail-Terminerinnerungen aktiviert.'
-                        : 'E-Mail-Terminerinnerungen deaktiviert.',
+                        ? t('student.reminderEmails')
+                        : t('common.save'),
                     )
                   }
-                  title={
-                    profile.reminderEmailsEnabled
-                      ? 'E-Mail-Erinnerungen aktiviert (.ics + Treffpunkt-Link)'
-                      : 'E-Mail-Erinnerungen deaktiviert'
-                  }
-                  description="Sendet Terminbestätigungen bei Neuanlage sowie automatische Erinnerungs-E-Mails."
+                  title={t('student.reminderEmails')}
+                  description="24h / 2h + .ics"
                 />
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <ToggleOptionCard
@@ -2488,13 +2606,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     onChange={(checked) =>
                       void handleToggleStudentPrefField(
                         { reminder24hEnabled: checked },
-                        checked
-                          ? '24-Stunden-Erinnerung aktiviert.'
-                          : '24-Stunden-Erinnerung deaktiviert.',
+                        t('student.reminder24h'),
                       )
                     }
-                    title="24 Std. vorher erinnern"
-                    description="Am Vortag der Fahrstunde."
+                    title={t('student.reminder24h')}
+                    description="24h"
                   />
                   <ToggleOptionCard
                     tone="teal"
@@ -2503,13 +2619,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     onChange={(checked) =>
                       void handleToggleStudentPrefField(
                         { reminder2hEnabled: checked },
-                        checked
-                          ? '2-Stunden-Kurz-Erinnerung aktiviert.'
-                          : '2-Stunden-Kurz-Erinnerung deaktiviert.',
+                        t('student.reminder2h'),
                       )
                     }
-                    title="2 Std. vorher erinnern (Kurz-Ping)"
-                    description="Kurz vor Abfahrt inkl. Maps-Navigation."
+                    title={t('student.reminder2h')}
+                    description="2h"
                   />
                 </div>
                 <ToggleOptionCard
@@ -2519,13 +2633,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   onChange={(checked) =>
                     void handleToggleStudentPrefField(
                       { reminderPushEnabled: checked },
-                      checked
-                        ? 'Web-Push-Erinnerungen aktiviert.'
-                        : 'Web-Push-Erinnerungen deaktiviert.',
+                      t('student.reminderPush'),
                     )
                   }
-                  title="Browser- / Smartphone-Push-Pings erlauben"
-                  description="Sendet kurze Erinnerungshinweise direkt ans Gerät."
+                  title={t('student.reminderPush')}
+                  description="Web-Push"
                 />
                 {isWebPushSupported() && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/55 px-3 py-2.5 text-xs">
@@ -2679,7 +2791,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   }}
                   className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Termin verbindlich absagen
+                  <span>{t('student.cancelConfirmBtn')}</span>
                 </button>
               </>
             }
@@ -2687,9 +2799,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             {cancelTarget && cancelEval && (
               <div className="space-y-3">
                 <p className="text-sm text-slate-700">
-                  Möchtest du die Fahrstunde am{' '}
-                  <strong>{formatDateDe(cancelTarget.date)}</strong> ({cancelTarget.startTime}–
-                  {cancelTarget.endTime}) absagen? Dein Fahrlehrer wird automatisch benachrichtigt.
+                  {t('student.cancelModalTitle')}:{' '}
+                  <strong>{formatDateLocalized(cancelTarget.date)}</strong> (
+                  <span className="ltr-content">
+                    {cancelTarget.startTime}–{cancelTarget.endTime}
+                  </span>
+                  )
                 </p>
 
                 <div
@@ -2744,23 +2859,21 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
                     />
                     <span>
-                      Ich habe verstanden, dass die kostenfreie Absagefrist abgelaufen ist und für
-                      diesen kurzfristig abgesagten Termin gemäß Fahrschulregelung ggf. eine
-                      Ausfallgebühr berechnet werden kann.
+                      {t('student.cancelModalBillableAck')}
                     </span>
                   </label>
                 )}
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Grund für die Absage (optional)
+                    {t('student.cancelReasonLabel')}
                   </label>
                   <textarea
                     rows={3}
                     maxLength={400}
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
-                    placeholder="z. B. Krankheit, wichtiger Schultermin, berufliche Verhinderung…"
+                    placeholder={t('student.cancelReasonPlaceholder')}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-teal-600 focus:outline-none"
                   />
                 </div>

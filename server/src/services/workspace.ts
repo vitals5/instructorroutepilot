@@ -45,6 +45,7 @@ import type {
   StudentRideBuddyDto,
   StudentSavedLocationDto,
   StudentStatus,
+  SupportedLanguage,
   TrafficProfileDto,
   TrainingStatus,
   TransmissionType,
@@ -64,6 +65,11 @@ import {
 } from './competencies.js';
 import { resolveAvailabilityPriority } from './availabilityWindows.js';
 import { loadSchoolCancellationPolicy } from './cancellationPolicies.js';
+import {
+  loadUserPreferredLanguage,
+  normalizeSupportedLanguage,
+  resolveLessonTopicI18nKey,
+} from './i18n.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
 import {
   computeStudentB197Progress,
@@ -1008,10 +1014,11 @@ export async function loadInstructorStudents(
   const intensiveByStudent = new Map<string, StudentIntensivePeriodDto[]>();
   const competencyChecksByStudent = new Map<string, StudentCompetencyCheckDto[]>();
   const customCancelHoursByStudent = new Map<string, number | null>();
+  const preferredLangByStudent = new Map<string, SupportedLanguage>();
   const activeInviteByStudent = new Map<string, { token: string; expiresAt: string }>();
 
   if (studentIds.length > 0) {
-    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap, loadedCompetenciesMap, customCancelRes] = await Promise.all([
+    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap, loadedCompetenciesMap, customCancelRes, prefLangRes] = await Promise.all([
       db.query<{
         id: string;
         student_id: string;
@@ -1071,7 +1078,21 @@ export async function loadInstructorStudents(
         .catch(() => ({
           rows: [] as Array<{ id: string; custom_free_cancellation_hours?: number | null }>,
         })),
+      db
+        .query<{ id: string; preferred_language?: string | null }>(
+          'SELECT id, preferred_language FROM users WHERE id = ANY($1::uuid[])',
+          [studentIds],
+        )
+        .catch(() => ({
+          rows: [] as Array<{ id: string; preferred_language?: string | null }>,
+        })),
     ]);
+
+    for (const plr of prefLangRes.rows) {
+      if (plr.preferred_language) {
+        preferredLangByStudent.set(String(plr.id), normalizeSupportedLanguage(plr.preferred_language));
+      }
+    }
 
     for (const ccr of customCancelRes.rows) {
       if (
@@ -1286,6 +1307,7 @@ export async function loadInstructorStudents(
       ...(customCancelHoursByStudent.has(r.id)
         ? { customFreeCancellationHours: customCancelHoursByStudent.get(r.id) ?? null }
         : {}),
+      preferredLanguage: preferredLangByStudent.get(r.id) ?? 'de',
     };
   });
 }
@@ -1414,6 +1436,7 @@ interface RawRideRow {
   b197_test_drive_passed?: boolean | null;
   category: RideCategory | null;
   lesson_topic?: string | null;
+  lesson_topic_i18n_key?: string | null;
   internal_notes?: string | null;
   lesson_date: string;
   start_time: string;
@@ -1511,6 +1534,7 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       secondaryVehicleType: secVeh?.vehicleType ?? null,
       category: r.category ?? 'regular',
       lessonTopic: r.lesson_topic ?? null,
+      lessonTopicI18nKey: resolveLessonTopicI18nKey(r.lesson_topic, r.lesson_topic_i18n_key),
       internalNotes: r.internal_notes ?? null,
       date: String(r.lesson_date).slice(0, 10),
       startTime: normalizePgTime(r.start_time),
@@ -2010,6 +2034,7 @@ export async function loadInstructorProfile(
     endOfDayAnchorLat,
     endOfDayAnchorLng,
     endOfDayWeight,
+    preferredLanguage: await loadUserPreferredLanguage(instructorId, db),
   };
 }
 
@@ -2023,6 +2048,7 @@ export async function loadLessonTopicTemplates(
     school_id: string;
     category: RideCategory;
     title: string;
+    i18n_key?: string | null;
     sort_order: number;
     created_at?: Date | string;
   }>(
@@ -2032,11 +2058,24 @@ export async function loadLessonTopicTemplates(
       ORDER BY category ASC, sort_order ASC, created_at ASC`,
     [schoolId],
   );
+  const i18nKeyMap = new Map<string, string | null>();
+  try {
+    const keyRes = await db.query<{ id: string; i18n_key: string | null }>(
+      'SELECT id, i18n_key FROM lesson_topic_templates WHERE school_id = $1',
+      [schoolId],
+    );
+    for (const kr of keyRes.rows) {
+      i18nKeyMap.set(kr.id, kr.i18n_key ?? null);
+    }
+  } catch {
+    // pre-042 schema or minimal mock
+  }
   return res.rows.map((r) => ({
     id: r.id,
     schoolId: r.school_id,
     category: r.category,
     title: r.title,
+    i18nKey: resolveLessonTopicI18nKey(r.title, r.i18n_key ?? i18nKeyMap.get(r.id) ?? null),
     sortOrder: Number(r.sort_order ?? 0),
     ...(r.created_at ? { createdAt: new Date(r.created_at).toISOString() } : {}),
   }));
@@ -2404,6 +2443,7 @@ export async function loadStudentLessonsForPortal(
       durationMin: r.duration_min,
       category: r.category ?? 'regular',
       lessonTopic: r.lesson_topic ?? null,
+      lessonTopicI18nKey: resolveLessonTopicI18nKey(r.lesson_topic, null),
       transmission: r.transmission,
       transmissionUsed: r.transmission_used ?? null,
       manualMinutes: r.manual_minutes ?? null,

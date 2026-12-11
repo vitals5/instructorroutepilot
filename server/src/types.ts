@@ -122,6 +122,8 @@ export type GermanState =
   | 'TH'
   | 'NONE';
 
+export type SupportedLanguage = 'de' | 'en' | 'tr' | 'ar' | 'ru' | 'uk';
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -133,6 +135,7 @@ export interface AuthUser {
   licenseClass: LicenseClass;
   isActive: boolean;
   onboardingCompletedAt?: string | null;
+  preferredLanguage?: SupportedLanguage;
 }
 
 export type FahrlgEnforcementMode = 'strict_block' | 'warn_only';
@@ -380,6 +383,7 @@ export interface InstructorProfileDto {
   endOfDayAnchorLat?: number | null;
   endOfDayAnchorLng?: number | null;
   endOfDayWeight?: EndOfDayWeight;
+  preferredLanguage?: SupportedLanguage;
 }
 
 export interface DaySchedule {
@@ -660,6 +664,7 @@ export interface StudentDto {
   competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
   customFreeCancellationHours?: number | null;
+  preferredLanguage?: SupportedLanguage;
 }
 
 export interface LessonTopicTemplateDto {
@@ -667,6 +672,7 @@ export interface LessonTopicTemplateDto {
   schoolId: string;
   category: RideCategory;
   title: string;
+  i18nKey?: string | null;
   sortOrder: number;
   createdAt?: string;
 }
@@ -693,6 +699,7 @@ export interface PlannedRideDto {
   secondaryVehicleType?: VehicleType | null;
   category: RideCategory;
   lessonTopic?: string | null;
+  lessonTopicI18nKey?: string | null;
   internalNotes?: string | null;
   date: string;
   startTime: string;
@@ -2153,6 +2160,7 @@ export interface StudentTrainingProofRideDto {
   secondaryVehicleCode: string | null;
   instructorName: string;
   lessonTopic: string | null;
+  lessonTopicI18nKey?: string | null;
   signatureStatus: SignatureStatus;
   signedAt: string | null;
   studentSignatureData: string | null;
@@ -2231,6 +2239,7 @@ export interface StudentTrainingProofDto {
     licenseClass: LicenseClass;
     primaryInstructorName: string | null;
     defaultBranchName: string | null;
+    preferredLanguage?: SupportedLanguage;
   };
   filters: {
     startDate: string | null;

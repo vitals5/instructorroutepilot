@@ -1,7 +1,16 @@
 import { createTransport } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
+import type { RideCategory, SupportedLanguage } from '../types.js';
 import { minutesToTime, timeToMinutes } from './dateUtils.js';
 import { buildMultiLessonIcs, buildSingleLessonIcs, type SingleLessonIcsParams } from './icsBuilder.js';
+import {
+  formatWeekdayDateLocalized,
+  getEmailBundle,
+  isRtlLanguage,
+  normalizeSupportedLanguage,
+  translateLessonTopic,
+  translateRideCategory,
+} from './i18n.js';
 import {
   type EffectiveSmtpConfig,
   getEffectiveSmtpConfig,
@@ -476,12 +485,14 @@ export function describeSmtpError(err: unknown): { errorCode: string; message: s
   return formatSmtpError(err);
 }
 
-export function buildStudentInviteUrl(inviteToken: string): string {
-  return `${getFrontendOrigin()}/#/invite?token=${encodeURIComponent(inviteToken)}`;
+export function buildStudentInviteUrl(inviteToken: string, language?: SupportedLanguage): string {
+  const base = `${getFrontendOrigin()}/#/invite?token=${encodeURIComponent(inviteToken)}`;
+  return language && language !== 'de' ? `${base}&lang=${encodeURIComponent(language)}` : base;
 }
 
-export function buildReminderUnsubscribeUrl(unsubscribeToken: string): string {
-  return `${getFrontendOrigin()}/#/unsubscribe-reminders?token=${encodeURIComponent(unsubscribeToken)}`;
+export function buildReminderUnsubscribeUrl(unsubscribeToken: string, language?: SupportedLanguage): string {
+  const base = `${getFrontendOrigin()}/#/unsubscribe-reminders?token=${encodeURIComponent(unsubscribeToken)}`;
+  return language && language !== 'de' ? `${base}&lang=${encodeURIComponent(language)}` : base;
 }
 
 export function buildInstructorCalendarUrl(lessonDate?: string): string {
@@ -491,6 +502,14 @@ export function buildInstructorCalendarUrl(lessonDate?: string): string {
   return `${getFrontendOrigin()}/`;
 }
 
+function localizedEmailWrapperAttrs(lang: SupportedLanguage): string {
+  return isRtlLanguage(lang) ? `dir="rtl" lang="${lang}"` : `lang="${lang}"`;
+}
+
+function localizedEmailStyleAlign(lang: SupportedLanguage): string {
+  return isRtlLanguage(lang) ? 'text-align: right;' : '';
+}
+
 export async function sendStudentInviteEmail(params: {
   to: string;
   studentName: string;
@@ -498,31 +517,48 @@ export async function sendStudentInviteEmail(params: {
   licenseClass: string;
   inviteToken: string;
   expiresInDays?: number;
+  language?: SupportedLanguage;
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
-  const inviteUrl = buildStudentInviteUrl(params.inviteToken);
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
+  const inviteUrl = buildStudentInviteUrl(params.inviteToken, lang);
   const days = params.expiresInDays ?? 7;
 
-  const subject = `Fahrschulen RoutePilot: Einladung von ${params.instructorName} (Fahrschüler-Zugang)`;
-  const text = [
-    `Hallo ${params.studentName},`,
-    '',
-    `dein Fahrlehrer ${params.instructorName} hat für dich einen Zugang bei Fahrschulen RoutePilot (${params.licenseClass}) eingerichtet.`,
-    'Aktiviere dein Konto, indem du den folgenden Link öffnest und ein eigenes Passwort vergibst:',
-    '',
-    inviteUrl,
-    '',
-    `Der Einladungslink ist ${days} Tage gültig.`,
-    'Nach der Aktivierung kannst du geplante Fahrstunden einsehen, Zeitfenster pflegen und Termine per E-Mail-Erinnerung erhalten.',
-  ].join('\n');
+  const subject =
+    lang === 'de'
+      ? `Fahrschulen RoutePilot: Einladung von ${params.instructorName} (Fahrschüler-Zugang)`
+      : b.inviteSubject(params.instructorName);
+  const text =
+    lang === 'de'
+      ? [
+          `Hallo ${params.studentName},`,
+          '',
+          `dein Fahrlehrer ${params.instructorName} hat für dich einen Zugang bei Fahrschulen RoutePilot (${params.licenseClass}) eingerichtet.`,
+          'Aktiviere dein Konto, indem du den folgenden Link öffnest und ein eigenes Passwort vergibst:',
+          '',
+          inviteUrl,
+          '',
+          `Der Einladungslink ist ${days} Tage gültig.`,
+          'Nach der Aktivierung kannst du geplante Fahrstunden einsehen, Zeitfenster pflegen und Termine per E-Mail-Erinnerung erhalten.',
+        ].join('\n')
+      : [
+          b.greeting(params.studentName),
+          '',
+          b.inviteIntro(params.instructorName, `Fahrschulen RoutePilot (${params.licenseClass})`),
+          '',
+          inviteUrl,
+        ].join('\n');
 
   const safeStudent = escapeHtml(params.studentName);
   const safeInstructor = escapeHtml(params.instructorName);
   const safeClass = escapeHtml(params.licenseClass);
   const safeUrl = escapeHtml(inviteUrl);
 
-  const html = `
+  const html =
+    lang === 'de'
+      ? `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
       <h2 style="margin: 0 0 12px; color: #0f766e;">Einladung zu Fahrschulen RoutePilot</h2>
       <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeStudent}</strong>,</p>
@@ -540,6 +576,21 @@ export async function sendStudentInviteEmail(params: {
         Direktlink zum Kopieren:<br/>
         <span style="word-break: break-all; color: #0f766e;">${safeUrl}</span>
       </p>
+    </div>
+  `.trim()
+      : `
+    <div ${localizedEmailWrapperAttrs(lang)} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px; ${localizedEmailStyleAlign(lang)}">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">${escapeHtml(b.inviteHeading('Fahrschulen RoutePilot'))}</h2>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(b.greeting(params.studentName))}</p>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(
+        b.inviteIntro(params.instructorName, `Fahrschulen RoutePilot (${params.licenseClass})`),
+      )}</p>
+      <p style="margin: 22px 0;">
+        <a href="${safeUrl}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 12px 20px; border-radius: 10px;">
+          ${escapeHtml(b.inviteCta)}
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #475569; line-height: 1.5; word-break: break-all;">${safeUrl}</p>
     </div>
   `.trim();
 
@@ -570,8 +621,11 @@ export interface StudentLessonEmailParams {
   startTime: string;
   endTime: string;
   durationMin: number;
+  category?: RideCategory;
   categoryLabel: string;
   lessonTopic?: string | null;
+  lessonTopicI18nKey?: string | null;
+  language?: SupportedLanguage;
   vehicleLabel: string;
   pickupLabel: string;
   pickupAddress: string;
@@ -591,7 +645,9 @@ async function sendStudentLessonNoticeEmail(
   params: StudentLessonEmailParams,
 ): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
-  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
+  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken, lang);
   const portalUrl = mode === 'reminder' ? `${getFrontendOrigin()}/#/student` : `${getFrontendOrigin()}/`;
   const effectiveNavUrl =
     params.pickupNavUrl?.trim() ||
@@ -605,7 +661,19 @@ async function sendStudentLessonNoticeEmail(
         : null);
 
   const durationMin = Math.max(15, Number(params.durationMin) || 45);
-  const cleanTopic = params.lessonTopic?.trim() || null;
+  const rawTopic = params.lessonTopic?.trim() || null;
+  const cleanTopic =
+    rawTopic && lang !== 'de'
+      ? (translateLessonTopic(rawTopic, lang, params.lessonTopicI18nKey) ?? rawTopic)
+      : rawTopic;
+  const effectiveCategoryLabel =
+    lang !== 'de' && params.category
+      ? translateRideCategory(params.category, lang)
+      : params.categoryLabel;
+  const effectiveDateLabel =
+    lang !== 'de' && params.lessonDate
+      ? formatWeekdayDateLocalized(params.lessonDate, lang)
+      : params.dateLabel;
   const effectiveEndTime =
     params.endTime.trim() || minutesToTime(timeToMinutes(params.startTime || '09:00') + durationMin);
 
@@ -618,8 +686,11 @@ async function sendStudentLessonNoticeEmail(
         startTime: params.startTime.trim(),
         endTime: effectiveEndTime,
         durationMin,
-        categoryLabel: params.categoryLabel,
+        category: params.category,
+        categoryLabel: effectiveCategoryLabel,
         lessonTopic: cleanTopic,
+        lessonTopicI18nKey: params.lessonTopicI18nKey,
+        language: lang,
         vehicleLabel: params.vehicleLabel,
         studentName: params.studentName,
         instructorName: params.instructorName,
@@ -634,37 +705,49 @@ async function sendStudentLessonNoticeEmail(
 
   const isCreated = mode === 'created';
   const stage = !isCreated ? params.reminderStage ?? null : null;
-  const subject = isCreated
-    ? `Neue Fahrstunde geplant: ${params.dateLabel} um ${params.startTime} Uhr`
-    : stage === '2h'
-      ? `Kurz-Erinnerung (in ca. 2 Std.): Fahrstunde heute um ${params.startTime} Uhr`
-      : stage === '24h'
-        ? `Erinnerung (in 24 Std.): Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`
-        : `Terminerinnerung: Fahrstunde am ${params.dateLabel} um ${params.startTime} Uhr`;
-  const heading = isCreated
-    ? 'Neue Fahrstunde eingetragen'
-    : stage === '2h'
-      ? 'Kurz-Erinnerung: Fahrstunde in 2 Stunden'
-      : stage === '24h'
-        ? 'Erinnerung: Fahrstunde in 24 Stunden'
-        : 'Erinnerung an deine Fahrstunde';
-  const introText = isCreated
-    ? `dein Fahrlehrer ${params.instructorName} hat eine neue Fahrstunde für dich eingetragen:`
-    : stage === '2h'
-      ? 'deine Fahrstunde startet in rund 2 Stunden — bitte prüfe rechtzeitig deinen Treffpunkt:'
-      : 'hier ist eine Erinnerung an deine bevorstehende Fahrstunde:';
-  const introHtml = isCreated
-    ? `dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat eine neue Fahrstunde für dich geplant:`
-    : stage === '2h'
-      ? `deine Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> startet in rund <strong>2 Stunden</strong>:`
-      : `deine nächste Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> steht bevor:`;
-  const icsHintText =
-    attachments.length > 0
-      ? 'Im Anhang findest du die passende Kalenderdatei (.ics), mit der du den Termin direkt in deinen Kalender (Apple, Google, Outlook) übernehmen kannst.'
-      : null;
+  const subject =
+    lang === 'de'
+      ? isCreated
+        ? `Neue Fahrstunde geplant: ${effectiveDateLabel} um ${params.startTime} Uhr`
+        : stage === '2h'
+          ? `Kurz-Erinnerung (in ca. 2 Std.): Fahrstunde heute um ${params.startTime} Uhr`
+          : stage === '24h'
+            ? `Erinnerung (in 24 Std.): Fahrstunde am ${effectiveDateLabel} um ${params.startTime} Uhr`
+            : `Terminerinnerung: Fahrstunde am ${effectiveDateLabel} um ${params.startTime} Uhr`
+      : isCreated
+        ? b.createdSubject(effectiveDateLabel, params.startTime)
+        : stage === '2h'
+          ? b.rem2Subject(params.startTime)
+          : stage === '24h'
+            ? b.rem24Subject(effectiveDateLabel, params.startTime)
+            : b.remDefSubject(effectiveDateLabel, params.startTime);
 
-  const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || 'Abholort';
-  const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || 'Zielort';
+  const heading = isCreated
+    ? b.createdHeading
+    : stage === '2h'
+      ? b.rem2Heading
+      : stage === '24h'
+        ? b.rem24Heading
+        : b.remDefHeading;
+  const introText = isCreated
+    ? b.createdIntro(params.instructorName)
+    : stage === '2h'
+      ? b.rem2Intro(params.instructorName)
+      : stage === '24h'
+        ? b.rem24Intro(params.instructorName)
+        : b.remDefIntro(params.instructorName);
+  const introHtml =
+    lang === 'de'
+      ? isCreated
+        ? `dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat eine neue Fahrstunde für dich geplant:`
+        : stage === '2h'
+          ? `deine Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> startet in rund <strong>2 Stunden</strong>:`
+          : `deine nächste Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> steht bevor:`
+      : escapeHtml(introText);
+  const icsHintText = attachments.length > 0 ? b.icsAttachedHint : null;
+
+  const pickupShort = params.pickupLabel.trim() || params.pickupAddress.trim() || b.icsPickupShort;
+  const dropoffShort = params.dropoffLabel.trim() || params.dropoffAddress.trim() || b.icsEndShort;
   const pickupAddrClean = params.pickupAddress.trim();
   const dropoffAddrClean = params.dropoffAddress.trim();
   const isOneWay =
@@ -672,36 +755,35 @@ async function sendStudentLessonNoticeEmail(
       ? pickupAddrClean.toLowerCase() !== dropoffAddrClean.toLowerCase()
       : false) || pickupShort.toLowerCase() !== dropoffShort.toLowerCase();
 
+  const clockSuffix = b.hoursClockSuffix ? ` ${b.hoursClockSuffix}` : '';
   const text = [
-    `Hallo ${params.studentName},`,
+    b.greeting(params.studentName),
     '',
     introText,
-    `- Datum: ${params.dateLabel}`,
-    `- Uhrzeit: ${params.startTime} – ${effectiveEndTime} Uhr (${durationMin} Min.)`,
-    `- Fahrlehrer: ${params.instructorName}`,
-    `- Ausbildungsart: ${params.categoryLabel}`,
-    ...(cleanTopic ? [`- Thema: ${cleanTopic}`] : []),
-    `- Fahrzeug: ${params.vehicleLabel}`,
-    ...(isOneWay ? [`- Abholung: ${pickupShort} | Ende: ${dropoffShort}`] : []),
-    `- Treffpunkt / Abholort: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
-    ...(effectiveNavUrl ? [`- Route zum Abholort (Maps): ${effectiveNavUrl}`] : []),
-    `- Ziel / Absetzort: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
+    `- ${b.dateLabel}: ${effectiveDateLabel}`,
+    `- ${b.timeLabel}: ${params.startTime} – ${effectiveEndTime}${clockSuffix} (${durationMin} ${b.minUnit})`,
+    `- ${b.instructorLabel}: ${params.instructorName}`,
+    `- ${b.categoryLabel}: ${effectiveCategoryLabel}`,
+    ...(cleanTopic ? [`- ${b.topicLabel}: ${cleanTopic}`] : []),
+    `- ${b.vehicleLabel}: ${params.vehicleLabel}`,
+    ...(isOneWay ? [`- ${b.icsOneWay}: ${pickupShort} | ${b.icsEndShort}: ${dropoffShort}`] : []),
+    `- ${b.pickupLabel}: ${params.pickupLabel}${params.pickupAddress ? ` (${params.pickupAddress})` : ''}`,
+    ...(effectiveNavUrl ? [`- ${b.mapsLabel}: ${effectiveNavUrl}`] : []),
+    `- ${b.dropoffLabel}: ${params.dropoffLabel}${params.dropoffAddress ? ` (${params.dropoffAddress})` : ''}`,
     ...(params.buddyFirstName?.trim()
-      ? [`- Fahrgemeinschaft: Direkte Übergabe mit ${params.buddyFirstName.trim()}`]
+      ? [`- ${b.icsBuddy} ${params.buddyFirstName.trim()}`]
       : []),
     ...(icsHintText ? ['', icsHintText] : []),
     '',
-    `Im Schüler-Portal ansehen: ${portalUrl}`,
+    `${b.openPortalButton}: ${portalUrl}`,
     '',
     '---',
-    'Keine Termin-E-Mails mehr erhalten? 1-Klick-Abmeldung:',
-    unsubscribeUrl,
+    `${b.unsubscribeAction}: ${unsubscribeUrl}`,
   ].join('\n');
 
-  const safeStudent = escapeHtml(params.studentName);
-  const safeDate = escapeHtml(params.dateLabel);
-  const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(effectiveEndTime)} Uhr (${durationMin} Min.)`;
-  const safeCategory = escapeHtml(params.categoryLabel);
+  const safeDate = escapeHtml(effectiveDateLabel);
+  const safeTime = `${escapeHtml(params.startTime)} – ${escapeHtml(effectiveEndTime)}${escapeHtml(clockSuffix)} (${durationMin} ${escapeHtml(b.minUnit)})`;
+  const safeCategory = escapeHtml(effectiveCategoryLabel);
   const safeVehicle = escapeHtml(params.vehicleLabel);
   const safePickupShort = escapeHtml(pickupShort);
   const safeDropoffShort = escapeHtml(dropoffShort);
@@ -715,45 +797,45 @@ async function sendStudentLessonNoticeEmail(
   const safeUnsubUrl = escapeHtml(unsubscribeUrl);
 
   const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
+    <div ${localizedEmailWrapperAttrs(lang)} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px; ${localizedEmailStyleAlign(lang)}">
       <h2 style="margin: 0 0 12px; color: #0f766e;">${escapeHtml(heading)}</h2>
-      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${safeStudent}</strong>,</p>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(b.greeting(params.studentName))}</p>
       <p style="font-size: 14px; line-height: 1.6;">${introHtml}</p>
       <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 16px 0; font-size: 13px; line-height: 1.7;">
-        <div><strong>Datum:</strong> ${safeDate}</div>
-        <div><strong>Uhrzeit:</strong> ${safeTime}</div>
-        <div><strong>Art:</strong> ${safeCategory}</div>
-        ${cleanTopic ? `<div><strong>Thema:</strong> ${escapeHtml(cleanTopic)}</div>` : ''}
-        <div><strong>Fahrzeug:</strong> ${safeVehicle}</div>
-        ${isOneWay ? `<div style="margin: 6px 0; padding: 6px 10px; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 6px; color: #155e75;"><strong>Einwegfahrt:</strong> Abholung: ${safePickupShort} | Ende: ${safeDropoffShort}</div>` : ''}
-        <div><strong>Abholort:</strong> ${safePickup}${
+        <div><strong>${escapeHtml(b.dateLabel)}:</strong> ${safeDate}</div>
+        <div><strong>${escapeHtml(b.timeLabel)}:</strong> ${safeTime}</div>
+        <div><strong>${escapeHtml(b.categoryLabel)}:</strong> ${safeCategory}</div>
+        ${cleanTopic ? `<div><strong>${escapeHtml(b.topicLabel)}:</strong> ${escapeHtml(cleanTopic)}</div>` : ''}
+        <div><strong>${escapeHtml(b.vehicleLabel)}:</strong> ${safeVehicle}</div>
+        ${isOneWay ? `<div style="margin: 6px 0; padding: 6px 10px; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 6px; color: #155e75;">${lang === 'de' ? '<strong>Einwegfahrt:</strong> ' : ''}${escapeHtml(b.icsOneWay)}: ${safePickupShort} | ${escapeHtml(b.icsEndShort)}: ${safeDropoffShort}</div>` : ''}
+        <div><strong>${escapeHtml(b.pickupLabel)}:</strong> ${safePickup}${
           effectiveNavUrl
-            ? ` (<a href="${escapeHtml(effectiveNavUrl)}" style="color: #0f766e;">Route in Maps öffnen</a>)`
+            ? ` (<a href="${escapeHtml(effectiveNavUrl)}" style="color: #0f766e;">${escapeHtml(b.mapsLabel)}</a>)`
             : ''
         }</div>
-        <div><strong>Absetzort:</strong> ${safeDropoff}</div>
+        <div><strong>${escapeHtml(b.dropoffLabel)}:</strong> ${safeDropoff}</div>
         ${
           params.buddyFirstName?.trim()
-            ? `<div style="margin-top: 6px; padding: 6px 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; color: #166534;"><strong>Fahrgemeinschaft:</strong> Direkte Übergabe mit ${escapeHtml(params.buddyFirstName.trim())}</div>`
+            ? `<div style="margin-top: 6px; padding: 6px 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; color: #166534;"><strong>${escapeHtml(b.icsBuddy)}:</strong> ${escapeHtml(params.buddyFirstName.trim())}</div>`
             : ''
         }
       </div>
       ${
         icsHintText
           ? `<p style="font-size: 12px; color: #334155; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 8px; padding: 10px 12px; margin: 14px 0;">
-              <strong>Kalenderdatei (.ics) im Anhang:</strong> ${escapeHtml(icsHintText)}
+              <strong>.ics:</strong> ${escapeHtml(icsHintText)}
             </p>`
           : ''
       }
       <p style="margin: 18px 0;">
         <a href="${safePortalUrl}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
-          Schüler-Portal öffnen
+          ${escapeHtml(b.openPortalButton)}
         </a>
       </p>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
       <p style="font-size: 11px; color: #64748b; line-height: 1.5;">
-        Du möchtest keine automatischen Termin-E-Mails erhalten?<br/>
-        <a href="${safeUnsubUrl}" style="color: #0f766e;">Terminerinnerungen mit 1 Klick abbestellen</a>
+        ${escapeHtml(b.unsubscribeTitle)}<br/>
+        <a href="${safeUnsubUrl}" style="color: #0f766e;">${escapeHtml(b.unsubscribeAction)}</a>
       </p>
     </div>
   `.trim();
@@ -1178,12 +1260,16 @@ export async function sendShortNoticeOfferEmail(params: {
   studentId: string;
   studentName: string;
   instructorName: string;
+  lessonDate?: string;
   dateLabel: string;
   startTime: string;
   endTime: string;
   durationMin: number;
+  category?: RideCategory;
   categoryLabel: string;
   lessonTopic?: string | null;
+  lessonTopicI18nKey?: string | null;
+  language?: SupportedLanguage;
   vehicleLabel: string;
   pickupAddress: string;
   customMessage?: string | null;
@@ -1191,55 +1277,76 @@ export async function sendShortNoticeOfferEmail(params: {
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
   const claimUrl = `${getFrontendOrigin()}/?short_notice_offer=${encodeURIComponent(
     params.offerToken,
-  )}`;
+  )}${lang !== 'de' ? `&lang=${encodeURIComponent(lang)}` : ''}`;
   const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
-  const topicText = params.lessonTopic?.trim() ? ` (${params.lessonTopic.trim()})` : '';
-  const subject = `Freier Fahrtermin ${params.dateLabel}, ${params.startTime}–${params.endTime} Uhr · ${params.instructorName}`;
+  const translatedCat =
+    lang !== 'de' && params.category
+      ? translateRideCategory(params.category, lang)
+      : params.categoryLabel;
+  const translatedTopic = params.lessonTopic?.trim()
+    ? lang !== 'de'
+      ? (translateLessonTopic(params.lessonTopic.trim(), lang, params.lessonTopicI18nKey) ??
+          params.lessonTopic.trim())
+      : params.lessonTopic.trim()
+    : null;
+  const effectiveDateLabel =
+    lang !== 'de' && params.lessonDate
+      ? formatWeekdayDateLocalized(params.lessonDate, lang)
+      : params.dateLabel;
+  const topicText = translatedTopic ? ` (${translatedTopic})` : '';
+  const clockSuffix = b.hoursClockSuffix ? ` ${b.hoursClockSuffix}` : '';
+  const subject =
+    lang === 'de'
+      ? `Freier Fahrtermin ${effectiveDateLabel}, ${params.startTime}–${params.endTime} Uhr · ${params.instructorName}`
+      : b.shortNoticeSubject(effectiveDateLabel, params.startTime, params.endTime);
 
   const text = [
-    `Hallo ${firstName},`,
+    b.greeting(firstName),
     '',
-    `bei ${params.instructorName} ist kurzfristig ein Fahrtermin frei geworden:`,
-    `Datum: ${params.dateLabel}`,
-    `Uhrzeit: ${params.startTime}–${params.endTime} Uhr (${params.durationMin} Min.)`,
-    `Art: ${params.categoryLabel}${topicText}`,
-    `Fahrzeug: ${params.vehicleLabel}`,
-    `Abholung: ${params.pickupAddress || 'Wie vereinbart'}`,
-    ...(params.customMessage?.trim() ? ['', `Hinweis:`, params.customMessage.trim()] : []),
+    lang === 'de'
+      ? `bei ${params.instructorName} ist kurzfristig ein Fahrtermin frei geworden:`
+      : `${params.instructorName} — ${b.shortNoticeIntro}`,
+    `${b.dateLabel}: ${effectiveDateLabel}`,
+    `${b.timeLabel}: ${params.startTime}–${params.endTime}${clockSuffix} (${params.durationMin} ${b.minUnit})`,
+    `${b.categoryLabel}: ${translatedCat}${topicText}`,
+    `${b.vehicleLabel}: ${params.vehicleLabel}`,
+    `${b.pickupLabel}: ${params.pickupAddress || '—'}`,
+    ...(params.customMessage?.trim() ? ['', params.customMessage.trim()] : []),
     '',
-    `Hinweis: Wer zuerst zusagt, erhält den Termin.`,
-    `Jetzt spontan zusagen:`,
+    b.shortNoticeCta + ':',
     claimUrl,
   ].join('\n');
 
   const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #0f766e;">Kurzfristig freier Fahrtermin</h2>
-      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+    <div ${localizedEmailWrapperAttrs(lang)} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px; ${localizedEmailStyleAlign(lang)}">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">${escapeHtml(b.shortNoticeHeading)}</h2>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(b.greeting(firstName))}</p>
       <p style="font-size: 14px; line-height: 1.6;">
-        bei <strong>${escapeHtml(params.instructorName)}</strong> ist spontan eine Fahrstunde frei geworden. Wenn du Zeit hast, kannst du den Termin direkt mit einem Klick annehmen (First-Come-First-Served):
+        <strong>${escapeHtml(params.instructorName)}</strong> · ${escapeHtml(b.shortNoticeIntro)}
       </p>
       <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px 16px; margin: 14px 0; font-size: 13px; color: #115e59;">
-        <div><strong>Termin:</strong> ${escapeHtml(params.dateLabel)}, ${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)</div>
-        <div><strong>Art:</strong> ${escapeHtml(params.categoryLabel)}${params.lessonTopic?.trim() ? ` (${escapeHtml(params.lessonTopic.trim())})` : ''}</div>
-        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
-        <div><strong>Abholung:</strong> ${escapeHtml(params.pickupAddress || 'Wie vereinbart')}</div>
+        <div><strong>${escapeHtml(b.dateLabel)}:</strong> ${escapeHtml(effectiveDateLabel)}, ${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)}${escapeHtml(clockSuffix)} (${params.durationMin} ${escapeHtml(b.minUnit)})</div>
+        <div><strong>${escapeHtml(b.categoryLabel)}:</strong> ${escapeHtml(translatedCat)}${translatedTopic ? ` (${escapeHtml(translatedTopic)})` : ''}</div>
+        <div><strong>${escapeHtml(b.vehicleLabel)}:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>${escapeHtml(b.pickupLabel)}:</strong> ${escapeHtml(params.pickupAddress || '—')}</div>
       </div>
       ${
         params.customMessage?.trim()
           ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 13px;">
-               <strong>Hinweis deiner Fahrschule:</strong> ${escapeHtml(params.customMessage.trim())}
+               ${escapeHtml(params.customMessage.trim())}
              </div>`
           : ''
       }
       <p style="margin: 20px 0;">
         <a href="${escapeHtml(claimUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 12px 20px; border-radius: 10px;">
-          Termin spontan annehmen
+          ${escapeHtml(b.shortNoticeCta)}
         </a>
       </p>
-      <p style="font-size: 12px; color: #64748b;">Falls der Button nicht funktioniert: ${escapeHtml(claimUrl)}</p>
+      <p style="font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(claimUrl)}</p>
     </div>
   `.trim();
 
@@ -1508,7 +1615,9 @@ export async function sendRideCancelledEmail(params: {
   startTime: string;
   endTime: string;
   durationMin: number;
+  category?: RideCategory;
   categoryLabel: string;
+  language?: SupportedLanguage;
   vehicleLabel: string;
   pickupLabel: string;
   pickupAddress: string;
@@ -1518,76 +1627,83 @@ export async function sendRideCancelledEmail(params: {
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
-  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
+  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken, lang);
   const portalUrl = `${getFrontendOrigin()}/`;
+  const effectiveDateLabel =
+    lang !== 'de' ? formatWeekdayDateLocalized(params.lessonDate, lang) : params.dateLabel;
+  const effectiveCat =
+    lang !== 'de' && params.category
+      ? translateRideCategory(params.category, lang)
+      : params.categoryLabel;
   const cleanReason =
     params.reason?.trim() ||
     (params.isSchoolAbsence
       ? 'Ausfallbedingte Absage durch die Fahrschule (für dich entstehen selbstverständlich keine Nachteile).'
       : 'Der Tourenplan wird neu abgestimmt (du erhältst in Kürze einen neuen Terminvorschlag).');
 
-  const subject = params.isSchoolAbsence
-    ? `Ausfallbedingte Terminabsage: Fahrstunde am ${params.dateLabel} (${params.startTime} Uhr)`
-    : `Terminabsage / Neuplanung: Fahrstunde am ${params.dateLabel} (${params.startTime} Uhr)`;
-  const introLine = params.isSchoolAbsence
-    ? `leider muss die folgende Fahrstunde bei ${params.instructorName} ausfallbedingt von der Fahrschule abgesagt werden (dir wird diese Absage selbstverständlich nicht angelastet):`
-    : `dein Fahrlehrer ${params.instructorName} musste folgende geplante Fahrstunde aus dem Tourenplan nehmen:`;
+  const subject =
+    lang === 'de'
+      ? params.isSchoolAbsence
+        ? `Ausfallbedingte Terminabsage: Fahrstunde am ${effectiveDateLabel} (${params.startTime} Uhr)`
+        : `Terminabsage / Neuplanung: Fahrstunde am ${effectiveDateLabel} (${params.startTime} Uhr)`
+      : b.cancelledSubject(effectiveDateLabel, params.startTime);
+  const introLine =
+    lang === 'de'
+      ? params.isSchoolAbsence
+        ? `leider muss die folgende Fahrstunde bei ${params.instructorName} ausfallbedingt von der Fahrschule abgesagt werden (dir wird diese Absage selbstverständlich nicht angelastet):`
+        : `dein Fahrlehrer ${params.instructorName} musste folgende geplante Fahrstunde aus dem Tourenplan nehmen:`
+      : b.cancelledIntro(params.instructorName, effectiveDateLabel);
+  const clockSuffix = b.hoursClockSuffix ? ` ${b.hoursClockSuffix}` : '';
   const text = [
-    `Hallo ${params.studentName},`,
+    b.greeting(params.studentName),
     '',
     introLine,
-    `- Datum: ${params.dateLabel}`,
-    `- Uhrzeit: ${params.startTime} – ${params.endTime} Uhr (${params.durationMin} Min.)`,
-    `- Kategorie: ${params.categoryLabel}`,
-    `- Fahrzeug: ${params.vehicleLabel}`,
-    ...(params.pickupAddress ? [`- Treffpunkt: ${params.pickupLabel} (${params.pickupAddress})`] : []),
-    `- Hinweis: ${cleanReason}`,
+    `- ${b.dateLabel}: ${effectiveDateLabel}`,
+    `- ${b.timeLabel}: ${params.startTime} – ${params.endTime}${clockSuffix} (${params.durationMin} ${b.minUnit})`,
+    `- ${b.categoryLabel}: ${effectiveCat}`,
+    `- ${b.vehicleLabel}: ${params.vehicleLabel}`,
+    ...(params.pickupAddress ? [`- ${b.pickupLabel}: ${params.pickupLabel} (${params.pickupAddress})`] : []),
+    ...(params.reason?.trim() || lang === 'de' ? [`- Info: ${cleanReason}`] : []),
     '',
-    'Bitte komme zu diesem Termin NICHT zum Treffpunkt.',
-    `Aktuelle Übersicht im Schüler-Portal: ${portalUrl}`,
+    `${b.openPortalButton}: ${portalUrl}`,
     '',
-    `Terminbenachrichtigungen abbestellen: ${unsubscribeUrl}`,
+    `${b.unsubscribeAction}: ${unsubscribeUrl}`,
   ].join('\n');
 
   const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #be123c;">${
-        params.isSchoolAbsence
-          ? 'Ausfallbedingte Terminabsage durch deine Fahrschule'
-          : 'Fahrstunde abgesagt / in Neuplanung'
-      }</h2>
-      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.studentName)}</strong>,</p>
-      <p style="font-size: 14px; line-height: 1.6;">
-        ${
-          params.isSchoolAbsence
-            ? `leider muss die folgende Fahrstunde bei <strong>${escapeHtml(params.instructorName)}</strong> ausfallbedingt von deiner Fahrschule abgesagt werden (dir entstehen dadurch selbstverständlich keine Nachteile):`
-            : `dein Fahrlehrer <strong>${escapeHtml(params.instructorName)}</strong> hat folgende bereits vorgemerkte Fahrstunde zurückgezogen:`
-        }
-      </p>
+    <div ${localizedEmailWrapperAttrs(lang)} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px; ${localizedEmailStyleAlign(lang)}">
+      <h2 style="margin: 0 0 12px; color: #be123c;">${escapeHtml(
+        lang === 'de'
+          ? params.isSchoolAbsence
+            ? 'Ausfallbedingte Terminabsage durch deine Fahrschule'
+            : 'Fahrstunde abgesagt / in Neuplanung'
+          : b.cancelledHeading,
+      )}</h2>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(b.greeting(params.studentName))}</p>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(introLine)}</p>
       <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
-        <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
-        <div><strong>Uhrzeit:</strong> ${escapeHtml(params.startTime)} – ${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)</div>
-        <div><strong>Art:</strong> ${escapeHtml(params.categoryLabel)}</div>
-        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>${escapeHtml(b.dateLabel)}:</strong> ${escapeHtml(effectiveDateLabel)}</div>
+        <div><strong>${escapeHtml(b.timeLabel)}:</strong> ${escapeHtml(params.startTime)} – ${escapeHtml(params.endTime)}${escapeHtml(clockSuffix)} (${params.durationMin} ${escapeHtml(b.minUnit)})</div>
+        <div><strong>${escapeHtml(b.categoryLabel)}:</strong> ${escapeHtml(effectiveCat)}</div>
+        <div><strong>${escapeHtml(b.vehicleLabel)}:</strong> ${escapeHtml(params.vehicleLabel)}</div>
         ${
           params.pickupAddress
-            ? `<div><strong>Bisheriger Treffpunkt:</strong> ${escapeHtml(params.pickupLabel)} (${escapeHtml(params.pickupAddress)})</div>`
+            ? `<div><strong>${escapeHtml(b.pickupLabel)}:</strong> ${escapeHtml(params.pickupLabel)} (${escapeHtml(params.pickupAddress)})</div>`
             : ''
         }
-        <div><strong>Hinweis:</strong> ${escapeHtml(cleanReason)}</div>
+        ${params.reason?.trim() || lang === 'de' ? `<div><strong>Info:</strong> ${escapeHtml(cleanReason)}</div>` : ''}
       </div>
-      <p style="font-size: 13px; font-weight: 600; color: #9f1239;">
-        Bitte erscheine zu diesem Termin nicht am Treffpunkt. Sobald der neue Wochenplan steht, wirst du informiert.
-      </p>
       <p style="margin: 18px 0;">
         <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
-          Schüler-Portal öffnen
+          ${escapeHtml(b.openPortalButton)}
         </a>
       </p>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
       <p style="font-size: 11px; color: #64748b; line-height: 1.5;">
-        Du möchtest keine automatischen Termin-E-Mails erhalten?<br/>
-        <a href="${escapeHtml(unsubscribeUrl)}" style="color: #0f766e;">Terminerinnerungen mit 1 Klick abbestellen</a>
+        ${escapeHtml(b.unsubscribeTitle)}<br/>
+        <a href="${escapeHtml(unsubscribeUrl)}" style="color: #0f766e;">${escapeHtml(b.unsubscribeAction)}</a>
       </p>
     </div>
   `.trim();
@@ -1621,7 +1737,9 @@ export async function sendRideReassignedEmail(params: {
   startTime: string;
   endTime: string;
   durationMin: number;
+  category?: RideCategory;
   categoryLabel: string;
+  language?: SupportedLanguage;
   vehicleLabel: string;
   pickupLabel: string;
   pickupAddress: string;
@@ -1632,12 +1750,20 @@ export async function sendRideReassignedEmail(params: {
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
-  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken);
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
+  const unsubscribeUrl = buildReminderUnsubscribeUrl(params.unsubscribeToken, lang);
   const portalUrl = `${getFrontendOrigin()}/`;
   const effectiveEndTime =
     params.endTime ||
     minutesToTime(timeToMinutes(params.startTime) + Math.max(15, params.durationMin));
   const cleanNote = params.note?.trim() || null;
+  const effectiveDateLabel =
+    lang !== 'de' ? formatWeekdayDateLocalized(params.lessonDate, lang) : params.dateLabel;
+  const effectiveCat =
+    lang !== 'de' && params.category
+      ? translateRideCategory(params.category, lang)
+      : params.categoryLabel;
 
   const icsParams: SingleLessonIcsParams = {
     lessonId: params.lessonId,
@@ -1645,7 +1771,9 @@ export async function sendRideReassignedEmail(params: {
     startTime: params.startTime,
     endTime: effectiveEndTime,
     durationMin: params.durationMin,
-    categoryLabel: params.categoryLabel,
+    category: params.category,
+    categoryLabel: effectiveCat,
+    language: lang,
     instructorName: params.newInstructorName,
     studentName: params.studentName,
     vehicleLabel: params.vehicleLabel,
@@ -1656,64 +1784,64 @@ export async function sendRideReassignedEmail(params: {
   };
   const icsAttachment: OutgoingEmailAttachment = buildSingleLessonIcs(icsParams);
 
-  const subject = `Vertretung für deine Fahrstunde: ${params.dateLabel}, ${params.startTime} Uhr · mit ${params.newInstructorName}`;
+  const subject =
+    lang === 'de'
+      ? `Vertretung für deine Fahrstunde: ${effectiveDateLabel}, ${params.startTime} Uhr · mit ${params.newInstructorName}`
+      : b.reassignedSubject(effectiveDateLabel, params.startTime, params.newInstructorName);
   const pickupDisplay = params.pickupAddress
     ? `${params.pickupLabel} (${params.pickupAddress})`
     : params.pickupLabel;
   const dropoffDisplay = params.dropoffAddress
     ? `${params.dropoffLabel} (${params.dropoffAddress})`
     : params.dropoffLabel;
+  const clockSuffix = b.hoursClockSuffix ? ` ${b.hoursClockSuffix}` : '';
 
   const text = [
-    `Hallo ${params.studentName},`,
+    b.greeting(params.studentName),
     '',
-    `deine Fahrstunde am ${params.dateLabel} findet wie geplant statt — jedoch übernimmt als Vertretung dein Fahrlehrer ${params.newInstructorName} (statt ${params.originalInstructorName}):`,
-    `- Datum: ${params.dateLabel}`,
-    `- Uhrzeit: ${params.startTime} – ${effectiveEndTime} Uhr (${params.durationMin} Min.)`,
-    `- Vertretungsfahrlehrer: ${params.newInstructorName}`,
-    `- Fahrzeug: ${params.vehicleLabel}`,
-    `- Abholort: ${pickupDisplay}`,
-    `- Absetzort: ${dropoffDisplay}`,
-    ...(cleanNote ? [`- Hinweis der Fahrschule: ${cleanNote}`] : []),
+    b.reassignedIntro(params.newInstructorName, params.originalInstructorName),
+    `- ${b.dateLabel}: ${effectiveDateLabel}`,
+    `- ${b.timeLabel}: ${params.startTime} – ${effectiveEndTime}${clockSuffix} (${params.durationMin} ${b.minUnit})`,
+    `- ${b.subInstructorLabel}: ${params.newInstructorName}`,
+    `- ${b.vehicleLabel}: ${params.vehicleLabel}`,
+    `- ${b.pickupLabel}: ${pickupDisplay}`,
+    `- ${b.dropoffLabel}: ${dropoffDisplay}`,
+    ...(cleanNote ? [`- Info: ${cleanNote}`] : []),
     '',
-    'Im Anhang findest du die aktualisierte Kalenderdatei (.ics).',
-    `Alle Details im Schüler-Portal: ${portalUrl}`,
+    b.icsAttachedHint,
+    `${b.openPortalButton}: ${portalUrl}`,
     '',
-    '---',
-    'Keine Termin-E-Mails mehr erhalten? 1-Klick-Abmeldung:',
-    unsubscribeUrl,
+    `${b.unsubscribeAction}: ${unsubscribeUrl}`,
   ].join('\n');
 
   const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #0f766e;">Vertretungs-Info für deine Fahrstunde</h2>
-      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(params.studentName)}</strong>,</p>
-      <p style="font-size: 14px; line-height: 1.6;">
-        deine Fahrstunde findet zur geplanten Uhrzeit statt — als Vertretung übernimmt <strong>${escapeHtml(
-          params.newInstructorName,
-        )}</strong> (statt ${escapeHtml(params.originalInstructorName)}):
-      </p>
+    <div ${localizedEmailWrapperAttrs(lang)} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 20px; ${localizedEmailStyleAlign(lang)}">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">${escapeHtml(b.reassignedHeading)}</h2>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(b.greeting(params.studentName))}</p>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(
+        b.reassignedIntro(params.newInstructorName, params.originalInstructorName),
+      )}</p>
       <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;">
-        <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
-        <div><strong>Uhrzeit:</strong> ${escapeHtml(params.startTime)} – ${escapeHtml(
+        <div><strong>${escapeHtml(b.dateLabel)}:</strong> ${escapeHtml(effectiveDateLabel)}</div>
+        <div><strong>${escapeHtml(b.timeLabel)}:</strong> ${escapeHtml(params.startTime)} – ${escapeHtml(
           effectiveEndTime,
-        )} Uhr (${params.durationMin} Min.)</div>
-        <div><strong>Vertretungsfahrlehrer:</strong> ${escapeHtml(params.newInstructorName)}</div>
-        <div><strong>Ausbildungsart:</strong> ${escapeHtml(params.categoryLabel)}</div>
-        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
-        <div><strong>Abholort:</strong> ${escapeHtml(pickupDisplay)}</div>
-        <div><strong>Absetzort:</strong> ${escapeHtml(dropoffDisplay)}</div>
-        ${cleanNote ? `<div><strong>Hinweis:</strong> ${escapeHtml(cleanNote)}</div>` : ''}
+        )}${escapeHtml(clockSuffix)} (${params.durationMin} ${escapeHtml(b.minUnit)})</div>
+        <div><strong>${escapeHtml(b.subInstructorLabel)}:</strong> ${escapeHtml(params.newInstructorName)}</div>
+        <div><strong>${escapeHtml(b.categoryLabel)}:</strong> ${escapeHtml(effectiveCat)}</div>
+        <div><strong>${escapeHtml(b.vehicleLabel)}:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>${escapeHtml(b.pickupLabel)}:</strong> ${escapeHtml(pickupDisplay)}</div>
+        <div><strong>${escapeHtml(b.dropoffLabel)}:</strong> ${escapeHtml(dropoffDisplay)}</div>
+        ${cleanNote ? `<div><strong>Info:</strong> ${escapeHtml(cleanNote)}</div>` : ''}
       </div>
       <p style="margin: 18px 0;">
         <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 10px;">
-          Schüler-Portal öffnen
+          ${escapeHtml(b.openPortalButton)}
         </a>
       </p>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
       <p style="font-size: 11px; color: #64748b; line-height: 1.5;">
-        Du möchtest keine automatischen Termin-E-Mails erhalten?<br/>
-        <a href="${escapeHtml(unsubscribeUrl)}" style="color: #0f766e;">Terminerinnerungen mit 1 Klick abbestellen</a>
+        ${escapeHtml(b.unsubscribeTitle)}<br/>
+        <a href="${escapeHtml(unsubscribeUrl)}" style="color: #0f766e;">${escapeHtml(b.unsubscribeAction)}</a>
       </p>
     </div>
   `.trim();
@@ -1920,62 +2048,85 @@ export async function sendSlotSwapOfferEmail(params: {
   studentName: string;
   instructorName: string;
   schoolName?: string | null;
+  lessonDate?: string;
   dateLabel: string;
   startTime: string;
   endTime: string;
   durationMin: number;
+  category?: RideCategory;
   categoryLabel: string;
   lessonTopic?: string | null;
+  lessonTopicI18nKey?: string | null;
+  language?: SupportedLanguage;
   vehicleLabel: string;
   pickupAddress: string;
   offerToken: string;
   config?: EffectiveSmtpConfig;
 }): Promise<void> {
   const cfg = params.config ?? (await getEffectiveSmtpConfig());
+  const lang = normalizeSupportedLanguage(params.language);
+  const b = getEmailBundle(lang);
   const offerUrl = `${getFrontendOrigin()}/#/slot-swap-offer?token=${encodeURIComponent(
     params.offerToken,
-  )}`;
+  )}${lang !== 'de' ? `&lang=${encodeURIComponent(lang)}` : ''}`;
   const firstName = params.studentName.trim().split(/\s+/)[0] || params.studentName.trim();
-  const topicText = params.lessonTopic?.trim() ? ` (${params.lessonTopic.trim()})` : '';
-  const subject = `Freigewordener Termin am ${params.dateLabel} um ${params.startTime} Uhr · ${params.instructorName}`;
+  const translatedCat =
+    lang !== 'de' && params.category
+      ? translateRideCategory(params.category, lang)
+      : params.categoryLabel;
+  const translatedTopic = params.lessonTopic?.trim()
+    ? lang !== 'de'
+      ? (translateLessonTopic(params.lessonTopic.trim(), lang, params.lessonTopicI18nKey) ??
+          params.lessonTopic.trim())
+      : params.lessonTopic.trim()
+    : null;
+  const effectiveDateLabel =
+    lang !== 'de' && params.lessonDate
+      ? formatWeekdayDateLocalized(params.lessonDate, lang)
+      : params.dateLabel;
+  const topicText = translatedTopic ? ` (${translatedTopic})` : '';
+  const clockSuffix = b.hoursClockSuffix ? ` ${b.hoursClockSuffix}` : '';
+  const subject =
+    lang === 'de'
+      ? `Freigewordener Termin am ${effectiveDateLabel} um ${params.startTime} Uhr · ${params.instructorName}`
+      : b.slotSwapSubject(effectiveDateLabel, params.startTime, params.endTime);
 
   const text = [
-    `Hallo ${firstName},`,
+    b.greeting(firstName),
     '',
-    `bei ${params.instructorName}${params.schoolName ? ` (${params.schoolName})` : ''} ist durch eine kurzfristige Absage ein Fahrtermin frei geworden:`,
-    `Datum: ${params.dateLabel}`,
-    `Uhrzeit: ${params.startTime}–${params.endTime} Uhr (${params.durationMin} Min.)`,
-    `Art: ${params.categoryLabel}${topicText}`,
-    `Fahrzeug: ${params.vehicleLabel}`,
-    `Abholung: ${params.pickupAddress || 'Wie vereinbart'}`,
+    `${params.instructorName}${params.schoolName ? ` (${params.schoolName})` : ''}: ${b.slotSwapIntro}`,
+    `${b.dateLabel}: ${effectiveDateLabel}`,
+    `${b.timeLabel}: ${params.startTime}–${params.endTime}${clockSuffix} (${params.durationMin} ${b.minUnit})`,
+    `${b.categoryLabel}: ${translatedCat}${topicText}`,
+    `${b.vehicleLabel}: ${params.vehicleLabel}`,
+    `${b.pickupLabel}: ${params.pickupAddress || '—'}`,
     '',
-    `Wer zuerst bestätigt, erhält den Termin verbindlich (First-Come, First-Served):`,
-    `Freigewordenen Termin am ${params.dateLabel} um ${params.startTime} übernehmen:`,
+    `${b.slotSwapCta}:`,
     offerUrl,
   ].join('\n');
 
   const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 580px; margin: 0 auto; padding: 20px;">
-      <h2 style="margin: 0 0 12px; color: #0f766e;">Freigewordener Fahrtermin verfügbar</h2>
-      <p style="font-size: 14px; line-height: 1.6;">Hallo <strong>${escapeHtml(firstName)}</strong>,</p>
+    <div ${localizedEmailWrapperAttrs(lang)} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 580px; margin: 0 auto; padding: 20px; ${localizedEmailStyleAlign(lang)}">
+      <h2 style="margin: 0 0 12px; color: #0f766e;">${escapeHtml(b.slotSwapHeading)}</h2>
+      <p style="font-size: 14px; line-height: 1.6;">${escapeHtml(b.greeting(firstName))}</p>
       <p style="font-size: 14px; line-height: 1.6;">
-        bei <strong>${escapeHtml(params.instructorName)}</strong>${
+        <strong>${escapeHtml(params.instructorName)}</strong>${
           params.schoolName ? ` (${escapeHtml(params.schoolName)})` : ''
-        } ist kurzfristig ein Fahrtermin frei geworden. Wer zuerst zusagt, übernimmt den Termin direkt:
+        } · ${escapeHtml(b.slotSwapIntro)}
       </p>
       <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px 16px; margin: 14px 0; font-size: 13px; color: #115e59; line-height: 1.65;">
-        <div><strong>Datum:</strong> ${escapeHtml(params.dateLabel)}</div>
-        <div><strong>Uhrzeit:</strong> ${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)} Uhr (${params.durationMin} Min.)</div>
-        <div><strong>Art:</strong> ${escapeHtml(params.categoryLabel)}${params.lessonTopic?.trim() ? ` (${escapeHtml(params.lessonTopic.trim())})` : ''}</div>
-        <div><strong>Fahrzeug:</strong> ${escapeHtml(params.vehicleLabel)}</div>
-        <div><strong>Abholung:</strong> ${escapeHtml(params.pickupAddress || 'Wie vereinbart')}</div>
+        <div><strong>${escapeHtml(b.dateLabel)}:</strong> ${escapeHtml(effectiveDateLabel)}</div>
+        <div><strong>${escapeHtml(b.timeLabel)}:</strong> ${escapeHtml(params.startTime)}–${escapeHtml(params.endTime)}${escapeHtml(clockSuffix)} (${params.durationMin} ${escapeHtml(b.minUnit)})</div>
+        <div><strong>${escapeHtml(b.categoryLabel)}:</strong> ${escapeHtml(translatedCat)}${translatedTopic ? ` (${escapeHtml(translatedTopic)})` : ''}</div>
+        <div><strong>${escapeHtml(b.vehicleLabel)}:</strong> ${escapeHtml(params.vehicleLabel)}</div>
+        <div><strong>${escapeHtml(b.pickupLabel)}:</strong> ${escapeHtml(params.pickupAddress || '—')}</div>
       </div>
       <p style="margin: 20px 0;">
         <a href="${escapeHtml(offerUrl)}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; padding: 12px 20px; border-radius: 10px;">
-          Freigewordenen Termin am ${escapeHtml(params.dateLabel)} um ${escapeHtml(params.startTime)} übernehmen
+          ${escapeHtml(b.slotSwapCta)}
         </a>
       </p>
-      <p style="font-size: 12px; color: #64748b;">Falls der Button nicht funktioniert: ${escapeHtml(offerUrl)}</p>
+      <p style="font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(offerUrl)}</p>
     </div>
   `.trim();
 

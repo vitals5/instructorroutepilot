@@ -138,7 +138,8 @@ export type SecurityAuditEventType =
   | 'STUDENT_BOOKED_OPEN_SLOT'
   | 'STUDENT_SLOT_REQUEST_CREATED'
   | 'SLOT_REQUEST_APPROVED'
-  | 'SLOT_REQUEST_REJECTED';
+  | 'SLOT_REQUEST_REJECTED'
+  | 'USER_LANGUAGE_UPDATED';
 
 const SENSITIVE_KEY_RE = /pass|token|secret|key|auth|cookie|credential/i;
 
