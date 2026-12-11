@@ -279,6 +279,7 @@ export interface DrivingSchoolDto {
   b197ExamGuardMode?: B197ExamGuardMode;
   b197RequiredManualMinutes?: number;
   allowStudentPreferredSlots?: boolean;
+  cancellationPolicy?: CancellationPolicyDto;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -680,6 +681,7 @@ export interface StudentDto {
   b197Progress?: B197ProgressSummaryDto | null;
   competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
+  customFreeCancellationHours?: number | null;
 }
 
 export interface LessonTopicTemplateDto {
@@ -765,6 +767,11 @@ export interface PlannedRideDto {
   b197TestDriveDurationMin?: number | null;
   b197TestDriveUrbanRuralConfirmed?: boolean;
   b197TestDrivePassed?: boolean;
+  cancellationActor?: CancellationActor | null;
+  billableReason?: string | null;
+  cancellationFeeAcknowledged?: boolean;
+  standbyRadarCandidates?: StandbyRadarCandidateSummaryDto[] | null;
+  standbyRadarComputedAt?: string | null;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -1389,6 +1396,8 @@ export interface StudentPortalProfile {
   b197CertificateNumber?: string | null;
   b197Progress?: B197ProgressSummaryDto | null;
   allowStudentPreferredSlots?: boolean;
+  cancellationPolicy?: CancellationPolicyDto;
+  customFreeCancellationHours?: number | null;
   competencyAreas?: CompetencyAreaConfigDto[];
   competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
@@ -1433,6 +1442,8 @@ export interface StudentPortalLesson {
   b197TestDriveDurationMin?: number | null;
   b197TestDriveUrbanRuralConfirmed?: boolean;
   b197TestDrivePassed?: boolean;
+  billableReason?: string | null;
+  cancellationFeeAcknowledged?: boolean;
 }
 
 export type BackupTrigger = 'manual' | 'scheduled' | 'pre_restore' | 'upload' | 'cli';
@@ -3824,4 +3835,107 @@ export interface TrafficProfileBundleResponseDto {
     label: string | null;
   };
   calibrationSuggestions: TrafficCalibrationSuggestionDto[];
+}
+
+export interface CancellationPolicyDto {
+  freeCancellationHours: number;
+  weekendFreeCancellationHours: number | null;
+  cancellationClassOverrides: Partial<Record<LicenseClass, number>>;
+  billableOnLateCancel: boolean;
+  autoTriggerStandbyRadar: boolean;
+  standbyRadarTriggerHours: number;
+  cancellationFeeNotice: string | null;
+  allowStudentSlotRequests: boolean;
+}
+
+export type CancellationActor =
+  | 'student'
+  | 'instructor'
+  | 'dispatcher'
+  | 'school_admin'
+  | 'system';
+
+export interface StandbyRadarCandidateSummaryDto {
+  studentId: string;
+  studentName: string;
+  licenseClass: LicenseClass;
+  score: number;
+  detourBeforeMin: number | null;
+  detourAfterMin: number | null;
+  totalDetourMin: number | null;
+  trafficDelayMin?: number | null;
+  examUrgency?: string | null;
+  matchReasons: string[];
+}
+
+export type OpenBookingSlotStatus = 'open' | 'booked' | 'cancelled' | 'expired';
+
+export interface OpenBookingSlotDto {
+  id: string;
+  schoolId: string;
+  instructorId: string;
+  instructorName?: string | null;
+  branchId: string | null;
+  branchName?: string | null;
+  vehicleId: string | null;
+  vehicleCode?: string | null;
+  vehicleLabel?: string | null;
+  vehicleTransmission?: RideTransmissionType | null;
+  secondaryVehicleId: string | null;
+  slotDate: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  category: RideCategory;
+  allowedLicenseClasses: LicenseClass[] | null;
+  pickupNote: string | null;
+  status: OpenBookingSlotStatus;
+  bookedByStudentId: string | null;
+  bookedByStudentName?: string | null;
+  bookedRideId: string | null;
+  bookedAt: string | null;
+  createdAt: string;
+}
+
+export type SlotRequestStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+
+export interface SlotRequestFeasibilityDto {
+  canFit: boolean;
+  proposedStartTime: string | null;
+  proposedEndTime: string | null;
+  vehicleId: string | null;
+  vehicleCode: string | null;
+  travelBeforeMin: number | null;
+  travelAfterMin: number | null;
+  trafficDelayMin: number | null;
+  trafficLabel: string | null;
+  conflictSummary: string | null;
+}
+
+export interface SlotRequestDto {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName?: string;
+  studentLicenseClass?: LicenseClass;
+  instructorId: string | null;
+  instructorName?: string | null;
+  requestedDate: string;
+  windowStart: string;
+  windowEnd: string;
+  preferredDurationMin: number;
+  category: RideCategory;
+  pickupType: 'home' | 'branch' | 'meeting_point' | 'custom';
+  pickupLabel: string | null;
+  pickupAddress: string | null;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  studentNote: string | null;
+  status: SlotRequestStatus;
+  decidedByUserId: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdRideId: string | null;
+  createdAt: string;
+  feasibility?: SlotRequestFeasibilityDto | null;
 }

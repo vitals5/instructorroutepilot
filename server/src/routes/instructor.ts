@@ -691,6 +691,7 @@ const studentSchema = z.object({
   syncExamCalendarBlock: z.boolean().optional(),
   removeExamCalendarBlock: z.boolean().optional(),
   openForShortNotice: z.boolean().optional(),
+  customFreeCancellationHours: z.number().int().min(0).max(168).nullable().optional(),
   availabilityReminderOptIn: z.boolean().optional(),
   allowRideBuddy: z.boolean().optional(),
   theoryExamPassed: z.boolean().optional(),
@@ -2351,6 +2352,26 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           ],
         );
         const studentId = ins.rows[0].id;
+        if (d.customFreeCancellationHours !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_create_student_cancel_hours');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET custom_free_cancellation_hours = $1
+                  WHERE id = $2`,
+                [d.customFreeCancellationHours, studentId],
+              );
+              await client.query('RELEASE SAVEPOINT sp_create_student_cancel_hours');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_create_student_cancel_hours')
+                .catch(() => {});
+            }
+          } catch {
+            // Mock or pre-041 schema
+          }
+        }
         if (d.addToFavorites !== false) {
           const favOwner = primaryInstructorId ?? instructorId;
           await client.query(
@@ -2921,6 +2942,27 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
                AND (dropoff_lat IS NULL OR dropoff_lng IS NULL OR ($5::boolean AND status NOT IN ('cancelled', 'cancelled_by_student', 'cancelled_by_school', 'cancelled_billable', 'cancelled_free', 'no_show')))`,
             [resolved.lat, resolved.lng, ctx.schoolId, id, resolved.addressChanged],
           );
+        }
+
+        if (d.customFreeCancellationHours !== undefined) {
+          try {
+            await client.query('SAVEPOINT sp_update_student_cancel_hours');
+            try {
+              await client.query(
+                `UPDATE users
+                    SET custom_free_cancellation_hours = $1
+                  WHERE id = $2`,
+                [d.customFreeCancellationHours, id],
+              );
+              await client.query('RELEASE SAVEPOINT sp_update_student_cancel_hours');
+            } catch {
+              await client
+                .query('ROLLBACK TO SAVEPOINT sp_update_student_cancel_hours')
+                .catch(() => {});
+            }
+          } catch {
+            // Mock or pre-041 schema
+          }
         }
 
         if (d.availabilities) {

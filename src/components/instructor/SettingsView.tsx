@@ -48,6 +48,7 @@ import {
 } from '../common/UiChrome';
 import { ContextHelpLink } from '../help/ContextHelpLink';
 import { AutoSlotSwapSettingsCard } from './AutoSlotSwapSettingsCard';
+import { CancellationPolicySettingsCard } from './CancellationPolicySettingsCard';
 import { AvailabilityReminderSettingsCard } from './AvailabilityReminderSettingsCard';
 import { PushNotificationsCard } from './PushNotificationsCard';
 import { WeeklyBriefingSettingsCard } from './WeeklyBriefingSettingsCard';
@@ -268,6 +269,8 @@ export const SettingsView: React.FC = () => {
           <AvailabilityReminderSettingsCard />
 
           {workspace.currentUserRole !== 'dispatcher' && <WeeklyBriefingSettingsCard />}
+
+          <CancellationPolicySettingsCard />
 
           <AutoSlotSwapSettingsCard />
 

@@ -6,6 +6,7 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
+  CalendarPlus,
   CalendarSync,
   CalendarX2,
   CarFront,
@@ -129,6 +130,7 @@ import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './Schedul
 import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 import { QuickSlotFinderDrawer } from './QuickSlotFinderDrawer';
+import { SlotRequestsInboxModal } from './SlotRequestsInboxModal';
 import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
 
 interface CalendarViewProps {
@@ -164,6 +166,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     requestStudentAvailability,
     submitLessonTrafficFeedback,
     publishRides,
+    pendingSlotRequestsCount,
     lastAcceptedPlanBatch,
     dismissLastAcceptedPlanBatch,
   } = useInstructor();
@@ -215,6 +218,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
   const [vehicleLocationsOpen, setVehicleLocationsOpen] = useState(false);
   const [slotFinderOpen, setSlotFinderOpen] = useState(false);
+  const [slotInboxModalOpen, setSlotInboxModalOpen] = useState(false);
   const [trafficFeedbackOpenId, setTrafficFeedbackOpenId] = useState<string | null>(null);
   const [trafficFeedbackBusyId, setTrafficFeedbackBusyId] = useState<string | null>(null);
   const [submittedTrafficFeedbackById, setSubmittedTrafficFeedbackById] = useState<
@@ -840,6 +844,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           >
             <Radar className="h-3.5 w-3.5" />
             <span>Nachrücker-Radar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSlotInboxModalOpen(true)}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
+            title="Eingehende Schüler-Terminwünsche & offene Buchungs-Slots verwalten"
+          >
+            <CalendarPlus className="h-3.5 w-3.5 text-indigo-700" />
+            <span>Terminwünsche &amp; Slots</span>
+            {pendingSlotRequestsCount > 0 && (
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {pendingSlotRequestsCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -2485,6 +2503,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 Grund: {lesson.cancellationReason}
                               </span>
                             )}
+                            {lesson.billableReason && lesson.status === 'cancelled_billable' && (
+                              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-200">
+                                {lesson.billableReason}
+                              </span>
+                            )}
                             {lesson.aiNote && (
                               <span className="text-xs text-rose-700 italic">
                                 {lesson.aiNote}
@@ -2492,6 +2515,26 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             )}
                           </div>
                           <div className="no-print flex flex-wrap items-center gap-2">
+                            {canOpenRadarForLesson &&
+                              lesson.standbyRadarCandidates &&
+                              lesson.standbyRadarCandidates.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openGapFillerForCancelledRide(lesson);
+                                  }}
+                                  title={lesson.standbyRadarCandidates
+                                    .map((c) => `${c.studentName} (+${c.totalDetourMin} Min.)`)
+                                    .join(' · ')}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                                >
+                                  <Radar className="h-3.5 w-3.5 text-emerald-700" />
+                                  <span>
+                                    Nachrücker bereit ({lesson.standbyRadarCandidates.length})
+                                  </span>
+                                </button>
+                              )}
                             {replacementRide && (
                               <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -3244,6 +3287,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         isOpen={vehicleLocationsOpen}
         onClose={() => setVehicleLocationsOpen(false)}
         initialDate={selectedDate}
+      />
+
+      <SlotRequestsInboxModal
+        isOpen={slotInboxModalOpen}
+        onClose={() => setSlotInboxModalOpen(false)}
+        defaultDate={selectedDate}
       />
 
       <QuickSlotFinderDrawer

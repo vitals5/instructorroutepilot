@@ -41,6 +41,10 @@ import { normalizeRideCategory } from './rideCounters.js';
 import { loadSchoolScheduleTimeBlocks } from './scheduleTimeBlocks.js';
 import { loadSchoolSpecialLocations } from './studentLocations.js';
 import {
+  loadSchoolHolidayPeriods,
+  loadSchoolTrafficProfile,
+} from './trafficProfiles.js';
+import {
   RIDE_CATEGORY_LABELS,
   isRideActiveStatus,
   isStudentTrainingActive,
@@ -252,6 +256,21 @@ export async function triggerAutoSlotSwapForCancelledRide(params: {
     loadSchoolFahrlgConfig(schoolId, db),
   ]);
 
+  const [trafficProfile, schoolHolidays] = await Promise.all([
+    loadSchoolTrafficProfile(schoolId, {
+      branchId: ride.branch_id ?? null,
+      fallbackFederalState: workRules.federalState,
+      db: db as unknown as {
+        query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+      },
+    }).catch(() => null),
+    loadSchoolHolidayPeriods(workRules.federalState, [Number(lessonDateIso.slice(0, 4))], {
+      db: db as unknown as {
+        query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+      },
+    }).catch(() => []),
+  ]);
+
   const hydratedStudents = attachExamCountdownsToStudents(
     rawStudents,
     schoolLessons,
@@ -326,6 +345,8 @@ export async function triggerAutoSlotSwapForCancelledRide(params: {
     vehicleAvailabilityRules,
     scheduleTimeBlocks,
     fahrlgConfig,
+    trafficProfile,
+    schoolHolidays,
     todayIso,
   });
 

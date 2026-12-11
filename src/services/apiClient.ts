@@ -40,6 +40,7 @@ import type {
   BlockedPeriodDto,
   BranchDto,
   CalendarFeedSettingsDto,
+  CancellationPolicyDto,
   CopyPrevWeekTimeBlocksPayload,
   CopyPrevWeekTimeBlocksResponseDto,
   CreateExamSessionPayload,
@@ -89,6 +90,7 @@ import type {
   LicenseClass,
   MyConsentsResponseDto,
   NightRideRuleMode,
+  OpenBookingSlotDto,
   OpenRouterModelInfo,
   OpenRouterReasoningEffort,
   PlannedRideDto,
@@ -114,12 +116,15 @@ import type {
   SchoolStaffMemberDto,
   ShortNoticeOfferClaimResponseDto,
   ShortNoticeOfferStatusDto,
+  SlotRequestDto,
+  SlotRequestStatus,
   SlotSwapOfferDto,
   SlotSwapPublicStatusDto,
   SpecialLocationCategory,
   SpecialLocationDto,
   SpecialRideChainConfig,
   StaffInviteDto,
+  StandbyRadarCandidateSummaryDto,
   StudentCompetencyCheckDto,
   StudentCompetencySummaryDto,
   StudentDto,
@@ -1532,6 +1537,7 @@ export interface UpsertStudentPayload {
   syncExamCalendarBlock?: boolean;
   removeExamCalendarBlock?: boolean;
   openForShortNotice?: boolean;
+  customFreeCancellationHours?: number | null;
   availabilityReminderOptIn?: boolean;
   trainingStatus?: TrainingStatus;
   allowRideBuddy?: boolean;
@@ -2153,16 +2159,37 @@ export const apiUpdateStudentLessonStatus = (
   id: string,
   status: 'confirmed' | 'cancelled',
   reason?: string,
-) =>
-  apiRequest<{
+  acknowledgeCancellationFee?: boolean,
+) => {
+  const body: {
+    status: 'confirmed' | 'cancelled';
+    reason?: string;
+    acknowledgeCancellationFee?: boolean;
+  } = { status };
+  if (reason?.trim()) body.reason = reason.trim();
+  if (typeof acknowledgeCancellationFee === 'boolean') {
+    body.acknowledgeCancellationFee = acknowledgeCancellationFee;
+  }
+  return apiRequest<{
     lessons: StudentPortalLesson[];
     isShortNotice?: boolean;
+    isBillable?: boolean;
+    billableReason?: string | null;
     minCancelNoticeHours?: number;
+    effectiveFreeCancellationHours?: number;
+    effectiveRuleLabel?: string;
     autoSlotSwap?: { triggered: boolean; offersSentCount: number };
+    standbyRadar?: {
+      triggered: boolean;
+      candidateCount: number;
+      topCandidates: StandbyRadarCandidateSummaryDto[];
+      pushSentDevices: number;
+    };
   }>(`/api/student/lessons/${id}/status`, {
     method: 'PATCH',
-    body: reason?.trim() ? { status, reason: reason.trim() } : { status },
+    body,
   });
+};
 
 export const apiUpdateStudentPreferences = (payload: {
   reminderEmailsEnabled?: boolean;
@@ -3308,6 +3335,130 @@ export const apiUpdateSchoolAutoSlotSwap = (payload: AutoSlotSwapConfigDto) =>
     method: 'PATCH',
     body: payload,
   });
+
+// --- Konfigurierbare Absagefristen, offene Buchungs-Slots & Terminwünsche (LH-M03) ---
+export const apiUpdateSchoolCancellationPolicy = (payload: CancellationPolicyDto) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/cancellation-policy', {
+    method: 'PATCH',
+    body: payload,
+  });
+
+export const apiGetOpenBookingSlots = (params?: {
+  includePast?: boolean;
+  instructorId?: string;
+}) => {
+  const qs = new URLSearchParams();
+  if (params?.includePast) qs.set('includePast', 'true');
+  if (params?.instructorId) qs.set('instructorId', params.instructorId);
+  const q = qs.toString();
+  return apiRequest<{ slots: OpenBookingSlotDto[] }>(
+    `/api/open-slots${q ? `?${q}` : ''}`,
+  );
+};
+
+export interface CreateOpenBookingSlotPayload {
+  slotDate: string;
+  startTime: string;
+  endTime: string;
+  branchId?: string | null;
+  vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
+  category: RideCategory;
+  allowedLicenseClasses?: LicenseClass[] | null;
+  pickupNote?: string | null;
+}
+
+export const apiCreateOpenBookingSlot = (payload: CreateOpenBookingSlotPayload) =>
+  apiRequest<{ slot: OpenBookingSlotDto }>('/api/open-slots', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiDeleteOpenBookingSlot = (id: string) =>
+  apiRequest<{ ok: boolean }>(`/api/open-slots/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+
+export const apiGetSlotRequests = (status: SlotRequestStatus | 'all' = 'all') =>
+  apiRequest<{ requests: SlotRequestDto[] }>(
+    `/api/slot-requests?status=${encodeURIComponent(status)}`,
+  );
+
+export interface ApproveSlotRequestPayload {
+  instructorId?: string;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  vehicleId?: string | null;
+  secondaryVehicleId?: string | null;
+  category?: RideCategory;
+  lessonTopic?: string | null;
+  decisionNote?: string | null;
+  confirmFahrlgOverride?: boolean;
+}
+
+export const apiApproveSlotRequest = (
+  id: string,
+  payload: ApproveSlotRequestPayload = {},
+) =>
+  apiRequest<{ slotRequest: SlotRequestDto; rideId: string; warnings: string[] }>(
+    `/api/slot-requests/${encodeURIComponent(id)}/approve`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+export const apiRejectSlotRequest = (id: string, decisionNote?: string | null) =>
+  apiRequest<{ slotRequest: SlotRequestDto }>(
+    `/api/slot-requests/${encodeURIComponent(id)}/reject`,
+    {
+      method: 'POST',
+      body: decisionNote?.trim() ? { decisionNote: decisionNote.trim() } : {},
+    },
+  );
+
+export const apiGetStudentOpenSlots = () =>
+  apiRequest<{ slots: OpenBookingSlotDto[] }>('/api/student/open-slots');
+
+export const apiBookStudentOpenSlot = (id: string) =>
+  apiRequest<{ rideId: string; slot: OpenBookingSlotDto }>(
+    `/api/student/open-slots/${encodeURIComponent(id)}/book`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+
+export const apiGetStudentSlotRequests = () =>
+  apiRequest<{ requests: SlotRequestDto[] }>('/api/student/slot-requests');
+
+export interface CreateStudentSlotRequestPayload {
+  instructorId?: string | null;
+  requestedDate: string;
+  windowStart: string;
+  windowEnd: string;
+  preferredDurationMin: number;
+  category: RideCategory;
+  pickupType: 'home' | 'branch' | 'meeting_point' | 'custom';
+  pickupLabel?: string | null;
+  pickupAddress?: string | null;
+  studentNote?: string | null;
+}
+
+export const apiCreateStudentSlotRequest = (payload: CreateStudentSlotRequestPayload) =>
+  apiRequest<{ slotRequest: SlotRequestDto }>('/api/student/slot-requests', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiWithdrawStudentSlotRequest = (id: string) =>
+  apiRequest<{ slotRequest: SlotRequestDto }>(
+    `/api/student/slot-requests/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    },
+  );
 
 export const apiGetSlotSwapOfferStatus = (token: string) =>
   apiRequest<SlotSwapPublicStatusDto>(

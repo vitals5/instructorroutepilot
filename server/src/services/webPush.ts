@@ -20,14 +20,18 @@ export interface WebPushPayloadData {
     | 'test_push'
     | 'slot_swap_offer'
     | 'slot_swap_filled'
+    | 'slot_request_created'
+    | 'slot_request_booked'
     | 'ride_reminder_24h'
     | 'ride_reminder_2h'
     | 'ai_plan_completed'
     | 'ai_plan_failed';
   ride_id?: string;
   job_id?: string;
+  slot_request_id?: string;
   date?: string;
   open_gap_filler?: boolean;
+  standby_candidates_count?: number;
   instructor_id?: string;
   target_url?: string;
 }
@@ -178,14 +182,20 @@ export function buildCancellationPushPayload(params: {
   lessonDate: string;
   startTime: string;
   endTime: string;
+  standbyCandidateCount?: number;
+  isBillable?: boolean;
 }): WebPushPayload {
   const dateLabel = formatIsoDateDe(params.lessonDate);
   const start = params.startTime.trim().slice(0, 5);
   const end = params.endTime.trim().slice(0, 5);
+  const standbySuffix =
+    typeof params.standbyCandidateCount === 'number' && params.standbyCandidateCount > 0
+      ? ` – ${params.standbyCandidateCount} passende Nachrücker bereit. Zum Nachrücker-Radar tippen.`
+      : ' – Slot jetzt frei.';
 
   return {
-    title: 'Termin-Storno in RoutePilot',
-    body: `Fahrstunde am ${dateLabel} (${start}–${end} Uhr) wurde abgesagt – Slot jetzt frei.`,
+    title: params.isBillable ? 'Kurzfristige Absage (Ausfall) in RoutePilot' : 'Termin-Storno in RoutePilot',
+    body: `Fahrstunde am ${dateLabel} (${start}–${end} Uhr) wurde abgesagt${standbySuffix}`,
     icon: './icons/icon-192.png',
     badge: './icons/icon-192.png',
     tag: `irp-cancel-${params.rideId}`,
@@ -194,6 +204,61 @@ export function buildCancellationPushPayload(params: {
       ride_id: params.rideId,
       date: params.lessonDate.trim().slice(0, 10),
       open_gap_filler: true,
+      ...(typeof params.standbyCandidateCount === 'number'
+        ? { standby_candidates_count: params.standbyCandidateCount }
+        : {}),
+      ...(params.instructorId ? { instructor_id: params.instructorId } : {}),
+    },
+  };
+}
+
+/**
+ * Builds a GDPR-minimized Web Push payload for student slot requests or instant open-slot bookings.
+ */
+export function buildSlotRequestPushPayload(params: {
+  kind: 'created' | 'booked';
+  slotRequestId?: string;
+  rideId?: string;
+  instructorId?: string | null;
+  date: string;
+  startTime: string;
+  endTime: string;
+}): WebPushPayload {
+  const dateLabel = formatIsoDateDe(params.date);
+  const start = params.startTime.trim().slice(0, 5);
+  const end = params.endTime.trim().slice(0, 5);
+  const targetUrl = `#/calendar?date=${encodeURIComponent(params.date.trim().slice(0, 10))}`;
+
+  if (params.kind === 'booked') {
+    return {
+      title: 'Offener Slot gebucht',
+      body: `Ein offener Buchungs-Slot am ${dateLabel} (${start}–${end} Uhr) wurde über das Schüler-Portal verbindlich gebucht.`,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: `irp-open-slot-${params.rideId ?? params.date}`,
+      data: {
+        type: 'slot_request_booked',
+        ...(params.rideId ? { ride_id: params.rideId } : {}),
+        date: params.date.trim().slice(0, 10),
+        open_gap_filler: false,
+        target_url: targetUrl,
+        ...(params.instructorId ? { instructor_id: params.instructorId } : {}),
+      },
+    };
+  }
+
+  return {
+    title: 'Neue Terminwunsch-Anfrage',
+    body: `Neuer Terminwunsch für den ${dateLabel} (Zeitfenster ${start}–${end} Uhr) in der Dispositions-Inbox.`,
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: `irp-slot-req-${params.slotRequestId ?? params.date}`,
+    data: {
+      type: 'slot_request_created',
+      ...(params.slotRequestId ? { slot_request_id: params.slotRequestId } : {}),
+      date: params.date.trim().slice(0, 10),
+      open_gap_filler: false,
+      target_url: targetUrl,
       ...(params.instructorId ? { instructor_id: params.instructorId } : {}),
     },
   };

@@ -43,7 +43,14 @@ interface NavGroupItem {
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user, logout } = useAuth();
-  const { workspace, canManageSchool, activeTab, setActiveTab, stagedProposal } = useInstructor();
+  const {
+    workspace,
+    canManageSchool,
+    activeTab,
+    setActiveTab,
+    stagedProposal,
+    pendingSlotRequestsCount,
+  } = useInstructor();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
   const [showIosHint, setShowIosHint] = useState(false);
@@ -68,7 +75,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           label: 'Terminkalender',
           icon: <CalendarDays className="h-4 w-4" />,
           tone: 'teal',
-          badge: draftLessonsCount > 0 ? `${draftLessonsCount} Entw.` : undefined,
+          badge:
+            draftLessonsCount > 0 && pendingSlotRequestsCount > 0
+              ? `${draftLessonsCount} Entw. · ${pendingSlotRequestsCount} Anfr.`
+              : pendingSlotRequestsCount > 0
+                ? `${pendingSlotRequestsCount} Anfr.`
+                : draftLessonsCount > 0
+                  ? `${draftLessonsCount} Entw.`
+                  : undefined,
           badgeTone: 'amber',
         },
         {

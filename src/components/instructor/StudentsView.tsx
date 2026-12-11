@@ -243,6 +243,7 @@ export const StudentsView: React.FC = () => {
   const [reminder24hEnabled, setReminder24hEnabled] = useState(true);
   const [reminder2hEnabled, setReminder2hEnabled] = useState(false);
   const [openForShortNotice, setOpenForShortNotice] = useState(true);
+  const [customFreeCancellationHours, setCustomFreeCancellationHours] = useState('');
   const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(true);
   const [allowRideBuddy, setAllowRideBuddy] = useState(true);
   const [theoryExamPassed, setTheoryExamPassed] = useState(false);
@@ -392,6 +393,7 @@ export const StudentsView: React.FC = () => {
     setReminder24hEnabled(workspace.school?.reminder24hDefaultEnabled ?? true);
     setReminder2hEnabled(workspace.school?.reminder2hDefaultEnabled ?? false);
     setOpenForShortNotice(true);
+    setCustomFreeCancellationHours('');
     setAvailabilityReminderOptIn(true);
     setAllowRideBuddy(true);
     setTheoryExamPassed(false);
@@ -462,6 +464,11 @@ export const StudentsView: React.FC = () => {
       s.reminder2hEnabled ?? workspace.school?.reminder2hDefaultEnabled ?? false,
     );
     setOpenForShortNotice(s.openForShortNotice ?? true);
+    setCustomFreeCancellationHours(
+      s.customFreeCancellationHours !== null && s.customFreeCancellationHours !== undefined
+        ? String(s.customFreeCancellationHours)
+        : '',
+    );
     setAvailabilityReminderOptIn(s.availabilityReminderOptIn ?? true);
     setAllowRideBuddy(s.allowRideBuddy ?? true);
     setTheoryExamPassed(Boolean(s.theoryExamPassed));
@@ -755,6 +762,10 @@ export const StudentsView: React.FC = () => {
         reminder24hEnabled,
         reminder2hEnabled,
         openForShortNotice,
+        customFreeCancellationHours:
+          customFreeCancellationHours.trim() === ''
+            ? null
+            : Math.max(0, Math.min(168, Math.round(Number(customFreeCancellationHours) || 0))),
         availabilityReminderOptIn,
         allowRideBuddy,
         theoryExamPassed,
@@ -2840,6 +2851,23 @@ export const StudentsView: React.FC = () => {
                     title="Spontan verfügbar / Nachrücker-Liste"
                     description="Bei kurzfristigen Terminabsagen im Nachrücker-Radar berücksichtigen."
                   />
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Individuelle Absagefrist (Std., optional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={168}
+                      placeholder="Fahrschul-Standard"
+                      value={customFreeCancellationHours}
+                      onChange={(e) => setCustomFreeCancellationHours(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Überschreibt für diesen Schüler die schulweite bzw. Klassen-Stornofrist (leer = Standard).
+                    </p>
+                  </div>
                   <ToggleOptionCard
                     tone="amber"
                     checked={availabilityReminderOptIn}

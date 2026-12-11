@@ -82,6 +82,19 @@ const autoSlotSwapSchema = z.object({
   waiveFeeOnFill: z.boolean().default(true),
 });
 
+const cancellationPolicySchema = z.object({
+  freeCancellationHours: z.number().int().min(0).max(168),
+  weekendFreeCancellationHours: z.number().int().min(0).max(168).nullable().optional(),
+  cancellationClassOverrides: z
+    .record(z.string(), z.number().int().min(0).max(168))
+    .optional(),
+  billableOnLateCancel: z.boolean().default(true),
+  autoTriggerStandbyRadar: z.boolean().default(true),
+  standbyRadarTriggerHours: z.number().int().min(1).max(336).default(72),
+  cancellationFeeNotice: z.string().trim().max(600).nullable().optional(),
+  allowStudentSlotRequests: z.boolean().default(true),
+});
+
 const revenueRateSchema = z.object({
   avgUnitRevenueEur: z
     .number()
@@ -852,6 +865,78 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
         details: {
           schoolId,
           allowStudentPreferredSlots,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/cancellation-policy',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = cancellationPolicySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message || 'Ungültige Storno- und Buchungsrichtlinie.',
+        });
+      }
+      const d = parsed.data;
+      const validClassSet = new Set<string>(ALL_LICENSE_CLASSES);
+      const cleanOverrides: Record<string, number> = {};
+      if (d.cancellationClassOverrides) {
+        for (const [cls, hrs] of Object.entries(d.cancellationClassOverrides)) {
+          if (validClassSet.has(cls)) {
+            cleanOverrides[cls] = Math.max(0, Math.min(168, Math.round(hrs)));
+          }
+        }
+      }
+
+      await getPool().query(
+        `UPDATE driving_schools
+            SET free_cancellation_hours = $1,
+                weekend_free_cancellation_hours = $2,
+                cancellation_class_overrides = $3::jsonb,
+                billable_on_late_cancel = $4,
+                auto_trigger_standby_radar = $5,
+                standby_radar_trigger_hours = $6,
+                cancellation_fee_notice = $7,
+                allow_student_slot_requests = $8,
+                updated_at = NOW()
+          WHERE id = $9`,
+        [
+          d.freeCancellationHours,
+          d.weekendFreeCancellationHours ?? null,
+          JSON.stringify(cleanOverrides),
+          d.billableOnLateCancel,
+          d.autoTriggerStandbyRadar,
+          d.standbyRadarTriggerHours,
+          d.cancellationFeeNotice?.trim() || null,
+          d.allowStudentSlotRequests,
+          schoolId,
+        ],
+      );
+
+      await recordSecurityAuditEvent({
+        eventType: 'SCHOOL_CANCELLATION_POLICY_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          freeCancellationHours: d.freeCancellationHours,
+          weekendFreeCancellationHours: d.weekendFreeCancellationHours ?? null,
+          billableOnLateCancel: d.billableOnLateCancel,
+          autoTriggerStandbyRadar: d.autoTriggerStandbyRadar,
+          standbyRadarTriggerHours: d.standbyRadarTriggerHours,
+          allowStudentSlotRequests: d.allowStudentSlotRequests,
         },
       });
 

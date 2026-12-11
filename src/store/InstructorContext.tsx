@@ -12,6 +12,7 @@ import {
   apiAnonymizeStudent,
   apiApplyHandoff,
   apiApplyInstructorAbsence,
+  apiApproveSlotRequest,
   apiArchiveStudent,
   apiBatchCreateLessons,
   apiBulkSetStudentFavorites,
@@ -25,6 +26,7 @@ import {
   apiCreateExamSession,
   apiCreateInstructorStudentLocation,
   apiCreateLesson,
+  apiCreateOpenBookingSlot,
   apiCreateRideBuddy,
   apiCreateRideSeries,
   apiCreateScheduleTimeBlock,
@@ -38,6 +40,7 @@ import {
   apiDeleteExamSession,
   apiDeleteInstructorStudentLocation,
   apiDeleteLesson,
+  apiDeleteOpenBookingSlot,
   apiDeleteRideBuddy,
   apiDeleteScheduleTimeBlock,
   apiDeleteSpecialLocation,
@@ -50,6 +53,8 @@ import {
   apiGeocodeMissingCoordinates,
   apiGetInstructorWorkspace,
   apiGetLatestAiPlanJob,
+  apiGetOpenBookingSlots,
+  apiGetSlotRequests,
   apiListAiPlanBatches,
   apiPatchRideDetails,
   apiPollAiPlanJob,
@@ -59,6 +64,7 @@ import {
   apiPublishRides,
   apiQuickCreateStudent,
   apiRecordExamResult,
+  apiRejectSlotRequest,
   apiReorderTopicTemplates,
   apiRequestStudentAvailability,
   apiResetRideSignature,
@@ -83,6 +89,7 @@ import {
   apiIssueB197Certificate,
   apiUpdateSchoolAutoSlotSwap,
   apiUpdateSchoolB197Guard,
+  apiUpdateSchoolCancellationPolicy,
   apiUpdateSchoolCompetencyAreas,
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSchoolNightRideRules,
@@ -106,7 +113,9 @@ import {
   apiDeleteVehicleAvailabilityRule,
   apiSetVehicleAvailabilityMode,
   setTargetInstructorHeader,
+  type ApproveSlotRequestPayload,
   type CheckVehicleAvailabilityConflictsPayload,
+  type CreateOpenBookingSlotPayload,
   type InstructorNotificationSettingsPayload,
   type SendShortNoticeOfferEmailPayload,
   type StudentInviteIssueResult,
@@ -148,9 +157,11 @@ import type {
   B197ProgressSummaryDto,
   BlockedPeriodDto,
   BranchDto,
+  CancellationPolicyDto,
   FindBestSlotsRequest,
   FindBestSlotsResponse,
   NightRideRuleMode,
+  OpenBookingSlotDto,
   CompetencyAreaConfigDto,
   CompetencyStatus,
   CopyPrevWeekTimeBlocksPayload,
@@ -185,6 +196,7 @@ import type {
   RideSeriesPreviewResponseDto,
   ScheduleTimeBlockConflictRideDto,
   ScheduleTimeBlockMutationResponseDto,
+  SlotRequestDto,
   SpecialLocationDto,
   SpecialRideChainConfig,
   StudentDto,
@@ -370,6 +382,25 @@ interface InstructorContextValue {
   updateSchoolAutoSlotSwap: (
     payload: AutoSlotSwapConfigDto,
   ) => Promise<DrivingSchoolDto | null>;
+  updateSchoolCancellationPolicy: (
+    payload: CancellationPolicyDto,
+  ) => Promise<DrivingSchoolDto | null>;
+  openBookingSlots: OpenBookingSlotDto[];
+  slotRequests: SlotRequestDto[];
+  pendingSlotRequestsCount: number;
+  reloadSlotRequests: () => Promise<void>;
+  createOpenBookingSlot: (
+    payload: CreateOpenBookingSlotPayload,
+  ) => Promise<OpenBookingSlotDto>;
+  deleteOpenBookingSlot: (slotId: string) => Promise<void>;
+  approveSlotRequest: (
+    requestId: string,
+    payload?: ApproveSlotRequestPayload,
+  ) => Promise<{ slotRequest: SlotRequestDto; rideId: string; warnings: string[] }>;
+  rejectSlotRequest: (
+    requestId: string,
+    decisionNote?: string | null,
+  ) => Promise<SlotRequestDto>;
   updateSchoolNightRideRules: (payload: {
     nightRideRuleMode: NightRideRuleMode;
     nightRideOffsetMinutes: number;
@@ -750,6 +781,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
   const [stagedProposal, setStagedProposalState] = useState<AiPlanProposal | null>(null);
   const [aiJobState, setAiJobState] = useState<AiJobUiState | null>(null);
+  const [openBookingSlots, setOpenBookingSlots] = useState<OpenBookingSlotDto[]>([]);
+  const [slotRequests, setSlotRequests] = useState<SlotRequestDto[]>([]);
   const [lastAcceptedPlanBatch, setLastAcceptedPlanBatch] =
     useState<AiPlanningBatchDto | null>(null);
   const [pendingOfflineSignatures, setPendingOfflineSignatures] = useState<
@@ -867,6 +900,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             window.sessionStorage.setItem(targetStorageKey(user.id), resolvedTarget);
           }
         }
+        const [slotsRes, reqRes] = await Promise.all([
+          apiGetOpenBookingSlots().catch(() => ({ slots: [] as OpenBookingSlotDto[] })),
+          apiGetSlotRequests('all').catch(() => ({ requests: [] as SlotRequestDto[] })),
+        ]);
+        setOpenBookingSlots(slotsRes.slots ?? []);
+        setSlotRequests(reqRes.requests ?? []);
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'Arbeitsbereich konnte nicht geladen werden.';
@@ -933,6 +972,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       setTargetInstructorHeader(null);
       setTargetInstructorIdState(null);
       setWorkspace(null);
+      setOpenBookingSlots([]);
+      setSlotRequests([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.role]);
@@ -1336,6 +1377,66 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
     return res.school;
   }, []);
+
+  const updateSchoolCancellationPolicy = useCallback(
+    async (payload: CancellationPolicyDto) => {
+      const res = await apiUpdateSchoolCancellationPolicy(payload);
+      setWorkspace((prev) =>
+        prev ? { ...prev, school: res.school ?? prev.school } : prev,
+      );
+      return res.school;
+    },
+    [],
+  );
+
+  const reloadSlotRequests = useCallback(async () => {
+    const [slotsRes, reqRes] = await Promise.all([
+      apiGetOpenBookingSlots().catch(() => ({ slots: [] as OpenBookingSlotDto[] })),
+      apiGetSlotRequests('all').catch(() => ({ requests: [] as SlotRequestDto[] })),
+    ]);
+    setOpenBookingSlots(slotsRes.slots ?? []);
+    setSlotRequests(reqRes.requests ?? []);
+  }, []);
+
+  const createOpenBookingSlot = useCallback(
+    async (payload: CreateOpenBookingSlotPayload) => {
+      const res = await apiCreateOpenBookingSlot(payload);
+      setOpenBookingSlots((prev) =>
+        [...prev, res.slot].sort((a, b) =>
+          `${a.slotDate}T${a.startTime}`.localeCompare(`${b.slotDate}T${b.startTime}`),
+        ),
+      );
+      return res.slot;
+    },
+    [],
+  );
+
+  const deleteOpenBookingSlot = useCallback(async (slotId: string) => {
+    await apiDeleteOpenBookingSlot(slotId);
+    setOpenBookingSlots((prev) => prev.filter((s) => s.id !== slotId));
+  }, []);
+
+  const approveSlotRequest = useCallback(
+    async (requestId: string, payload?: ApproveSlotRequestPayload) => {
+      const res = await apiApproveSlotRequest(requestId, payload);
+      await reloadWorkspace();
+      return res;
+    },
+    [reloadWorkspace],
+  );
+
+  const rejectSlotRequest = useCallback(
+    async (requestId: string, decisionNote?: string | null) => {
+      const res = await apiRejectSlotRequest(requestId, decisionNote);
+      setSlotRequests((prev) =>
+        prev.map((item) => (item.id === requestId ? res.slotRequest : item)),
+      );
+      return res.slotRequest;
+    },
+    [],
+  );
+
+  const pendingSlotRequestsCount = slotRequests.filter((r) => r.status === 'pending').length;
 
   const updateSchoolNightRideRules = useCallback(
     async (payload: {
@@ -3159,6 +3260,15 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateWorkRules,
         updateSchoolFahrlgCompliance,
         updateSchoolAutoSlotSwap,
+        updateSchoolCancellationPolicy,
+        openBookingSlots,
+        slotRequests,
+        pendingSlotRequestsCount,
+        reloadSlotRequests,
+        createOpenBookingSlot,
+        deleteOpenBookingSlot,
+        approveSlotRequest,
+        rejectSlotRequest,
         updateSchoolNightRideRules,
         updateSchoolSpecialRideChains,
         updateSchoolB197Guard,

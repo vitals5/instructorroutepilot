@@ -26,6 +26,7 @@ import { registerRideSeriesRoutes } from './routes/rideSeries.js';
 import { registerScheduleTimeBlockRoutes } from './routes/scheduleTimeBlocks.js';
 import { registerSchoolRoutes } from './routes/school.js';
 import { registerSlotFinderRoutes } from './routes/slotFinder.js';
+import { registerSlotRequestRoutes } from './routes/slotRequests.js';
 import { registerSlotSwapRoutes } from './routes/slotSwap.js';
 import { registerStudentRoutes } from './routes/student.js';
 import { registerStudentImportRoutes } from './routes/studentImport.js';
@@ -226,6 +227,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await registerVehicleAvailabilityRoutes(app);
   await registerVehicleLocationRoutes(app);
   await registerSlotFinderRoutes(app);
+  await registerSlotRequestRoutes(app);
   await registerSlotSwapRoutes(app);
   await registerWeeklyBriefingRoutes(app);
 

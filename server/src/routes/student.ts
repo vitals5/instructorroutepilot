@@ -9,13 +9,21 @@ import {
   loadSchoolCompetencyAreas,
   loadStudentCompetencyChecks,
 } from '../services/competencies.js';
-import { verifyPassword } from '../services/crypto.js';
+import { hashIpForConsent, verifyPassword } from '../services/crypto.js';
+import {
+  evaluateCancellationPolicy,
+  loadSchoolCancellationPolicy,
+} from '../services/cancellationPolicies.js';
+import {
+  computeAndStoreStandbyRadarForCancelledRide,
+  type StandbyRadarTriggerResult,
+} from '../services/standbyRadar.js';
 import {
   computeStudentB197Progress,
   DEFAULT_B197_REQUIRED_MINUTES,
 } from '../services/b197Progress.js';
 import { resolveAvailabilityPriority } from '../services/availabilityWindows.js';
-import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
+import { normalizePgTime } from '../services/dateUtils.js';
 import { parseSingleLineAddress } from '../services/distance.js';
 import { resolveSpecialRideChainConfig } from '../services/specialRideChains.js';
 import {
@@ -236,6 +244,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       studentStageRes,
       b197MetaRes,
       portalPrefPolicyRes,
+      cancelPolicyRes,
+      customCancelHoursRes,
       portalLessons,
     ] = await Promise.all([
       loadInstructorVehicles(vehicleScopeId),
@@ -365,6 +375,17 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         : Promise.resolve({
             rows: [] as Array<{ allow_student_preferred_slots?: boolean | null }>,
           }),
+      row.school_id
+        ? loadSchoolCancellationPolicy(row.school_id).catch(() => null)
+        : Promise.resolve(null),
+      getPool()
+        .query<{ custom_free_cancellation_hours?: number | null }>(
+          'SELECT custom_free_cancellation_hours FROM users WHERE id = $1 LIMIT 1',
+          [studentId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{ custom_free_cancellation_hours?: number | null }>,
+        })),
       loadStudentLessonsForPortal(studentId).catch(() => []),
     ]);
     const schoolExt = schoolExtRes.rows[0];
@@ -644,6 +665,15 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         ...(b197Progress ? { b197Progress } : {}),
         allowStudentPreferredSlots:
           portalPrefPolicyRes.rows[0]?.allow_student_preferred_slots ?? true,
+        ...(cancelPolicyRes?.hasMigration041
+          ? { cancellationPolicy: cancelPolicyRes.policy }
+          : {}),
+        ...(customCancelHoursRes.rows[0]?.custom_free_cancellation_hours !== undefined
+          ? {
+              customFreeCancellationHours:
+                customCancelHoursRes.rows[0].custom_free_cancellation_hours,
+            }
+          : {}),
         intensivePeriods,
         savedLocations,
         schoolBranches,
@@ -1020,6 +1050,7 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const statusSchema = z.object({
       status: z.enum(STUDENT_ACTION_STATUSES),
       reason: z.string().max(400).optional(),
+      acknowledgeCancellationFee: z.boolean().optional(),
     });
     const parsed = statusSchema.safeParse(request.body);
     if (!z.string().uuid().safeParse(id).success || !parsed.success) {
@@ -1075,19 +1106,68 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const effectiveSchoolId = row.school_id ?? request.authUser!.schoolId ?? row.instructor_id;
     let persistedStatus: LessonStatus = decision.nextStatus;
     let autoSwapConfigEnabled = false;
+    let effectiveFreeCancellationHours = minCancelNoticeHours;
+    let effectiveRuleLabel = `Standard-Frist (${minCancelNoticeHours} Std.)`;
+    let billableReason: string | null = null;
+    let withinStandbyWindow = false;
+
+    const cancelPolicyLoaded = effectiveSchoolId
+      ? await loadSchoolCancellationPolicy(effectiveSchoolId).catch(() => null)
+      : null;
 
     if (decision.nextStatus === 'cancelled_by_student') {
-      const lessonStartUtc = berlinLocalToUtcDate(lessonDateIso, normalizePgTime(row.start_time));
-      if (lessonStartUtc && minCancelNoticeHours > 0) {
-        const diffHours = (lessonStartUtc.getTime() - Date.now()) / 3600_000;
-        isShortNotice = diffHours < minCancelNoticeHours;
+      const stuCancelMetaRes = await getPool()
+        .query<{ license_class?: LicenseClass | null; custom_free_cancellation_hours?: number | null }>(
+          'SELECT license_class, custom_free_cancellation_hours FROM users WHERE id = $1 LIMIT 1',
+          [studentId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            license_class?: LicenseClass | null;
+            custom_free_cancellation_hours?: number | null;
+          }>,
+        }));
+      const stuCancelMeta = stuCancelMetaRes.rows[0];
+      const cancelEval = evaluateCancellationPolicy({
+        lessonDateIso,
+        startTime: normalizePgTime(row.start_time),
+        policy: cancelPolicyLoaded?.hasMigration041
+          ? cancelPolicyLoaded.policy
+          : {
+              freeCancellationHours: minCancelNoticeHours,
+              billableOnLateCancel: false,
+              autoTriggerStandbyRadar: false,
+            },
+        studentLicenseClass: stuCancelMeta?.license_class ?? null,
+        studentCustomFreeCancellationHours:
+          stuCancelMeta?.custom_free_cancellation_hours ?? null,
+        instructorMinCancelNoticeHours: minCancelNoticeHours,
+      });
+      isShortNotice = cancelEval.isLateCancellation;
+      effectiveFreeCancellationHours = cancelEval.effectiveFreeCancellationHours;
+      effectiveRuleLabel = cancelEval.effectiveRuleLabel;
+      withinStandbyWindow = cancelEval.withinStandbyRadarWindow;
+
+      if (cancelPolicyLoaded?.hasMigration041 && cancelEval.isBillable) {
+        if (parsed.data.acknowledgeCancellationFee === false) {
+          return reply.code(400).send({
+            error:
+              'Bitte bestätige vor der verbindlichen Absage den Hinweis zur möglichen Ausfallgebühr.',
+          });
+        }
+        persistedStatus = 'cancelled_billable';
+        billableReason = cancelEval.billableReason;
       }
+
       if (isShortNotice && effectiveSchoolId) {
         const swapCfg = await loadAutoSlotSwapConfig(effectiveSchoolId).catch(() => null);
         if (swapCfg?.enabled) {
           autoSwapConfigEnabled = true;
           if (swapCfg.waiveFeeOnFill) {
             persistedStatus = 'cancelled_billable';
+            if (!billableReason) {
+              billableReason = cancelEval.billableReason ?? `Kurzfristige Absage (< ${effectiveFreeCancellationHours} Std.)`;
+            }
           }
         }
       }
@@ -1112,9 +1192,36 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       ],
     );
 
+    const ipHash = hashIpForConsent(extractClientIp(request));
+    if (decision.nextStatus === 'cancelled_by_student' && cancelPolicyLoaded?.hasMigration041) {
+      await getPool()
+        .query(
+          `UPDATE planned_rides
+              SET cancellation_actor = 'student',
+                  billable_reason = $1,
+                  cancellation_ip_hash = $2,
+                  cancellation_fee_acknowledged = $3
+            WHERE id = $4 AND student_id = $5`,
+          [
+            persistedStatus === 'cancelled_billable' ? billableReason : null,
+            ipHash,
+            Boolean(parsed.data.acknowledgeCancellationFee),
+            id,
+            studentId,
+          ],
+        )
+        .catch(() => {});
+    }
+
     let autoSlotSwapResult: { triggered: boolean; offersSentCount: number } = {
       triggered: false,
       offersSentCount: 0,
+    };
+    let standbyRadarResult: StandbyRadarTriggerResult = {
+      triggered: false,
+      candidateCount: 0,
+      topCandidates: [],
+      pushSentDevices: 0,
     };
 
     if (decision.nextStatus === 'cancelled_by_student') {
@@ -1123,14 +1230,37 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         lessonId: id,
         reason: decision.cleanReason,
         isShortNotice,
-        minCancelNoticeHours,
+        minCancelNoticeHours: effectiveFreeCancellationHours,
         cancelledAtIso,
       }).catch(() => {});
-      await enqueueStudentCancellationPush({
-        lessonId: id,
-        isShortNotice,
-        cancelledAtIso,
-      }).catch(() => {});
+
+      if (
+        cancelPolicyLoaded?.hasMigration041 &&
+        cancelPolicyLoaded.policy.autoTriggerStandbyRadar &&
+        withinStandbyWindow &&
+        effectiveSchoolId
+      ) {
+        standbyRadarResult = await computeAndStoreStandbyRadarForCancelledRide({
+          schoolId: effectiveSchoolId,
+          cancelledRideId: id,
+          cancelledByStudentId: studentId,
+          isBillable: persistedStatus === 'cancelled_billable',
+        }).catch(() => ({
+          triggered: false,
+          candidateCount: 0,
+          topCandidates: [],
+          pushSentDevices: 0,
+        }));
+      }
+
+      if (standbyRadarResult.pushSentDevices === 0) {
+        await enqueueStudentCancellationPush({
+          lessonId: id,
+          isShortNotice,
+          cancelledAtIso,
+        }).catch(() => {});
+      }
+
       if (isShortNotice && autoSwapConfigEnabled && effectiveSchoolId) {
         const swapRes = await triggerAutoSlotSwapForCancelledRide({
           schoolId: effectiveSchoolId,
@@ -1151,10 +1281,17 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         details: {
           lessonId: id,
           instructorId: row.instructor_id,
+          persistedStatus,
           isShortNotice,
+          isBillable: persistedStatus === 'cancelled_billable',
+          billableReason,
+          ipHash,
+          cancellationFeeAcknowledged: Boolean(parsed.data.acknowledgeCancellationFee),
           hasReason: Boolean(decision.cleanReason),
           autoSlotSwapTriggered: autoSlotSwapResult.triggered,
           autoSlotSwapOffersCount: autoSlotSwapResult.offersSentCount,
+          standbyRadarTriggered: standbyRadarResult.triggered,
+          standbyCandidatesCount: standbyRadarResult.candidateCount,
         },
       });
     } else {
@@ -1164,8 +1301,13 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     return reply.send({
       lessons: await loadStudentLessons(studentId),
       isShortNotice,
-      minCancelNoticeHours,
+      isBillable: persistedStatus === 'cancelled_billable',
+      billableReason: persistedStatus === 'cancelled_billable' ? billableReason : null,
+      minCancelNoticeHours: effectiveFreeCancellationHours,
+      effectiveFreeCancellationHours,
+      effectiveRuleLabel,
       autoSlotSwap: autoSlotSwapResult,
+      standbyRadar: standbyRadarResult,
     });
   });
 

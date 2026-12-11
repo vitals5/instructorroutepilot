@@ -11,6 +11,7 @@ import type {
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
+  CancellationActor,
   DaySchedule,
   DrivingSchoolDto,
   ElectricSeasonProfile,
@@ -37,6 +38,7 @@ import type {
   SignatureStatus,
   SpecialLocationDto,
   SpecialRideChainMode,
+  StandbyRadarCandidateSummaryDto,
   StudentCompetencyCheckDto,
   StudentDto,
   StudentIntensivePeriodDto,
@@ -61,6 +63,7 @@ import {
   normalizeCompetencyAreasConfig,
 } from './competencies.js';
 import { resolveAvailabilityPriority } from './availabilityWindows.js';
+import { loadSchoolCancellationPolicy } from './cancellationPolicies.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
 import {
   computeStudentB197Progress,
@@ -397,6 +400,8 @@ export async function loadDrivingSchool(
       // Ignore if test mock or pre-040 schema omits allow_student_preferred_slots
     }
 
+    const cancelPolicyLoaded = await loadSchoolCancellationPolicy(schoolId, db);
+
     return {
       id: row.id,
       name: row.name,
@@ -434,6 +439,9 @@ export async function loadDrivingSchool(
         ? { b197RequiredManualMinutes }
         : {}),
       allowStudentPreferredSlots,
+      ...(cancelPolicyLoaded.hasMigration041
+        ? { cancellationPolicy: cancelPolicyLoaded.policy }
+        : {}),
     };
   } catch {
     return null;
@@ -999,10 +1007,11 @@ export async function loadInstructorStudents(
   const savedLocsByStudent = new Map<string, StudentSavedLocationDto[]>();
   const intensiveByStudent = new Map<string, StudentIntensivePeriodDto[]>();
   const competencyChecksByStudent = new Map<string, StudentCompetencyCheckDto[]>();
+  const customCancelHoursByStudent = new Map<string, number | null>();
   const activeInviteByStudent = new Map<string, { token: string; expiresAt: string }>();
 
   if (studentIds.length > 0) {
-    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap, loadedCompetenciesMap] = await Promise.all([
+    const [avRes, invRes, loadedLocsMap, loadedIntensiveMap, loadedCompetenciesMap, customCancelRes] = await Promise.all([
       db.query<{
         id: string;
         student_id: string;
@@ -1054,7 +1063,27 @@ export async function loadInstructorStudents(
       loadStudentCompetencyChecksByStudentIds(studentIds, db).catch(
         () => new Map<string, StudentCompetencyCheckDto[]>(),
       ),
+      db
+        .query<{ id: string; custom_free_cancellation_hours?: number | null }>(
+          'SELECT id, custom_free_cancellation_hours FROM users WHERE id = ANY($1::uuid[])',
+          [studentIds],
+        )
+        .catch(() => ({
+          rows: [] as Array<{ id: string; custom_free_cancellation_hours?: number | null }>,
+        })),
     ]);
+
+    for (const ccr of customCancelRes.rows) {
+      if (
+        ccr.custom_free_cancellation_hours !== undefined &&
+        ccr.custom_free_cancellation_hours !== null
+      ) {
+        customCancelHoursByStudent.set(
+          String(ccr.id),
+          Number(ccr.custom_free_cancellation_hours),
+        );
+      }
+    }
 
     for (const [sid, list] of loadedLocsMap.entries()) {
       savedLocsByStudent.set(sid, list);
@@ -1254,6 +1283,9 @@ export async function loadInstructorStudents(
         ? new Date(r.b197_certificate_issued_at).toISOString()
         : null,
       b197CertificateNumber: r.b197_certificate_number ?? null,
+      ...(customCancelHoursByStudent.has(r.id)
+        ? { customFreeCancellationHours: customCancelHoursByStudent.get(r.id) ?? null }
+        : {}),
     };
   });
 }
@@ -1423,6 +1455,27 @@ interface RawRideRow {
   series_id?: string | null;
   original_instructor_id?: string | null;
   original_instructor_name?: string | null;
+  cancellation_actor?: CancellationActor | null;
+  billable_reason?: string | null;
+  cancellation_fee_acknowledged?: boolean | null;
+  standby_radar_candidates?: StandbyRadarCandidateSummaryDto[] | string | null;
+  standby_radar_computed_at?: Date | string | null;
+}
+
+function parseStandbyCandidatesField(
+  raw: StandbyRadarCandidateSummaryDto[] | string | null | undefined,
+): StandbyRadarCandidateSummaryDto[] | null {
+  if (!raw) return null;
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as StandbyRadarCandidateSummaryDto[]) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto[] {
@@ -1503,6 +1556,23 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       seriesId: r.series_id ?? null,
       originalInstructorId: r.original_instructor_id ?? null,
       originalInstructorName: r.original_instructor_name ?? null,
+      ...(r.cancellation_actor !== undefined
+        ? { cancellationActor: r.cancellation_actor ?? null }
+        : {}),
+      ...(r.billable_reason !== undefined ? { billableReason: r.billable_reason ?? null } : {}),
+      ...(typeof r.cancellation_fee_acknowledged === 'boolean'
+        ? { cancellationFeeAcknowledged: r.cancellation_fee_acknowledged }
+        : {}),
+      ...(r.standby_radar_candidates !== undefined
+        ? { standbyRadarCandidates: parseStandbyCandidatesField(r.standby_radar_candidates) }
+        : {}),
+      ...(r.standby_radar_computed_at !== undefined
+        ? {
+            standbyRadarComputedAt: r.standby_radar_computed_at
+              ? new Date(r.standby_radar_computed_at).toISOString()
+              : null,
+          }
+        : {}),
     };
   });
 }
@@ -2239,6 +2309,8 @@ export async function loadStudentLessonsForPortal(
     series_id?: string | null;
     original_instructor_id?: string | null;
     original_instructor_name?: string | null;
+    billable_reason?: string | null;
+    cancellation_fee_acknowledged?: boolean | null;
   };
 
   const res = await db
@@ -2259,6 +2331,7 @@ export async function loadStudentLessonsForPortal(
          pr.pickup_label, pr.pickup_address,
          pr.dropoff_label, pr.dropoff_address,
          pr.status, pr.cancellation_reason, pr.cancelled_at,
+         pr.billable_reason, COALESCE(pr.cancellation_fee_acknowledged, FALSE) AS cancellation_fee_acknowledged,
          pr.signature_status, pr.signed_at, pr.student_signature_data,
          COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
          pr.buddy_handover_ride_id,
@@ -2365,6 +2438,10 @@ export async function loadStudentLessonsForPortal(
       seriesId: r.series_id ?? null,
       originalInstructorId: r.original_instructor_id ?? null,
       originalInstructorName: r.original_instructor_name ?? null,
+      ...(r.billable_reason !== undefined ? { billableReason: r.billable_reason ?? null } : {}),
+      ...(typeof r.cancellation_fee_acknowledged === 'boolean'
+        ? { cancellationFeeAcknowledged: r.cancellation_fee_acknowledged }
+        : {}),
     };
   });
 }

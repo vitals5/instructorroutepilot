@@ -5,6 +5,7 @@ import {
   BellRing,
   BookOpen,
   CalendarDays,
+  CalendarPlus,
   CalendarSync,
   CheckCircle2,
   Clock3,
@@ -36,6 +37,7 @@ import {
   isAvailabilitySlotExpired,
   resolveAvailabilityPriority,
 } from '../../domain/availabilityWindows';
+import { evaluateCancellationPolicy } from '../../domain/cancellationPolicies';
 import {
   addDays,
   formatDateDe,
@@ -49,13 +51,20 @@ import {
   resolveSpecialRideChainConfig,
 } from '../../domain/specialRideChains';
 import { APP_VERSION_INFO } from '../../domain/version';
-import { getB197PhaseInfo, isRideActiveStatus } from '../../domain/trainingRules';
+import {
+  ALL_RIDE_CATEGORIES,
+  getB197PhaseInfo,
+  isRideActiveStatus,
+  RIDE_CATEGORY_LABELS,
+} from '../../domain/trainingRules';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import {
   apiAcceptSlotSwapOffer,
+  apiBookStudentOpenSlot,
   apiConfirmStudentLessonProof,
   apiCreateStudentIntensivePeriod,
   apiCreateStudentLocation,
+  apiCreateStudentSlotRequest,
   apiDeclineSlotSwapOffer,
   apiDeleteStudentAccount,
   apiDeleteStudentIntensivePeriod,
@@ -63,8 +72,10 @@ import {
   apiGetStudentAvailabilities,
   apiGetStudentDataExport,
   apiGetStudentLessons,
+  apiGetStudentOpenSlots,
   apiGetStudentProfile,
   apiGetStudentPushSubscriptions,
+  apiGetStudentSlotRequests,
   apiGetStudentSwapOffers,
   apiGetStudentVapidPublicKey,
   apiSaveStudentAvailabilities,
@@ -74,6 +85,7 @@ import {
   apiUpdateStudentLessonStatus,
   apiUpdateStudentLocation,
   apiUpdateStudentPreferences,
+  apiWithdrawStudentSlotRequest,
 } from '../../services/apiClient';
 import {
   getCurrentBrowserPushSubscription,
@@ -90,6 +102,9 @@ import { useToast } from '../../store/ToastContext';
 import type {
   AvailabilityPriority,
   AvailabilitySlotDto,
+  OpenBookingSlotDto,
+  RideCategory,
+  SlotRequestDto,
   SlotSwapOfferDto,
   StudentPortalLesson,
   StudentPortalProfile,
@@ -134,11 +149,14 @@ const DAY_OPTIONS = [
   { num: 7, label: 'Sonntag' },
 ];
 
-type StudentPortalTab = 'lessons' | 'availability' | 'profile' | 'help';
+type StudentPortalTab = 'lessons' | 'requests' | 'availability' | 'profile' | 'help';
 
 export const StudentPortalView: React.FC = () => {
   const [tab, setTab] = useState<StudentPortalTab>(() => {
     const h = window.location.hash.toLowerCase();
+    if (h.startsWith('#/student/requests')) {
+      return 'requests';
+    }
     if (h.startsWith('#/student/availability') || h.startsWith('#/student/intensive') || h.startsWith('#/availability')) {
       return 'availability';
     }
@@ -213,12 +231,26 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlotDto[]>([]);
   const [swapOffers, setSwapOffers] = useState<SlotSwapOfferDto[]>([]);
+  const [studentOpenSlots, setStudentOpenSlots] = useState<OpenBookingSlotDto[]>([]);
+  const [studentSlotRequests, setStudentSlotRequests] = useState<SlotRequestDto[]>([]);
+  const [bookingOpenSlotId, setBookingOpenSlotId] = useState<string | null>(null);
+  const [reqDate, setReqDate] = useState(() => addDays(todayIso(), 1));
+  const [reqWindowStart, setReqWindowStart] = useState('15:00');
+  const [reqWindowEnd, setReqWindowEnd] = useState('18:00');
+  const [reqDurationMin, setReqDurationMin] = useState<number>(90);
+  const [reqCategory, setReqCategory] = useState<RideCategory>('regular');
+  const [reqPickupType, setReqPickupType] = useState<'home' | 'branch' | 'custom'>('home');
+  const [reqPickupAddress, setReqPickupAddress] = useState('');
+  const [reqNote, setReqNote] = useState('');
+  const [submittingSlotRequest, setSubmittingSlotRequest] = useState(false);
+  const [withdrawingRequestId, setWithdrawingRequestId] = useState<string | null>(null);
   const [actingSwapOfferId, setActingSwapOfferId] = useState<string | null>(null);
   const [savingSlots, setSavingSlots] = useState(false);
   const [slotGeocodingWarning, setSlotGeocodingWarning] = useState<string | null>(null);
   const [busyLessonId, setBusyLessonId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<StudentPortalLesson | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelFeeAck, setCancelFeeAck] = useState(false);
   const [proofConfirmTarget, setProofConfirmTarget] = useState<StudentPortalLesson | null>(null);
   const [portalSignatureData, setPortalSignatureData] = useState<string | null>(null);
   const [confirmingProof, setConfirmingProof] = useState(false);
@@ -242,11 +274,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pRes, lRes, aRes, sRes] = await Promise.all([
+      const [pRes, lRes, aRes, sRes, osRes, srRes] = await Promise.all([
         apiGetStudentProfile(),
         apiGetStudentLessons(),
         apiGetStudentAvailabilities(),
         apiGetStudentSwapOffers().catch(() => ({ offers: [] as SlotSwapOfferDto[] })),
+        apiGetStudentOpenSlots().catch(() => ({ slots: [] as OpenBookingSlotDto[] })),
+        apiGetStudentSlotRequests().catch(() => ({ requests: [] as SlotRequestDto[] })),
       ]);
       setProfile(pRes.profile);
       if (pRes.profile.licenseClass === 'B197') {
@@ -262,6 +296,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       setLessons(lRes.lessons);
       setSlots(aRes.availabilities);
       setSwapOffers(sRes.offers ?? []);
+      setStudentOpenSlots(osRes.slots ?? []);
+      setStudentSlotRequests(srRes.requests ?? []);
     } catch (err) {
       pushToast(
         'error',
@@ -373,14 +409,26 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     lesson: StudentPortalLesson,
     nextStatus: 'confirmed' | 'cancelled',
     reason?: string,
+    acknowledgeCancellationFee?: boolean,
   ) => {
     if (busyLessonId === lesson.id) return;
     setBusyLessonId(lesson.id);
     try {
-      const res = await apiUpdateStudentLessonStatus(lesson.id, nextStatus, reason);
+      const res = await apiUpdateStudentLessonStatus(
+        lesson.id,
+        nextStatus,
+        reason,
+        acknowledgeCancellationFee,
+      );
       setLessons(res.lessons);
       if (nextStatus === 'confirmed') {
         pushToast('success', 'Termin bestätigt.');
+      } else if (res.isBillable) {
+        pushToast(
+          'warning',
+          res.billableReason ||
+            'Termin wurde außerhalb der kostenfreien Frist abgesagt und als ggf. kostenpflichtig vermerkt.',
+        );
       } else if (res.isShortNotice) {
         if (res.autoSlotSwap?.triggered && res.autoSlotSwap.offersSentCount > 0) {
           pushToast(
@@ -390,11 +438,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         } else {
           pushToast(
             'warning',
-            `Termin abgesagt (kurzfristig < ${res.minCancelNoticeHours ?? 24} Std. — Fahrlehrer wurde informiert).`,
+            `Termin abgesagt (kurzfristig < ${res.effectiveFreeCancellationHours ?? res.minCancelNoticeHours ?? 24} Std. — Fahrlehrer wurde informiert).`,
           );
         }
       } else {
-        pushToast('success', 'Termin abgesagt. Dein Fahrlehrer wurde benachrichtigt.');
+        pushToast('success', 'Termin kostenfrei abgesagt. Dein Fahrlehrer wurde benachrichtigt.');
       }
     } catch (err) {
       pushToast(
@@ -405,6 +453,86 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       );
     } finally {
       setBusyLessonId((cur) => (cur === lesson.id ? null : cur));
+    }
+  };
+
+  const handleBookOpenSlot = async (slot: OpenBookingSlotDto) => {
+    if (bookingOpenSlotId) return;
+    setBookingOpenSlotId(slot.id);
+    try {
+      await apiBookStudentOpenSlot(slot.id);
+      const [lRes, osRes] = await Promise.all([
+        apiGetStudentLessons(),
+        apiGetStudentOpenSlots().catch(() => ({ slots: [] as OpenBookingSlotDto[] })),
+      ]);
+      setLessons(lRes.lessons);
+      setStudentOpenSlots(osRes.slots ?? []);
+      pushToast(
+        'success',
+        `Fahrstunde am ${formatDateDe(slot.slotDate)} (${slot.startTime}–${slot.endTime}) verbindlich gebucht!`,
+      );
+    } catch (err) {
+      const osRes = await apiGetStudentOpenSlots().catch(() => ({
+        slots: [] as OpenBookingSlotDto[],
+      }));
+      setStudentOpenSlots(osRes.slots ?? []);
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Dieser offene Buchungs-Slot ist nicht mehr verfügbar.',
+      );
+    } finally {
+      setBookingOpenSlotId(null);
+    }
+  };
+
+  const handleCreateSlotRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingSlotRequest) return;
+    setSubmittingSlotRequest(true);
+    try {
+      const res = await apiCreateStudentSlotRequest({
+        requestedDate: reqDate,
+        windowStart: reqWindowStart,
+        windowEnd: reqWindowEnd,
+        preferredDurationMin: reqDurationMin,
+        category: reqCategory,
+        pickupType: reqPickupType,
+        pickupAddress: reqPickupType === 'custom' ? reqPickupAddress.trim() || null : null,
+        studentNote: reqNote.trim() || null,
+      });
+      setStudentSlotRequests((prev) => [res.slotRequest, ...prev]);
+      setReqNote('');
+      setReqPickupAddress('');
+      pushToast(
+        'success',
+        'Dein Terminwunsch wurde an deine Fahrschule übermittelt und wird geprüft.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Terminwunsch konnte nicht gesendet werden.',
+      );
+    } finally {
+      setSubmittingSlotRequest(false);
+    }
+  };
+
+  const handleWithdrawSlotRequest = async (requestId: string) => {
+    if (withdrawingRequestId) return;
+    setWithdrawingRequestId(requestId);
+    try {
+      const res = await apiWithdrawStudentSlotRequest(requestId);
+      setStudentSlotRequests((prev) =>
+        prev.map((item) => (item.id === requestId ? res.slotRequest : item)),
+      );
+      pushToast('info', 'Terminwunsch zurückgezogen.');
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Zurückziehen fehlgeschlagen.',
+      );
+    } finally {
+      setWithdrawingRequestId(null);
     }
   };
 
@@ -647,13 +775,15 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     }
   };
 
-  const isCancelShortNotice = (lesson: StudentPortalLesson): boolean => {
-    const minHours = profile?.minCancelNoticeHours ?? 24;
-    if (minHours <= 0) return false;
-    const startDt = new Date(`${lesson.date}T${lesson.startTime}:00`);
-    if (Number.isNaN(startDt.getTime())) return false;
-    return (startDt.getTime() - Date.now()) / 3600_000 < minHours;
-  };
+  const evaluateLessonCancel = (lesson: StudentPortalLesson) =>
+    evaluateCancellationPolicy({
+      lessonDateIso: lesson.date,
+      startTime: lesson.startTime,
+      policy: profile?.cancellationPolicy ?? null,
+      studentLicenseClass: profile?.licenseClass ?? null,
+      studentCustomFreeCancellationHours: profile?.customFreeCancellationHours ?? null,
+      instructorMinCancelNoticeHours: profile?.minCancelNoticeHours ?? 24,
+    });
 
   const today = todayIso();
   const upcomingLessons = lessons.filter(
@@ -1004,6 +1134,21 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               badge: upcomingLessons.length,
               tone: 'teal',
             },
+            ...(profile?.cancellationPolicy?.allowStudentSlotRequests !== false ||
+            studentOpenSlots.length > 0 ||
+            studentSlotRequests.length > 0
+              ? [
+                  {
+                    id: 'requests' as const,
+                    label: 'Terminwünsche',
+                    icon: <CalendarPlus className="h-4 w-4" />,
+                    badge:
+                      studentOpenSlots.length +
+                      studentSlotRequests.filter((r) => r.status === 'pending').length,
+                    tone: 'indigo' as const,
+                  },
+                ]
+              : []),
             {
               id: 'availability',
               label: 'Zeitfenster',
@@ -1220,45 +1365,78 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                           </div>
                         </div>
 
-                        {lesson.status !== 'completed' && (
-                          <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
-                            {lesson.status === 'draft' ? (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  void handleStudentLessonStatus(lesson, 'confirmed')
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-                              >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        {lesson.status !== 'completed' && (() => {
+                          const ce = evaluateLessonCancel(lesson);
+                          const dl = new Date(ce.deadlineIso);
+                          const dlLabel = !Number.isNaN(dl.getTime())
+                            ? dl.toLocaleString('de-DE', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : null;
+                          return (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                              {ce.effectiveFreeCancellationHours > 0 && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium ${
+                                    ce.isLateCancellation
+                                      ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-200'
+                                      : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                                  }`}
+                                >
+                                  <Clock3 className="h-3 w-3 shrink-0" />
+                                  {ce.isLateCancellation
+                                    ? ce.isBillable
+                                      ? 'Absagefrist abgelaufen · ggf. kostenpflichtig'
+                                      : 'Kurzfristige Absage (Frist abgelaufen)'
+                                    : dlLabel
+                                      ? `Kostenfrei absagbar bis ${dlLabel} Uhr`
+                                      : ce.effectiveRuleLabel}
+                                </span>
+                              )}
+                              <div className="ml-auto flex flex-wrap items-center gap-2">
+                                {lesson.status === 'draft' ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleStudentLessonStatus(lesson, 'confirmed')
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                                  >
+                                    {isBusy ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>Termin bestätigen</span>
+                                  </button>
                                 ) : (
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>Bestätigt</span>
+                                  </span>
                                 )}
-                                <span>Termin bestätigen</span>
-                              </button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                <span>Bestätigt</span>
-                              </span>
-                            )}
 
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => {
-                                setCancelReason('');
-                                setCancelTarget(lesson);
-                              }}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                              <span>Termin absagen</span>
-                            </button>
-                          </div>
-                        )}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setCancelReason('');
+                                    setCancelFeeAck(false);
+                                    setCancelTarget(lesson);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>Termin absagen</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })
@@ -1506,6 +1684,253 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               studentLessons={lessons}
               studentProfile={profile}
             />
+          </div>
+        )}
+
+        {tab === 'requests' && (
+          <div className="space-y-5">
+            <SectionCard
+              tone="teal"
+              icon={<Sparkles className="h-4.5 w-4.5" />}
+              title="Freie Buchungs-Slots – Sofort buchbar"
+              subtitle="Von deinem Fahrlehrer freigegebene freie Zeitfenster passend zu deiner Führerscheinklasse und Getriebephase (First-Come-First-Served)."
+            >
+              {studentOpenSlots.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+                  Aktuell sind keine direkt buchbaren offenen Slots für deine Klasse hinterlegt. Nutze gerne das Wunsch-Formular darunter!
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {studentOpenSlots.map((slot) => (
+                    <div
+                      key={slot.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/45 px-3.5 py-3 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-slate-900">
+                            {formatWeekdayShortDe(slot.slotDate)}, {formatDateDe(slot.slotDate)}
+                          </span>
+                          <span className="rounded-lg bg-white px-2 py-0.5 font-mono font-semibold text-slate-800 ring-1 ring-slate-200">
+                            {slot.startTime}–{slot.endTime} ({slot.durationMin} Min.)
+                          </span>
+                          <CategoryBadge category={slot.category} compact />
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {slot.instructorName ? `Fahrlehrer: ${slot.instructorName}` : ''}
+                          {slot.vehicleLabel ? ` · Fahrzeug: ${slot.vehicleLabel}` : ''}
+                          {slot.pickupNote ? ` · ${slot.pickupNote}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={bookingOpenSlotId === slot.id}
+                        onClick={() => void handleBookOpenSlot(slot)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
+                      >
+                        {bookingOpenSlotId === slot.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Jetzt verbindlich buchen</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SectionCard>
+
+            {profile?.cancellationPolicy?.allowStudentSlotRequests !== false && (
+              <SectionCard
+                tone="indigo"
+                icon={<CalendarPlus className="h-4.5 w-4.5" />}
+                title="Unverbindlichen Terminwunsch anfragen"
+                subtitle="Schlage ein konkretes Datum und Zeitfenster vor — das Büro / dein Fahrlehrer prüft die Route und übernimmt den Termin mit 1 Klick."
+              >
+                <form onSubmit={(e) => void handleCreateSlotRequest(e)} className="space-y-3 text-xs">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-semibold text-slate-700">Wunschdatum</label>
+                      <input
+                        type="date"
+                        required
+                        min={todayIso()}
+                        value={reqDate}
+                        onChange={(e) => setReqDate(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Frühestens ab</label>
+                      <input
+                        type="time"
+                        required
+                        value={reqWindowStart}
+                        onChange={(e) => setReqWindowStart(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Spätestens bis</label>
+                      <input
+                        type="time"
+                        required
+                        value={reqWindowEnd}
+                        onChange={(e) => setReqWindowEnd(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Dauer</label>
+                      <select
+                        value={reqDurationMin}
+                        onChange={(e) => setReqDurationMin(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                      >
+                        <option value={45}>45 Min. (1 Einh.)</option>
+                        <option value={90}>90 Min. (2 Einh.)</option>
+                        <option value={135}>135 Min. (3 Einh.)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Art der Fahrt</label>
+                      <select
+                        value={reqCategory}
+                        onChange={(e) => setReqCategory(e.target.value as RideCategory)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                      >
+                        {ALL_RIDE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {RIDE_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Abholort</label>
+                      <select
+                        value={reqPickupType}
+                        onChange={(e) =>
+                          setReqPickupType(e.target.value as 'home' | 'branch' | 'custom')
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="home">Wohnadresse</option>
+                        <option value="branch">Fahrschul-Filiale</option>
+                        <option value="custom">Abweichende Adresse / Treffpunkt</option>
+                      </select>
+                    </div>
+                    {reqPickupType === 'custom' && (
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          Abholadresse
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={reqPickupAddress}
+                          onChange={(e) => setReqPickupAddress(e.target.value)}
+                          placeholder="Straße Hausnummer, PLZ Ort"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                    )}
+                    <div className={reqPickupType === 'custom' ? 'sm:col-span-3' : 'sm:col-span-2'}>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        Hinweis an deinen Fahrlehrer (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={400}
+                        value={reqNote}
+                        onChange={(e) => setReqNote(e.target.value)}
+                        placeholder="z. B. Gerne Einparken üben oder direkt ab Berufsschule"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={submittingSlotRequest}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-800 disabled:opacity-50"
+                    >
+                      {submittingSlotRequest ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" />
+                      )}
+                      <span>Terminwunsch senden</span>
+                    </button>
+                  </div>
+                </form>
+
+                {studentSlotRequests.length > 0 && (
+                  <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Deine bisherigen Terminwünsche ({studentSlotRequests.length})
+                    </h3>
+                    {studentSlotRequests.map((sr) => (
+                      <div
+                        key={sr.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-900">
+                              {formatWeekdayShortDe(sr.requestedDate)}, {formatDateDe(sr.requestedDate)}
+                            </span>
+                            <span className="font-mono text-slate-700">
+                              {sr.windowStart}–{sr.windowEnd} ({sr.preferredDurationMin} Min.)
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                sr.status === 'pending'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : sr.status === 'approved'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : sr.status === 'rejected'
+                                      ? 'bg-rose-100 text-rose-900'
+                                      : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {sr.status === 'pending'
+                                ? 'In Prüfung'
+                                : sr.status === 'approved'
+                                  ? 'Übernommen'
+                                  : sr.status === 'rejected'
+                                    ? 'Abgelehnt'
+                                    : 'Zurückgezogen'}
+                            </span>
+                          </div>
+                          {sr.decisionNote && (
+                            <p className="text-[11px] text-slate-600">
+                              Antwort der Fahrschule: {sr.decisionNote}
+                            </p>
+                          )}
+                        </div>
+                        {sr.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={withdrawingRequestId === sr.id}
+                            onClick={() => void handleWithdrawSlotRequest(sr.id)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Zurückziehen</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SectionCard>
+            )}
           </div>
         )}
 
@@ -2203,88 +2628,147 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
       <LegalFooter />
 
-      <Modal
-        isOpen={Boolean(cancelTarget)}
-        title="Fahrstunde absagen?"
-        onClose={() => {
-          setCancelTarget(null);
-          setCancelReason('');
-        }}
-        maxWidthClass="max-w-md"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                setCancelTarget(null);
-                setCancelReason('');
-              }}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Zurück
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!cancelTarget) return;
-                const target = cancelTarget;
-                const reasonText = cancelReason.trim();
-                setCancelTarget(null);
-                setCancelReason('');
-                await handleStudentLessonStatus(target, 'cancelled', reasonText);
-              }}
-              className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
-            >
-              Termin verbindlich absagen
-            </button>
-          </>
-        }
-      >
-        {cancelTarget && (
-          <div className="space-y-3">
-            <p className="text-sm text-slate-700">
-              Möchtest du die Fahrstunde am{' '}
-              <strong>{formatDateDe(cancelTarget.date)}</strong> ({cancelTarget.startTime}–
-              {cancelTarget.endTime}) absagen? Dein Fahrlehrer wird automatisch benachrichtigt.
-            </p>
-            {isCancelShortNotice(cancelTarget) && (
-              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                <span>
-                  {profile?.schoolAutoSlotSwapEnabled ? (
-                    <>
-                      <strong>Kurzfristige Absage:</strong> Dein Termin liegt innerhalb der
-                      Stornofrist. Wir fragen automatisch passende Fahrschüler an
-                      {profile.schoolAutoSlotSwapWaiveFeeOnFill !== false
-                        ? ' – wird dein Termin übernommen, entfällt die Ausfallgebühr.'
-                        : '.'}
-                    </>
-                  ) : (
-                    <>
-                      <strong>Kurzfristige Absage:</strong> Dieser Termin liegt innerhalb von{' '}
-                      {profile?.minCancelNoticeHours ?? 24} Stunden vor Beginn. Bitte kontaktiere
-                      bei Bedarf zusätzlich direkt deinen Fahrlehrer.
-                    </>
-                  )}
-                </span>
+      {(() => {
+        const cancelEval = cancelTarget ? evaluateLessonCancel(cancelTarget) : null;
+        const requiresFeeAck = Boolean(cancelEval?.isBillable);
+        const deadlineText =
+          cancelEval && !Number.isNaN(new Date(cancelEval.deadlineIso).getTime())
+            ? new Date(cancelEval.deadlineIso).toLocaleString('de-DE', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : null;
+        return (
+          <Modal
+            isOpen={Boolean(cancelTarget)}
+            title="Fahrstunde absagen?"
+            onClose={() => {
+              setCancelTarget(null);
+              setCancelReason('');
+              setCancelFeeAck(false);
+            }}
+            maxWidthClass="max-w-md"
+            footer={
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelTarget(null);
+                    setCancelReason('');
+                    setCancelFeeAck(false);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Zurück
+                </button>
+                <button
+                  type="button"
+                  disabled={requiresFeeAck && !cancelFeeAck}
+                  onClick={async () => {
+                    if (!cancelTarget) return;
+                    const target = cancelTarget;
+                    const reasonText = cancelReason.trim();
+                    const ack = requiresFeeAck ? cancelFeeAck : false;
+                    setCancelTarget(null);
+                    setCancelReason('');
+                    setCancelFeeAck(false);
+                    await handleStudentLessonStatus(target, 'cancelled', reasonText, ack);
+                  }}
+                  className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Termin verbindlich absagen
+                </button>
+              </>
+            }
+          >
+            {cancelTarget && cancelEval && (
+              <div className="space-y-3">
+                <p className="text-sm text-slate-700">
+                  Möchtest du die Fahrstunde am{' '}
+                  <strong>{formatDateDe(cancelTarget.date)}</strong> ({cancelTarget.startTime}–
+                  {cancelTarget.endTime}) absagen? Dein Fahrlehrer wird automatisch benachrichtigt.
+                </p>
+
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    cancelEval.isLateCancellation
+                      ? 'border-rose-300 bg-rose-50 text-rose-950'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        cancelEval.isLateCancellation ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    />
+                    <div className="space-y-1">
+                      <div>
+                        <strong>
+                          {cancelEval.isLateCancellation
+                            ? cancelEval.isBillable
+                              ? 'Verspätete Absage (ggf. kostenpflichtig):'
+                              : 'Kurzfristige Absage (Frist abgelaufen):'
+                            : 'Kostenfreie Absage möglich:'}
+                        </strong>{' '}
+                        {cancelEval.effectiveRuleLabel}
+                        {deadlineText ? ` · Fristende: ${deadlineText} Uhr` : ''}.
+                      </div>
+                      {profile?.cancellationPolicy?.cancellationFeeNotice &&
+                        cancelEval.isLateCancellation && (
+                          <p className="text-[11px] leading-snug text-rose-900">
+                            {profile.cancellationPolicy.cancellationFeeNotice}
+                          </p>
+                        )}
+                      {profile?.schoolAutoSlotSwapEnabled && cancelEval.isLateCancellation && (
+                        <p className="text-[11px] text-amber-900">
+                          Wir fragen automatisch passende Nachrücker an
+                          {profile.schoolAutoSlotSwapWaiveFeeOnFill !== false
+                            ? ' – wird dein Termin übernommen, entfällt eine eventuelle Ausfallgebühr.'
+                            : '.'}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {requiresFeeAck && (
+                  <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-rose-200 bg-white p-3 text-xs text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={cancelFeeAck}
+                      onChange={(e) => setCancelFeeAck(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                    />
+                    <span>
+                      Ich habe verstanden, dass die kostenfreie Absagefrist abgelaufen ist und für
+                      diesen kurzfristig abgesagten Termin gemäß Fahrschulregelung ggf. eine
+                      Ausfallgebühr berechnet werden kann.
+                    </span>
+                  </label>
+                )}
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Grund für die Absage (optional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={400}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder="z. B. Krankheit, wichtiger Schultermin, berufliche Verhinderung…"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
               </div>
             )}
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Grund für die Absage (optional)
-              </label>
-              <textarea
-                rows={3}
-                maxLength={400}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="z. B. Krankheit, wichtiger Schultermin, berufliche Verhinderung…"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-teal-600 focus:outline-none"
-              />
-            </div>
-          </div>
-        )}
-      </Modal>
+          </Modal>
+        );
+      })()}
 
       <Modal
         isOpen={Boolean(proofConfirmTarget)}

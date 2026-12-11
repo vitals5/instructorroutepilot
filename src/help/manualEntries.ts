@@ -1669,11 +1669,12 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
     summary:
       'Ein persistenter Queue-Worker verschickt automatische 24h- und 2h-Terminerinnerungen (per E-Mail inkl. .ics-Kalenderdatei & Google-Maps-Link zum Abholort sowie optionalem Smartphone-Web-Push), Sofort-Bestätigungen beim Anlegen und alarmiert den Fahrlehrer bei Schüler-Absagen.',
     steps: [
-      'Unter „Einstellungen → Benachrichtigungen“ steuern Fahrlehrer im Bereich „Terminerinnerungen (24 Std. & 2 Std.), Bestätigungen & Absagen“ zentral, ob Erinnerungen aktiv sind, ob beim Anlegen neuer Fahrstunden (manuell oder über den KI-Planer) standardmäßig sofort eine .ics-Bestätigungs-E-Mail versendet wird und ab welcher Stornofrist (z. B. 24 Std.) eine Schüler-Absage als kurzfristig markiert wird.',
+      'Unter „Einstellungen → Benachrichtigungen“ steuern Fahrschulleitungen in den Absagefristen & Self-Service-Regeln verbindliche Stornofristen für Werktage, Wochenenden, einzelne Führerscheinklassen sowie individuelle Schüler-Ausnahmen und definieren, ob verspätete Schüler-Absagen automatisch als „cancelled_billable“ (inkl. Pflicht-Bestätigung und IP-Hash-Audit) markiert werden.',
+      'Unter „Einstellungen → Benachrichtigungen“ steuern Fahrlehrer im Bereich „Terminerinnerungen (24 Std. & 2 Std.), Bestätigungen & Absagen“ zentral, ob Erinnerungen aktiv sind, ob beim Anlegen neuer Fahrstunden (manuell oder über den KI-Planer) standardmäßig sofort eine .ics-Bestätigungs-E-Mail versendet wird.',
       'Die Fahrschulleitung legt in derselben Karte den schulweiten Standard für die Erinnerungszeitpunkte fest (24 Stunden vorher Standard EIN, 2 Stunden Kurz-Ping Standard AUS) und kann diese optional sofort auf alle aktiven Bestandsschüler anwenden.',
       'Fahrschüler passen in ihrem Portal unter „Mein Konto“ jederzeit individuell 24h-, 2h-, E-Mail- und Web-Push-Benachrichtigungen für ihr eigenes Gerät an; auch im Schüler-Dialog lässt sich die Einstellung pro Schüler pflegen.',
       'Jede Erinnerungs- und Bestätigungs-E-Mail enthält als Anhang die passende .ics-Kalenderdatei (Europe/Berlin, inklusive 60-Minuten-Erinnerungsalarm), den Google-Maps-Navigationslink zum Abholort sowie im Footer einen 1-Klick-Abmeldelink („/#/unsubscribe-reminders?token=…“).',
-      'Sagt ein Fahrschüler im Portal einen Termin ab, erscheint bei Unterschreitung der Stornofrist vorher eine Warnung; ausstehende 24h-/2h-Erinnerungen werden automatisch storniert und der Fahrlehrer erhält sofort eine Benachrichtigung.',
+      'Sagt ein Fahrschüler im Portal einen Termin ab, sieht er bereits vorab seinen exakten Frist-Status; bei Absagen innerhalb von 72 Std. (konfigurierbar) berechnet das System im Hintergrund sofort passende Standby-Nachrücker und informiert Fahrlehrer/Zuteiler per datensparsamem Web-Push.',
     ],
     tip: 'Dank eindeutiger Idempotency-Keys pro Termin, Stufe (24h/2h), Datum, Startzeit und Empfänger wird jede Erinnerung und Bestätigung genau einmal versendet – bei Terminverschiebungen werden ausstehende Jobs automatisch aktualisiert.',
     deepLink: {
@@ -2857,6 +2858,36 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       role: 'instructor',
       tab: 'rules',
       label: 'Verkehrsprofile öffnen',
+    },
+  },
+  {
+    id: 'self-service-slot-requests',
+    title: 'Self-Service-Terminwünsche, Offene Slots & Stornofristen (LH-M03)',
+    roles: ['instructor', 'student'],
+    category: 'calendar',
+    keywords: [
+      'Self-Service',
+      'Terminwunsch',
+      'Offener Slot',
+      'Buchungs-Slot',
+      'Stornofrist',
+      'Absagefrist',
+      'cancelled_billable',
+      'Standby-Radar',
+      'Dispositions-Inbox',
+      'First-Come-First-Served',
+    ],
+    summary:
+      'Fahrschüler können direkt buchbare freie Lücken verbindlich buchen oder unverbindliche Terminwünsche in die Dispositions-Inbox senden – geschützt durch atomare HTTP-409-Konfliktprüfung, Verkehrsprofil-Machbarkeit und verbindliche Absagefristen.',
+    steps: [
+      'Fahrschulleitung konfiguriert unter „Einstellungen → Benachrichtigungen“ Werktags-/Wochenend- sowie klassen- und schülerspezifische Absagefristen und den automatischen Standby-Radar-Trigger (Standard < 72 Std.).',
+      'Im Terminkalender unter „Terminwünsche & Slots“ geben Fahrlehrer/Büro freie Lücken als offene Buchungs-Slots (kompatible Klassen & Getriebe/B197 geprüft, HTTP 409 bei Doppelbuchung) frei oder prüfen eingehende Schüler-Terminwünsche inkl. Live-Routen- und Stau-Machbarkeit per „1-Klick übernehmen“.',
+      'Im Schüler-Portal unter „Terminwünsche“ buchen Schüler freie Slots direkt oder senden konkrete Zeitfenster-Anfragen; bei Absagen unter „Fahrstunden“ wird die persönliche Stornofrist live ausgewiesen.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'calendar',
+      label: 'Terminwünsche & Slots im Kalender öffnen',
     },
   },
 ];
