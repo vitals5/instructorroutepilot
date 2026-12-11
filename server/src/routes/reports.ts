@@ -2,12 +2,21 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
+import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
   loadEfficiencyReportFromDb,
   resolveReportDateRange,
 } from '../services/efficiencyReports.js';
 import { loadFahrlgProtocolReportFromDb } from '../services/fahrlgCompliance.js';
+import {
+  loadSchoolFinancialSettings,
+  saveSchoolFinancialSettings,
+} from '../services/financialControlling.js';
+import { extractClientIp } from '../services/rateLimit.js';
 import { resolveSchoolActionContext } from '../services/schoolContext.js';
+import type { LicenseClass } from '../types.js';
+
+const LICENSE_CLASS_ENUM = ['B', 'B197', 'B78', 'BE', 'A', 'A2', 'A1', 'AM'] as const;
 
 const efficiencyQuerySchema = z.object({
   startDate: z
@@ -19,6 +28,7 @@ const efficiencyQuerySchema = z.object({
   instructorId: z.union([z.string().uuid(), z.literal('')]).optional(),
   vehicleId: z.union([z.string().uuid(), z.literal('')]).optional(),
   branchId: z.union([z.string().uuid(), z.literal('')]).optional(),
+  licenseClass: z.union([z.enum(LICENSE_CLASS_ENUM), z.literal('')]).optional(),
 });
 
 const fahrlgProtocolQuerySchema = z.object({
@@ -78,6 +88,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
       : requestedInstructorId;
     const filterVehicleId = q.vehicleId?.trim() || null;
     const filterBranchId = q.branchId?.trim() || null;
+    const filterLicenseClass = (q.licenseClass?.trim() || null) as LicenseClass | null;
 
     if (!isRestrictedInstructor && filterInstructorId) {
       const instCheck = await pool.query<{ school_id: string | null }>(
@@ -126,11 +137,83 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
         filterInstructorId,
         filterVehicleId,
         filterBranchId,
+        filterLicenseClass,
       },
       pool,
     );
 
     return reply.send(report);
+  });
+
+  const schoolAdminGuard = requireRole('school_admin');
+
+  app.get('/api/school/financial-settings', { preHandler: schoolAdminGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply, {
+      requireTargetInstructor: false,
+    });
+    if (!ctx) return;
+
+    const settings = await loadSchoolFinancialSettings(ctx.schoolId);
+    return reply.send({ settings });
+  });
+
+  app.put('/api/school/financial-settings', { preHandler: schoolAdminGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply, {
+      requireTargetInstructor: false,
+    });
+    if (!ctx) return;
+
+    const tariffSchema = z.object({
+      licenseClass: z.enum(['DEFAULT', ...LICENSE_CLASS_ENUM]),
+      regularUnitEur: z.number().min(0).max(500),
+      specialOverlandUnitEur: z.number().min(0).max(500),
+      specialHighwayUnitEur: z.number().min(0).max(500),
+      specialNightUnitEur: z.number().min(0).max(500),
+      specialClassUnitEur: z.number().min(0).max(500),
+      practicalExamFeeEur: z.number().min(0).max(2000),
+      cancellationFeeUnitEur: z.number().min(0).max(500),
+    });
+    const vehicleCostSchema = z.object({
+      vehicleId: z.string().uuid(),
+      costPerKmEur: z.number().min(0).max(50),
+      monthlyFixedCostEur: z.number().min(0).max(50000),
+      estimatedLessonKmPerUnit: z.number().min(0).max(200),
+    });
+    const instructorCostSchema = z.object({
+      instructorId: z.string().uuid(),
+      teachingHourlyCostEur: z.number().min(0).max(500),
+      idleHourlyCostEur: z.number().min(0).max(500),
+      monthlyFixedOverheadEur: z.number().min(0).max(50000),
+    });
+    const bodySchema = z.object({
+      tariffRates: z.array(tariffSchema).max(20).optional(),
+      vehicleCostProfiles: z.array(vehicleCostSchema).max(100).optional(),
+      instructorCostProfiles: z.array(instructorCostSchema).max(100).optional(),
+    });
+
+    const parsed = bodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message || 'Ungültige Kosten- oder Erlösparameter.',
+      });
+    }
+
+    const settings = await saveSchoolFinancialSettings(ctx.schoolId, parsed.data);
+
+    await recordSecurityAuditEvent({
+      eventType: 'SCHOOL_FINANCIAL_SETTINGS_UPDATED',
+      userId: ctx.authUser.id,
+      email: ctx.authUser.email,
+      ip: extractClientIp(request),
+      details: {
+        schoolId: ctx.schoolId,
+        tariffCount: settings.tariffRates.length,
+        vehicleProfilesCount: settings.vehicleCostProfiles.length,
+        instructorProfilesCount: settings.instructorCostProfiles.length,
+      },
+    });
+
+    return reply.send({ ok: true, settings });
   });
 
   app.get('/api/reports/fahrlg-protocol', { preHandler: staffGuard }, async (request, reply) => {

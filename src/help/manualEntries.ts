@@ -2956,4 +2956,38 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Messaging-Integrationen öffnen',
     },
   },
+  {
+    id: 'financial-controlling-db-report',
+    title: 'Erweitertes Finanz-Controlling (DB I / DB II, Heatmap & Excel-Export)',
+    roles: ['instructor', 'admin'],
+    category: 'admin-portal',
+    keywords: [
+      'Deckungsbeitrag',
+      'DB I',
+      'DB II',
+      'Wirtschaftlichkeit',
+      'Controlling',
+      'Steuerberater',
+      'Excel',
+      'XLSX',
+      'Kosten',
+      'Kilometersatz',
+      'Leerfahrten',
+      'Heatmap',
+      'Fahrklasse',
+    ],
+    summary:
+      'Für die Fahrschulleitung berechnet RoutePilot aus hinterlegten Erlös-, Fahrzeug- und Personalsätzen den Deckungsbeitrag I & II je Fahrlehrer, Fahrzeug, Filiale und Fahrklasse sowie die Leerfahrten-Ersparnis (KI vs. Manuell) inkl. Wochentags-Heatmap und Excel (.xlsx)/CSV/A4-Export ohne Schüler-Klarnamen.',
+    steps: [
+      'Fahrschulleitung öffnet unter „Wirtschaftlichkeit“ die Schaltfläche „Kosten- & Erlössätze“ und hinterlegt je Fahrklasse Übungs-, Sonderfahrt-, Prüfungs- und Ausfallsätze, Fahrzeug-Vollkostensätze (€/km & Monatsfixkosten) sowie Fahrlehrer-Stundensätze.',
+      'Im Report lassen sich Zeitraum (inkl. „Dieses Jahr“), Fahrlehrer, Fahrzeug, Filiale und Fahrklasse filtern; die mehrdimensionale Tabelle vergleicht Deckungsbeitrag I, anteilige Fixkosten und Deckungsbeitrag II.',
+      'Die Rentabilitäts-Heatmap zeigt pro Wochentag und Zeitfenster (07–21 Uhr) den durchschnittlichen DB I je produktiver Stunde und deckt unrentable Lücken auf.',
+      'Über „CSV-Export“, „Excel (.xlsx)“ (6 Tabellenblätter für Steuerberater/Controlling) und „A4 drucken / PDF“ stehen aggregierte Management-Berichte vollständig ohne Schüler-Klarnamen (DSGVO) bereit.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'reports',
+      label: 'Wirtschaftlichkeits-Controlling öffnen',
+    },
+  },
 ];

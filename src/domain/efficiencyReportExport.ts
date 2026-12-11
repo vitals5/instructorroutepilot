@@ -1,10 +1,12 @@
 import type {
   EfficiencyReportCategoryMetricDto,
   EfficiencyReportResponseDto,
+  FinancialControllingDimensionRowDto,
 } from '../types/api';
 import { formatDateDe } from './dateUtils';
 import { printHtmlDocument } from './printHtmlDocument';
 import { RIDE_CATEGORY_LABELS, VEHICLE_TYPE_LABELS } from './trainingRules';
+import { buildXlsxWorkbookBytes, type XlsxSheetDefinition } from './xlsxWriter';
 
 function formatHoursFromMin(min: number): string {
   return `${(min / 60).toFixed(1).replace('.', ',')} Std.`;
@@ -294,6 +296,109 @@ export function buildEfficiencyReportCsv(report: EfficiencyReportResponseDto): s
   pushCsvRow(lines, ['Offene B197-Schaltstunden / noch ungeplant', `${fc.totalOpenB197ManualUnits} / ${fc.unscheduledB197ManualUnits}`]);
   pushCsvRow(lines, ['Dringende Prueflinge in 8 Wochen (offene SF / B197)', `${fc.urgentExamStudentsCount} (${fc.urgentOpenSpecialUnits} SF / ${fc.urgentOpenB197ManualUnits} B197)`]);
 
+  const fin = report.financialControlling;
+  if (fin) {
+    const appendDimensionCsv = (
+      sectionTitle: string,
+      dimHeader: string,
+      rows: FinancialControllingDimensionRowDto[],
+    ) => {
+      lines.push('');
+      pushCsvRow(lines, [
+        sectionTitle,
+        dimHeader,
+        'Fahrten',
+        'Einheiten',
+        'Auslastung (%)',
+        'Leerfahrt (km)',
+        'Leerfahrt-Kosten (EUR)',
+        'Gesamterloes (EUR)',
+        'Var. Fahrzeugkosten (EUR)',
+        'Personalkosten (EUR)',
+        'Deckungsbeitrag I (EUR)',
+        'DB I Marge (%)',
+        'Fixkosten (EUR)',
+        'Deckungsbeitrag II (EUR)',
+        'DB II Marge (%)',
+      ]);
+      for (const r of rows) {
+        pushCsvRow(lines, [
+          r.key,
+          r.label,
+          r.ridesCount,
+          formatNum(r.productiveUnits, 2),
+          formatNum(r.utilizationPercent, 1),
+          formatNum(r.deadheadKm, 1),
+          formatNum(r.deadheadTotalCostEur, 2),
+          formatNum(r.revenueEur, 2),
+          formatNum(r.variableVehicleCostEur, 2),
+          formatNum(r.teachingPersonnelCostEur + r.idleAndDeadheadPersonnelCostEur, 2),
+          formatNum(r.contributionMargin1Eur, 2),
+          formatNum(r.margin1Percent, 1),
+          formatNum(r.fixedCostEur, 2),
+          formatNum(r.contributionMargin2Eur, 2),
+          formatNum(r.margin2Percent, 1),
+        ]);
+      }
+    };
+
+    lines.push('');
+    pushCsvRow(lines, ['7. Deckungsbeitragsrechnung & Kostenkontrolle (DB I & DB II · aggregiert ohne Schueler-PII)', 'Betrag / Wert']);
+    pushCsvRow(lines, ['Gesamterloes (EUR)', formatNum(fin.totals.revenueEur, 2)]);
+    pushCsvRow(lines, ['Unterrichtserloes (EUR)', formatNum(fin.totals.lessonRevenueEur, 2)]);
+    pushCsvRow(lines, ['Pruefungserloes (EUR)', formatNum(fin.totals.examRevenueEur, 2)]);
+    pushCsvRow(lines, ['Ausfallgebuehren (EUR)', formatNum(fin.totals.cancellationFeeRevenueEur, 2)]);
+    pushCsvRow(lines, ['Ausbildungskilometer gesamt (km)', formatNum(fin.totals.trainingKm, 1)]);
+    pushCsvRow(lines, ['Transfer-Leerfahrten (km)', formatNum(fin.totals.deadheadKm, 1)]);
+    pushCsvRow(lines, ['Transfer-Leerfahrten Kosten gesamt (EUR)', formatNum(fin.totals.deadheadTotalCostEur, 2)]);
+    pushCsvRow(lines, ['Variable Fahrzeugkosten gesamt (EUR)', formatNum(fin.totals.variableVehicleCostEur, 2)]);
+    pushCsvRow(lines, ['Personalkosten Unterricht (EUR)', formatNum(fin.totals.teachingPersonnelCostEur, 2)]);
+    pushCsvRow(lines, ['Personalkosten Leerfahrt & Wartezeit (EUR)', formatNum(fin.totals.idleAndDeadheadPersonnelCostEur, 2)]);
+    pushCsvRow(lines, ['Deckungsbeitrag I (EUR)', formatNum(fin.totals.contributionMargin1Eur, 2)]);
+    pushCsvRow(lines, ['Deckungsbeitrag I Marge (%)', formatNum(fin.totals.margin1Percent, 1)]);
+    pushCsvRow(lines, ['Fixkosten Anteilig Fahrzeuge & Personal (EUR)', formatNum(fin.totals.totalFixedCostEur, 2)]);
+    pushCsvRow(lines, ['Deckungsbeitrag II (EUR)', formatNum(fin.totals.contributionMargin2Eur, 2)]);
+    pushCsvRow(lines, ['Deckungsbeitrag II Marge (%)', formatNum(fin.totals.margin2Percent, 1)]);
+    pushCsvRow(lines, [
+      'KI vs. Manuell Leerfahrten-Ersparnis (EUR)',
+      formatNum(fin.aiVsManualDeadhead.estimatedDeadheadSavingsEur, 2),
+    ]);
+
+    appendDimensionCsv('8. DB nach Fahrlehrer', 'Fahrlehrer', fin.byInstructor);
+    appendDimensionCsv('9. DB nach Fahrzeug', 'Fahrzeug', fin.byVehicle);
+    appendDimensionCsv('10. DB nach Filiale', 'Filiale', fin.byBranch);
+    appendDimensionCsv('11. DB nach Fahrklasse', 'Fahrklasse', fin.byLicenseClass);
+
+    lines.push('');
+    pushCsvRow(lines, [
+      '12. Rentabilitaets-Heatmap (Wochentag x Zeitfenster)',
+      'Zeitfenster',
+      'Fahrten',
+      'Produktiv (Min)',
+      'Leerfahrt (Min)',
+      'Erloes (EUR)',
+      'Leerfahrt-Kosten (EUR)',
+      'DB I (EUR)',
+      'DB I / Std. (EUR)',
+      'Stufe',
+    ]);
+    for (const cell of fin.weekdaySlotHeatmap) {
+      if (cell.ridesCount === 0) continue;
+      pushCsvRow(lines, [
+        cell.weekdayLabel,
+        cell.slotLabel,
+        cell.ridesCount,
+        cell.productiveMin,
+        cell.deadheadMin,
+        formatNum(cell.revenueEur, 2),
+        formatNum(cell.deadheadCostEur, 2),
+        formatNum(cell.contributionMargin1Eur, 2),
+        formatNum(cell.db1PerHourEur, 2),
+        cell.profitabilityTier,
+      ]);
+    }
+  }
+
   return `\uFEFF${lines.join('\r\n')}`;
 }
 
@@ -303,6 +408,165 @@ export function downloadEfficiencyReportCsv(
 ): void {
   const csv = buildEfficiencyReportCsv(report);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function buildEfficiencyReportXlsxBytes(report: EfficiencyReportResponseDto): Uint8Array {
+  const { summary, trends, financialControlling: fin } = report;
+  const overviewRows: Array<Array<string | number | null>> = [
+    ['Fahrschulen RoutePilot - Wirtschaftlichkeits- & Controlling-Report (ohne Schueler-PII)'],
+    ['Fahrschule', report.schoolName],
+    ['Zeitraum', `${formatDateDe(report.filters.startDate)} bis ${formatDateDe(report.filters.endDate)}`, 'Tage', report.filters.daysCount],
+    [],
+    ['Kennzahl', 'Aktuell', 'Vorzeitraum / Hinweis'],
+    ['Produktive Ausbildung (Min)', summary.productiveMin, trends.previousProductiveMin],
+    ['Produktive Einheiten (45 Min)', summary.productiveUnits, trends.previousProductiveUnits],
+    ['Leerfahrtzeit (Min)', summary.deadheadMin, trends.previousDeadheadMin],
+    ['Leerfahrten (km)', summary.deadheadKm, trends.previousDeadheadKm],
+    ['Effizienz-Quote (%)', summary.efficiencyPercent, trends.previousEfficiencyPercent],
+    ['Fuhrpark-Auslastung (%)', summary.fleetUtilizationPercent, trends.previousFleetUtilizationPercent],
+  ];
+
+  if (fin) {
+    overviewRows.push(
+      [],
+      ['Deckungsbeitragsrechnung (EUR)', 'Wert', 'Marge / Detail'],
+      ['Gesamterloes (EUR)', fin.totals.revenueEur, `Unterricht ${fin.totals.lessonRevenueEur.toFixed(2)} | Pruefung ${fin.totals.examRevenueEur.toFixed(2)} | Ausfall ${fin.totals.cancellationFeeRevenueEur.toFixed(2)}`],
+      ['Variable Fahrzeugkosten (EUR)', fin.totals.variableVehicleCostEur, `Training ${fin.totals.trainingKm} km + Leer ${fin.totals.deadheadKm} km`],
+      ['Transfer-Leerfahrten Gesamtkosten (EUR)', fin.totals.deadheadTotalCostEur, `Fahrzeug ${fin.totals.deadheadVehicleCostEur.toFixed(2)} EUR | Personalanteil Leer/Warte ${fin.totals.idleAndDeadheadPersonnelCostEur.toFixed(2)} EUR`],
+      ['Personalkosten Unterricht (EUR)', fin.totals.teachingPersonnelCostEur, null],
+      ['Deckungsbeitrag I (EUR)', fin.totals.contributionMargin1Eur, fin.totals.margin1Percent !== null ? `${fin.totals.margin1Percent}%` : null],
+      ['Fixkosten anteilig (EUR)', fin.totals.totalFixedCostEur, `Fahrzeuge ${fin.totals.fixedVehicleCostEur.toFixed(2)} | Personal ${fin.totals.fixedPersonnelCostEur.toFixed(2)}`],
+      ['Deckungsbeitrag II (EUR)', fin.totals.contributionMargin2Eur, fin.totals.margin2Percent !== null ? `${fin.totals.margin2Percent}%` : null],
+      ['KI vs. Manuell Leerfahrt-Ersparnis (EUR)', fin.aiVsManualDeadhead.estimatedDeadheadSavingsEur, `KI Ø ${fin.aiVsManualDeadhead.aiAvgDeadheadKm ?? '-'} km vs Manuell Ø ${fin.aiVsManualDeadhead.manualAvgDeadheadKm ?? '-'} km`],
+    );
+  }
+
+  const makeDimSheetRows = (rows: FinancialControllingDimensionRowDto[]) => [
+    [
+      'Name / Bezeichnung',
+      'Fahrten',
+      'Einheiten',
+      'Produktiv (Min)',
+      'Leerfahrt (Min)',
+      'Leerfahrt (km)',
+      'Leerfahrt-Kosten (EUR)',
+      'Auslastung (%)',
+      'Erloes (EUR)',
+      'Var. Fahrzeugkosten (EUR)',
+      'Personalkosten (EUR)',
+      'DB I (EUR)',
+      'DB I (%)',
+      'Fixkosten (EUR)',
+      'DB II (EUR)',
+      'DB II (%)',
+    ],
+    ...rows.map((r) => [
+      r.label,
+      r.ridesCount,
+      r.productiveUnits,
+      r.productiveMin,
+      r.deadheadMin,
+      r.deadheadKm,
+      r.deadheadTotalCostEur,
+      r.utilizationPercent,
+      r.revenueEur,
+      r.variableVehicleCostEur,
+      round2Num(r.teachingPersonnelCostEur + r.idleAndDeadheadPersonnelCostEur),
+      r.contributionMargin1Eur,
+      r.margin1Percent,
+      r.fixedCostEur,
+      r.contributionMargin2Eur,
+      r.margin2Percent,
+    ]),
+  ];
+
+  const sheets: XlsxSheetDefinition[] = [{ name: 'Uebersicht', rows: overviewRows }];
+
+  if (fin) {
+    sheets.push(
+      { name: 'Fahrlehrer', rows: makeDimSheetRows(fin.byInstructor) },
+      { name: 'Fahrzeuge', rows: makeDimSheetRows(fin.byVehicle) },
+      { name: 'Filialen', rows: makeDimSheetRows(fin.byBranch) },
+      { name: 'Fahrklassen', rows: makeDimSheetRows(fin.byLicenseClass) },
+      {
+        name: 'Heatmap',
+        rows: [
+          ['Wochentag', 'Zeitfenster', 'Fahrten', 'Produktiv (Min)', 'Leerfahrt (Min)', 'Erloes (EUR)', 'Leerfahrt-Kosten (EUR)', 'DB I (EUR)', 'DB I / Std. (EUR)', 'Bewertung'],
+          ...fin.weekdaySlotHeatmap.map((h) => [
+            h.weekdayLabel,
+            h.slotLabel,
+            h.ridesCount,
+            h.productiveMin,
+            h.deadheadMin,
+            h.revenueEur,
+            h.deadheadCostEur,
+            h.contributionMargin1Eur,
+            h.db1PerHourEur,
+            h.profitabilityTier,
+          ]),
+        ],
+      },
+    );
+  } else {
+    sheets.push(
+      {
+        name: 'Fahrlehrer',
+        rows: [
+          ['Fahrlehrer', 'Fahrten', 'Einheiten', 'Produktiv (Min)', 'Leerfahrt (Min)', 'Leerfahrt (km)', 'Effizienz (%)', 'Absagen', 'Gerettet'],
+          ...report.instructors.map((i) => [
+            i.instructorName,
+            i.ridesCount,
+            i.productiveUnits,
+            i.productiveMin,
+            i.deadheadMin,
+            i.deadheadKm,
+            i.efficiencyPercent,
+            i.cancelledCount,
+            i.rescuedCount,
+          ]),
+        ],
+      },
+      {
+        name: 'Fahrzeuge',
+        rows: [
+          ['Kennzeichen', 'Bezeichnung', 'Fahrten', 'Einsatzzeit (Min)', 'Leerfahrt (Min)', 'Auslastung (%)', 'Netto-Auslastung (%)'],
+          ...report.vehicles.map((v) => [
+            v.code,
+            v.label,
+            v.ridesCount,
+            v.productiveMin,
+            v.deadheadMin,
+            v.utilizationPercent,
+            v.effectiveUtilizationPercent,
+          ]),
+        ],
+      },
+    );
+  }
+
+  return buildXlsxWorkbookBytes(sheets);
+}
+
+function round2Num(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+export function downloadEfficiencyReportXlsx(
+  report: EfficiencyReportResponseDto,
+  filename = `wirtschaftlichkeits-controlling-${report.filters.startDate}_bis_${report.filters.endDate}.xlsx`,
+): void {
+  const bytes = buildEfficiencyReportXlsxBytes(report);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -366,6 +630,113 @@ export function buildEfficiencyReportPrintHtml(report: EfficiencyReportResponseD
         `<span class="pill"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(formatNum(m.units, 1))} Einh. (${escapeHtml(m.ridesCount)})</span>`,
     )
     .join('');
+
+  const fin = report.financialControlling;
+  const controllingHtml = fin
+    ? (() => {
+        const renderDimRows = (rows: FinancialControllingDimensionRowDto[]) =>
+          rows
+            .map(
+              (r) => `
+      <tr>
+        <td><strong>${escapeHtml(r.label)}</strong></td>
+        <td class="num">${escapeHtml(r.ridesCount)}</td>
+        <td class="num">${escapeHtml(formatNum(r.deadheadKm, 1))} km (${escapeHtml(formatEur(r.deadheadTotalCostEur))})</td>
+        <td class="num">${escapeHtml(formatEur(r.revenueEur))}</td>
+        <td class="num">${escapeHtml(formatEur(r.variableVehicleCostEur + r.teachingPersonnelCostEur + r.idleAndDeadheadPersonnelCostEur))}</td>
+        <td class="num"><strong>${escapeHtml(formatEur(r.contributionMargin1Eur))}</strong> (${escapeHtml(formatNum(r.margin1Percent, 1))} %)</td>
+        <td class="num">${escapeHtml(formatEur(r.fixedCostEur))}</td>
+        <td class="num"><strong>${escapeHtml(formatEur(r.contributionMargin2Eur))}</strong> (${escapeHtml(formatNum(r.margin2Percent, 1))} %)</td>
+      </tr>`,
+            )
+            .join('');
+
+        return `
+  <h2>Erweiterte Wirtschaftlichkeit &amp; Deckungsbeitragsrechnung (Management-Report ohne Schüler-PII)</h2>
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Gesamterlös</div>
+      <div class="kpi-val">${escapeHtml(formatEur(fin.totals.revenueEur))}</div>
+      <div class="kpi-sub">Unterricht ${escapeHtml(formatEur(fin.totals.lessonRevenueEur))} · Prüfung ${escapeHtml(formatEur(fin.totals.examRevenueEur))} · Ausfall ${escapeHtml(formatEur(fin.totals.cancellationFeeRevenueEur))}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Deckungsbeitrag I</div>
+      <div class="kpi-val">${escapeHtml(formatEur(fin.totals.contributionMargin1Eur))}</div>
+      <div class="kpi-sub">Marge ${escapeHtml(formatNum(fin.totals.margin1Percent, 1))} % · Var. Fzg. ${escapeHtml(formatEur(fin.totals.variableVehicleCostEur))}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Deckungsbeitrag II</div>
+      <div class="kpi-val">${escapeHtml(formatEur(fin.totals.contributionMargin2Eur))}</div>
+      <div class="kpi-sub">Marge ${escapeHtml(formatNum(fin.totals.margin2Percent, 1))} % · Fixkosten ${escapeHtml(formatEur(fin.totals.totalFixedCostEur))}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Transfer-Leerfahrten</div>
+      <div class="kpi-val">${escapeHtml(formatEur(fin.totals.deadheadTotalCostEur))}</div>
+      <div class="kpi-sub">${escapeHtml(formatNum(fin.totals.deadheadKm, 1))} km (${escapeHtml(fin.totals.deadheadMin)} Min.) · KI-Ersparnis ${escapeHtml(formatEur(fin.aiVsManualDeadhead.estimatedDeadheadSavingsEur))}</div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Dimension: Fahrlehrer</th>
+        <th class="num">Fahrten</th>
+        <th class="num">Leerfahrt</th>
+        <th class="num">Erlös</th>
+        <th class="num">Var. Kosten</th>
+        <th class="num">DB I</th>
+        <th class="num">Fixkosten</th>
+        <th class="num">DB II</th>
+      </tr>
+    </thead>
+    <tbody>${renderDimRows(fin.byInstructor) || '<tr><td colspan="8">Keine Daten.</td></tr>'}</tbody>
+  </table>
+  <table>
+    <thead>
+      <tr>
+        <th>Dimension: Fahrzeug</th>
+        <th class="num">Fahrten</th>
+        <th class="num">Leerfahrt</th>
+        <th class="num">Erlös</th>
+        <th class="num">Var. Kosten</th>
+        <th class="num">DB I</th>
+        <th class="num">Fixkosten</th>
+        <th class="num">DB II</th>
+      </tr>
+    </thead>
+    <tbody>${renderDimRows(fin.byVehicle) || '<tr><td colspan="8">Keine Daten.</td></tr>'}</tbody>
+  </table>
+  <table>
+    <thead>
+      <tr>
+        <th>Dimension: Filiale</th>
+        <th class="num">Fahrten</th>
+        <th class="num">Leerfahrt</th>
+        <th class="num">Erlös</th>
+        <th class="num">Var. Kosten</th>
+        <th class="num">DB I</th>
+        <th class="num">Fixkosten</th>
+        <th class="num">DB II</th>
+      </tr>
+    </thead>
+    <tbody>${renderDimRows(fin.byBranch) || '<tr><td colspan="8">Keine Daten.</td></tr>'}</tbody>
+  </table>
+  <table>
+    <thead>
+      <tr>
+        <th>Dimension: Fahrklasse</th>
+        <th class="num">Fahrten</th>
+        <th class="num">Leerfahrt</th>
+        <th class="num">Erlös</th>
+        <th class="num">Var. Kosten</th>
+        <th class="num">DB I</th>
+        <th class="num">Fixkosten</th>
+        <th class="num">DB II</th>
+      </tr>
+    </thead>
+    <tbody>${renderDimRows(fin.byLicenseClass) || '<tr><td colspan="8">Keine Daten.</td></tr>'}</tbody>
+  </table>`;
+      })()
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="de">
@@ -512,6 +883,7 @@ export function buildEfficiencyReportPrintHtml(report: EfficiencyReportResponseD
       <span class="pill">Prüfungen in 8 Wo.: ${escapeHtml(fc.urgentExamStudentsCount)} Schüler (${escapeHtml(fc.urgentOpenSpecialUnits)} SF / ${escapeHtml(fc.urgentOpenB197ManualUnits)} B197 offen)</span>
     </div>
   </div>
+  ${controllingHtml}
 </body>
 </html>`;
 }

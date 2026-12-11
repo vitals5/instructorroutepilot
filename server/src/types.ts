@@ -2124,6 +2124,7 @@ export interface EfficiencyReportResponseDto {
     instructorId: string | null;
     vehicleId: string | null;
     branchId: string | null;
+    licenseClass?: LicenseClass | null;
   };
   roleScope: {
     role: UserRole;
@@ -2139,6 +2140,7 @@ export interface EfficiencyReportResponseDto {
   instructors: EfficiencyReportInstructorRowDto[];
   vehicles: EfficiencyReportVehicleRowDto[];
   capacityForecast8Weeks: EfficiencyReportCapacityForecastDto;
+  financialControlling?: FinancialControllingReportDto | null;
 }
 
 export interface StudentTrainingProofRideDto {
@@ -3425,4 +3427,146 @@ export interface BroadcastGapOffersResponseDto {
     deliveredChannels: MessagingChannel[];
     skippedChannels: Array<{ channel: MessagingChannel; reason: string }>;
   }>;
+}
+
+// --- LH-M06: Financial Controlling & Contribution Margin (DB I / DB II) ---
+
+export type TariffLicenseClassKey = 'DEFAULT' | LicenseClass;
+
+export interface SchoolTariffRateDto {
+  licenseClass: TariffLicenseClassKey;
+  regularUnitEur: number;
+  specialOverlandUnitEur: number;
+  specialHighwayUnitEur: number;
+  specialNightUnitEur: number;
+  specialClassUnitEur: number;
+  practicalExamFeeEur: number;
+  cancellationFeeUnitEur: number;
+}
+
+export interface VehicleCostProfileDto {
+  vehicleId: string;
+  vehicleCode?: string;
+  vehicleLabel?: string;
+  costPerKmEur: number;
+  monthlyFixedCostEur: number;
+  estimatedLessonKmPerUnit: number;
+}
+
+export interface InstructorCostProfileDto {
+  instructorId: string;
+  instructorName?: string;
+  teachingHourlyCostEur: number;
+  idleHourlyCostEur: number;
+  monthlyFixedOverheadEur: number;
+}
+
+export interface SchoolFinancialSettingsDto {
+  schoolId: string;
+  defaultAvgUnitRevenueEur: number | null;
+  tariffRates: SchoolTariffRateDto[];
+  vehicleCostProfiles: VehicleCostProfileDto[];
+  instructorCostProfiles: InstructorCostProfileDto[];
+  updatedAt: string | null;
+}
+
+export interface FinancialControllingDimensionRowDto {
+  key: string;
+  label: string;
+  sublabel?: string | null;
+  ridesCount: number;
+  productiveMin: number;
+  productiveUnits: number;
+  deadheadMin: number;
+  deadheadKm: number;
+  idleGapMin: number;
+  trainingKm: number;
+  utilizationPercent: number | null;
+  revenueEur: number;
+  lessonRevenueEur: number;
+  examRevenueEur: number;
+  cancellationFeeRevenueEur: number;
+  variableVehicleCostEur: number;
+  deadheadVehicleCostEur: number;
+  teachingPersonnelCostEur: number;
+  idleAndDeadheadPersonnelCostEur: number;
+  deadheadTotalCostEur: number;
+  contributionMargin1Eur: number;
+  margin1Percent: number | null;
+  fixedCostEur: number;
+  contributionMargin2Eur: number;
+  margin2Percent: number | null;
+}
+
+export interface FinancialHeatmapCellDto {
+  weekday: number;
+  weekdayLabel: string;
+  slotKey: string;
+  slotLabel: string;
+  ridesCount: number;
+  productiveMin: number;
+  deadheadMin: number;
+  revenueEur: number;
+  deadheadCostEur: number;
+  contributionMargin1Eur: number;
+  db1PerHourEur: number | null;
+  profitabilityTier: 'high' | 'medium' | 'low' | 'negative' | 'empty';
+}
+
+export interface FinancialAiDeadheadComparisonDto {
+  aiRidesCount: number;
+  manualRidesCount: number;
+  aiAvgDeadheadMin: number | null;
+  manualAvgDeadheadMin: number | null;
+  aiAvgDeadheadKm: number | null;
+  manualAvgDeadheadKm: number | null;
+  aiDeadheadCostEur: number;
+  manualDeadheadCostEur: number;
+  estimatedDeadheadSavingsEur: number;
+}
+
+export interface FinancialTimelinePointDto {
+  bucketKey: string;
+  label: string;
+  revenueEur: number;
+  variableCostEur: number;
+  deadheadCostEur: number;
+  contributionMargin1Eur: number;
+  contributionMargin2Eur: number;
+}
+
+export interface FinancialControllingReportDto {
+  configuredProfilesCount: number;
+  periodMonths: number;
+  totals: {
+    revenueEur: number;
+    lessonRevenueEur: number;
+    examRevenueEur: number;
+    cancellationFeeRevenueEur: number;
+    variableVehicleCostEur: number;
+    trainingKm: number;
+    deadheadKm: number;
+    deadheadMin: number;
+    idleGapMin: number;
+    productiveMin: number;
+    productiveTimeSharePercent: number | null;
+    deadheadVehicleCostEur: number;
+    teachingPersonnelCostEur: number;
+    idleAndDeadheadPersonnelCostEur: number;
+    deadheadTotalCostEur: number;
+    contributionMargin1Eur: number;
+    margin1Percent: number | null;
+    fixedVehicleCostEur: number;
+    fixedPersonnelCostEur: number;
+    totalFixedCostEur: number;
+    contributionMargin2Eur: number;
+    margin2Percent: number | null;
+  };
+  aiVsManualDeadhead: FinancialAiDeadheadComparisonDto;
+  byInstructor: FinancialControllingDimensionRowDto[];
+  byVehicle: FinancialControllingDimensionRowDto[];
+  byBranch: FinancialControllingDimensionRowDto[];
+  byLicenseClass: FinancialControllingDimensionRowDto[];
+  weekdaySlotHeatmap: FinancialHeatmapCellDto[];
+  timelineFinancials: FinancialTimelinePointDto[];
 }

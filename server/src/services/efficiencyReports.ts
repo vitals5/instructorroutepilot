@@ -15,8 +15,11 @@ import type {
   LicenseClass,
   RideCategory,
   RideTransmissionType,
+  SchoolFinancialSettingsDto,
   TransmissionType,
   UserRole,
+  VehicleAvailabilityMode,
+  VehicleAvailabilityRuleDto,
   VehicleBlockType,
   VehicleType,
   WeekdayKey,
@@ -36,8 +39,16 @@ import {
   todayBerlinIso,
 } from './dateUtils.js';
 import { extractBerlinDateAndTime } from './examCountdown.js';
+import {
+  computeFinancialControlling,
+  loadSchoolFinancialSettings,
+} from './financialControlling.js';
 import { normalizeRideCategory } from './rideCounters.js';
 import { getRequiredSpecialUnits, isRideActiveStatus } from './trainingRules.js';
+import {
+  getEffectiveVehicleAllowedWindowsForDate,
+  loadSchoolVehicleAvailabilityRules,
+} from './vehicleAvailability.js';
 import { loadDrivingSchool } from './workspace.js';
 
 export interface EfficiencyReportRideInput {
@@ -51,6 +62,9 @@ export interface EfficiencyReportRideInput {
   category: RideCategory;
   transmission: RideTransmissionType;
   date: string;
+  startTime?: string | null;
+  source?: 'manual' | 'ai';
+  studentLicenseClass?: LicenseClass | null;
   durationMin: number;
   estimatedDeadheadMin: number;
   estimatedDeadheadKm: number;
@@ -67,6 +81,7 @@ export interface EfficiencyReportVehicleInput {
   isElectric: boolean;
   isActive: boolean;
   defaultInstructorId: string | null;
+  availabilityMode?: VehicleAvailabilityMode;
 }
 
 export interface EfficiencyReportBlockerInput {
@@ -122,6 +137,7 @@ export interface ComputeEfficiencyReportInput {
   filterInstructorId: string | null;
   filterVehicleId: string | null;
   filterBranchId: string | null;
+  filterLicenseClass?: LicenseClass | null;
   avgUnitRevenueEur: number | null;
   instructors: EfficiencyReportInstructorInput[];
   vehicles: EfficiencyReportVehicleInput[];
@@ -129,6 +145,9 @@ export interface ComputeEfficiencyReportInput {
   rides: EfficiencyReportRideInput[];
   vehicleBlockers: EfficiencyReportBlockerInput[];
   students: EfficiencyReportStudentInput[];
+  branches?: Array<{ id: string; name: string }>;
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
+  financialSettings?: SchoolFinancialSettingsDto | null;
 }
 
 const PRODUCTIVE_STATUSES = new Set<LessonStatus>(['completed', 'draft', 'confirmed', 'locked']);
@@ -480,6 +499,8 @@ function computeVehicleRowsForPeriod(params: {
   rides: EfficiencyReportRideInput[];
   blockers: EfficiencyReportBlockerInput[];
   workRules: EfficiencyReportWorkRuleInput[];
+  vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
+  scopeInstructorId?: string | null;
   startDate: string;
   endDate: string;
 }): {
@@ -551,7 +572,31 @@ function computeVehicleRowsForPeriod(params: {
     const rawCap = assignedRule
       ? computeRuleRangeCapacityMin(assignedRule, dates)
       : avgSchoolCapacityMin;
-    const availableCapacityMin = Math.max(0, rawCap);
+    let availableCapacityMin = Math.max(0, rawCap);
+
+    if (
+      v.availabilityMode === 'scheduled_windows' &&
+      params.vehicleAvailabilityRules &&
+      params.vehicleAvailabilityRules.some((r) => r.vehicleId === v.id)
+    ) {
+      const targetInstId = params.scopeInstructorId || v.defaultInstructorId || '__school__';
+      let sharingTotal = 0;
+      for (const dIso of dates) {
+        const wins = getEffectiveVehicleAllowedWindowsForDate({
+          vehicle: { id: v.id, availabilityMode: 'scheduled_windows' },
+          rules: params.vehicleAvailabilityRules,
+          instructorId: targetInstId,
+          dateIso: dIso,
+        });
+        for (const w of wins) {
+          sharingTotal += Math.max(0, w.endMin - w.startMin);
+        }
+      }
+      if (sharingTotal > 0) {
+        availableCapacityMin = sharingTotal;
+      }
+    }
+
     const roadMin = s.productiveMin + s.deadheadMin;
     const netAvailableMin = Math.max(0, availableCapacityMin - vehBlockedTotal);
 
@@ -870,6 +915,9 @@ export function computeEfficiencyReportFromData(
   const matchesScopeRide = (r: EfficiencyReportRideInput): boolean => {
     if (scopeInstructorId && r.instructorId !== scopeInstructorId) return false;
     if (input.filterBranchId && r.branchId !== input.filterBranchId) return false;
+    if (input.filterLicenseClass && r.studentLicenseClass !== input.filterLicenseClass) {
+      return false;
+    }
     if (
       input.filterVehicleId &&
       r.vehicleId !== input.filterVehicleId &&
@@ -887,6 +935,9 @@ export function computeEfficiencyReportFromData(
       return false;
     }
     if (input.filterBranchId && r.branchId !== input.filterBranchId) return false;
+    if (input.filterLicenseClass && r.studentLicenseClass !== input.filterLicenseClass) {
+      return false;
+    }
     if (
       input.filterVehicleId &&
       r.vehicleId !== input.filterVehicleId &&
@@ -926,6 +977,8 @@ export function computeEfficiencyReportFromData(
     rides: currentVehicleRides,
     blockers: scopedBlockers,
     workRules: input.workRules,
+    vehicleAvailabilityRules: input.vehicleAvailabilityRules,
+    scopeInstructorId,
     startDate,
     endDate,
   });
@@ -934,6 +987,8 @@ export function computeEfficiencyReportFromData(
     rides: previousVehicleRides,
     blockers: scopedBlockers,
     workRules: input.workRules,
+    vehicleAvailabilityRules: input.vehicleAvailabilityRules,
+    scopeInstructorId,
     startDate: previousStartDate,
     endDate: previousEndDate,
   });
@@ -1049,14 +1104,32 @@ export function computeEfficiencyReportFromData(
     avgUnitRevenueEur: input.avgUnitRevenueEur,
   });
 
-  const scopedStudents = scopeInstructorId
-    ? input.students.filter((s) => s.instructorId === scopeInstructorId)
-    : input.students;
+  const scopedStudents = (
+    scopeInstructorId
+      ? input.students.filter((s) => s.instructorId === scopeInstructorId)
+      : input.students
+  ).filter((s) => !input.filterLicenseClass || s.licenseClass === input.filterLicenseClass);
   const capacityForecast8Weeks = buildCapacityForecast8Weeks({
     students: scopedStudents,
     workRules: input.workRules,
     todayIso,
   });
+
+  const financialControlling =
+    input.role === 'school_admin' && !isRestrictedInstructor
+      ? computeFinancialControlling({
+          daysCount,
+          avgUnitRevenueEur: rate,
+          settings: input.financialSettings ?? null,
+          rides: currentRides,
+          instructors: scopedInstructors,
+          vehicles: scopedVehicles,
+          fleetRows: curFleet.rows,
+          branches: input.branches,
+          timelineGranularity: timeline.granularity,
+          timelineBuckets: timeline.buckets,
+        })
+      : null;
 
   return {
     schoolId: input.schoolId,
@@ -1069,6 +1142,7 @@ export function computeEfficiencyReportFromData(
       instructorId: scopeInstructorId,
       vehicleId: input.filterVehicleId,
       branchId: input.filterBranchId,
+      licenseClass: input.filterLicenseClass ?? null,
     },
     roleScope: {
       role: input.role,
@@ -1084,6 +1158,7 @@ export function computeEfficiencyReportFromData(
     instructors,
     vehicles: curFleet.rows,
     capacityForecast8Weeks,
+    financialControlling,
   };
 }
 
@@ -1106,6 +1181,7 @@ export async function loadEfficiencyReportFromDb(
     filterInstructorId: string | null;
     filterVehicleId: string | null;
     filterBranchId: string | null;
+    filterLicenseClass?: LicenseClass | null;
   },
   db: pg.Pool | pg.PoolClient = getPool(),
 ): Promise<EfficiencyReportResponseDto> {
@@ -1121,6 +1197,9 @@ export async function loadEfficiencyReportFromDb(
     studentsRes,
     studentRidesRes,
     blockersRes,
+    branchesRes,
+    availabilityRules,
+    financialSettings,
   ] = await Promise.all([
       loadDrivingSchool(params.schoolId, db),
       db.query<{ id: string; full_name: string; is_active: boolean }>(
@@ -1140,10 +1219,12 @@ export async function loadEfficiencyReportFromDb(
         is_electric: boolean | null;
         is_active: boolean;
         default_instructor_id: string | null;
+        availability_mode?: VehicleAvailabilityMode | null;
       }>(
         `SELECT id, code, label, vehicle_type, transmission,
                 COALESCE(is_electric, FALSE) AS is_electric,
-                is_active, default_instructor_id
+                is_active, default_instructor_id,
+                COALESCE(availability_mode, 'unrestricted') AS availability_mode
            FROM vehicles
           WHERE school_id = $1
           ORDER BY is_active DESC, code ASC`,
@@ -1177,6 +1258,9 @@ export async function loadEfficiencyReportFromDb(
         category: string | null;
         transmission: RideTransmissionType | null;
         lesson_date: Date | string;
+        start_time?: string | null;
+        source?: 'manual' | 'ai' | null;
+        student_license_class?: LicenseClass | null;
         duration_min: number;
         estimated_deadhead_min: number | null;
         estimated_deadhead_km: number | null;
@@ -1193,6 +1277,9 @@ export async function loadEfficiencyReportFromDb(
                 pr.category,
                 pr.transmission,
                 pr.lesson_date,
+                pr.start_time,
+                pr.source,
+                stu.license_class AS student_license_class,
                 pr.duration_min,
                 COALESCE(pr.estimated_deadhead_min, 0) AS estimated_deadhead_min,
                 COALESCE(pr.estimated_deadhead_km, 0) AS estimated_deadhead_km,
@@ -1278,6 +1365,18 @@ export async function loadEfficiencyReportFromDb(
             [params.schoolId, windowStartUtc, windowEndUtc],
           )
         : Promise.resolve({ rows: [] }),
+      db
+        .query<{ id: string; name: string }>(
+          `SELECT id, name FROM branches WHERE school_id = $1`,
+          [params.schoolId],
+        )
+        .catch(() => ({ rows: [] as Array<{ id: string; name: string }> })),
+      loadSchoolVehicleAvailabilityRules(params.schoolId, { db }).catch(
+        () => [] as VehicleAvailabilityRuleDto[],
+      ),
+      params.role === 'school_admin'
+        ? loadSchoolFinancialSettings(params.schoolId, db).catch(() => null)
+        : Promise.resolve(null),
     ]);
 
   const studentCompletedManualMap = new Map<string, number>();
@@ -1323,6 +1422,7 @@ export async function loadEfficiencyReportFromDb(
     filterInstructorId: params.filterInstructorId,
     filterVehicleId: params.filterVehicleId,
     filterBranchId: params.filterBranchId,
+    filterLicenseClass: params.filterLicenseClass ?? null,
     avgUnitRevenueEur: schoolDto?.avgUnitRevenueEur ?? null,
     instructors: instructorsRes.rows.map((r) => ({
       id: r.id,
@@ -1339,6 +1439,7 @@ export async function loadEfficiencyReportFromDb(
       isElectric: Boolean(v.is_electric),
       isActive: Boolean(v.is_active),
       defaultInstructorId: v.default_instructor_id ?? null,
+      availabilityMode: v.availability_mode ?? undefined,
     })),
     workRules: workRulesRes.rows.map((w) => ({
       instructorId: w.instructor_id,
@@ -1360,12 +1461,18 @@ export async function loadEfficiencyReportFromDb(
       category: normalizeRideCategory(r.category),
       transmission: r.transmission ?? 'manual',
       date: toIsoDate(r.lesson_date),
+      startTime: r.start_time ? normalizePgTime(String(r.start_time)) : null,
+      source: r.source ?? 'manual',
+      studentLicenseClass: r.student_license_class ?? null,
       durationMin: Number(r.duration_min || 0),
       estimatedDeadheadMin: Number(r.estimated_deadhead_min || 0),
       estimatedDeadheadKm: Number(r.estimated_deadhead_km || 0),
       status: r.status,
       filledCancelledRideId: r.filled_cancelled_ride_id ?? null,
     })),
+    branches: branchesRes.rows.map((b) => ({ id: String(b.id), name: String(b.name) })),
+    vehicleAvailabilityRules: availabilityRules,
+    financialSettings,
     vehicleBlockers: blockersRes.rows.map((b) => ({
       id: b.id,
       vehicleId: b.vehicle_id,

@@ -83,6 +83,7 @@ import type {
   InstructorAbsenceApplyResponseDto,
   InstructorAbsencePreviewPayload,
   InstructorAbsencePreviewResponseDto,
+  InstructorCostProfileDto,
   InstructorProfileDto,
   InstructorWorkspaceDto,
   IntensiveDropoffLocationType,
@@ -120,10 +121,12 @@ import type {
   ScheduleTimeBlockConflictRideDto,
   ScheduleTimeBlockDto,
   ScheduleTimeBlockMutationResponseDto,
+  SchoolFinancialSettingsDto,
   SchoolIntegrationConfigDto,
   SchoolIntegrationSummaryDto,
   SchoolInstructorSummaryDto,
   SchoolStaffMemberDto,
+  SchoolTariffRateDto,
   ShortNoticeOfferClaimResponseDto,
   ShortNoticeOfferStatusDto,
   SlotRequestDto,
@@ -169,6 +172,7 @@ import type {
   VehicleBlockType,
   VehicleBlockedPeriodDto,
   VehicleBlockerConflictRideDto,
+  VehicleCostProfileDto,
   VehicleDto,
   VehicleLiveLocationsResponse,
   VerifyEmailResponseDto,
@@ -2832,6 +2836,7 @@ export interface EfficiencyReportFilterParams {
   instructorId?: string;
   vehicleId?: string;
   branchId?: string;
+  licenseClass?: LicenseClass | '';
 }
 
 export const apiGetEfficiencyReport = (filters: EfficiencyReportFilterParams = {}) => {
@@ -2841,11 +2846,28 @@ export const apiGetEfficiencyReport = (filters: EfficiencyReportFilterParams = {
   if (filters.instructorId) qs.set('instructorId', filters.instructorId);
   if (filters.vehicleId) qs.set('vehicleId', filters.vehicleId);
   if (filters.branchId) qs.set('branchId', filters.branchId);
+  if (filters.licenseClass) qs.set('licenseClass', filters.licenseClass);
   const suffix = qs.toString();
   return apiRequest<EfficiencyReportResponseDto>(
     `/api/reports/efficiency${suffix ? `?${suffix}` : ''}`,
   );
 };
+
+export const apiGetSchoolFinancialSettings = () =>
+  apiRequest<{ settings: SchoolFinancialSettingsDto }>('/api/school/financial-settings');
+
+export const apiUpdateSchoolFinancialSettings = (payload: {
+  tariffRates?: SchoolTariffRateDto[];
+  vehicleCostProfiles?: VehicleCostProfileDto[];
+  instructorCostProfiles?: InstructorCostProfileDto[];
+}) =>
+  apiRequest<{ ok: boolean; settings: SchoolFinancialSettingsDto }>(
+    '/api/school/financial-settings',
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
 
 export const apiGetFahrlgProtocolReport = (
   filters: { month?: string; startDate?: string; endDate?: string; instructorId?: string } = {},

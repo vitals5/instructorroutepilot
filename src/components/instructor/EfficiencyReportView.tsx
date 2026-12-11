@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Coins,
   Download,
+  FileSpreadsheet,
   Filter,
   Loader2,
   Printer,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Route,
   Save,
+  SlidersHorizontal,
   TrendingDown,
   TrendingUp,
   Users,
@@ -28,6 +30,7 @@ import {
 } from '../../domain/dateUtils';
 import {
   downloadEfficiencyReportCsv,
+  downloadEfficiencyReportXlsx,
   openEfficiencyReportPrintView,
 } from '../../domain/efficiencyReportExport';
 import { RIDE_CATEGORY_LABELS, VEHICLE_TYPE_LABELS } from '../../domain/trainingRules';
@@ -53,12 +56,21 @@ import { useToast } from '../../store/ToastContext';
 import type {
   EfficiencyReportCategoryMetricDto,
   EfficiencyReportResponseDto,
+  LicenseClass,
 } from '../../types/api';
 import { EmptyState } from '../common/EmptyState';
 import { SectionCard } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { FinancialControllingSection } from './FinancialControllingSection';
+import { FinancialSettingsModal } from './FinancialSettingsModal';
 
-type PresetKey = 'this_week' | 'last_4_weeks' | 'this_month' | 'last_quarter' | 'custom';
+type PresetKey =
+  | 'this_week'
+  | 'last_4_weeks'
+  | 'this_month'
+  | 'last_quarter'
+  | 'this_year'
+  | 'custom';
 
 function computePresetRange(preset: Exclude<PresetKey, 'custom'>, today: string): {
   startDate: string;
@@ -86,6 +98,10 @@ function computePresetRange(preset: Exclude<PresetKey, 'custom'>, today: string)
     const startDate = formatIsoDate(new Date(targetYear, qStartMonth, 1, 12, 0, 0, 0));
     const endDate = formatIsoDate(new Date(targetYear, qStartMonth + 3, 0, 12, 0, 0, 0));
     return { startDate, endDate };
+  }
+  if (preset === 'this_year') {
+    const startDate = formatIsoDate(new Date(y, 0, 1, 12, 0, 0, 0));
+    return { startDate, endDate: today };
   }
   return {
     startDate: addDays(today, -27),
@@ -167,6 +183,8 @@ export const EfficiencyReportView: React.FC = () => {
   const [instructorId, setInstructorId] = useState<string>('');
   const [vehicleId, setVehicleId] = useState<string>('');
   const [branchId, setBranchId] = useState<string>('');
+  const [licenseClassFilter, setLicenseClassFilter] = useState<LicenseClass | ''>('');
+  const [financialModalOpen, setFinancialModalOpen] = useState(false);
 
   const [report, setReport] = useState<EfficiencyReportResponseDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -225,6 +243,7 @@ export const EfficiencyReportView: React.FC = () => {
         instructorId: canSwitchInstructor && instructorId ? instructorId : undefined,
         vehicleId: vehicleId || undefined,
         branchId: branchId || undefined,
+        licenseClass: licenseClassFilter || undefined,
       });
       setReport(res);
       setRateDraft(
@@ -240,7 +259,7 @@ export const EfficiencyReportView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, canSwitchInstructor, instructorId, vehicleId, branchId, pushToast]);
+  }, [startDate, endDate, canSwitchInstructor, instructorId, vehicleId, branchId, licenseClassFilter, pushToast]);
 
   useEffect(() => {
     void loadReport();
@@ -362,6 +381,25 @@ export const EfficiencyReportView: React.FC = () => {
             <button
               type="button"
               disabled={!report || loading}
+              onClick={() => report && downloadEfficiencyReportXlsx(report)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>Excel (.xlsx)</span>
+            </button>
+            {canManageSchool && (
+              <button
+                type="button"
+                onClick={() => setFinancialModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Kosten- &amp; Erlössätze</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!report || loading}
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
             >
@@ -380,6 +418,7 @@ export const EfficiencyReportView: React.FC = () => {
                 ['last_4_weeks', 'Letzte 4 Wochen'],
                 ['this_month', 'Aktueller Monat'],
                 ['last_quarter', 'Letztes Quartal'],
+                ['this_year', 'Dieses Jahr'],
               ] as Array<[Exclude<PresetKey, 'custom'>, string]>
             ).map(([key, label]) => (
               <button
@@ -398,7 +437,7 @@ export const EfficiencyReportView: React.FC = () => {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Von</label>
               <input
@@ -474,6 +513,21 @@ export const EfficiencyReportView: React.FC = () => {
                 {(workspace?.branches ?? []).map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Fahrklasse</label>
+              <select
+                value={licenseClassFilter}
+                onChange={(e) => setLicenseClassFilter(e.target.value as LicenseClass | '')}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+              >
+                <option value="">Alle Klassen</option>
+                {(['B', 'B197', 'B78', 'BE', 'A', 'A2', 'A1', 'AM'] as LicenseClass[]).map((lc) => (
+                  <option key={lc} value={lc}>
+                    Klasse {lc}
                   </option>
                 ))}
               </select>
@@ -1139,6 +1193,13 @@ export const EfficiencyReportView: React.FC = () => {
               </div>
             )}
           </SectionCard>
+
+          {canManageSchool && report.financialControlling && (
+            <FinancialControllingSection
+              controlling={report.financialControlling}
+              onOpenSettingsModal={() => setFinancialModalOpen(true)}
+            />
+          )}
         </>
       )}
 
@@ -1344,6 +1405,14 @@ export const EfficiencyReportView: React.FC = () => {
           </div>
         )}
       </SectionCard>
+
+      {canManageSchool && (
+        <FinancialSettingsModal
+          isOpen={financialModalOpen}
+          onClose={() => setFinancialModalOpen(false)}
+          onSaved={() => void loadReport()}
+        />
+      )}
     </div>
   );
 };
