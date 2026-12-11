@@ -10,6 +10,7 @@ import type {
   StudentTrainingProofDto,
   StudentTrainingProofRideDto,
 } from '../types.js';
+import { computeStudentB197Progress } from './b197Progress.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
 
 export const MAX_SIGNATURE_DATA_LENGTH = 65_000;
@@ -162,8 +163,13 @@ export function computeStudentTrainingProof(params: {
     licenseClass: LicenseClass;
     primaryInstructorName: string | null;
     defaultBranchName: string | null;
+    b197CertificateIssuedAt?: string | null;
+    b197CertificateNumber?: string | null;
   };
   b197RequiredManualUnits?: number | null;
+  b197RequiredManualMinutes?: number | null;
+  b197CertificateIssuedAt?: string | null;
+  b197CertificateNumber?: string | null;
   filters: {
     startDate: string | null;
     endDate: string | null;
@@ -230,28 +236,70 @@ export function computeStudentTrainingProof(params: {
   }
 
   const isB197 = params.student.licenseClass === 'B197';
-  const requiredManualUnits = isB197 ? Math.max(1, params.b197RequiredManualUnits ?? 10) : 0;
-  let completedManualUnits = 0;
-  let signedManualUnits = 0;
+  const requiredManualMinutes = isB197
+    ? Math.max(
+        45,
+        Math.round(
+          params.b197RequiredManualMinutes ??
+            (params.b197RequiredManualUnits ?? 10) * 45,
+        ),
+      )
+    : 450;
 
-  if (isB197) {
-    for (const r of allCompletedSorted) {
-      if (r.transmission === 'manual' && r.category !== 'practical_exam') {
-        completedManualUnits += r.unitsCount;
-        if (isRideSigned(r.signatureStatus)) {
-          signedManualUnits += r.unitsCount;
-        }
-      }
-    }
-  }
+  const b197Summary = computeStudentB197Progress({
+    licenseClass: params.student.licenseClass,
+    requiredManualMinutes,
+    b197CertificateIssuedAt:
+      params.b197CertificateIssuedAt ?? params.student.b197CertificateIssuedAt ?? null,
+    b197CertificateNumber:
+      params.b197CertificateNumber ?? params.student.b197CertificateNumber ?? null,
+    rides: allCompletedSorted.map((r) => ({
+      id: r.id,
+      date: r.date,
+      startTime: r.startTime,
+      durationMin: r.durationMin,
+      category: r.category,
+      status: 'completed',
+      transmission: r.transmission,
+      transmissionUsed: r.transmissionUsed ?? null,
+      manualMinutes: r.manualMinutes ?? null,
+      signatureStatus: r.signatureStatus,
+      isB197TestDrive: Boolean(r.isB197TestDrive),
+      b197TestDriveDurationMin: r.b197TestDriveDurationMin ?? null,
+      b197TestDriveUrbanRuralConfirmed: Boolean(r.b197TestDriveUrbanRuralConfirmed),
+      b197TestDrivePassed: Boolean(r.b197TestDrivePassed),
+      instructorName: r.instructorName,
+      vehicleCode: r.vehicleCode,
+    })),
+  });
+
+  const requiredManualUnits = isB197 ? b197Summary.requiredUnits : 0;
+  const completedManualUnits = isB197 ? b197Summary.completedManualUnits : 0;
+  const signedManualUnits = isB197 ? b197Summary.signedManualUnits : 0;
 
   const b197ManualProof: StudentTrainingProofB197Dto = {
     applicable: isB197,
     requiredUnits: requiredManualUnits,
+    requiredMinutes: isB197 ? b197Summary.requiredMinutes : 0,
     completedManualUnits,
+    completedManualMinutes: b197Summary.completedManualMinutes,
     signedManualUnits,
-    openManualUnits: isB197 ? Math.max(0, requiredManualUnits - completedManualUnits) : 0,
-    fulfilled: isB197 ? completedManualUnits >= requiredManualUnits : false,
+    signedManualMinutes: b197Summary.signedManualMinutes,
+    openManualUnits: b197Summary.missingManualUnits,
+    missingManualMinutes: b197Summary.missingManualMinutes,
+    fulfilled: isB197 ? b197Summary.manualRequirementFulfilled : false,
+    testDriveStatus: b197Summary.testDriveStatus,
+    testDrivePassedAt: b197Summary.testDrivePassedAt,
+    testDriveRideId: b197Summary.testDriveRideId,
+    testDriveDurationMin: b197Summary.testDriveDurationMin,
+    testDriveUrbanRuralConfirmed: b197Summary.testDriveUrbanRuralConfirmed,
+    testDriveInstructorName: b197Summary.testDriveInstructorName,
+    testDriveVehicleCode: b197Summary.testDriveVehicleCode,
+    testDriveSigned: b197Summary.testDriveSigned,
+    certificateStatus: b197Summary.certificateStatus,
+    certificateIssuedAt: b197Summary.certificateIssuedAt,
+    certificateNumber: b197Summary.certificateNumber,
+    readyForPracticalExam: isB197 ? b197Summary.readyForPracticalExam : true,
   };
 
   return {

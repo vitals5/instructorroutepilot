@@ -43,6 +43,13 @@ const updateSchoolSchema = z.object({
   highwayPreferredUnits: z.number().int().min(1).max(6).optional(),
   nightPreferredUnits: z.number().int().min(1).max(6).optional(),
   specialRideChainMode: z.enum(['prefer_bundled', 'strict_bundled']).optional(),
+  b197ExamGuardMode: z.enum(['warn_only', 'warn_confirm', 'strict_block']).optional(),
+  b197RequiredManualMinutes: z.number().int().min(45).max(1800).optional(),
+});
+
+const b197GuardSchema = z.object({
+  b197ExamGuardMode: z.enum(['warn_only', 'warn_confirm', 'strict_block']),
+  b197RequiredManualMinutes: z.number().int().min(45).max(1800).default(450),
 });
 
 const specialRideChainsSchema = z.object({
@@ -427,6 +434,26 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
         .catch(() => undefined);
     }
 
+    if (
+      parsed.data.b197ExamGuardMode !== undefined ||
+      parsed.data.b197RequiredManualMinutes !== undefined
+    ) {
+      await getPool()
+        .query(
+          `UPDATE driving_schools
+              SET b197_exam_guard_mode = COALESCE($1, b197_exam_guard_mode),
+                  b197_required_manual_minutes = COALESCE($2, b197_required_manual_minutes),
+                  updated_at = NOW()
+            WHERE id = $3`,
+          [
+            parsed.data.b197ExamGuardMode ?? null,
+            parsed.data.b197RequiredManualMinutes ?? null,
+            schoolId,
+          ],
+        )
+        .catch(() => undefined);
+    }
+
     const school = await loadDrivingSchool(schoolId);
     return reply.send({ school });
   });
@@ -579,6 +606,51 @@ export async function registerSchoolRoutes(app: FastifyInstance): Promise<void> 
           reminder24hDefaultEnabled: d.reminder24hDefaultEnabled,
           reminder2hDefaultEnabled: d.reminder2hDefaultEnabled,
           applyToExistingStudents: d.applyToExistingStudents,
+        },
+      });
+
+      const school = await loadDrivingSchool(schoolId);
+      return reply.send({ school });
+    },
+  );
+
+  app.patch(
+    '/api/school/b197-guard',
+    { preHandler: schoolAdminGuard },
+    async (request, reply) => {
+      const authUser = request.authUser!;
+      const schoolId = authUser.schoolId;
+      if (!schoolId) {
+        return reply.code(403).send({ error: 'Keine Fahrschule zugeordnet.' });
+      }
+      const parsed = b197GuardSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Ungültige Einstellungen für den B197-Prüfungswächter.',
+        });
+      }
+      const d = parsed.data;
+      await getPool()
+        .query(
+          `UPDATE driving_schools
+              SET b197_exam_guard_mode = $1,
+                  b197_required_manual_minutes = $2,
+                  updated_at = NOW()
+            WHERE id = $3`,
+          [d.b197ExamGuardMode, d.b197RequiredManualMinutes, schoolId],
+        )
+        .catch(() => undefined);
+
+      await recordSecurityAuditEvent({
+        eventType: 'B197_GUARD_CONFIG_UPDATED',
+        userId: authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId,
+          b197ExamGuardMode: d.b197ExamGuardMode,
+          b197RequiredManualMinutes: d.b197RequiredManualMinutes,
         },
       });
 

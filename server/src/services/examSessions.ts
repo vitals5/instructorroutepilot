@@ -60,6 +60,8 @@ export interface ExamVehicleComplianceCandidateInput {
   warmUpDurationMin?: number;
   /** Completed + already scheduled manual non-exam units on/before examDate */
   existingManualUnitsCompletedAndPlanned?: number;
+  /** Explicitly evaluated B197 15-Min.-Testfahrt status (passed vs missing) */
+  testDrivePassed?: boolean;
 }
 
 /**
@@ -138,6 +140,15 @@ export function evaluateExamVehicleCompliance(params: {
           code: 'B197_MANUAL_UNITS_INSUFFICIENT',
           severity: 'warning',
           message: `${stu.fullName} (B197): Bisher nur ${totalManual} von ${requiredB197Units} vorgeschriebenen Schaltwagen-Einheiten absolviert bzw. bis zum Prüfungstag eingeplant (§ 17b FahrschAusbO).`,
+        });
+      }
+      if (c.testDrivePassed === false) {
+        warnings.push({
+          studentId: stu.id,
+          studentName: stu.fullName,
+          code: 'B197_TEST_DRIVE_MISSING',
+          severity: 'warning',
+          message: `${stu.fullName} (B197): Die quittierte 15-Min.-Testfahrt (§ 17a FeV, innerorts + außerorts) steht noch aus.`,
         });
       }
     }

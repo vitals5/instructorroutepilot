@@ -10,6 +10,10 @@ import {
   loadStudentCompetencyChecks,
 } from '../services/competencies.js';
 import { verifyPassword } from '../services/crypto.js';
+import {
+  computeStudentB197Progress,
+  DEFAULT_B197_REQUIRED_MINUTES,
+} from '../services/b197Progress.js';
 import { berlinLocalToUtcDate, normalizePgTime } from '../services/dateUtils.js';
 import { parseSingleLineAddress } from '../services/distance.js';
 import { resolveSpecialRideChainConfig } from '../services/specialRideChains.js';
@@ -226,6 +230,8 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
       schoolChainExtRes,
       studentOfferOptRes,
       studentStageRes,
+      b197MetaRes,
+      portalLessons,
     ] = await Promise.all([
       loadInstructorVehicles(vehicleScopeId),
       effectiveInstructorId
@@ -321,6 +327,28 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
             reminder_2h_default_enabled?: boolean | null;
           }>,
         })),
+      getPool()
+        .query<{
+          b197_certificate_issued_at?: Date | string | null;
+          b197_certificate_number?: string | null;
+          b197_required_manual_minutes?: number | null;
+        }>(
+          `SELECT u.b197_certificate_issued_at,
+                  u.b197_certificate_number,
+                  ds.b197_required_manual_minutes
+             FROM users u
+             LEFT JOIN driving_schools ds ON ds.id = u.school_id
+            WHERE u.id = $1 LIMIT 1`,
+          [studentId],
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            b197_certificate_issued_at?: Date | string | null;
+            b197_certificate_number?: string | null;
+            b197_required_manual_minutes?: number | null;
+          }>,
+        })),
+      loadStudentLessonsForPortal(studentId).catch(() => []),
     ]);
     const schoolExt = schoolExtRes.rows[0];
     const schoolChainExt = schoolChainExtRes.rows[0];
@@ -343,6 +371,47 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
     const reminder24hEnabled = stg?.reminder_24h_enabled ?? stg?.reminder_24h_default_enabled ?? true;
     const reminder2hEnabled = stg?.reminder_2h_enabled ?? stg?.reminder_2h_default_enabled ?? false;
     const reminderPushEnabled = stg?.reminder_push_enabled ?? true;
+    const b197Meta = b197MetaRes.rows[0];
+    const b197CertificateIssuedAt = b197Meta?.b197_certificate_issued_at
+      ? new Date(String(b197Meta.b197_certificate_issued_at)).toISOString()
+      : null;
+    const b197CertificateNumber = b197Meta?.b197_certificate_number ?? null;
+    const b197RequiredMinutes = Math.max(
+      45,
+      Math.round(
+        b197Meta?.b197_required_manual_minutes ??
+          (rules.b197ManualLessonCount
+            ? rules.b197ManualLessonCount * 45
+            : DEFAULT_B197_REQUIRED_MINUTES),
+      ),
+    );
+    const b197Progress =
+      row.license_class === 'B197'
+        ? computeStudentB197Progress({
+            licenseClass: 'B197',
+            requiredManualMinutes: b197RequiredMinutes,
+            b197CertificateIssuedAt,
+            b197CertificateNumber,
+            rides: portalLessons.map((l) => ({
+              id: l.id,
+              date: l.date,
+              startTime: l.startTime,
+              durationMin: l.durationMin,
+              category: l.category,
+              status: l.status,
+              transmission: l.transmission,
+              transmissionUsed: l.transmissionUsed ?? null,
+              manualMinutes: l.manualMinutes ?? null,
+              signatureStatus: l.signatureStatus ?? 'unsigned',
+              isB197TestDrive: Boolean(l.isB197TestDrive),
+              b197TestDriveDurationMin: l.b197TestDriveDurationMin ?? null,
+              b197TestDriveUrbanRuralConfirmed: Boolean(l.b197TestDriveUrbanRuralConfirmed),
+              b197TestDrivePassed: Boolean(l.b197TestDrivePassed),
+              instructorName: l.instructorName ?? null,
+              vehicleCode: l.vehicleCode ?? null,
+            })),
+          })
+        : null;
     const schoolReminder24hDefaultEnabled = stg?.reminder_24h_default_enabled ?? true;
     const schoolReminder2hDefaultEnabled = stg?.reminder_2h_default_enabled ?? false;
     const schoolBranches = schoolBranchesRaw
@@ -532,9 +601,9 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
         basicTrainingCompleted: Boolean(row.basic_training_completed),
         examReadinessApproved: Boolean(row.exam_readiness_approved),
         estimatedRemainingRegularUnits: Number(row.estimated_remaining_regular_units ?? 0),
-        b197ManualUnitsCompleted: await loadStudentLessonsForPortal(studentId)
-          .then((list) =>
-            list
+        b197ManualUnitsCompleted: b197Progress
+          ? b197Progress.completedManualUnits
+          : portalLessons
               .filter(
                 (l) =>
                   l.status === 'completed' &&
@@ -550,9 +619,12 @@ export async function registerStudentRoutes(app: FastifyInstance): Promise<void>
                   ),
                 0,
               ),
-          )
-          .catch(() => 0),
-        b197ManualUnitsTarget: Math.max(1, rules.b197ManualLessonCount ?? 10),
+        b197ManualUnitsTarget: b197Progress
+          ? b197Progress.requiredUnits
+          : Math.max(1, rules.b197ManualLessonCount ?? 10),
+        b197CertificateIssuedAt,
+        b197CertificateNumber,
+        ...(b197Progress ? { b197Progress } : {}),
         intensivePeriods,
         savedLocations,
         schoolBranches,

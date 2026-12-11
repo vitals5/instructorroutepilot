@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Download, FileCheck2, Loader2, Printer } from 'lucide-react';
+import { Award, CheckCircle2, Download, FileCheck2, Loader2, Printer } from 'lucide-react';
+import { buildB197Anlage7CertificateHtml, openB197CertificatePrintView } from '../../domain/b197CertificateExport';
 import { formatDateDe } from '../../domain/dateUtils';
 import {
   downloadComprehensiveTrainingProofHtml,
   openComprehensiveTrainingProofPrintView,
 } from '../../domain/trainingProofExport';
 import { apiGetStudentTrainingProof } from '../../services/apiClient';
+import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { LicenseClass, StudentTrainingProofDto } from '../../types/api';
 import { Modal } from '../common/Modal';
@@ -26,11 +28,13 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
   onClose,
 }) => {
   const { pushToast } = useToast();
+  const { issueB197Certificate } = useInstructor();
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
   const [onlySpecialRides, setOnlySpecialRides] = useState(false);
   const [proof, setProof] = useState<StudentTrainingProofDto | null>(null);
   const [loading, setLoading] = useState(false);
+  const [issuingB197, setIssuingB197] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -85,6 +89,44 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
     const ok = downloadComprehensiveTrainingProofHtml(proof);
     if (ok) {
       pushToast('success', 'Ausbildungsnachweis als HTML-Datei heruntergeladen.');
+    }
+  };
+
+  const handleIssueAndPrintB197 = async () => {
+    if (!proof || !student) return;
+    let proofToPrint = proof;
+    if (
+      proof.b197ManualProof.readyForPracticalExam &&
+      proof.b197ManualProof.certificateStatus === 'ready_to_print'
+    ) {
+      setIssuingB197(true);
+      try {
+        const res = await issueB197Certificate(student.id);
+        proofToPrint = {
+          ...proof,
+          b197ManualProof: {
+            ...proof.b197ManualProof,
+            certificateStatus: 'issued',
+            certificateIssuedAt: res.certificateIssuedAt,
+            certificateNumber: res.certificateNumber,
+          },
+        };
+        setProof(proofToPrint);
+        pushToast('success', `B197-Bescheinigung (${res.certificateNumber}) ausgestellt.`);
+      } catch (err) {
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'B197-Bescheinigung konnte nicht ausgestellt werden.',
+        );
+        return;
+      } finally {
+        setIssuingB197(false);
+      }
+    }
+    const ok = openB197CertificatePrintView(proofToPrint);
+    if (!ok) {
+      buildB197Anlage7CertificateHtml(proofToPrint);
+      pushToast('warning', 'Druckansicht wird von diesem Browser nicht unterstützt.');
     }
   };
 
@@ -172,24 +214,73 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
 
             {proof.b197ManualProof.applicable && (
               <div
-                className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
-                  proof.b197ManualProof.fulfilled
+                className={`space-y-2 rounded-xl border p-3 text-xs ${
+                  proof.b197ManualProof.readyForPracticalExam
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                     : 'border-amber-300 bg-amber-50 text-amber-950'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <FileCheck2 className="h-4 w-4 shrink-0" />
-                  <span>
-                    <strong>B197-Schaltwagen-Zähler:</strong>{' '}
-                    {proof.b197ManualProof.completedManualUnits} /{' '}
-                    {proof.b197ManualProof.requiredUnits} Einheiten (davon{' '}
-                    {proof.b197ManualProof.signedManualUnits} quittiert)
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileCheck2 className="h-4 w-4 shrink-0" />
+                    <span>
+                      <strong>B197-Schaltwagen-Zähler (§ 17a FeV):</strong>{' '}
+                      {proof.b197ManualProof.completedManualUnits} /{' '}
+                      {proof.b197ManualProof.requiredUnits} Einheiten (
+                      {proof.b197ManualProof.completedManualMinutes ??
+                        Math.round(proof.b197ManualProof.completedManualUnits * 45)}{' '}
+                      /{' '}
+                      {proof.b197ManualProof.requiredMinutes ??
+                        proof.b197ManualProof.requiredUnits * 45}{' '}
+                      Min., davon {proof.b197ManualProof.signedManualUnits} Einh. quittiert)
+                    </span>
+                  </div>
+                  {proof.b197ManualProof.readyForPracticalExam && (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                  )}
                 </div>
-                {proof.b197ManualProof.fulfilled && (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-current/15 pt-2 text-[11px]">
+                  <span>
+                    15-Min.-Testfahrt:{' '}
+                    <strong>
+                      {proof.b197ManualProof.testDriveStatus === 'passed'
+                        ? `Bestanden${
+                            proof.b197ManualProof.testDrivePassedAt
+                              ? ` am ${formatDateDe(proof.b197ManualProof.testDrivePassedAt.slice(0, 10))}`
+                              : ''
+                          }`
+                        : 'Noch offen'}
+                    </strong>
+                    {' · '}
+                    Anlage 7 FeV:{' '}
+                    <strong>
+                      {proof.b197ManualProof.certificateStatus === 'issued'
+                        ? `Ausgestellt${
+                            proof.b197ManualProof.certificateNumber
+                              ? ` (${proof.b197ManualProof.certificateNumber})`
+                              : ''
+                          }`
+                        : proof.b197ManualProof.readyForPracticalExam
+                          ? 'Bereit zum Druck'
+                          : 'Offen'}
+                    </strong>
+                  </span>
+                  {proof.b197ManualProof.readyForPracticalExam && (
+                    <button
+                      type="button"
+                      disabled={issuingB197}
+                      onClick={() => void handleIssueAndPrintB197()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      {issuingB197 ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Award className="h-3.5 w-3.5" />
+                      )}
+                      <span>Anlage 7 FeV ausstellen / drucken</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

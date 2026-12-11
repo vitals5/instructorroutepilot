@@ -80,7 +80,9 @@ import {
   apiUpdateLessonStatus,
   apiUpdateRideSeriesFuture,
   apiUpdateScheduleTimeBlock,
+  apiIssueB197Certificate,
   apiUpdateSchoolAutoSlotSwap,
+  apiUpdateSchoolB197Guard,
   apiUpdateSchoolCompetencyAreas,
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSchoolNightRideRules,
@@ -123,6 +125,10 @@ import {
   removePendingSignature,
   type PendingOfflineSignatureItem,
 } from '../services/offlineSignatureQueue';
+import {
+  saveB197ProgressBatch,
+  saveB197ProgressSnapshot,
+} from '../services/offlineB197Cache';
 import type {
   ActiveInstructorTab,
   AiPlanJobPhase,
@@ -137,6 +143,8 @@ import type {
   AiPlanningOptions,
   AlternatingVehicleWizardPayload,
   AutoSlotSwapConfigDto,
+  B197ExamGuardMode,
+  B197ProgressSummaryDto,
   BlockedPeriodDto,
   BranchDto,
   FindBestSlotsRequest,
@@ -168,6 +176,7 @@ import type {
   RecordExamResultPayload,
   RecordExamResultResponse,
   RideCategory,
+  RideTransmissionType,
   RideSeriesCreateResponseDto,
   RideSeriesFutureMutationResponseDto,
   RideSeriesFutureUpdatePayload,
@@ -367,6 +376,15 @@ interface InstructorContextValue {
   updateSchoolSpecialRideChains: (
     payload: SpecialRideChainConfig,
   ) => Promise<DrivingSchoolDto | null>;
+  updateSchoolB197Guard: (payload: {
+    b197ExamGuardMode: B197ExamGuardMode;
+    b197RequiredManualMinutes: number;
+  }) => Promise<DrivingSchoolDto | null>;
+  issueB197Certificate: (studentId: string) => Promise<{
+    certificateIssuedAt: string;
+    certificateNumber: string;
+    progress: B197ProgressSummaryDto;
+  }>;
   updateTrafficProfile: (
     payload: UpsertTrafficProfilePayload,
     schoolIdOverride?: string,
@@ -454,6 +472,12 @@ interface InstructorContextValue {
       lessonTopic?: string | null;
       studentId?: string;
       instructorId?: string;
+      transmissionUsed?: RideTransmissionType | null;
+      manualMinutes?: number | null;
+      isB197TestDrive?: boolean;
+      b197TestDriveDurationMin?: number | null;
+      b197TestDriveUrbanRuralConfirmed?: boolean;
+      b197TestDrivePassed?: boolean;
       competencyUpdates?: Array<{ competencyKey: string; status: CompetencyStatus }>;
     },
   ) => Promise<{ queuedOffline: boolean }>;
@@ -1330,6 +1354,57 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const updateSchoolB197Guard = useCallback(
+    async (payload: {
+      b197ExamGuardMode: B197ExamGuardMode;
+      b197RequiredManualMinutes: number;
+    }) => {
+      const res = await apiUpdateSchoolB197Guard(payload);
+      setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
+      return res.school;
+    },
+    [],
+  );
+
+  const issueB197Certificate = useCallback(async (studentId: string) => {
+    const res = await apiIssueB197Certificate(studentId);
+    void saveB197ProgressSnapshot(studentId, res.progress);
+    setWorkspace((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        students: prev.students.map((stu) =>
+          stu.id === studentId
+            ? {
+                ...stu,
+                b197CertificateIssuedAt: res.certificateIssuedAt,
+                b197CertificateNumber: res.certificateNumber,
+                b197Progress: res.progress,
+              }
+            : stu,
+        ),
+      };
+    });
+    return {
+      certificateIssuedAt: res.certificateIssuedAt,
+      certificateNumber: res.certificateNumber,
+      progress: res.progress,
+    };
+  }, []);
+
+  useEffect(() => {
+    const studentsList = workspace?.students;
+    if (!studentsList || studentsList.length === 0) return;
+    const entries = studentsList
+      .filter((s): s is StudentDto & { b197Progress: B197ProgressSummaryDto } =>
+        Boolean(s.licenseClass === 'B197' && s.b197Progress),
+      )
+      .map((s) => ({ studentId: s.id, progress: s.b197Progress }));
+    if (entries.length > 0) {
+      void saveB197ProgressBatch(entries);
+    }
+  }, [workspace?.students]);
+
   const updateTrafficProfile = useCallback(
     async (payload: UpsertTrafficProfilePayload, schoolIdOverride?: string) => {
       const cur = workspaceRef.current;
@@ -1860,6 +1935,22 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             signatureData: item.signatureData,
             lessonTopic: item.lessonTopic,
             signedAt: item.signedAt,
+            ...(item.transmissionUsed !== undefined
+              ? { transmissionUsed: item.transmissionUsed }
+              : {}),
+            ...(item.manualMinutes !== undefined ? { manualMinutes: item.manualMinutes } : {}),
+            ...(item.isB197TestDrive !== undefined
+              ? { isB197TestDrive: item.isB197TestDrive }
+              : {}),
+            ...(item.b197TestDriveDurationMin !== undefined
+              ? { b197TestDriveDurationMin: item.b197TestDriveDurationMin }
+              : {}),
+            ...(item.b197TestDriveUrbanRuralConfirmed !== undefined
+              ? { b197TestDriveUrbanRuralConfirmed: item.b197TestDriveUrbanRuralConfirmed }
+              : {}),
+            ...(item.b197TestDrivePassed !== undefined
+              ? { b197TestDrivePassed: item.b197TestDrivePassed }
+              : {}),
           }),
         );
         setPendingOfflineSignatures(result.remaining);
@@ -1920,6 +2011,12 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         lessonTopic?: string | null;
         studentId?: string;
         instructorId?: string;
+        transmissionUsed?: RideTransmissionType | null;
+        manualMinutes?: number | null;
+        isB197TestDrive?: boolean;
+        b197TestDriveDurationMin?: number | null;
+        b197TestDriveUrbanRuralConfirmed?: boolean;
+        b197TestDrivePassed?: boolean;
         competencyUpdates?: Array<{ competencyKey: string; status: CompetencyStatus }>;
       },
     ): Promise<{ queuedOffline: boolean }> => {
@@ -1929,6 +2026,22 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
           signatureData: payload.signatureData,
           lessonTopic: payload.lessonTopic,
           signedAt,
+          ...(payload.transmissionUsed !== undefined
+            ? { transmissionUsed: payload.transmissionUsed }
+            : {}),
+          ...(payload.manualMinutes !== undefined ? { manualMinutes: payload.manualMinutes } : {}),
+          ...(payload.isB197TestDrive !== undefined
+            ? { isB197TestDrive: payload.isB197TestDrive }
+            : {}),
+          ...(payload.b197TestDriveDurationMin !== undefined
+            ? { b197TestDriveDurationMin: payload.b197TestDriveDurationMin }
+            : {}),
+          ...(payload.b197TestDriveUrbanRuralConfirmed !== undefined
+            ? { b197TestDriveUrbanRuralConfirmed: payload.b197TestDriveUrbanRuralConfirmed }
+            : {}),
+          ...(payload.b197TestDrivePassed !== undefined
+            ? { b197TestDrivePassed: payload.b197TestDrivePassed }
+            : {}),
           ...(payload.competencyUpdates?.length
             ? { competencyUpdates: payload.competencyUpdates }
             : {}),
@@ -1946,6 +2059,22 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
             signatureData: payload.signatureData,
             lessonTopic: payload.lessonTopic,
             signedAt,
+            ...(payload.transmissionUsed !== undefined
+              ? { transmissionUsed: payload.transmissionUsed }
+              : {}),
+            ...(payload.manualMinutes !== undefined ? { manualMinutes: payload.manualMinutes } : {}),
+            ...(payload.isB197TestDrive !== undefined
+              ? { isB197TestDrive: payload.isB197TestDrive }
+              : {}),
+            ...(payload.b197TestDriveDurationMin !== undefined
+              ? { b197TestDriveDurationMin: payload.b197TestDriveDurationMin }
+              : {}),
+            ...(payload.b197TestDriveUrbanRuralConfirmed !== undefined
+              ? { b197TestDriveUrbanRuralConfirmed: payload.b197TestDriveUrbanRuralConfirmed }
+              : {}),
+            ...(payload.b197TestDrivePassed !== undefined
+              ? { b197TestDrivePassed: payload.b197TestDrivePassed }
+              : {}),
           });
           setPendingOfflineSignatures(updated);
           return { queuedOffline: true };
@@ -3019,6 +3148,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSchoolAutoSlotSwap,
         updateSchoolNightRideRules,
         updateSchoolSpecialRideChains,
+        updateSchoolB197Guard,
+        issueB197Certificate,
         updateTrafficProfile,
         applyTrafficCalibration,
         submitLessonTrafficFeedback,

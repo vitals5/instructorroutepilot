@@ -4,6 +4,13 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
+  type B197ExamReadinessCandidateDetail,
+  evaluateB197ExamReadinessGuard,
+  loadStudentB197ProgressFromDb,
+  resolveB197GuardConfig,
+} from '../services/b197Progress.js';
+import { extractClientIp } from '../services/rateLimit.js';
+import {
   checkRideConflictsTx,
   type ConflictCandidateRide,
   mapPgConflictError,
@@ -115,6 +122,8 @@ const createExamSessionSchema = z.object({
   notes: z.string().trim().max(1000).nullable().optional(),
   sendExamReminders: z.boolean().optional().default(true),
   confirmFahrlgOverride: z.boolean().optional(),
+  confirmB197Override: z.boolean().optional(),
+  b197OverrideReason: z.string().trim().max(500).nullable().optional(),
   slots: z
     .array(slotInputSchema)
     .min(1, 'Mindestens einen Prüfling hinzufügen.')
@@ -356,37 +365,137 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
       .map((m) => m.student.id);
 
     const manualUnitsByStudent = new Map<string, number>();
+    const b197ProgressByStudent = new Map<
+      string,
+      NonNullable<Awaited<ReturnType<typeof loadStudentB197ProgressFromDb>>>
+    >();
+    const schoolInfo = b197Ids.length > 0 ? await loadDrivingSchool(ctx.schoolId, pool).catch(() => null) : null;
+    const b197GuardCfg = resolveB197GuardConfig(schoolInfo);
+
     if (b197Ids.length > 0) {
-      const manualRes = await pool.query<{
-        student_id: string;
-        status: LessonStatus;
-        duration_min: number;
-      }>(
-        `SELECT student_id, status, duration_min
-           FROM planned_rides
-          WHERE school_id = $1
-            AND student_id = ANY($2::uuid[])
-            AND category <> 'practical_exam'
-            AND transmission = 'manual'
-            AND status IN ('completed', 'locked', 'confirmed', 'draft')
-            AND (status = 'completed' OR lesson_date <= $3::date)`,
-        [ctx.schoolId, b197Ids, body.examDate],
-      );
+      const [manualRes, ...b197ProgResults] = await Promise.all([
+        pool.query<{
+          student_id: string;
+          status: LessonStatus;
+          duration_min: number;
+        }>(
+          `SELECT student_id, status, duration_min
+             FROM planned_rides
+            WHERE school_id = $1
+              AND student_id = ANY($2::uuid[])
+              AND category <> 'practical_exam'
+              AND transmission = 'manual'
+              AND status IN ('completed', 'locked', 'confirmed', 'draft')
+              AND (status = 'completed' OR lesson_date <= $3::date)`,
+          [ctx.schoolId, b197Ids, body.examDate],
+        ),
+        ...b197Ids.map(async (sid) => ({
+          sid,
+          progress: await loadStudentB197ProgressFromDb({
+            schoolId: ctx.schoolId,
+            studentId: sid,
+            db: pool,
+          }).catch(() => null),
+        })),
+      ]);
       for (const r of manualRes.rows) {
         const stu = studentMap.get(r.student_id);
         const baseDur = stu?.lessonDurationMin || workRules.defaultLessonDurationMin || 45;
         const units = Math.max(1, Math.round(Number(r.duration_min ?? baseDur) / baseDur));
         manualUnitsByStudent.set(r.student_id, (manualUnitsByStudent.get(r.student_id) ?? 0) + units);
       }
+      for (const entry of b197ProgResults) {
+        if (entry.progress) {
+          b197ProgressByStudent.set(entry.sid, entry.progress);
+        }
+      }
+    }
+
+    const incompleteB197Candidates: B197ExamReadinessCandidateDetail[] = [];
+    let blockedB197First: {
+      evalRes: ReturnType<typeof evaluateB197ExamReadinessGuard>;
+      student: StudentDto;
+      progress: NonNullable<Awaited<ReturnType<typeof loadStudentB197ProgressFromDb>>>;
+    } | null = null;
+    const b197OverrideConfirmedStudents: Array<{
+      studentId: string;
+      studentName: string;
+      missingManualMinutes: number;
+      missingTestDrive: boolean;
+    }> = [];
+
+    for (const m of resolvedSlotMeta) {
+      if (m.student.licenseClass !== 'B197') continue;
+      const prog = b197ProgressByStudent.get(m.student.id);
+      if (!prog) continue;
+      const evalRes = evaluateB197ExamReadinessGuard({
+        studentName: m.student.fullName,
+        licenseClass: m.student.licenseClass,
+        progress: prog,
+        guardMode: b197GuardCfg.mode,
+        confirmOverride: body.confirmB197Override,
+        overrideReason: body.b197OverrideReason,
+      });
+      if (evalRes.incomplete) {
+        incompleteB197Candidates.push({
+          studentId: m.student.id,
+          studentName: m.student.fullName,
+          missingManualMinutes: evalRes.missingManualMinutes,
+          missingManualUnits: evalRes.missingManualUnits,
+          missingTestDrive: evalRes.missingTestDrive,
+          completedManualMinutes: prog.completedManualMinutes,
+          requiredMinutes: prog.requiredMinutes,
+          warningMessage:
+            evalRes.warningMessage || 'B197-Prüfungsreife unvollständig.',
+        });
+        if (evalRes.blocked && !blockedB197First) {
+          blockedB197First = { evalRes, student: m.student, progress: prog };
+        }
+        if (evalRes.overrideConfirmed) {
+          b197OverrideConfirmedStudents.push({
+            studentId: m.student.id,
+            studentName: m.student.fullName,
+            missingManualMinutes: evalRes.missingManualMinutes,
+            missingTestDrive: evalRes.missingTestDrive,
+          });
+        }
+      }
+    }
+
+    if (blockedB197First) {
+      return reply.code(422).send({
+        error:
+          blockedB197First.evalRes.warningMessage ||
+          'B197-Prüfungsreife unvollständig.',
+        code: 'B197_EXAM_READINESS_INCOMPLETE',
+        b197: {
+          guardMode: blockedB197First.evalRes.guardMode,
+          canOverrideWithConfirmation:
+            blockedB197First.evalRes.canOverrideWithConfirmation,
+          studentId: blockedB197First.student.id,
+          studentName: blockedB197First.student.fullName,
+          missingManualMinutes: blockedB197First.evalRes.missingManualMinutes,
+          missingManualUnits: blockedB197First.evalRes.missingManualUnits,
+          missingTestDrive: blockedB197First.evalRes.missingTestDrive,
+          completedManualMinutes:
+            blockedB197First.progress.completedManualMinutes,
+          requiredMinutes: blockedB197First.progress.requiredMinutes,
+          incompleteCandidates: incompleteB197Candidates,
+        },
+      });
     }
 
     const complianceWarnings = evaluateExamVehicleCompliance({
-      candidates: resolvedSlotMeta.map((m) => ({
-        student: m.student,
-        includeWarmUp: m.raw.includeWarmUp,
-        warmUpDurationMin: m.raw.warmUpDurationMin,
-        existingManualUnitsCompletedAndPlanned: manualUnitsByStudent.get(m.student.id) ?? 0,
-      })),
+      candidates: resolvedSlotMeta.map((m) => {
+        const prog = b197ProgressByStudent.get(m.student.id);
+        return {
+          student: m.student,
+          includeWarmUp: m.raw.includeWarmUp,
+          warmUpDurationMin: m.raw.warmUpDurationMin,
+          existingManualUnitsCompletedAndPlanned: manualUnitsByStudent.get(m.student.id) ?? 0,
+          ...(prog ? { testDrivePassed: prog.testDriveStatus === 'passed' } : {}),
+        };
+      }),
       vehicle,
       secondaryVehicle,
       examDate: body.examDate,
@@ -908,6 +1017,21 @@ export async function registerExamSessionRoutes(app: FastifyInstance): Promise<v
           schoolId: ctx.schoolId,
           instructorId: targetInstructorId,
           date: body.examDate,
+        },
+      });
+    }
+    if (b197OverrideConfirmedStudents.length > 0) {
+      await recordSecurityAuditEvent({
+        eventType: 'B197_EXAM_GUARD_OVERRIDE_CONFIRMED',
+        userId: ctx.authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          sessionId: createdSessionId,
+          schoolId: ctx.schoolId,
+          instructorId: targetInstructorId,
+          date: body.examDate,
+          overrideReason: (body.b197OverrideReason ?? '').trim(),
+          candidates: b197OverrideConfirmedStudents,
         },
       });
     }

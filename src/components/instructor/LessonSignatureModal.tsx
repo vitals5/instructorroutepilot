@@ -10,6 +10,10 @@ import {
 } from 'lucide-react';
 import { formatDateDe } from '../../domain/dateUtils';
 import {
+  DEFAULT_B197_REQUIRED_MINUTES,
+  validateB197TestDriveEligibility,
+} from '../../domain/b197Progress';
+import {
   COMPETENCY_STATUS_META,
   DEFAULT_COMPETENCY_AREAS,
 } from '../../domain/competencies';
@@ -17,7 +21,7 @@ import { formatSignatureStatusLabel } from '../../domain/trainingProofExport';
 import { RIDE_CATEGORY_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { CompetencyStatus, PlannedRideDto } from '../../types/api';
+import type { CompetencyStatus, PlannedRideDto, RideTransmissionType } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
@@ -50,6 +54,11 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
   const [resetReason, setResetReason] = useState('');
   const [resetting, setResetting] = useState(false);
   const [competencyDraft, setCompetencyDraft] = useState<Record<string, CompetencyStatus>>({});
+  const [transmissionUsed, setTransmissionUsed] = useState<RideTransmissionType>('manual');
+  const [manualMinutes, setManualMinutes] = useState<number>(45);
+  const [isB197TestDrive, setIsB197TestDrive] = useState(false);
+  const [testDriveDurationMin, setTestDriveDurationMin] = useState<number>(15);
+  const [urbanRuralConfirmed, setUrbanRuralConfirmed] = useState(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
@@ -61,6 +70,18 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
     setResetOpen(false);
     setResetReason('');
     setCompetencyDraft({});
+    const initialTx = lesson.transmissionUsed ?? lesson.transmission ?? 'manual';
+    setTransmissionUsed(initialTx);
+    setManualMinutes(
+      typeof lesson.manualMinutes === 'number'
+        ? lesson.manualMinutes
+        : initialTx === 'manual'
+          ? lesson.durationMin
+          : 0,
+    );
+    setIsB197TestDrive(Boolean(lesson.isB197TestDrive));
+    setTestDriveDurationMin(lesson.b197TestDriveDurationMin ?? Math.min(15, lesson.durationMin));
+    setUrbanRuralConfirmed(Boolean(lesson.b197TestDriveUrbanRuralConfirmed));
     setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   }, [isOpen, lesson]);
 
@@ -86,10 +107,49 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
     lesson.signatureStatus === 'confirmed_via_portal';
   const offlineQueuedItem = pendingOfflineSignatures.find((x) => x.rideId === lesson.id);
 
+  const isB197NonExam =
+    student?.licenseClass === 'B197' && (lesson.category ?? 'regular') !== 'practical_exam';
+  const requiredB197Min =
+    student?.b197Progress?.requiredMinutes ??
+    (workspace.school?.b197RequiredManualMinutes ?? DEFAULT_B197_REQUIRED_MINUTES);
+  const existingPriorManualMin = (() => {
+    const baseCompleted =
+      student?.b197Progress?.completedManualMinutes ??
+      Math.round((student?.b197ManualUnitsCompleted ?? 0) * unitMinutes);
+    if (lesson.status !== 'completed') return baseCompleted;
+    const prevRideMin =
+      typeof lesson.manualMinutes === 'number'
+        ? lesson.manualMinutes
+        : (lesson.transmissionUsed ?? lesson.transmission) === 'manual'
+          ? lesson.durationMin
+          : 0;
+    return Math.max(0, baseCompleted - prevRideMin);
+  })();
+  const currentRideManualMin =
+    isB197NonExam && transmissionUsed === 'manual'
+      ? Math.max(0, Math.min(lesson.durationMin, Math.round(manualMinutes || 0)))
+      : 0;
+  const b197TestDriveValidation =
+    isB197NonExam && isB197TestDrive
+      ? validateB197TestDriveEligibility({
+          priorManualMinutes: existingPriorManualMin,
+          currentRideManualMinutes: currentRideManualMin,
+          testDriveDurationMin,
+          urbanRuralConfirmed,
+          effectiveTransmission: transmissionUsed,
+          isSigned: true,
+          requiredManualMinutes: requiredB197Min,
+        })
+      : { ok: true as const };
+
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!signatureData) {
       pushToast('warning', 'Bitte den Fahrschüler im Feld unterschreiben lassen.');
+      return;
+    }
+    if (isB197NonExam && isB197TestDrive && !b197TestDriveValidation.ok) {
+      pushToast('warning', b197TestDriveValidation.error);
       return;
     }
     const competencyUpdates = Object.entries(competencyDraft).map(
@@ -102,6 +162,20 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
         lessonTopic: lessonTopic.trim() || null,
         studentId: lesson.studentId,
         instructorId: lesson.instructorId,
+        ...(isB197NonExam
+          ? {
+              transmissionUsed,
+              manualMinutes: currentRideManualMin,
+              isB197TestDrive,
+              ...(isB197TestDrive
+                ? {
+                    b197TestDriveDurationMin: testDriveDurationMin,
+                    b197TestDriveUrbanRuralConfirmed: urbanRuralConfirmed,
+                    b197TestDrivePassed: true,
+                  }
+                : { b197TestDrivePassed: false }),
+            }
+          : {}),
         ...(competencyUpdates.length > 0 ? { competencyUpdates } : {}),
       });
       if (res.queuedOffline) {
@@ -200,6 +274,11 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
             <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11.5px] font-medium text-indigo-900">
               Wichtiger B197-Nachweis: Diese Einheit wird als{' '}
               <strong>Schaltwagen-Ausbildungsstunde</strong> dokumentiert.
+              {lesson.isB197TestDrive && lesson.b197TestDrivePassed && (
+                <span className="ml-1 font-bold text-emerald-800">
+                  · Als 15-Min.-Testfahrt (§ 17a FeV) bestätigt
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -339,6 +418,110 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
               showGdprHint={false}
             />
 
+            {isB197NonExam && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-indigo-950">
+                    B197-Schaltkompetenz &amp; Testfahrt (§ 17a FeV)
+                  </span>
+                  <span className="text-[11px] font-semibold text-indigo-800">
+                    Stand nach Stunde: {existingPriorManualMin + currentRideManualMin} /{' '}
+                    {requiredB197Min} Min.
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Genutztes Getriebe
+                    </label>
+                    <select
+                      value={transmissionUsed}
+                      disabled={submitting}
+                      onChange={(e) => {
+                        const nextTx = e.target.value as RideTransmissionType;
+                        setTransmissionUsed(nextTx);
+                        setManualMinutes(nextTx === 'manual' ? lesson.durationMin : 0);
+                        if (nextTx !== 'manual') {
+                          setIsB197TestDrive(false);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="manual">Schaltgetriebe (zählt für B197)</option>
+                      <option value="automatic">Automatikgetriebe</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Netto-Schaltminuten dieser Fahrt
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={lesson.durationMin}
+                      disabled={submitting || transmissionUsed !== 'manual'}
+                      value={transmissionUsed === 'manual' ? manualMinutes : 0}
+                      onChange={(e) =>
+                        setManualMinutes(
+                          Math.max(0, Math.min(lesson.durationMin, Number(e.target.value) || 0)),
+                        )
+                      }
+                      className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+
+                {transmissionUsed === 'manual' && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-indigo-950">
+                    <input
+                      type="checkbox"
+                      checked={isB197TestDrive}
+                      disabled={submitting}
+                      onChange={(e) => setIsB197TestDrive(e.target.checked)}
+                      className="h-4 w-4 rounded border-indigo-300 text-indigo-700 focus:ring-indigo-600"
+                    />
+                    <span>Als 15-Min.-Testfahrt nach § 17a FeV abschließen</span>
+                  </label>
+                )}
+
+                {isB197TestDrive && transmissionUsed === 'manual' && (
+                  <div className="space-y-2 rounded-lg border border-indigo-200 bg-white p-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Dauer der Testfahrt (Min., mind. 15)
+                        </label>
+                        <input
+                          type="number"
+                          min={15}
+                          max={240}
+                          disabled={submitting}
+                          value={testDriveDurationMin}
+                          onChange={(e) => setTestDriveDurationMin(Number(e.target.value) || 15)}
+                          className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
+                        />
+                      </div>
+                      <label className="inline-flex cursor-pointer items-start gap-2 pt-3 text-[11.5px] font-semibold text-slate-800 sm:pt-4">
+                        <input
+                          type="checkbox"
+                          checked={urbanRuralConfirmed}
+                          disabled={submitting}
+                          onChange={(e) => setUrbanRuralConfirmed(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                        />
+                        <span>Innerorts &amp; außerorts auf Schaltwagen gefahren bestätigt *</span>
+                      </label>
+                    </div>
+                    {!b197TestDriveValidation.ok && (
+                      <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+                        {b197TestDriveValidation.error}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <SignaturePadCanvas
               value={signatureData}
               onChange={setSignatureData}
@@ -421,7 +604,11 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={submitting || !signatureData}
+                disabled={
+                  submitting ||
+                  !signatureData ||
+                  (isB197NonExam && isB197TestDrive && !b197TestDriveValidation.ok)
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {submitting ? (

@@ -4,7 +4,7 @@ import { BILLING_CATEGORY_SHORT_CODES } from './billingSyncExport';
 import { downloadHtmlDocument, printHtmlDocument } from './printHtmlDocument';
 import { LICENSE_CLASS_LABELS, RIDE_CATEGORY_LABELS } from './trainingRules';
 
-function escapeHtml(value: string | number | null | undefined): string {
+export function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

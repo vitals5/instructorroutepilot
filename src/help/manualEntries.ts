@@ -712,7 +712,7 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
   },
   {
     id: 'b197-switch-rule',
-    title: 'B197-Wechsel auf Schaltfahrzeug (Standard ab dem 5. Termin)',
+    title: 'B197-Fortschritts-Tracker, Testfahrt & Schaltwechsel (ab 5. Termin)',
     roles: ['instructor', 'student'],
     category: 'vehicles-classes',
     keywords: [
@@ -723,17 +723,22 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       'Schaltgetriebe',
       '5. Termin',
       'Wechselschwelle',
+      'Testfahrt',
+      '15 Minuten',
+      'Anlage 7 FeV',
+      'Prüfungswächter',
+      '17a FeV',
       'Getriebe',
       'RMB 828',
       'RMB 833',
     ],
     summary:
-      'Bei der Klasse B197 beginnt die Ausbildung auf einem Automatikfahrzeug und wechselt ab der konfigurierten Schwelle (Standard: 5. Termin) auf ein Schaltfahrzeug.',
+      'Bei Klasse B197 zählt RoutePilot automatisch alle quittierten Schaltwagen-Minuten (mind. 450 Min. = 10 Einheiten à 45 Min.), dokumentiert die verpflichtende 15-Min.-Testfahrt (§ 17a FeV) und druckt per 1-Klick die Bescheinigung nach Anlage 7 zur FeV.',
     steps: [
-      'Unter „Fahrzeuge & Regeln“ finden Sie das Feld „B197: Schalter ab Termin Nr.“ (Standardwert: 5).',
-      'Für Schüler der Klasse B197 schlägt die App vor Erreichen dieser Schwelle automatisch ein kompatibles Automatikfahrzeug vor.',
-      'Ab dem konfigurierten Termin (Standard: nach 4 absolvierten allgemeinen Stunden) wechselt die Empfehlung und KI-Planung automatisch auf ein Schaltfahrzeug (sofern mindestens eines im Pool aktiv ist).',
-      'Abweichungen pro Schüler können Sie jederzeit in den Schüler-Stammdaten per Fahrzeugvorgabe übersteuern.',
+      'Unter „Arbeitszeit & Regeln → B197 & Arbeitszeiten“ legen Sie sowohl die automatische Getriebe-Wechselschwelle (Standard: 5. Termin) als auch den B197-Prüfungswächter (warn_confirm mit Pflicht-Begründung, strict_block oder warn_only) fest.',
+      'Beim digitalen Quittieren im Fahrzeug erfassen Sie bei B197-Schülern optional die Netto-Schaltminuten und haken nach mindestens 450 Schaltminuten „Als 15-Min.-Testfahrt (§ 17a FeV) abschließen“ inkl. Bestätigung „Innerorts & außerorts“ ab.',
+      'In der Schülerkartei und im Schüler-Portal zeigt die B197-Fortschrittsleiste jederzeit Schalt-Einheiten, Testfahrt-Status und Bescheinigungsstatus an – im Auto auch offline gepuffert.',
+      'Sobald alle 10 Schalt-Einheiten und die quittierte Testfahrt vorliegen, erstellen Sie im Ausbildungsnachweis per Klick „Anlage 7 FeV ausstellen / drucken“ die vorausgefüllte B197-Bescheinigung.',
     ],
     tip: 'Bereits zuvor absolvierte allgemeine Stunden aus Altdaten können Sie beim Schüler manuell eintragen – der B197-Zähler übernimmt diesen Stand sofort.',
     deepLink: {

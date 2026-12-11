@@ -7,6 +7,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  ShieldAlert,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -23,7 +24,7 @@ import {
   isStudentTrainingActive,
   resolveFahrlgComplianceConfig,
 } from '../../domain/fahrlgCompliance';
-import { ApiError } from '../../services/apiClient';
+import { ApiError, type ApiB197ErrorDetails } from '../../services/apiClient';
 import { VEHICLE_TYPE_LABELS } from '../../domain/trainingRules';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
@@ -93,6 +94,9 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmFahrlgOverride, setConfirmFahrlgOverride] = useState(false);
   const [serverOverridePrompt, setServerOverridePrompt] = useState<string | null>(null);
+  const [confirmB197Override, setConfirmB197Override] = useState(false);
+  const [b197OverrideReason, setB197OverrideReason] = useState('');
+  const [b197ErrorDetails, setB197ErrorDetails] = useState<ApiB197ErrorDetails | null>(null);
 
   const activeStudents = useMemo(() => {
     if (!workspace) return [];
@@ -128,6 +132,9 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
     setErrorMsg(null);
     setConfirmFahrlgOverride(false);
     setServerOverridePrompt(null);
+    setConfirmB197Override(false);
+    setB197OverrideReason('');
+    setB197ErrorDetails(null);
     setExamDate(initialDate);
     setInstructorId(workspace.targetInstructorId ?? workspace.instructorProfile.id);
 
@@ -514,6 +521,12 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
         notes: notes.trim() || null,
         sendExamReminders,
         ...(confirmFahrlgOverride ? { confirmFahrlgOverride: true } : {}),
+        ...(confirmB197Override && b197OverrideReason.trim().length >= 5
+          ? {
+              confirmB197Override: true,
+              b197OverrideReason: b197OverrideReason.trim(),
+            }
+          : {}),
         slots: payloadSlots,
       });
 
@@ -530,6 +543,13 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
       onCreated?.(res);
       onClose();
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === 'B197_EXAM_READINESS_INCOMPLETE' &&
+        err.b197
+      ) {
+        setB197ErrorDetails(err.b197);
+      }
       if (
         err instanceof ApiError &&
         err.code === 'FAHRLG_DAILY_LIMIT_EXCEEDED' &&
@@ -1230,6 +1250,74 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
           </div>
         )}
 
+        {b197ErrorDetails && (
+          <div className="space-y-2 rounded-2xl border border-indigo-300 bg-indigo-50/90 p-3.5 text-xs text-indigo-950">
+            <div className="flex items-center gap-2 font-bold">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-indigo-700" />
+              <span>B197-Prüfungsanmelde-Wächter (§ 17a FeV)</span>
+            </div>
+            {b197ErrorDetails.incompleteCandidates &&
+            b197ErrorDetails.incompleteCandidates.length > 0 ? (
+              <ul className="list-disc pl-5 space-y-1">
+                {b197ErrorDetails.incompleteCandidates.map((c) => (
+                  <li key={c.studentId}>
+                    <strong>{c.studentName}</strong>: {c.warningMessage}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                <strong>{b197ErrorDetails.studentName}</strong>:{' '}
+                {b197ErrorDetails.missingManualMinutes > 0 && (
+                  <span>
+                    noch <strong>{b197ErrorDetails.missingManualMinutes} Min.</strong> (
+                    {b197ErrorDetails.missingManualUnits} Einheiten) Schaltwagenpraxis
+                  </span>
+                )}
+                {b197ErrorDetails.missingManualMinutes > 0 &&
+                  b197ErrorDetails.missingTestDrive &&
+                  ' · '}
+                {b197ErrorDetails.missingTestDrive && (
+                  <span>15-Min.-Testfahrt (§ 17a FeV) noch offen</span>
+                )}
+              </p>
+            )}
+            {b197ErrorDetails.canOverrideWithConfirmation ? (
+              <div className="space-y-2 rounded-xl border border-amber-300 bg-white/90 p-2.5 text-amber-950">
+                <label className="flex items-start gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={confirmB197Override}
+                    onChange={(e) => setConfirmB197Override(e.target.checked)}
+                    className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                  />
+                  <span>
+                    Prüfungstag trotzdem anlegen (z. B. Schaltstunden bis Prüfung fest geplant)
+                    und im Audit-Log dokumentieren
+                  </span>
+                </label>
+                {confirmB197Override && (
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    value={b197OverrideReason}
+                    onChange={(e) => setB197OverrideReason(e.target.value)}
+                    placeholder="Pflicht-Begründung für Audit-Log (mind. 5 Zeichen)…"
+                    className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="font-semibold text-rose-800">
+                Anlegen blockiert: Der schulweite B197-Wächter (strict_block) verhindert die
+                Prüfungsbuchung bis zur Erfüllung aller §-17a-FeV-Nachweise.
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
           <button
             type="button"
@@ -1245,7 +1333,11 @@ export const ExamSessionModal: React.FC<ExamSessionModalProps> = ({
               slots.length === 0 ||
               scheduleEval.hasExamOverlap ||
               requiresFahrlgStrictBlock ||
-              (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride)
+              (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride) ||
+              (b197ErrorDetails !== null &&
+                (!b197ErrorDetails.canOverrideWithConfirmation ||
+                  !confirmB197Override ||
+                  b197OverrideReason.trim().length < 5))
             }
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >

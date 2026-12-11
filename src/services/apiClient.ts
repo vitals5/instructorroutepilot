@@ -22,6 +22,8 @@ import type {
   AiUsageFeature,
   AlternatingVehicleWizardPayload,
   AutoSlotSwapConfigDto,
+  B197ExamGuardMode,
+  B197ProgressSummaryDto,
   CompetencyAreaConfigDto,
   CompetencyStatus,
   ReportAiDiagnosticPayload,
@@ -99,6 +101,7 @@ import type {
   RecordExamResultResponse,
   RegisterInstructorResponseDto,
   RideCategory,
+  RideTransmissionType,
   RideSeriesCreateResponseDto,
   RideSeriesFutureMutationResponseDto,
   RideSeriesFutureUpdatePayload,
@@ -180,6 +183,30 @@ export type ApiFahrlgErrorDetails = FahrlgDailyStatusDto & {
   canOverrideWithConfirmation?: boolean;
 };
 
+export interface ApiB197ErrorCandidateDetail {
+  studentId: string;
+  studentName: string;
+  missingManualMinutes: number;
+  missingManualUnits: number;
+  missingTestDrive: boolean;
+  completedManualMinutes: number;
+  requiredMinutes: number;
+  warningMessage: string;
+}
+
+export interface ApiB197ErrorDetails {
+  guardMode: B197ExamGuardMode;
+  canOverrideWithConfirmation: boolean;
+  studentId: string;
+  studentName: string;
+  missingManualMinutes: number;
+  missingManualUnits: number;
+  missingTestDrive: boolean;
+  completedManualMinutes: number;
+  requiredMinutes: number;
+  incompleteCandidates?: ApiB197ErrorCandidateDetail[];
+}
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code?: string;
@@ -187,6 +214,7 @@ export class ApiError extends Error {
   public readonly requireCaptcha?: boolean;
   public readonly turnstileSiteKey?: string;
   public readonly fahrlg?: ApiFahrlgErrorDetails;
+  public readonly b197?: ApiB197ErrorDetails;
 
   constructor(
     message: string,
@@ -197,6 +225,7 @@ export class ApiError extends Error {
       requireCaptcha?: boolean;
       turnstileSiteKey?: string;
       fahrlg?: ApiFahrlgErrorDetails;
+      b197?: ApiB197ErrorDetails;
     },
   ) {
     super(message);
@@ -207,6 +236,7 @@ export class ApiError extends Error {
     this.requireCaptcha = meta?.requireCaptcha;
     this.turnstileSiteKey = meta?.turnstileSiteKey;
     this.fahrlg = meta?.fahrlg;
+    this.b197 = meta?.b197;
   }
 }
 
@@ -267,6 +297,8 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   ALREADY_SIGNED: 'Diese Fahrstunde wurde bereits vom Fahrschüler quittiert.',
   FAHRLG_DAILY_LIMIT_EXCEEDED:
     'Gesetzliches Tageslimit (§ 28 FahrlG – max. 495 Min. / 11 Einheiten) für diesen Tag überschritten.',
+  B197_EXAM_READINESS_INCOMPLETE:
+    'B197-Prüfungsreife (§ 17a FeV) noch nicht vollständig erfüllt.',
   PAIRED_VEHICLE_UNAVAILABLE:
     'Das erforderliche Begleit- bzw. Zugfahrzeug ist in diesem Zeitraum nicht verfügbar.',
 };
@@ -484,6 +516,10 @@ async function apiRequest<T>(
       fahrlg:
         parsed.fahrlg && typeof parsed.fahrlg === 'object'
           ? (parsed.fahrlg as ApiFahrlgErrorDetails)
+          : undefined,
+      b197:
+        parsed.b197 && typeof parsed.b197 === 'object'
+          ? (parsed.b197 as ApiB197ErrorDetails)
           : undefined,
     });
   }
@@ -1328,6 +1364,15 @@ export const apiUpdateSchoolSpecialRideChains = (payload: SpecialRideChainConfig
     body: payload,
   });
 
+export const apiUpdateSchoolB197Guard = (payload: {
+  b197ExamGuardMode: B197ExamGuardMode;
+  b197RequiredManualMinutes: number;
+}) =>
+  apiRequest<{ school: DrivingSchoolDto | null }>('/api/school/b197-guard', {
+    method: 'PATCH',
+    body: payload,
+  });
+
 export const apiUpdateSchoolReminderDefaults = (payload: {
   reminder24hDefaultEnabled: boolean;
   reminder2hDefaultEnabled: boolean;
@@ -1831,6 +1876,8 @@ export interface UpsertLessonPayload {
   sendCreationEmail?: boolean;
   filledCancelledRideId?: string | null;
   confirmFahrlgOverride?: boolean;
+  confirmB197Override?: boolean;
+  b197OverrideReason?: string | null;
   isPublished?: boolean;
   buddyHandoverRideId?: string | null;
   targetInstructorId?: string | null;
@@ -2765,6 +2812,12 @@ export const apiSignRideInCar = (
     signatureData: string;
     lessonTopic?: string | null;
     signedAt?: string;
+    transmissionUsed?: RideTransmissionType | null;
+    manualMinutes?: number | null;
+    isB197TestDrive?: boolean;
+    b197TestDriveDurationMin?: number | null;
+    b197TestDriveUrbanRuralConfirmed?: boolean;
+    b197TestDrivePassed?: boolean;
     competencyUpdates?: Array<{ competencyKey: string; status: CompetencyStatus }>;
   },
 ) =>
@@ -2817,6 +2870,24 @@ export const apiGetStudentTrainingProof = (
     `/api/students/${encodeURIComponent(studentId)}/training-proof${suffix ? `?${suffix}` : ''}`,
   );
 };
+
+export const apiGetStudentB197Progress = (studentId: string) =>
+  apiRequest<{
+    studentId: string;
+    progress: B197ProgressSummaryDto;
+    guardConfig: { mode: B197ExamGuardMode; requiredManualMinutes: number };
+  }>(`/api/students/${encodeURIComponent(studentId)}/b197-progress`);
+
+export const apiIssueB197Certificate = (studentId: string) =>
+  apiRequest<{
+    ok: boolean;
+    certificateIssuedAt: string;
+    certificateNumber: string;
+    progress: B197ProgressSummaryDto;
+  }>(`/api/students/${encodeURIComponent(studentId)}/b197-certificate/issue`, {
+    method: 'POST',
+    body: {},
+  });
 
 // --- TÜV/DEKRA-Prüfungstag-Bündelung & Aufwärm-Fahrstunde ---
 export const apiListExamSessions = (

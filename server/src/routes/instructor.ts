@@ -5,6 +5,12 @@ import { requireRole } from '../middleware/auth.js';
 import { loadRecentAiPlanningBatches } from '../services/aiPlanningBatches.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
+  B197ExamReadinessError,
+  evaluateB197ExamReadinessGuard,
+  loadStudentB197ProgressFromDb,
+  resolveB197GuardConfig,
+} from '../services/b197Progress.js';
+import {
   ScheduleConflictError,
   checkRideConflictsTx,
   mapPgConflictError,
@@ -564,6 +570,8 @@ const lessonSchema = z.object({
   sendCreationEmail: z.boolean().optional(),
   filledCancelledRideId: z.string().uuid().nullable().optional(),
   confirmFahrlgOverride: z.boolean().optional(),
+  confirmB197Override: z.boolean().optional(),
+  b197OverrideReason: z.string().trim().max(500).nullable().optional(),
   isPublished: z.boolean().optional(),
   buddyHandoverRideId: z.string().uuid().nullable().optional(),
 });
@@ -1657,6 +1665,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         error: err.message,
         code: err.code,
         fahrlg: err.details,
+      });
+      return true;
+    }
+    if (err instanceof B197ExamReadinessError) {
+      void reply.code(422).send({
+        error: err.message,
+        code: err.code,
+        b197: err.details,
       });
       return true;
     }
@@ -4095,6 +4111,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     let complianceWarnings: string[] = [];
     let fahrlgOverrideConfirmed = false;
     let fahrlgBreakWarnings: string[] = [];
+    type B197OverrideAuditInfo = {
+      studentId: string;
+      studentName: string;
+      missingManualMinutes: number;
+      missingTestDrive: boolean;
+      overrideReason: string;
+    };
+    let b197OverrideAudit = null as B197OverrideAuditInfo | null;
     try {
       const [schoolInfo, schoolBranches] = await Promise.all([
         loadDrivingSchool(ctx.schoolId).catch(() => null),
@@ -4166,6 +4190,55 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           for (const mw of evaluateExamMilestoneWarnings(hydrated.student)) {
             complianceWarnings.push(mw.message);
           }
+          if (
+            hydrated.student.licenseClass === 'B197' &&
+            isRideActiveStatus(d.status)
+          ) {
+            const b197Progress = await loadStudentB197ProgressFromDb({
+              schoolId: ctx.schoolId,
+              studentId: hydrated.student.id,
+              db: client,
+            }).catch(() => null);
+            if (b197Progress) {
+              const guardCfg = resolveB197GuardConfig(schoolInfo);
+              const evalRes = evaluateB197ExamReadinessGuard({
+                studentName: hydrated.student.fullName,
+                licenseClass: hydrated.student.licenseClass,
+                progress: b197Progress,
+                guardMode: guardCfg.mode,
+                confirmOverride: d.confirmB197Override,
+                overrideReason: d.b197OverrideReason,
+              });
+              if (evalRes.blocked) {
+                throw new B197ExamReadinessError(
+                  evalRes.warningMessage || 'B197-Prüfungsreife unvollständig.',
+                  {
+                    guardMode: evalRes.guardMode,
+                    canOverrideWithConfirmation: evalRes.canOverrideWithConfirmation,
+                    studentId: hydrated.student.id,
+                    studentName: hydrated.student.fullName,
+                    missingManualMinutes: evalRes.missingManualMinutes,
+                    missingManualUnits: evalRes.missingManualUnits,
+                    missingTestDrive: evalRes.missingTestDrive,
+                    completedManualMinutes: b197Progress.completedManualMinutes,
+                    requiredMinutes: b197Progress.requiredMinutes,
+                  },
+                );
+              }
+              if (evalRes.warningMessage) {
+                complianceWarnings.push(evalRes.warningMessage);
+              }
+              if (evalRes.overrideConfirmed) {
+                b197OverrideAudit = {
+                  studentId: hydrated.student.id,
+                  studentName: hydrated.student.fullName,
+                  missingManualMinutes: evalRes.missingManualMinutes,
+                  missingTestDrive: evalRes.missingTestDrive,
+                  overrideReason: (d.b197OverrideReason ?? '').trim(),
+                };
+              }
+            }
+          }
         }
 
         const effectiveIsPublished = d.isPublished ?? (d.status !== 'draft');
@@ -4211,6 +4284,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         userId: ctx.authUser.id,
         ip: extractClientIp(request),
         details: { schoolId: ctx.schoolId, instructorId, lessonId: insertedId, date: d.date },
+      });
+    }
+    const b197CreateAudit = b197OverrideAudit;
+    if (b197CreateAudit) {
+      await recordSecurityAuditEvent({
+        eventType: 'B197_EXAM_GUARD_OVERRIDE_CONFIRMED',
+        userId: ctx.authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId: ctx.schoolId,
+          instructorId,
+          lessonId: insertedId,
+          date: d.date,
+          ...b197CreateAudit,
+        },
       });
     }
     if (fahrlgBreakWarnings.length > 0) {
@@ -4550,6 +4638,14 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
     let complianceWarnings: string[] = [];
     let fahrlgOverrideConfirmed = false;
     let fahrlgBreakWarnings: string[] = [];
+    type B197PutOverrideAuditInfo = {
+      studentId: string;
+      studentName: string;
+      missingManualMinutes: number;
+      missingTestDrive: boolean;
+      overrideReason: string;
+    };
+    let b197OverrideAudit = null as B197PutOverrideAuditInfo | null;
     let putPrevPublished = true;
     let putNextPublished = true;
     try {
@@ -4688,6 +4784,55 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
           for (const mw of evaluateExamMilestoneWarnings(h.student)) {
             complianceWarnings.push(mw.message);
           }
+          if (
+            h.student.licenseClass === 'B197' &&
+            isRideActiveStatus(d.status)
+          ) {
+            const b197Progress = await loadStudentB197ProgressFromDb({
+              schoolId: ctx.schoolId,
+              studentId: h.student.id,
+              db: client,
+            }).catch(() => null);
+            if (b197Progress) {
+              const guardCfg = resolveB197GuardConfig(schoolInfo);
+              const evalRes = evaluateB197ExamReadinessGuard({
+                studentName: h.student.fullName,
+                licenseClass: h.student.licenseClass,
+                progress: b197Progress,
+                guardMode: guardCfg.mode,
+                confirmOverride: d.confirmB197Override,
+                overrideReason: d.b197OverrideReason,
+              });
+              if (evalRes.blocked) {
+                throw new B197ExamReadinessError(
+                  evalRes.warningMessage || 'B197-Prüfungsreife unvollständig.',
+                  {
+                    guardMode: evalRes.guardMode,
+                    canOverrideWithConfirmation: evalRes.canOverrideWithConfirmation,
+                    studentId: h.student.id,
+                    studentName: h.student.fullName,
+                    missingManualMinutes: evalRes.missingManualMinutes,
+                    missingManualUnits: evalRes.missingManualUnits,
+                    missingTestDrive: evalRes.missingTestDrive,
+                    completedManualMinutes: b197Progress.completedManualMinutes,
+                    requiredMinutes: b197Progress.requiredMinutes,
+                  },
+                );
+              }
+              if (evalRes.warningMessage) {
+                complianceWarnings.push(evalRes.warningMessage);
+              }
+              if (evalRes.overrideConfirmed) {
+                b197OverrideAudit = {
+                  studentId: h.student.id,
+                  studentName: h.student.fullName,
+                  missingManualMinutes: evalRes.missingManualMinutes,
+                  missingTestDrive: evalRes.missingTestDrive,
+                  overrideReason: (d.b197OverrideReason ?? '').trim(),
+                };
+              }
+            }
+          }
         }
 
         await client.query(
@@ -4797,6 +4942,21 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
         userId: ctx.authUser.id,
         ip: extractClientIp(request),
         details: { schoolId: ctx.schoolId, instructorId, lessonId: id, date: d.date },
+      });
+    }
+    const b197PutAudit = b197OverrideAudit;
+    if (b197PutAudit) {
+      await recordSecurityAuditEvent({
+        eventType: 'B197_EXAM_GUARD_OVERRIDE_CONFIRMED',
+        userId: ctx.authUser.id,
+        ip: extractClientIp(request),
+        details: {
+          schoolId: ctx.schoolId,
+          instructorId,
+          lessonId: id,
+          date: d.date,
+          ...b197PutAudit,
+        },
       });
     }
     if (fahrlgBreakWarnings.length > 0) {

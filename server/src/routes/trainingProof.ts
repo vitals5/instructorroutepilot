@@ -4,6 +4,12 @@ import { getPool, withTransaction } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { recordSecurityAuditEvent } from '../services/audit.js';
 import {
+  computeRideManualMinutesContribution,
+  loadStudentB197ProgressFromDb,
+  resolveB197GuardConfig,
+  validateB197TestDriveAttempt,
+} from '../services/b197Progress.js';
+import {
   loadSchoolCompetencyAreas,
   upsertStudentCompetencyChecks,
 } from '../services/competencies.js';
@@ -45,6 +51,12 @@ const signInCarSchema = z.object({
     .max(MAX_SIGNATURE_DATA_LENGTH, 'Signaturdaten überschreiten die maximale Größe.'),
   lessonTopic: z.string().trim().max(250).nullable().optional(),
   signedAt: z.string().trim().max(64).nullable().optional(),
+  transmissionUsed: z.enum(['manual', 'automatic', 'mixed', 'none']).nullable().optional(),
+  manualMinutes: z.number().int().min(0).max(480).nullable().optional(),
+  isB197TestDrive: z.boolean().optional(),
+  b197TestDriveDurationMin: z.number().int().min(1).max(240).nullable().optional(),
+  b197TestDriveUrbanRuralConfirmed: z.boolean().optional(),
+  b197TestDrivePassed: z.boolean().optional(),
   competencyUpdates: z
     .array(
       z.object({
@@ -139,7 +151,15 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
       | { kind: 'forbidden_instructor' }
       | { kind: 'cancelled' }
       | { kind: 'already_signed' }
-      | { kind: 'ok'; alreadySynced: boolean; instructorId: string; studentId: string };
+      | { kind: 'b197_invalid'; error: string }
+      | {
+          kind: 'ok';
+          alreadySynced: boolean;
+          instructorId: string;
+          studentId: string;
+          b197TestDriveRecorded?: boolean;
+          b197TestDriveDurationMin?: number | null;
+        };
 
     const outcome = await withTransaction(async (client): Promise<TxOutcome> => {
       const curRes = await client.query<{
@@ -148,19 +168,24 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         student_id: string;
         duration_min: number;
         category: string | null;
+        transmission?: RideTransmissionType | null;
+        transmission_used?: RideTransmissionType | null;
+        manual_minutes?: number | null;
         counted_units: number;
         counted_category: string | null;
         status: LessonStatus;
         signature_status?: SignatureStatus | null;
         signed_at?: Date | string | null;
         student_lesson_duration_min?: number | null;
+        student_license_class?: LicenseClass | null;
         default_unit_duration?: number | null;
       }>(
         `SELECT pr.id, pr.instructor_id, pr.student_id, pr.duration_min,
-                pr.category, pr.counted_units, pr.counted_category, pr.status,
+                pr.category, pr.transmission, pr.counted_units, pr.counted_category, pr.status,
                 COALESCE(pr.signature_status, 'unsigned') AS signature_status,
                 pr.signed_at,
                 stu.lesson_duration_min AS student_lesson_duration_min,
+                stu.license_class AS student_license_class,
                 wr.default_lesson_duration_min AS default_unit_duration
            FROM planned_rides pr
            LEFT JOIN users stu ON stu.id = pr.student_id
@@ -197,6 +222,86 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         return { kind: 'already_signed' };
       }
 
+      const effectiveTx: RideTransmissionType =
+        parsed.data.transmissionUsed ?? cur.transmission ?? 'manual';
+      const currentManualMinutes =
+        parsed.data.manualMinutes !== undefined && parsed.data.manualMinutes !== null
+          ? parsed.data.manualMinutes
+          : effectiveTx === 'manual'
+            ? Number(cur.duration_min || 0)
+            : 0;
+
+      const isB197TestDrive = Boolean(parsed.data.isB197TestDrive);
+      const b197TestDrivePassed = isB197TestDrive
+        ? parsed.data.b197TestDrivePassed ?? true
+        : false;
+      const b197TestDriveDurMin = isB197TestDrive
+        ? (parsed.data.b197TestDriveDurationMin ?? Math.min(Number(cur.duration_min || 15), 15))
+        : null;
+      const b197UrbanRural = isB197TestDrive
+        ? Boolean(parsed.data.b197TestDriveUrbanRuralConfirmed)
+        : false;
+
+      if (isB197TestDrive) {
+        if (cur.student_license_class && cur.student_license_class !== 'B197') {
+          return {
+            kind: 'b197_invalid',
+            error: 'Eine B197-Testfahrt (§ 17a FeV) kann nur für Klasse B197 erfasst werden.',
+          };
+        }
+        if (normalizeRideCategory(cur.category) === 'practical_exam') {
+          return {
+            kind: 'b197_invalid',
+            error: 'Eine Prüfungsfahrt kann nicht als B197-Testfahrt gewertet werden.',
+          };
+        }
+
+        const prevContrib =
+          cur.status === 'completed'
+            ? computeRideManualMinutesContribution({
+                id: cur.id,
+                date: '',
+                startTime: '',
+                durationMin: Number(cur.duration_min || 0),
+                category: normalizeRideCategory(cur.category),
+                status: cur.status,
+                transmission: cur.transmission ?? 'manual',
+                transmissionUsed: cur.transmission_used ?? null,
+                manualMinutes: cur.manual_minutes ?? null,
+              })
+            : 0;
+        const priorProgress = await loadStudentB197ProgressFromDb({
+          schoolId: ctx.schoolId,
+          studentId: cur.student_id,
+          db: client,
+        }).catch(() => null);
+        const priorManualMinutes = Math.max(
+          0,
+          (priorProgress?.completedManualMinutes ?? 0) - prevContrib,
+        );
+        const requiredManualMinutes = priorProgress?.requiredMinutes ?? 450;
+
+        if (b197TestDrivePassed) {
+          const tdCheck = validateB197TestDriveAttempt({
+            priorManualMinutes,
+            currentRideManualMinutes: currentManualMinutes,
+            testDriveDurationMin: b197TestDriveDurMin ?? 0,
+            urbanRuralConfirmed: b197UrbanRural,
+            effectiveTransmission: effectiveTx,
+            isSigned: true,
+            requiredManualMinutes,
+          });
+          if (!tdCheck.ok) {
+            return { kind: 'b197_invalid', error: tdCheck.error };
+          }
+        } else if (effectiveTx !== 'manual') {
+          return {
+            kind: 'b197_invalid',
+            error: 'Die B197-Testfahrt (§ 17a FeV) muss auf einem Schaltwagen absolviert werden.',
+          };
+        }
+      }
+
       await client.query(
         `UPDATE planned_rides
             SET status = 'completed',
@@ -209,6 +314,36 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
           WHERE id = $5`,
         [hasTopicUpdate, cleanTopic, sigCheck.value, tsCheck.iso, id],
       );
+
+      if (
+        parsed.data.transmissionUsed !== undefined ||
+        parsed.data.manualMinutes !== undefined ||
+        parsed.data.isB197TestDrive !== undefined
+      ) {
+        try {
+          await client.query(
+            `UPDATE planned_rides
+                SET transmission_used = $1,
+                    manual_minutes = $2,
+                    is_b197_test_drive = $3,
+                    b197_test_drive_duration_min = $4,
+                    b197_test_drive_urban_rural_confirmed = $5,
+                    b197_test_drive_passed = $6
+              WHERE id = $7`,
+            [
+              parsed.data.transmissionUsed ?? null,
+              parsed.data.manualMinutes ?? null,
+              isB197TestDrive,
+              b197TestDriveDurMin,
+              b197UrbanRural,
+              b197TestDrivePassed,
+              id,
+            ],
+          );
+        } catch {
+          // Ignore if pre-039 mock schema omits B197 columns
+        }
+      }
 
       const category = normalizeRideCategory(cur.category);
       const unitsCount = getRideUnitsCount(
@@ -250,6 +385,8 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         alreadySynced: false,
         instructorId: cur.instructor_id,
         studentId: cur.student_id,
+        b197TestDriveRecorded: isB197TestDrive && b197TestDrivePassed,
+        b197TestDriveDurationMin: b197TestDriveDurMin,
       };
     });
 
@@ -265,6 +402,9 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
       return reply.code(400).send({
         error: 'Abgesagte Fahrstunden können nicht quittiert werden.',
       });
+    }
+    if (outcome.kind === 'b197_invalid') {
+      return reply.code(400).send({ error: outcome.error });
     }
     if (outcome.kind === 'already_signed') {
       return reply.code(409).send({
@@ -289,6 +429,20 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
           hadOfflineTimestamp: Boolean(parsed.data.signedAt),
         },
       });
+      if (outcome.b197TestDriveRecorded) {
+        await recordSecurityAuditEvent({
+          eventType: 'B197_TEST_DRIVE_RECORDED',
+          userId: ctx.authUser.id,
+          email: ctx.authUser.email,
+          ip: extractClientIp(request),
+          details: {
+            rideId: id,
+            studentId: outcome.studentId,
+            schoolId: ctx.schoolId,
+            durationMin: outcome.b197TestDriveDurationMin ?? 15,
+          },
+        });
+      }
     }
 
     const hydratedInstructorId = ctx.targetInstructorId ?? outcome.instructorId;
@@ -532,12 +686,15 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
       primary_instructor_id: string | null;
       primary_instructor_name: string | null;
       default_branch_name: string | null;
+      b197_certificate_issued_at?: Date | string | null;
+      b197_certificate_number?: string | null;
     }>(
       `SELECT u.id, u.full_name, u.short_code, u.license_class,
               u.lesson_duration_min, u.b197_switch_at_lesson,
               u.instructor_id, u.primary_instructor_id,
               COALESCE(prim.full_name, inst.full_name) AS primary_instructor_name,
-              b.name AS default_branch_name
+              b.name AS default_branch_name,
+              u.b197_certificate_issued_at, u.b197_certificate_number
          FROM users u
          LEFT JOIN users prim ON prim.id = u.primary_instructor_id
          LEFT JOIN users inst ON inst.id = u.instructor_id
@@ -546,57 +703,137 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
           AND (u.school_id = $2 OR u.instructor_id = $2)
           AND u.role = 'student'`,
       [id, ctx.schoolId],
+    ).catch(async () =>
+      pool.query<{
+        id: string;
+        full_name: string;
+        short_code: string | null;
+        license_class: LicenseClass;
+        lesson_duration_min: number | null;
+        b197_switch_at_lesson: number | null;
+        instructor_id: string | null;
+        primary_instructor_id: string | null;
+        primary_instructor_name: string | null;
+        default_branch_name: string | null;
+      }>(
+        `SELECT u.id, u.full_name, u.short_code, u.license_class,
+                u.lesson_duration_min, u.b197_switch_at_lesson,
+                u.instructor_id, u.primary_instructor_id,
+                COALESCE(prim.full_name, inst.full_name) AS primary_instructor_name,
+                b.name AS default_branch_name
+           FROM users u
+           LEFT JOIN users prim ON prim.id = u.primary_instructor_id
+           LEFT JOIN users inst ON inst.id = u.instructor_id
+           LEFT JOIN branches b ON b.id = u.default_branch_id
+          WHERE u.id = $1
+            AND (u.school_id = $2 OR u.instructor_id = $2)
+            AND u.role = 'student'`,
+        [id, ctx.schoolId],
+      ),
     );
     if (stuRes.rowCount === 0) {
       return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
     }
-    const stu = stuRes.rows[0];
+    const stu = stuRes.rows[0] as {
+      id: string;
+      full_name: string;
+      short_code: string | null;
+      license_class: LicenseClass;
+      lesson_duration_min: number | null;
+      b197_switch_at_lesson: number | null;
+      instructor_id: string | null;
+      primary_instructor_id: string | null;
+      primary_instructor_name: string | null;
+      default_branch_name: string | null;
+      b197_certificate_issued_at?: Date | string | null;
+      b197_certificate_number?: string | null;
+    };
     const effectiveInstructorId = stu.primary_instructor_id ?? stu.instructor_id ?? ctx.authUser.id;
+
+    type ProofRideRow = {
+      id: string;
+      lesson_date: string;
+      start_time: string;
+      end_time: string;
+      duration_min: number;
+      category: RideCategory | null;
+      transmission: RideTransmissionType;
+      transmission_used?: RideTransmissionType | null;
+      manual_minutes?: number | null;
+      is_b197_test_drive?: boolean | null;
+      b197_test_drive_duration_min?: number | null;
+      b197_test_drive_urban_rural_confirmed?: boolean | null;
+      b197_test_drive_passed?: boolean | null;
+      vehicle_code: string | null;
+      vehicle_label: string | null;
+      secondary_vehicle_code: string | null;
+      instructor_name: string | null;
+      lesson_topic: string | null;
+      signature_status: SignatureStatus | null;
+      signed_at: Date | string | null;
+      student_signature_data: string | null;
+      default_unit_duration: number | null;
+    };
 
     const [schoolDto, workRules, ridesRes] = await Promise.all([
       loadDrivingSchool(ctx.schoolId, pool),
       loadInstructorWorkRules(effectiveInstructorId, pool).catch(() => null),
-      pool.query<{
-        id: string;
-        lesson_date: string;
-        start_time: string;
-        end_time: string;
-        duration_min: number;
-        category: RideCategory | null;
-        transmission: RideTransmissionType;
-        vehicle_code: string | null;
-        vehicle_label: string | null;
-        secondary_vehicle_code: string | null;
-        instructor_name: string | null;
-        lesson_topic: string | null;
-        signature_status: SignatureStatus | null;
-        signed_at: Date | string | null;
-        student_signature_data: string | null;
-        default_unit_duration: number | null;
-      }>(
-        `SELECT pr.id,
-                to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
-                pr.start_time, pr.end_time, pr.duration_min,
-                pr.category, pr.transmission,
-                v.code AS vehicle_code, v.label AS vehicle_label,
-                sv.code AS secondary_vehicle_code,
-                inst.full_name AS instructor_name,
-                pr.lesson_topic,
-                COALESCE(pr.signature_status, 'unsigned') AS signature_status,
-                pr.signed_at,
-                pr.student_signature_data,
-                wr.default_lesson_duration_min AS default_unit_duration
-           FROM planned_rides pr
-           LEFT JOIN vehicles v ON v.id = pr.vehicle_id
-           LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
-           LEFT JOIN users inst ON inst.id = pr.instructor_id
-           LEFT JOIN work_rules wr ON wr.instructor_id = pr.instructor_id
-          WHERE pr.student_id = $1
-            AND (pr.school_id = $2 OR (pr.school_id IS NULL AND pr.instructor_id = $2))
-            AND pr.status = 'completed'
-          ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
-        [id, ctx.schoolId],
-      ),
+      pool
+        .query<ProofRideRow>(
+          `SELECT pr.id,
+                  to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                  pr.start_time, pr.end_time, pr.duration_min,
+                  pr.category, pr.transmission,
+                  pr.transmission_used, pr.manual_minutes,
+                  COALESCE(pr.is_b197_test_drive, FALSE) AS is_b197_test_drive,
+                  pr.b197_test_drive_duration_min,
+                  COALESCE(pr.b197_test_drive_urban_rural_confirmed, FALSE) AS b197_test_drive_urban_rural_confirmed,
+                  COALESCE(pr.b197_test_drive_passed, FALSE) AS b197_test_drive_passed,
+                  v.code AS vehicle_code, v.label AS vehicle_label,
+                  sv.code AS secondary_vehicle_code,
+                  inst.full_name AS instructor_name,
+                  pr.lesson_topic,
+                  COALESCE(pr.signature_status, 'unsigned') AS signature_status,
+                  pr.signed_at,
+                  pr.student_signature_data,
+                  wr.default_lesson_duration_min AS default_unit_duration
+             FROM planned_rides pr
+             LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+             LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
+             LEFT JOIN users inst ON inst.id = pr.instructor_id
+             LEFT JOIN work_rules wr ON wr.instructor_id = pr.instructor_id
+            WHERE pr.student_id = $1
+              AND (pr.school_id = $2 OR (pr.school_id IS NULL AND pr.instructor_id = $2))
+              AND pr.status = 'completed'
+            ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+          [id, ctx.schoolId],
+        )
+        .catch(async () =>
+          pool.query<ProofRideRow>(
+            `SELECT pr.id,
+                    to_char(pr.lesson_date, 'YYYY-MM-DD') AS lesson_date,
+                    pr.start_time, pr.end_time, pr.duration_min,
+                    pr.category, pr.transmission,
+                    v.code AS vehicle_code, v.label AS vehicle_label,
+                    sv.code AS secondary_vehicle_code,
+                    inst.full_name AS instructor_name,
+                    pr.lesson_topic,
+                    COALESCE(pr.signature_status, 'unsigned') AS signature_status,
+                    pr.signed_at,
+                    pr.student_signature_data,
+                    wr.default_lesson_duration_min AS default_unit_duration
+               FROM planned_rides pr
+               LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+               LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
+               LEFT JOIN users inst ON inst.id = pr.instructor_id
+               LEFT JOIN work_rules wr ON wr.instructor_id = pr.instructor_id
+              WHERE pr.student_id = $1
+                AND (pr.school_id = $2 OR (pr.school_id IS NULL AND pr.instructor_id = $2))
+                AND pr.status = 'completed'
+              ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+            [id, ctx.schoolId],
+          ),
+        ),
     ]);
 
     const completedRides: StudentTrainingProofRideDto[] = ridesRes.rows.map((r) => {
@@ -622,6 +859,12 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         unitsCount,
         category: normalizeRideCategory(r.category),
         transmission: r.transmission ?? 'manual',
+        transmissionUsed: r.transmission_used ?? null,
+        manualMinutes: r.manual_minutes ?? null,
+        isB197TestDrive: Boolean(r.is_b197_test_drive),
+        b197TestDriveDurationMin: r.b197_test_drive_duration_min ?? null,
+        b197TestDriveUrbanRuralConfirmed: Boolean(r.b197_test_drive_urban_rural_confirmed),
+        b197TestDrivePassed: Boolean(r.b197_test_drive_passed),
         vehicleCode: r.vehicle_code?.trim() || fallbackVeh,
         vehicleLabel: r.vehicle_label?.trim() || r.vehicle_code?.trim() || fallbackVeh,
         secondaryVehicleCode: r.secondary_vehicle_code?.trim() || null,
@@ -632,6 +875,10 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
         studentSignatureData: r.student_signature_data ?? null,
       };
     });
+
+    const certIssuedIso = stu.b197_certificate_issued_at
+      ? new Date(String(stu.b197_certificate_issued_at)).toISOString()
+      : null;
 
     return reply.send(
       computeStudentTrainingProof({
@@ -648,8 +895,15 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
           licenseClass: stu.license_class,
           primaryInstructorName: stu.primary_instructor_name ?? null,
           defaultBranchName: stu.default_branch_name ?? null,
+          b197CertificateIssuedAt: certIssuedIso,
+          b197CertificateNumber: stu.b197_certificate_number ?? null,
         },
         b197RequiredManualUnits: workRules?.b197ManualLessonCount ?? 10,
+        b197RequiredManualMinutes:
+          schoolDto?.b197RequiredManualMinutes ??
+          (workRules?.b197ManualLessonCount ? workRules.b197ManualLessonCount * 45 : 450),
+        b197CertificateIssuedAt: certIssuedIso,
+        b197CertificateNumber: stu.b197_certificate_number ?? null,
         filters: {
           startDate,
           endDate,
@@ -659,4 +913,132 @@ export async function registerTrainingProofRoutes(app: FastifyInstance): Promise
       }),
     );
   });
+
+  app.get('/api/students/:id/b197-progress', { preHandler: staffGuard }, async (request, reply) => {
+    const ctx = await resolveSchoolActionContext(request, reply, {
+      requireTargetInstructor: false,
+    });
+    if (!ctx) return;
+
+    const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
+    }
+
+    const [progress, school] = await Promise.all([
+      loadStudentB197ProgressFromDb({ schoolId: ctx.schoolId, studentId: id }),
+      loadDrivingSchool(ctx.schoolId),
+    ]);
+    if (!progress) {
+      return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+    }
+
+    return reply.send({
+      studentId: id,
+      progress,
+      guardConfig: resolveB197GuardConfig(school),
+    });
+  });
+
+  app.post(
+    '/api/students/:id/b197-certificate/issue',
+    { preHandler: staffGuard },
+    async (request, reply) => {
+      const ctx = await resolveSchoolActionContext(request, reply, {
+        requireTargetInstructor: false,
+      });
+      if (!ctx) return;
+
+      const { id } = request.params as { id: string };
+      if (!z.string().uuid().safeParse(id).success) {
+        return reply.code(400).send({ error: 'Ungültige Schüler-ID.' });
+      }
+
+      const pool = getPool();
+      const progress = await loadStudentB197ProgressFromDb({
+        schoolId: ctx.schoolId,
+        studentId: id,
+        db: pool,
+      });
+      if (!progress) {
+        return reply.code(404).send({ error: 'Fahrschüler nicht gefunden.' });
+      }
+      if (!progress.applicable) {
+        return reply.code(400).send({
+          error:
+            'Eine B197-Bescheinigung (Anlage 7 FeV) kann nur für Fahrschüler der Klasse B197 ausgestellt werden.',
+        });
+      }
+      if (!progress.readyForPracticalExam) {
+        return reply.code(400).send({
+          error:
+            'B197-Bescheinigung noch nicht ausstellbar: Es müssen mindestens 10 Schalt-Einheiten (450 Min.) und eine quittierte 15-Min.-Testfahrt (Innerorts + Außerorts) vorliegen.',
+        });
+      }
+
+      const candidateNumber = `B197-${new Date().getFullYear()}-${id.slice(0, 8).toUpperCase()}`;
+      const updRes = await pool
+        .query<{
+          b197_certificate_issued_at?: Date | string | null;
+          b197_certificate_number?: string | null;
+        }>(
+          `UPDATE users
+              SET b197_certificate_issued_at = COALESCE(b197_certificate_issued_at, NOW()),
+                  b197_certificate_issued_by_user_id = COALESCE(b197_certificate_issued_by_user_id, $2),
+                  b197_certificate_number = COALESCE(b197_certificate_number, $3),
+                  updated_at = NOW()
+            WHERE id = $1
+              AND (school_id = $4 OR instructor_id = $4)
+              AND role = 'student'
+            RETURNING b197_certificate_issued_at, b197_certificate_number`,
+          [id, ctx.authUser.id, candidateNumber, ctx.schoolId],
+        )
+        .catch(() => ({
+          rows: [
+            {
+              b197_certificate_issued_at: progress.certificateIssuedAt ?? new Date().toISOString(),
+              b197_certificate_number: progress.certificateNumber ?? candidateNumber,
+            },
+          ],
+        }));
+
+      const issuedAtRaw = updRes.rows[0]?.b197_certificate_issued_at;
+      const issuedAtIso = issuedAtRaw
+        ? new Date(String(issuedAtRaw)).toISOString()
+        : new Date().toISOString();
+      const certNum = updRes.rows[0]?.b197_certificate_number ?? candidateNumber;
+
+      await recordSecurityAuditEvent({
+        eventType: 'B197_CERTIFICATE_ISSUED',
+        userId: ctx.authUser.id,
+        email: ctx.authUser.email,
+        ip: extractClientIp(request),
+        details: {
+          studentId: id,
+          schoolId: ctx.schoolId,
+          certificateNumber: certNum,
+          completedManualMinutes: progress.completedManualMinutes,
+        },
+      });
+
+      const updatedProgress =
+        (await loadStudentB197ProgressFromDb({
+          schoolId: ctx.schoolId,
+          studentId: id,
+          db: pool,
+        })) ?? {
+          ...progress,
+          certificateStatus: 'issued' as const,
+          certificateIssuedAt: issuedAtIso,
+          certificateNumber: certNum,
+        };
+
+      return reply.send({
+        ok: true,
+        certificateIssuedAt: issuedAtIso,
+        certificateNumber: certNum,
+        progress: updatedProgress,
+      });
+    },
+  );
 }

@@ -6,6 +6,7 @@ import type {
   AvailabilityPickupLocationType,
   AvailabilitySlotDto,
   AiPlanningBatchDto,
+  B197ExamGuardMode,
   BillingSyncStatus,
   BlockedPeriodDto,
   BranchDto,
@@ -59,6 +60,10 @@ import {
   normalizeCompetencyAreasConfig,
 } from './competencies.js';
 import { getAiPlanningLimitsSnapshot } from './aiUsage.js';
+import {
+  computeStudentB197Progress,
+  DEFAULT_B197_REQUIRED_MINUTES,
+} from './b197Progress.js';
 import { loadRecentAiPlanningBatches } from './aiPlanningBatches.js';
 import { loadSchoolScheduleTimeBlocks } from './scheduleTimeBlocks.js';
 import { loadSchoolExamSessions } from './examSessions.js';
@@ -340,6 +345,41 @@ export async function loadDrivingSchool(
       // Ignore if test mock or pre-035 schema omits v2.19.0 driving_schools columns
     }
 
+    let b197ExamGuardMode: B197ExamGuardMode | undefined;
+    let b197RequiredManualMinutes: number | undefined;
+    try {
+      const ext039 = await db.query<{
+        b197_exam_guard_mode?: string | null;
+        b197_required_manual_minutes?: number | null;
+      }>(
+        `SELECT b197_exam_guard_mode, b197_required_manual_minutes
+           FROM driving_schools
+          WHERE id = $1`,
+        [schoolId],
+      );
+      const r039 = ext039.rows?.[0];
+      if (r039) {
+        if (
+          r039.b197_exam_guard_mode === 'warn_only' ||
+          r039.b197_exam_guard_mode === 'warn_confirm' ||
+          r039.b197_exam_guard_mode === 'strict_block'
+        ) {
+          b197ExamGuardMode = r039.b197_exam_guard_mode;
+        }
+        if (
+          r039.b197_required_manual_minutes != null &&
+          Number.isFinite(Number(r039.b197_required_manual_minutes))
+        ) {
+          b197RequiredManualMinutes = Math.max(
+            45,
+            Math.min(1800, Math.round(Number(r039.b197_required_manual_minutes))),
+          );
+        }
+      }
+    } catch {
+      // Ignore if test mock or pre-039 schema omits b197 guard columns
+    }
+
     return {
       id: row.id,
       name: row.name,
@@ -372,6 +412,10 @@ export async function loadDrivingSchool(
       highwayPreferredUnits,
       nightPreferredUnits,
       specialRideChainMode,
+      ...(b197ExamGuardMode ? { b197ExamGuardMode } : {}),
+      ...(b197RequiredManualMinutes !== undefined
+        ? { b197RequiredManualMinutes }
+        : {}),
     };
   } catch {
     return null;
@@ -920,6 +964,8 @@ export async function loadInstructorStudents(
     reminder_24h_enabled?: boolean | null;
     reminder_2h_enabled?: boolean | null;
     reminder_push_enabled?: boolean | null;
+    b197_certificate_issued_at?: Date | string | null;
+    b197_certificate_number?: string | null;
   }>(
     `SELECT u.*, prim.full_name AS primary_instructor_name
        FROM users u
@@ -1177,6 +1223,10 @@ export async function loadInstructorStudents(
       onboardingCompletedAt: r.onboarding_completed_at
         ? new Date(r.onboarding_completed_at).toISOString()
         : null,
+      b197CertificateIssuedAt: r.b197_certificate_issued_at
+        ? new Date(r.b197_certificate_issued_at).toISOString()
+        : null,
+      b197CertificateNumber: r.b197_certificate_number ?? null,
     };
   });
 }
@@ -1188,27 +1238,84 @@ export function attachExamCountdownsToStudents(
   blockedPeriods: BlockedPeriodDto[],
   branches: BranchDto[],
   todayIso?: string,
+  school?: Pick<DrivingSchoolDto, 'b197RequiredManualMinutes'> | null,
 ): StudentDto[] {
   const unitBaseDefault = Math.max(30, workRules.defaultLessonDurationMin || 45);
   const b197Target = Math.max(1, workRules.b197ManualLessonCount ?? 10);
+  const b197ReqMinutes = Math.max(
+    45,
+    Math.round(
+      school?.b197RequiredManualMinutes ??
+        (workRules.b197ManualLessonCount
+          ? workRules.b197ManualLessonCount * 45
+          : DEFAULT_B197_REQUIRED_MINUTES),
+    ),
+  );
+
+  const lessonsByStudent = new Map<string, PlannedRideDto[]>();
+  for (const l of schoolLessons) {
+    const arr = lessonsByStudent.get(l.studentId);
+    if (arr) {
+      arr.push(l);
+    } else {
+      lessonsByStudent.set(l.studentId, [l]);
+    }
+  }
 
   return students.map((student) => {
+    const stuLessons = lessonsByStudent.get(student.id) ?? [];
     const unitMin = Math.max(30, student.lessonDurationMin || unitBaseDefault);
     let completedManualUnits = 0;
-    for (const l of schoolLessons) {
+    for (const l of stuLessons) {
+      const effectiveTx = l.transmissionUsed ?? l.transmission;
       if (
-        l.studentId === student.id &&
         l.status === 'completed' &&
         l.category !== 'practical_exam' &&
-        l.transmission === 'manual'
+        effectiveTx === 'manual'
       ) {
         completedManualUnits += Math.max(1, Math.round((l.durationMin || unitMin) / unitMin));
       }
     }
+
+    const b197Progress =
+      student.licenseClass === 'B197'
+        ? computeStudentB197Progress({
+            licenseClass: student.licenseClass,
+            requiredManualMinutes: b197ReqMinutes,
+            b197CertificateIssuedAt: student.b197CertificateIssuedAt ?? null,
+            b197CertificateNumber: student.b197CertificateNumber ?? null,
+            rides: stuLessons.map((l) => ({
+              id: l.id,
+              date: l.date,
+              startTime: l.startTime,
+              durationMin: l.durationMin,
+              category: l.category,
+              status: l.status,
+              transmission: l.transmission,
+              transmissionUsed: l.transmissionUsed ?? null,
+              manualMinutes: l.manualMinutes ?? null,
+              signatureStatus: l.signatureStatus ?? 'unsigned',
+              isB197TestDrive: Boolean(l.isB197TestDrive),
+              b197TestDriveDurationMin: l.b197TestDriveDurationMin ?? null,
+              b197TestDriveUrbanRuralConfirmed: Boolean(l.b197TestDriveUrbanRuralConfirmed),
+              b197TestDrivePassed: Boolean(l.b197TestDrivePassed),
+              instructorName: l.instructorName ?? null,
+              vehicleCode: l.vehicleCode ?? null,
+            })),
+          })
+        : null;
+
     return {
       ...student,
-      b197ManualUnitsCompleted: completedManualUnits,
-      ...(student.licenseClass === 'B197' ? { b197ManualUnitsTarget: b197Target } : {}),
+      b197ManualUnitsCompleted: b197Progress
+        ? b197Progress.completedManualUnits
+        : completedManualUnits,
+      ...(student.licenseClass === 'B197'
+        ? {
+            b197ManualUnitsTarget: b197Progress?.requiredUnits ?? b197Target,
+            b197Progress: b197Progress ?? undefined,
+          }
+        : {}),
       examCountdown: computeStudentExamCountdown({
         student,
         schoolLessons,
@@ -1240,6 +1347,12 @@ interface RawRideRow {
   vehicle_id: string | null;
   secondary_vehicle_id: string | null;
   transmission: RideTransmissionType;
+  transmission_used?: RideTransmissionType | null;
+  manual_minutes?: number | null;
+  is_b197_test_drive?: boolean | null;
+  b197_test_drive_duration_min?: number | null;
+  b197_test_drive_urban_rural_confirmed?: boolean | null;
+  b197_test_drive_passed?: boolean | null;
   category: RideCategory | null;
   lesson_topic?: string | null;
   internal_notes?: string | null;
@@ -1304,6 +1417,12 @@ function mapRideRows(rows: RawRideRow[], vehicles: VehicleDto[]): PlannedRideDto
       vehicleId: r.vehicle_id,
       secondaryVehicleId: r.secondary_vehicle_id ?? null,
       transmission: r.transmission,
+      transmissionUsed: r.transmission_used ?? null,
+      manualMinutes: r.manual_minutes ?? null,
+      isB197TestDrive: Boolean(r.is_b197_test_drive),
+      b197TestDriveDurationMin: r.b197_test_drive_duration_min ?? null,
+      b197TestDriveUrbanRuralConfirmed: Boolean(r.b197_test_drive_urban_rural_confirmed),
+      b197TestDrivePassed: Boolean(r.b197_test_drive_passed),
       vehicleCode: veh?.code ?? fallbackLabel,
       vehicleLabel: veh?.label ?? fallbackLabel,
       vehicleType: veh?.vehicleType ?? null,
@@ -1980,6 +2099,8 @@ export async function loadInstructorWorkspace(
     workRules,
     blockedPeriods,
     branches,
+    undefined,
+    school,
   );
 
   return {
@@ -2017,7 +2138,7 @@ export async function loadHydratedSchoolStudents(
   preloadedSchoolLessons?: PlannedRideDto[],
   db: pg.Pool | pg.PoolClient = getPool(),
 ) {
-  const [branches, vehicles, workRules, blockedPeriods, schoolLessons] = await Promise.all([
+  const [branches, vehicles, workRules, blockedPeriods, schoolLessons, school] = await Promise.all([
     loadInstructorBranches(schoolId, db),
     loadInstructorVehicles(schoolId, db),
     loadInstructorWorkRules(instructorId, db),
@@ -2025,6 +2146,7 @@ export async function loadHydratedSchoolStudents(
     preloadedSchoolLessons
       ? Promise.resolve(preloadedSchoolLessons)
       : loadSchoolLessons(schoolId, undefined, db),
+    loadDrivingSchool(schoolId, db).catch(() => null),
   ]);
   const rawStudents = await loadInstructorStudents(schoolId, vehicles, workRules, db, {
     targetInstructorId: instructorId,
@@ -2041,6 +2163,8 @@ export async function loadHydratedSchoolStudents(
       workRules,
       blockedPeriods,
       branches,
+      undefined,
+      school,
     ),
   };
 }
@@ -2049,7 +2173,7 @@ export async function loadStudentLessonsForPortal(
   studentId: string,
   db: pg.Pool | pg.PoolClient = getPool(),
 ) {
-  const res = await db.query<{
+  type PortalRideRow = {
     id: string;
     lesson_date: string;
     start_time: string;
@@ -2058,6 +2182,12 @@ export async function loadStudentLessonsForPortal(
     category: RideCategory | null;
     lesson_topic?: string | null;
     transmission: RideTransmissionType;
+    transmission_used?: RideTransmissionType | null;
+    manual_minutes?: number | null;
+    is_b197_test_drive?: boolean | null;
+    b197_test_drive_duration_min?: number | null;
+    b197_test_drive_urban_rural_confirmed?: boolean | null;
+    b197_test_drive_passed?: boolean | null;
     vehicle_code: string | null;
     vehicle_label: string | null;
     vehicle_type: VehicleType | null;
@@ -2082,38 +2212,80 @@ export async function loadStudentLessonsForPortal(
     series_id?: string | null;
     original_instructor_id?: string | null;
     original_instructor_name?: string | null;
-  }>(
-    `SELECT
-       pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
-       pr.category, pr.lesson_topic, pr.transmission,
-       v.code AS vehicle_code, v.label AS vehicle_label, v.vehicle_type AS vehicle_type,
-       sv.code AS secondary_vehicle_code, sv.vehicle_type AS secondary_vehicle_type,
-       b.name AS branch_name,
-       pr.instructor_id,
-       inst.full_name AS instructor_name,
-       pr.pickup_label, pr.pickup_address,
-       pr.dropoff_label, pr.dropoff_address,
-       pr.status, pr.cancellation_reason, pr.cancelled_at,
-       pr.signature_status, pr.signed_at, pr.student_signature_data,
-       COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
-       pr.buddy_handover_ride_id,
-       bstu.full_name AS buddy_student_full_name,
-       pr.series_id,
-       pr.original_instructor_id,
-       orig_inst.full_name AS original_instructor_name
-     FROM planned_rides pr
-     LEFT JOIN vehicles v ON v.id = pr.vehicle_id
-     LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
-     LEFT JOIN branches b ON b.id = pr.branch_id
-     LEFT JOIN users inst ON inst.id = pr.instructor_id
-     LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
-     LEFT JOIN users bstu ON bstu.id = br.student_id
-     LEFT JOIN users orig_inst ON orig_inst.id = pr.original_instructor_id
-     WHERE pr.student_id = $1
-       AND COALESCE(pr.is_published, TRUE) = TRUE
-     ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
-    [studentId],
-  );
+  };
+
+  const res = await db
+    .query<PortalRideRow>(
+      `SELECT
+         pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
+         pr.category, pr.lesson_topic, pr.transmission,
+         pr.transmission_used, pr.manual_minutes,
+         COALESCE(pr.is_b197_test_drive, FALSE) AS is_b197_test_drive,
+         pr.b197_test_drive_duration_min,
+         COALESCE(pr.b197_test_drive_urban_rural_confirmed, FALSE) AS b197_test_drive_urban_rural_confirmed,
+         COALESCE(pr.b197_test_drive_passed, FALSE) AS b197_test_drive_passed,
+         v.code AS vehicle_code, v.label AS vehicle_label, v.vehicle_type AS vehicle_type,
+         sv.code AS secondary_vehicle_code, sv.vehicle_type AS secondary_vehicle_type,
+         b.name AS branch_name,
+         pr.instructor_id,
+         inst.full_name AS instructor_name,
+         pr.pickup_label, pr.pickup_address,
+         pr.dropoff_label, pr.dropoff_address,
+         pr.status, pr.cancellation_reason, pr.cancelled_at,
+         pr.signature_status, pr.signed_at, pr.student_signature_data,
+         COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
+         pr.buddy_handover_ride_id,
+         bstu.full_name AS buddy_student_full_name,
+         pr.series_id,
+         pr.original_instructor_id,
+         orig_inst.full_name AS original_instructor_name
+       FROM planned_rides pr
+       LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+       LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
+       LEFT JOIN branches b ON b.id = pr.branch_id
+       LEFT JOIN users inst ON inst.id = pr.instructor_id
+       LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
+       LEFT JOIN users bstu ON bstu.id = br.student_id
+       LEFT JOIN users orig_inst ON orig_inst.id = pr.original_instructor_id
+       WHERE pr.student_id = $1
+         AND COALESCE(pr.is_published, TRUE) = TRUE
+       ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+      [studentId],
+    )
+    .catch(async () =>
+      db.query<PortalRideRow>(
+        `SELECT
+           pr.id, pr.lesson_date, pr.start_time, pr.end_time, pr.duration_min,
+           pr.category, pr.lesson_topic, pr.transmission,
+           v.code AS vehicle_code, v.label AS vehicle_label, v.vehicle_type AS vehicle_type,
+           sv.code AS secondary_vehicle_code, sv.vehicle_type AS secondary_vehicle_type,
+           b.name AS branch_name,
+           pr.instructor_id,
+           inst.full_name AS instructor_name,
+           pr.pickup_label, pr.pickup_address,
+           pr.dropoff_label, pr.dropoff_address,
+           pr.status, pr.cancellation_reason, pr.cancelled_at,
+           pr.signature_status, pr.signed_at, pr.student_signature_data,
+           COALESCE(pr.is_warm_up, FALSE) AS is_warm_up,
+           pr.buddy_handover_ride_id,
+           bstu.full_name AS buddy_student_full_name,
+           pr.series_id,
+           pr.original_instructor_id,
+           orig_inst.full_name AS original_instructor_name
+         FROM planned_rides pr
+         LEFT JOIN vehicles v ON v.id = pr.vehicle_id
+         LEFT JOIN vehicles sv ON sv.id = pr.secondary_vehicle_id
+         LEFT JOIN branches b ON b.id = pr.branch_id
+         LEFT JOIN users inst ON inst.id = pr.instructor_id
+         LEFT JOIN planned_rides br ON br.id = pr.buddy_handover_ride_id
+         LEFT JOIN users bstu ON bstu.id = br.student_id
+         LEFT JOIN users orig_inst ON orig_inst.id = pr.original_instructor_id
+         WHERE pr.student_id = $1
+           AND COALESCE(pr.is_published, TRUE) = TRUE
+         ORDER BY pr.lesson_date ASC, pr.start_time ASC`,
+        [studentId],
+      ),
+    );
 
   return res.rows.map((r) => {
     const fallbackLabel =
@@ -2133,6 +2305,12 @@ export async function loadStudentLessonsForPortal(
       category: r.category ?? 'regular',
       lessonTopic: r.lesson_topic ?? null,
       transmission: r.transmission,
+      transmissionUsed: r.transmission_used ?? null,
+      manualMinutes: r.manual_minutes ?? null,
+      isB197TestDrive: Boolean(r.is_b197_test_drive),
+      b197TestDriveDurationMin: r.b197_test_drive_duration_min ?? null,
+      b197TestDriveUrbanRuralConfirmed: Boolean(r.b197_test_drive_urban_rural_confirmed),
+      b197TestDrivePassed: Boolean(r.b197_test_drive_passed),
       vehicleCode: r.vehicle_code ?? fallbackLabel,
       vehicleLabel: r.vehicle_label ?? fallbackLabel,
       vehicleType: r.vehicle_type ?? null,

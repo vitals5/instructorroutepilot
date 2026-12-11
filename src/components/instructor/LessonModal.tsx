@@ -33,7 +33,7 @@ import {
   resolveSpecialRideChainConfig,
   SPECIAL_RIDE_UNIT_RANGES,
 } from '../../domain/specialRideChains';
-import { ApiError } from '../../services/apiClient';
+import { ApiError, type ApiB197ErrorDetails } from '../../services/apiClient';
 import {
   generateSeriesOccurrenceDates,
   MAX_SERIES_OCCURRENCES,
@@ -161,6 +161,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmFahrlgOverride, setConfirmFahrlgOverride] = useState(false);
   const [serverOverridePrompt, setServerOverridePrompt] = useState<string | null>(null);
+  const [confirmB197Override, setConfirmB197Override] = useState(false);
+  const [b197OverrideReason, setB197OverrideReason] = useState('');
+  const [b197ErrorDetails, setB197ErrorDetails] = useState<ApiB197ErrorDetails | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [sigResetOpen, setSigResetOpen] = useState(false);
   const [sigResetReason, setSigResetReason] = useState('');
@@ -173,6 +176,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     setSaveError(null);
     setConfirmFahrlgOverride(false);
     setServerOverridePrompt(null);
+    setConfirmB197Override(false);
+    setB197OverrideReason('');
+    setB197ErrorDetails(null);
     setSigResetOpen(false);
     setSigResetReason('');
     setCompetencyDraft({});
@@ -849,6 +855,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         source: initialLesson?.source ?? ('manual' as const),
         isPublished: !saveAsDraft,
         ...(confirmFahrlgOverride ? { confirmFahrlgOverride: true } : {}),
+        ...(confirmB197Override && b197OverrideReason.trim().length >= 5
+          ? {
+              confirmB197Override: true,
+              b197OverrideReason: b197OverrideReason.trim(),
+            }
+          : {}),
         ...(!initialLesson
           ? { sendCreationEmail: !saveAsDraft && canSendCreationEmail && sendCreationEmail }
           : {}),
@@ -899,6 +911,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
       onClose();
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === 'B197_EXAM_READINESS_INCOMPLETE' &&
+        err.b197
+      ) {
+        setB197ErrorDetails(err.b197);
+      }
       if (
         err instanceof ApiError &&
         err.code === 'FAHRLG_DAILY_LIMIT_EXCEEDED' &&
@@ -2310,6 +2329,67 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </div>
         )}
 
+        {b197ErrorDetails && category === 'practical_exam' && (
+          <div className="space-y-2 rounded-xl border border-indigo-300 bg-indigo-50 p-3 text-xs text-indigo-950">
+            <div className="flex items-center gap-1.5 font-bold">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-indigo-700" />
+              <span>B197-Prüfungsanmelde-Wächter (§ 17a FeV)</span>
+            </div>
+            <p>
+              Für <strong>{b197ErrorDetails.studentName}</strong> fehlen noch Voraussetzungen:{' '}
+              {b197ErrorDetails.missingManualMinutes > 0 && (
+                <span>
+                  <strong>
+                    {b197ErrorDetails.missingManualMinutes} Min. (
+                    {b197ErrorDetails.missingManualUnits} Einheiten)
+                  </strong>{' '}
+                  Schaltwagenpraxis
+                </span>
+              )}
+              {b197ErrorDetails.missingManualMinutes > 0 &&
+                b197ErrorDetails.missingTestDrive &&
+                ' sowie '}
+              {b197ErrorDetails.missingTestDrive && (
+                <span>die quittierte 15-Min.-Testfahrt</span>
+              )}
+              .
+            </p>
+            {b197ErrorDetails.canOverrideWithConfirmation ? (
+              <div className="space-y-2 rounded-lg border border-amber-300 bg-white/90 p-2.5 text-amber-950">
+                <label className="flex items-start gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={confirmB197Override}
+                    onChange={(e) => setConfirmB197Override(e.target.checked)}
+                    className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                  />
+                  <span>
+                    Prüfungstermin trotzdem anlegen (z. B. fehlende Schaltstunden sind bis zum
+                    Prüfungstag fest eingeplant) und im Audit-Log dokumentieren
+                  </span>
+                </label>
+                {confirmB197Override && (
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    value={b197OverrideReason}
+                    onChange={(e) => setB197OverrideReason(e.target.value)}
+                    placeholder="Pflicht-Begründung für Audit-Log (mind. 5 Zeichen)…"
+                    className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="font-semibold text-rose-800">
+                Buchung blockiert: Der schulweite B197-Wächter (strict_block) erlaubt die
+                Prüfungsbuchung erst nach vollständigem B197-Nachweis.
+              </p>
+            )}
+          </div>
+        )}
+
         {(liveConflicts.length > 0 || saveError) && (
           <div className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
             <div className="flex items-center gap-1.5 font-semibold">
@@ -2406,7 +2486,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 saving ||
                 publishingDraft ||
                 requiresFahrlgStrictBlock ||
-                (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride)
+                (needsFahrlgOverrideCheckbox && !confirmFahrlgOverride) ||
+                (b197ErrorDetails !== null &&
+                  category === 'practical_exam' &&
+                  (!b197ErrorDetails.canOverrideWithConfirmation ||
+                    !confirmB197Override ||
+                    b197OverrideReason.trim().length < 5))
               }
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >

@@ -100,7 +100,12 @@ import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
+import { B197ProgressBarCard } from '../common/B197ProgressBarCard';
 import { TrainingProgressCard } from '../common/TrainingProgressCard';
+import {
+  loadB197ProgressSnapshot,
+  saveB197ProgressSnapshot,
+} from '../../services/offlineB197Cache';
 import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
 import { StudentOnboardingWizard } from './StudentOnboardingWizard';
 import {
@@ -197,6 +202,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const pwa = usePwaInstall();
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<StudentPortalProfile | null>(null);
+  const [offlineB197Progress, setOfflineB197Progress] = useState<
+    import('../../types/api').B197ProgressSummaryDto | null
+  >(null);
   const [lessons, setLessons] = useState<StudentPortalLesson[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlotDto[]>([]);
   const [swapOffers, setSwapOffers] = useState<SlotSwapOfferDto[]>([]);
@@ -236,6 +244,16 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         apiGetStudentSwapOffers().catch(() => ({ offers: [] as SlotSwapOfferDto[] })),
       ]);
       setProfile(pRes.profile);
+      if (pRes.profile.licenseClass === 'B197') {
+        if (pRes.profile.b197Progress) {
+          setOfflineB197Progress(pRes.profile.b197Progress);
+          void saveB197ProgressSnapshot(pRes.profile.id, pRes.profile.b197Progress);
+        } else {
+          void loadB197ProgressSnapshot(pRes.profile.id).then((snap) => {
+            if (snap?.progress) setOfflineB197Progress(snap.progress);
+          });
+        }
+      }
       setLessons(lRes.lessons);
       setSlots(aRes.availabilities);
       setSwapOffers(sRes.offers ?? []);
@@ -797,6 +815,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
               </div>
               <TrainingProgressCard student={profile} compact />
+              {profile.licenseClass === 'B197' &&
+                (profile.b197Progress ?? offlineB197Progress) && (
+                  <B197ProgressBarCard
+                    progress={(profile.b197Progress ?? offlineB197Progress)!}
+                    isOfflineCached={!profile.b197Progress && Boolean(offlineB197Progress)}
+                    compact
+                  />
+                )}
               {profile.schoolSpecialRideChains &&
                 (profile.requiredSpecialUnits?.overland > 0 ||
                   profile.requiredSpecialUnits?.highway > 0 ||

@@ -109,6 +109,7 @@ import { IntensivePeriodsManager } from '../common/IntensivePeriodsManager';
 import { Modal } from '../common/Modal';
 import { CompetencyChecklistCard } from '../common/CompetencyChecklistCard';
 import { SavedLocationsManager } from '../common/SavedLocationsManager';
+import { B197ProgressBarCard } from '../common/B197ProgressBarCard';
 import { TrainingProgressCard } from '../common/TrainingProgressCard';
 import { evaluateStudentCompetencySummary } from '../../domain/competencies';
 import { computeStudentTrainingProgress } from '../../domain/trainingProgress';
@@ -2537,6 +2538,15 @@ export const StudentsView: React.FC = () => {
                       </div>
                     );
                   })()}
+
+                  {editing?.licenseClass === 'B197' && editing.b197Progress && (
+                    <B197ProgressBarCard
+                      progress={editing.b197Progress}
+                      compact
+                      canIssueOrPrint
+                      onIssueAndPrint={() => setProofStudent(editing)}
+                    />
+                  )}
 
                   <TrainingProgressCard
                     student={{

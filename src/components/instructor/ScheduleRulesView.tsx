@@ -32,6 +32,10 @@ import {
 } from 'lucide-react';
 import { formatSingleLineAddress, parseSingleLineAddress } from '../../domain/address';
 import {
+  DEFAULT_B197_REQUIRED_MINUTES,
+  resolveB197GuardConfig,
+} from '../../domain/b197Progress';
+import {
   formatDateDe,
   todayIso,
   WEEKDAY_LABELS_LONG,
@@ -77,6 +81,7 @@ import type { FahrlgComplianceConfig, FahrlgEnforcementMode } from '../../types/
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
+  B197ExamGuardMode,
   ElectricSeasonProfile,
   EndOfDayAnchorType,
   EndOfDayWeight,
@@ -142,6 +147,7 @@ export const ScheduleRulesView: React.FC = () => {
     updateSchoolFahrlgCompliance,
     updateSchoolNightRideRules,
     updateSchoolSpecialRideChains,
+    updateSchoolB197Guard,
     createBlockedPeriod,
     deleteBlockedPeriod,
     createTopicTemplate,
@@ -168,13 +174,44 @@ export const ScheduleRulesView: React.FC = () => {
     resolveSpecialRideChainConfig(workspace?.school),
   );
   const [savingSpecialChains, setSavingSpecialChains] = useState(false);
+  const [b197GuardModeDraft, setB197GuardModeDraft] = useState<B197ExamGuardMode>(
+    () => workspace?.school?.b197ExamGuardMode ?? 'warn_confirm',
+  );
+  const [b197RequiredMinutesDraft, setB197RequiredMinutesDraft] = useState<number>(
+    () => workspace?.school?.b197RequiredManualMinutes ?? DEFAULT_B197_REQUIRED_MINUTES,
+  );
+  const [savingB197Guard, setSavingB197Guard] = useState(false);
 
   useEffect(() => {
     setFahrlgDraft(resolveFahrlgComplianceConfig(workspace?.school));
     setNightModeDraft(workspace?.school?.nightRideRuleMode ?? 'after_civil_dusk');
     setNightOffsetDraft(workspace?.school?.nightRideOffsetMinutes ?? 0);
     setSpecialChainsDraft(resolveSpecialRideChainConfig(workspace?.school));
+    const resolvedB197 = resolveB197GuardConfig(workspace?.school);
+    setB197GuardModeDraft(workspace?.school?.b197ExamGuardMode ?? 'warn_confirm');
+    setB197RequiredMinutesDraft(resolvedB197.requiredManualMinutes);
   }, [workspace?.school]);
+
+  const handleSaveB197Guard = async () => {
+    setSavingB197Guard(true);
+    try {
+      const clampedMin = Math.max(
+        45,
+        Math.min(1800, Math.round(Number(b197RequiredMinutesDraft) || DEFAULT_B197_REQUIRED_MINUTES)),
+      );
+      const saved = await updateSchoolB197Guard({
+        b197ExamGuardMode: b197GuardModeDraft,
+        b197RequiredManualMinutes: clampedMin,
+      });
+      if (saved?.b197ExamGuardMode) setB197GuardModeDraft(saved.b197ExamGuardMode);
+      if (saved?.b197RequiredManualMinutes) setB197RequiredMinutesDraft(saved.b197RequiredManualMinutes);
+      pushToast('success', 'B197-Prüfungsanmelde-Wächter gespeichert.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingB197Guard(false);
+    }
+  };
 
   const handleSaveSpecialChains = async () => {
     setSavingSpecialChains(true);
@@ -1679,6 +1716,69 @@ export const ScheduleRulesView: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          tone="indigo"
+          icon={<FahrlgShieldIcon className="h-4.5 w-4.5" />}
+          title="B197-Prüfungsanmelde-Wächter (§ 17a FeV)"
+          subtitle="Prüft vor praktischen Prüfungen automatisch die 10 Schalt-Einheiten (450 Min.) und die quittierte 15-Min.-Testfahrt."
+          action={
+            canManageSchool ? (
+              <button
+                type="button"
+                disabled={savingB197Guard}
+                onClick={() => void handleSaveB197Guard()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingB197Guard ? 'Speichere…' : 'B197-Wächter speichern'}</span>
+              </button>
+            ) : undefined
+          }
+        >
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Verhalten bei fehlenden B197-Nachweisen
+              </label>
+              <select
+                disabled={!canManageSchool}
+                value={b197GuardModeDraft}
+                onChange={(e) => setB197GuardModeDraft(e.target.value as B197ExamGuardMode)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-50"
+              >
+                <option value="warn_confirm">
+                  Warnen + Pflicht-Begründung im Audit-Log (warn_confirm · Empfohlen)
+                </option>
+                <option value="strict_block">
+                  Prüfungsanmeldung strikt blockieren (strict_block)
+                </option>
+                <option value="warn_only">
+                  Nur unverbindlicher Hinweis (warn_only)
+                </option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Erforderliche Schalt-Minuten (Standard: 450 Min. = 10 × 45 Min.)
+              </label>
+              <input
+                type="number"
+                disabled={!canManageSchool}
+                min={45}
+                max={1800}
+                step={45}
+                value={b197RequiredMinutesDraft}
+                onChange={(e) =>
+                  setB197RequiredMinutesDraft(
+                    Math.max(45, Math.min(1800, Number(e.target.value) || DEFAULT_B197_REQUIRED_MINUTES)),
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-50"
+              />
+            </div>
           </div>
         </SectionCard>
 

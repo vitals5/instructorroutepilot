@@ -1,3 +1,4 @@
+import type { RideTransmissionType } from '../types/api';
 import { ApiError } from './apiClient';
 
 export const OFFLINE_SIGNATURE_QUEUE_KEY = 'irp_offline_signature_queue_v1';
@@ -9,6 +10,12 @@ export interface PendingOfflineSignatureItem {
   signatureData: string;
   lessonTopic?: string | null;
   signedAt: string;
+  transmissionUsed?: RideTransmissionType | null;
+  manualMinutes?: number | null;
+  isB197TestDrive?: boolean;
+  b197TestDriveDurationMin?: number | null;
+  b197TestDriveUrbanRuralConfirmed?: boolean;
+  b197TestDrivePassed?: boolean;
   createdAt: string;
   attempts: number;
   lastError?: string | null;

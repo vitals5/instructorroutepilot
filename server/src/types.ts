@@ -265,6 +265,8 @@ export interface DrivingSchoolDto {
   highwayPreferredUnits?: number;
   nightPreferredUnits?: number;
   specialRideChainMode?: SpecialRideChainMode;
+  b197ExamGuardMode?: B197ExamGuardMode;
+  b197RequiredManualMinutes?: number;
 }
 
 export interface SchoolInstructorSummaryDto {
@@ -645,6 +647,9 @@ export interface StudentDto {
   examReadinessApproved?: boolean;
   b197ManualUnitsCompleted?: number;
   b197ManualUnitsTarget?: number;
+  b197CertificateIssuedAt?: string | null;
+  b197CertificateNumber?: string | null;
+  b197Progress?: B197ProgressSummaryDto | null;
   competencyChecks?: StudentCompetencyCheckDto[];
   onboardingCompletedAt?: string | null;
 }
@@ -726,6 +731,12 @@ export interface PlannedRideDto {
   seriesId?: string | null;
   originalInstructorId?: string | null;
   originalInstructorName?: string | null;
+  transmissionUsed?: RideTransmissionType | null;
+  manualMinutes?: number | null;
+  isB197TestDrive?: boolean;
+  b197TestDriveDurationMin?: number | null;
+  b197TestDriveUrbanRuralConfirmed?: boolean;
+  b197TestDrivePassed?: boolean;
 }
 
 export interface VehicleBlockedPeriodDto {
@@ -823,6 +834,12 @@ export interface BillingSyncRideDto {
   seriesId?: string | null;
   originalInstructorId?: string | null;
   originalInstructorName?: string | null;
+  transmissionUsed?: RideTransmissionType | null;
+  manualMinutes?: number | null;
+  isB197TestDrive?: boolean;
+  b197TestDriveDurationMin?: number | null;
+  b197TestDriveUrbanRuralConfirmed?: boolean;
+  b197TestDrivePassed?: boolean;
 }
 
 export interface BillingSyncCategoryBreakdownDto {
@@ -1033,6 +1050,7 @@ export interface InstructorWorkspaceDto {
 export type ExamVehicleWarningCode =
   | 'B_ON_AUTOMATIC'
   | 'B197_MANUAL_UNITS_INSUFFICIENT'
+  | 'B197_TEST_DRIVE_MISSING'
   | 'BE_TRAILER_MISSING'
   | 'MOTORCYCLE_MISSING'
   | 'RETAKE_COOLDOWN_VIOLATION'
@@ -2106,6 +2124,12 @@ export interface StudentTrainingProofRideDto {
   unitsCount: number;
   category: RideCategory;
   transmission: RideTransmissionType;
+  transmissionUsed?: RideTransmissionType | null;
+  manualMinutes?: number | null;
+  isB197TestDrive?: boolean;
+  b197TestDriveDurationMin?: number | null;
+  b197TestDriveUrbanRuralConfirmed?: boolean;
+  b197TestDrivePassed?: boolean;
   vehicleCode: string;
   vehicleLabel: string;
   secondaryVehicleCode: string | null;
@@ -2123,13 +2147,56 @@ export interface StudentTrainingProofCategorySummaryDto {
   openUnits: number | null;
 }
 
+export type B197ExamGuardMode = 'warn_only' | 'warn_confirm' | 'strict_block';
+
+export interface B197ProgressSummaryDto {
+  applicable: boolean;
+  requiredMinutes: number;
+  requiredUnits: number;
+  completedManualMinutes: number;
+  completedManualUnits: number;
+  signedManualMinutes: number;
+  signedManualUnits: number;
+  missingManualMinutes: number;
+  missingManualUnits: number;
+  manualRequirementFulfilled: boolean;
+  testDriveStatus: 'open' | 'passed';
+  testDrivePassedAt: string | null;
+  testDriveRideId: string | null;
+  testDriveDurationMin: number | null;
+  testDriveUrbanRuralConfirmed: boolean;
+  testDriveInstructorName: string | null;
+  testDriveVehicleCode: string | null;
+  testDriveSigned: boolean;
+  certificateStatus: 'not_ready' | 'ready_to_print' | 'issued';
+  certificateIssuedAt: string | null;
+  certificateNumber: string | null;
+  readyForPracticalExam: boolean;
+}
+
 export interface StudentTrainingProofB197Dto {
   applicable: boolean;
   requiredUnits: number;
+  requiredMinutes?: number;
   completedManualUnits: number;
+  completedManualMinutes?: number;
   signedManualUnits: number;
+  signedManualMinutes?: number;
   openManualUnits: number;
+  missingManualMinutes?: number;
   fulfilled: boolean;
+  testDriveStatus?: 'open' | 'passed';
+  testDrivePassedAt?: string | null;
+  testDriveRideId?: string | null;
+  testDriveDurationMin?: number | null;
+  testDriveUrbanRuralConfirmed?: boolean;
+  testDriveInstructorName?: string | null;
+  testDriveVehicleCode?: string | null;
+  testDriveSigned?: boolean;
+  certificateStatus?: 'not_ready' | 'ready_to_print' | 'issued';
+  certificateIssuedAt?: string | null;
+  certificateNumber?: string | null;
+  readyForPracticalExam?: boolean;
 }
 
 export interface StudentTrainingProofDto {
