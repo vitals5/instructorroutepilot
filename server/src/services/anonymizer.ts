@@ -4,9 +4,11 @@ import type {
   InstructorProfileDto,
   LicenseClass,
   PlannedRideDto,
+  SchoolHolidayPeriodDto,
   SpecialLocationDto,
   StudentDto,
   StudentLocationCategory,
+  TrafficProfileDto,
   TransmissionType,
   VehicleDto,
   VehicleType,
@@ -15,6 +17,7 @@ import type {
 import {
   branchToLocation,
   estimateLocationTravel,
+  estimateLocationTravelWithTraffic,
   formatAddress,
   hasInstructorHomeAddress,
   instructorHomeToLocation,
@@ -533,18 +536,12 @@ function studentLocationToDescriptor(loc: AnonymizedStudentLocationEntry): Locat
   };
 }
 
-/**
- * Computes an anonymized pairwise travel_time_matrix (in driving minutes) across
- * H1, active branches F#, student homes S#_HOME, student saved locations S#_LOC_#,
- * and special/adhoc locations X#. Contains zero plain addresses.
- */
-export function buildAnonymizedTravelTimeMatrix(
+function collectAnonymizedMatrixNodes(
   session: AnonymizationSession,
   branches: BranchDto[],
   students: StudentDto[],
-  roadMatrix?: RoadMatrix,
   instructorProfile?: InstructorProfileDto | null,
-): Record<string, Record<string, number>> {
+): Array<{ id: string; loc: LocationDescriptor; isCoreAnchor: boolean; ownerStudent?: string }> {
   const nodes: Array<{ id: string; loc: LocationDescriptor; isCoreAnchor: boolean; ownerStudent?: string }> = [];
 
   if (session.hasInstructorHome && instructorProfile && hasInstructorHomeAddress(instructorProfile)) {
@@ -611,6 +608,13 @@ export function buildAnonymizedTravelTimeMatrix(
     });
   }
 
+  return nodes;
+}
+
+function formatSparseTravelMatrix(
+  nodes: Array<{ id: string; loc: LocationDescriptor; isCoreAnchor: boolean; ownerStudent?: string }>,
+  getMinutes: (from: LocationDescriptor, to: LocationDescriptor) => number,
+): Record<string, Record<string, number>> {
   const matrix: Record<string, Record<string, number>> = {};
   const fullMode = nodes.length <= 20;
 
@@ -619,7 +623,7 @@ export function buildAnonymizedTravelTimeMatrix(
       .filter((to) => to.id !== from.id)
       .map((to) => ({
         to,
-        minutes: estimateLocationTravel(from.loc, to.loc, roadMatrix).minutes,
+        minutes: getMinutes(from.loc, to.loc),
       }));
 
     if (fullMode) {
@@ -630,9 +634,7 @@ export function buildAnonymizedTravelTimeMatrix(
       matrix[from.id] = row;
     } else {
       const row: Record<string, number> = { [from.id]: 0 };
-      const sortedPeers = distList
-        .slice()
-        .sort((a, b) => a.minutes - b.minutes);
+      const sortedPeers = distList.slice().sort((a, b) => a.minutes - b.minutes);
       let extraCount = 0;
       for (const item of sortedPeers) {
         const sameOwner =
@@ -649,6 +651,76 @@ export function buildAnonymizedTravelTimeMatrix(
   }
 
   return matrix;
+}
+
+/**
+ * Computes an anonymized pairwise travel_time_matrix (in driving minutes) across
+ * H1, active branches F#, student homes S#_HOME, student saved locations S#_LOC_#,
+ * and special/adhoc locations X#. Contains zero plain addresses.
+ */
+export function buildAnonymizedTravelTimeMatrix(
+  session: AnonymizationSession,
+  branches: BranchDto[],
+  students: StudentDto[],
+  roadMatrix?: RoadMatrix,
+  instructorProfile?: InstructorProfileDto | null,
+): Record<string, Record<string, number>> {
+  const nodes = collectAnonymizedMatrixNodes(session, branches, students, instructorProfile);
+  return formatSparseTravelMatrix(
+    nodes,
+    (from, to) => estimateLocationTravel(from, to, roadMatrix).minutes,
+  );
+}
+
+/**
+ * Computes pseudonymized period-specific travel-time matrices (morning school peak,
+ * off-peak, afternoon commute peak) when an active non-neutral traffic profile is enabled.
+ */
+export function buildAnonymizedPeriodTravelMatrices(params: {
+  session: AnonymizationSession;
+  branches: BranchDto[];
+  students: StudentDto[];
+  roadMatrix?: RoadMatrix;
+  instructorProfile?: InstructorProfileDto | null;
+  trafficProfile?: TrafficProfileDto | null;
+  holidayPeriods?: SchoolHolidayPeriodDto[];
+  sampleDate: string;
+}): {
+  morning_peak: Record<string, Record<string, number>>;
+  off_peak: Record<string, Record<string, number>>;
+  afternoon_peak: Record<string, Record<string, number>>;
+} | null {
+  const profile = params.trafficProfile;
+  if (!profile || !profile.isActive || profile.presetKey === 'neutral') {
+    return null;
+  }
+
+  const nodes = collectAnonymizedMatrixNodes(
+    params.session,
+    params.branches,
+    params.students,
+    params.instructorProfile,
+  );
+
+  const computeForTime = (departureTime: string) =>
+    formatSparseTravelMatrix(nodes, (from, to) =>
+      estimateLocationTravelWithTraffic({
+        from,
+        to,
+        roadMatrix: params.roadMatrix,
+        trafficProfile: profile,
+        holidayPeriods: params.holidayPeriods,
+        departureDate: params.sampleDate,
+        departureTime,
+        contextType: 'transfer',
+      }).minutes,
+    );
+
+  return {
+    morning_peak: computeForTime('07:30'),
+    off_peak: computeForTime('10:00'),
+    afternoon_peak: computeForTime('16:30'),
+  };
 }
 
 export function buildAnonymizedDistanceMatrix(

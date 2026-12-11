@@ -2822,4 +2822,35 @@ export const MANUAL_ENTRIES: ManualEntry[] = [
       label: 'Terminfinder im Kalender öffnen',
     },
   },
+  {
+    id: 'traffic-profiles-realistic-travel',
+    title: 'Realistische Fahrzeiten & Stau-/Verkehrsprofile',
+    roles: ['instructor'],
+    category: 'vehicles-classes',
+    keywords: [
+      'Verkehr',
+      'Stau',
+      'Berufsverkehr',
+      'Schulverkehr',
+      'Fahrzeit',
+      'Schulferien',
+      'Bundesland',
+      'Kalibrierung',
+      'Ampel',
+      'Übergang',
+    ],
+    summary:
+      'Berücksichtigt tageszeit-, wochentags-, streckentyp- und ferienabhängige Fahrzeitfaktoren sowie Übergabe-, Fahrzeugwechsel- und Prüfungs-Puffer in Kalender, KI-Planer, § 28 FahrlG/ArbZG und Nachrücker-Radar.',
+    steps: [
+      'Unter „Arbeitszeit & Regeln → Verkehrsprofile“ eines der Presets (Neutral, Ländlicher Raum, Mittelstadt oder Großstadt) wählen oder eigene Zeitfenster im Wochenraster feinjustieren.',
+      'Bundesland hinterlegen: An gesetzlichen Feiertagen und in Schulferien werden reine Schulverkehrs-Zuschläge automatisch herabgestuft.',
+      'In der Tageskette im Kalender zeigen Grün-, Gelb- und Rot-Badges sofort an, ob der Übergang zwischen zwei Fahrten unter realen Stauzeiten und Puffern ausreicht.',
+      'Mit „Stau melden (+10 / +15 Min.)“ an eigenen Fahrstunden fließen reale Verzögerungen anonymisiert in die monatlichen Kalibrierungsvorschläge für die Fahrschulleitung ein.',
+    ],
+    deepLink: {
+      role: 'instructor',
+      tab: 'rules',
+      label: 'Verkehrsprofile öffnen',
+    },
+  },
 ];

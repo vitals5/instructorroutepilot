@@ -30,6 +30,7 @@ import type {
   RideTransmissionType,
   RoutingSettings,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SchoolInstructorSummaryDto,
   SignatureStatus,
   SpecialLocationDto,
@@ -40,6 +41,7 @@ import type {
   StudentRideBuddyDto,
   StudentSavedLocationDto,
   StudentStatus,
+  TrafficProfileDto,
   TrainingStatus,
   TransmissionType,
   UserRole,
@@ -87,6 +89,10 @@ import {
 } from './studentLocations.js';
 import { getRequiredSpecialUnits } from './trainingRules.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+import {
+  loadSchoolHolidayPeriods,
+  loadSchoolTrafficProfile,
+} from './trafficProfiles.js';
 
 const DEFAULT_DAY_SCHEDULES: Record<WeekdayKey, DaySchedule> = {
   mon: { enabled: true, start: '08:00', end: '20:00' },
@@ -1873,6 +1879,14 @@ export async function loadInstructorWorkspace(
   ]);
 
   const effectiveRole = opts.currentUserRole ?? instructorProfile.role ?? 'instructor';
+  const currentYear = Number(getBerlinTodayIso().slice(0, 4)) || new Date().getFullYear();
+  const trafficProfilePromise: Promise<TrafficProfileDto | null> =
+    opts.schoolId || instructorProfile.schoolId
+      ? loadSchoolTrafficProfile(schoolOrLookupId, {
+          fallbackFederalState: workRules.federalState,
+          db,
+        }).catch(() => null)
+      : Promise.resolve(null);
   const [
     students,
     lessons,
@@ -1886,6 +1900,8 @@ export async function loadInstructorWorkspace(
     recentPlanBatches,
     aiLimits,
     rideBuddies,
+    trafficProfile,
+    schoolHolidays,
   ] = await Promise.all([
     loadInstructorStudents(schoolOrLookupId, vehicles, workRules, db, {
       targetInstructorId,
@@ -1948,6 +1964,14 @@ export async function loadInstructorWorkspace(
     opts.schoolId || instructorProfile.schoolId
       ? loadSchoolRideBuddies(schoolOrLookupId, db).catch(() => [] as StudentRideBuddyDto[])
       : Promise.resolve([] as StudentRideBuddyDto[]),
+    trafficProfilePromise,
+    trafficProfilePromise.then((tp) =>
+      loadSchoolHolidayPeriods(
+        tp?.federalState ?? workRules.federalState ?? 'BY',
+        [currentYear, currentYear + 1],
+        { db },
+      ).catch(() => [] as SchoolHolidayPeriodDto[]),
+    ),
   ]);
 
   const studentsWithCountdown = attachExamCountdownsToStudents(
@@ -1982,6 +2006,8 @@ export async function loadInstructorWorkspace(
     recentPlanBatches,
     ...(aiLimits ? { aiLimits } : {}),
     rideBuddies,
+    ...(trafficProfile ? { trafficProfile } : {}),
+    schoolHolidays,
   };
 }
 

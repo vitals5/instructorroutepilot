@@ -720,6 +720,8 @@ async function runAiPlanJobAsync(
       fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
       specialRideChainConfig: resolveSpecialRideChainConfig(ws.school, params.planningOptions),
       darknessOptions: resolveSchoolDarknessOptions(ws.school),
+      trafficProfile: ws.trafficProfile ?? null,
+      schoolHolidays: ws.schoolHolidays ?? [],
       abortSignal: signal,
       preTimings: { geocodingMs },
       onModelResolved: (info) => {

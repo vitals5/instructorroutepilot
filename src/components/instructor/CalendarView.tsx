@@ -64,6 +64,12 @@ import {
 import { isOneWayRide } from '../../domain/locationHelpers';
 import { GDPR_ART9_NOTE_HINT } from '../../domain/lessonTopics';
 import {
+  calculateRealisticTravelTime,
+  estimateCoordsDistanceTravel,
+  evaluateTransitionTrafficLight,
+  inferSegmentsFromDistanceDuration,
+} from '../../domain/trafficProfiles';
+import {
   findLatestRevertibleBatch,
   formatBatchPeriodLabel,
 } from '../../domain/aiPlanningBatches';
@@ -156,6 +162,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     deleteScheduleTimeBlock,
     createTopicTemplate,
     requestStudentAvailability,
+    submitLessonTrafficFeedback,
     publishRides,
     lastAcceptedPlanBatch,
     dismissLastAcceptedPlanBatch,
@@ -208,6 +215,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
   const [vehicleLocationsOpen, setVehicleLocationsOpen] = useState(false);
   const [slotFinderOpen, setSlotFinderOpen] = useState(false);
+  const [trafficFeedbackOpenId, setTrafficFeedbackOpenId] = useState<string | null>(null);
+  const [trafficFeedbackBusyId, setTrafficFeedbackBusyId] = useState<string | null>(null);
+  const [submittedTrafficFeedbackById, setSubmittedTrafficFeedbackById] = useState<
+    Record<string, number>
+  >({});
+
+  const handleReportLessonTraffic = async (
+    lesson: PlannedRideDto,
+    extraMin: 10 | 15,
+    windowLabel?: string | null,
+  ) => {
+    setTrafficFeedbackBusyId(lesson.id);
+    try {
+      await submitLessonTrafficFeedback(lesson.id, {
+        reportedExtraMin: extraMin,
+        plannedTransferMin: lesson.estimatedDeadheadMin ?? 0,
+        windowLabel: windowLabel ?? null,
+      });
+      setSubmittedTrafficFeedbackById((p) => ({ ...p, [lesson.id]: extraMin }));
+      setTrafficFeedbackOpenId(null);
+      pushToast('success', `Stau-Feedback (+${extraMin} Min.) für die Kalibrierung gespeichert.`);
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Feedback fehlgeschlagen.');
+    } finally {
+      setTrafficFeedbackBusyId(null);
+    }
+  };
 
   useEffect(() => {
     if (!pendingGapFillerTarget || !workspace) return;
@@ -1617,22 +1651,109 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         ? Math.min(slotStart + 90, timeToMinutes(lesson.startTime) - buf)
                         : 0;
                       const canFillGap = Boolean(prev && slotEnd - slotStart >= 45);
+                      const isBuddyHandover = Boolean(
+                        prev &&
+                          (lesson.buddyHandoverRideId === prev.id ||
+                            prev.buddyHandoverRideId === lesson.id),
+                      );
+                      const baseCoordsEst =
+                        lesson.estimatedDeadheadMin > 0
+                          ? {
+                              distanceM: Math.round(
+                                Math.max(
+                                  0.4,
+                                  lesson.estimatedDeadheadKm || lesson.estimatedDeadheadMin * 0.6,
+                                ) * 1000,
+                              ),
+                              baseDurationSec: lesson.estimatedDeadheadMin * 60,
+                              km:
+                                lesson.estimatedDeadheadKm ||
+                                Math.round(lesson.estimatedDeadheadMin * 6) / 10,
+                              baseMin: lesson.estimatedDeadheadMin,
+                            }
+                          : prev
+                            ? estimateCoordsDistanceTravel(
+                                {
+                                  lat: prev.dropoffLat,
+                                  lng: prev.dropoffLng,
+                                  address: prev.dropoffAddress,
+                                },
+                                {
+                                  lat: lesson.pickupLat,
+                                  lng: lesson.pickupLng,
+                                  address: lesson.pickupAddress,
+                                },
+                              )
+                            : null;
+                      const trafficEst =
+                        baseCoordsEst && prev
+                          ? calculateRealisticTravelTime({
+                              segments: inferSegmentsFromDistanceDuration(
+                                baseCoordsEst.distanceM,
+                                baseCoordsEst.baseDurationSec,
+                              ),
+                              profile: workspace.trafficProfile,
+                              departureDate: selectedDate,
+                              departureTime: prev.endTime,
+                              contextType:
+                                lesson.category === 'practical_exam' ? 'exam' : 'transfer',
+                              isVehicleSwitch: Boolean(isVehicleSwitch),
+                              isBuddyHandover,
+                              includeHandoverBuffer: prev.studentId !== lesson.studentId,
+                              holidayPeriods: workspace.schoolHolidays,
+                            })
+                          : null;
+                      const lightEval = trafficEst
+                        ? evaluateTransitionTrafficLight({
+                            gapMin,
+                            realDriveMin:
+                              trafficEst.driveWithTrafficMin + trafficEst.fixedBufferMin,
+                            extraBufferMin:
+                              trafficEst.handoverBufferMin +
+                              trafficEst.vehicleSwitchBufferMin +
+                              trafficEst.examSafetyMin,
+                            isBuddyHandover,
+                          })
+                        : isVehicleSwitch
+                          ? {
+                              light: (gapMin < workspace.workRules.vehicleSwitchBufferMinutes
+                                ? 'red'
+                                : 'yellow') as 'green' | 'yellow' | 'red',
+                              slackMin: gapMin - workspace.workRules.vehicleSwitchBufferMinutes,
+                              requiredMin: workspace.workRules.vehicleSwitchBufferMinutes,
+                            }
+                          : null;
+                      const pillColorClass =
+                        lightEval?.light === 'red'
+                          ? 'border border-rose-300 bg-rose-100 text-rose-900'
+                          : lightEval?.light === 'yellow'
+                            ? 'border border-amber-300 bg-amber-50 text-amber-900'
+                            : trafficEst && (trafficEst.driveWithTrafficMin > 0 || isVehicleSwitch)
+                              ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600';
+                      const transferMinDisplay =
+                        trafficEst && trafficEst.driveWithTrafficMin > 0
+                          ? trafficEst.driveWithTrafficMin
+                          : lesson.estimatedDeadheadMin;
+                      const transferKmDisplay =
+                        trafficEst && trafficEst.km > 0
+                          ? trafficEst.km
+                          : lesson.estimatedDeadheadKm;
+
                       return (
                         <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
-                          <span
-                            className={`rounded-full px-3 py-0.5 font-medium ${
-                              isVehicleSwitch
-                                ? gapMin < workspace.workRules.vehicleSwitchBufferMinutes
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
+                          <span className={`rounded-full px-3 py-0.5 font-medium ${pillColorClass}`}>
                             Pause: {gapMin} Min.
+                            {lightEval?.light === 'red' && ' · Verspätungsrisiko'}
+                            {lightEval?.light === 'yellow' && ' · Knapper Übergang'}
                             {isVehicleSwitch &&
                               ` · Fahrzeugwechsel ${prev?.vehicleCode} → ${lesson.vehicleCode}`}
-                            {lesson.estimatedDeadheadMin > 0 &&
-                              ` · Anfahrt ~${lesson.estimatedDeadheadMin} Min. (${lesson.estimatedDeadheadKm} km)`}
+                            {transferMinDisplay > 0 &&
+                              ` · Anfahrt ~${transferMinDisplay} Min.${
+                                trafficEst && trafficEst.trafficDelayMin > 0
+                                  ? ` (inkl. +${trafficEst.trafficDelayMin} Min. ${trafficEst.appliedWindowLabel})`
+                                  : ''
+                              }${transferKmDisplay > 0 ? ` (${transferKmDisplay} km)` : ''}`}
                           </span>
                           {canFillGap && prev && (
                             <button
@@ -2041,6 +2162,54 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             </span>
                           </button>
                         )}
+
+                        {isOwnTargetLesson &&
+                          (submittedTrafficFeedbackById[lesson.id] ? (
+                            <span className="no-print inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                              Stau +{submittedTrafficFeedbackById[lesson.id]} Min. gemeldet
+                            </span>
+                          ) : trafficFeedbackOpenId === lesson.id ? (
+                            <div className="no-print inline-flex flex-wrap items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2 py-1">
+                              <span className="text-[11px] font-semibold text-amber-950">
+                                Verzögerung:
+                              </span>
+                              <button
+                                type="button"
+                                disabled={trafficFeedbackBusyId === lesson.id}
+                                onClick={() => void handleReportLessonTraffic(lesson, 10)}
+                                className="rounded-lg bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                              >
+                                +10 Min.
+                              </button>
+                              <button
+                                type="button"
+                                disabled={trafficFeedbackBusyId === lesson.id}
+                                onClick={() => void handleReportLessonTraffic(lesson, 15)}
+                                className="rounded-lg bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                              >
+                                +15 Min.
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setTrafficFeedbackOpenId(null)}
+                                className="rounded p-0.5 text-slate-500 hover:text-slate-800"
+                                title="Schließen"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setTrafficFeedbackOpenId(lesson.id)}
+                              title="Unerwarteten Stau oder Verzögerung für die monatliche Kalibrierung melden"
+                              className="no-print inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                            >
+                              <Clock3 className="h-3.5 w-3.5" />
+                              <span>Stau melden</span>
+                            </button>
+                          ))}
 
                         <button
                           type="button"

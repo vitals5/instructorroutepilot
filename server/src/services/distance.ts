@@ -3,9 +3,18 @@ import type {
   EndOfDayAnchorType,
   EndOfDayWeight,
   InstructorProfileDto,
+  SchoolHolidayPeriodDto,
   StudentDto,
+  TrafficEstimateContextType,
+  TrafficProfileDto,
+  TrafficRegime,
   VehicleDto,
 } from '../types.js';
+import {
+  calculateRealisticTravelTime,
+  inferSegmentsFromDistanceDuration,
+  type SegmentDurationsSec,
+} from './trafficProfiles.js';
 
 export interface LatLng {
   lat: number;
@@ -217,6 +226,121 @@ export function estimateLocationTravel(
   }
 
   return { minutes: 22, km: 12.0, method: 'fallback' };
+}
+
+export type RouteSegmentCacheMap = Record<string, SegmentDurationsSec>;
+
+export interface TrafficAwareTravelEstimate extends TravelEstimate {
+  baseMinutes: number;
+  driveWithTrafficMin: number;
+  trafficDelayMin: number;
+  fixedBufferMin: number;
+  bufferMin: number;
+  realTotalMin: number;
+  appliedWindowLabel: string;
+  trafficRegime: TrafficRegime;
+}
+
+export function estimateLocationTravelWithTraffic(params: {
+  from: LocationDescriptor;
+  to: LocationDescriptor;
+  roadMatrix?: RoadMatrix;
+  segmentCache?: RouteSegmentCacheMap;
+  trafficProfile?: TrafficProfileDto | null;
+  holidayPeriods?: SchoolHolidayPeriodDto[];
+  departureDate: string;
+  departureTime: string;
+  contextType?: TrafficEstimateContextType;
+  bookedDurationMin?: number;
+  isVehicleSwitch?: boolean;
+  isBuddyHandover?: boolean;
+  includeHandoverBuffer?: boolean;
+}): TrafficAwareTravelEstimate {
+  const base = estimateLocationTravel(params.from, params.to, params.roadMatrix);
+  const profile = params.trafficProfile;
+
+  if (!profile || !profile.isActive || profile.presetKey === 'neutral') {
+    return {
+      ...base,
+      baseMinutes: base.minutes,
+      driveWithTrafficMin: base.minutes,
+      trafficDelayMin: 0,
+      fixedBufferMin: 0,
+      bufferMin: 0,
+      realTotalMin: base.minutes,
+      appliedWindowLabel: 'Neutral (1.0x)',
+      trafficRegime: 'NEUTRAL',
+    };
+  }
+
+  let segments: SegmentDurationsSec | undefined;
+  if (
+    params.segmentCache &&
+    typeof params.from.lat === 'number' &&
+    typeof params.from.lng === 'number' &&
+    typeof params.to.lat === 'number' &&
+    typeof params.to.lng === 'number'
+  ) {
+    segments =
+      params.segmentCache[
+        coordPairKey(
+          { lat: params.from.lat, lng: params.from.lng },
+          { lat: params.to.lat, lng: params.to.lng },
+        )
+      ];
+  }
+
+  if (!segments) {
+    segments = inferSegmentsFromDistanceDuration(
+      Math.round(Math.max(0, base.km) * 1000),
+      Math.round(Math.max(0, base.minutes) * 60),
+    );
+  }
+
+  if (base.minutes === 0 && segments.distanceM < 80 && !params.isVehicleSwitch) {
+    return {
+      ...base,
+      baseMinutes: 0,
+      driveWithTrafficMin: 0,
+      trafficDelayMin: 0,
+      fixedBufferMin: 0,
+      bufferMin: 0,
+      realTotalMin: 0,
+      appliedWindowLabel: 'Vor Ort (0 Min.)',
+      trafficRegime: 'OFF_PEAK',
+    };
+  }
+
+  const calc = calculateRealisticTravelTime({
+    segments,
+    profile,
+    departureDate: params.departureDate,
+    departureTime: params.departureTime,
+    contextType: params.contextType ?? 'transfer',
+    bookedDurationMin: params.bookedDurationMin,
+    isVehicleSwitch: params.isVehicleSwitch,
+    isBuddyHandover: params.isBuddyHandover,
+    includeHandoverBuffer: params.includeHandoverBuffer,
+    holidayPeriods: params.holidayPeriods,
+    routingSource: base.method === 'osrm' ? 'osrm_cached' : 'heuristic',
+  });
+
+  const drivePlusWindowMin = calc.driveWithTrafficMin + calc.fixedBufferMin;
+  return {
+    ...base,
+    minutes:
+      params.includeHandoverBuffer || params.isVehicleSwitch || params.contextType === 'exam'
+        ? calc.realTotalMin
+        : drivePlusWindowMin,
+    baseMinutes: base.minutes,
+    driveWithTrafficMin: calc.driveWithTrafficMin,
+    trafficDelayMin: calc.trafficDelayMin,
+    fixedBufferMin: calc.fixedBufferMin,
+    bufferMin: calc.bufferMin,
+    realTotalMin: calc.realTotalMin,
+    appliedWindowLabel: calc.appliedWindowLabel,
+    trafficRegime: calc.trafficRegime,
+  };
 }
 
 export function branchToLocation(branch: BranchDto): LocationDescriptor {

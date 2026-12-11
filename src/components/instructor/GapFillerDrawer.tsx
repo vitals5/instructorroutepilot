@@ -395,6 +395,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
                 {c.detourSummaryLabel}
               </span>
+              {(c.trafficDelayBeforeMin ?? 0) + (c.trafficDelayAfterMin ?? 0) > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                  +{(c.trafficDelayBeforeMin ?? 0) + (c.trafficDelayAfterMin ?? 0)} Min. Stau (
+                  {c.trafficWindowLabel || 'Stoßzeit'})
+                </span>
+              )}
               <span className="text-slate-400">·</span>
               <span>
                 Abholung: <strong className="text-slate-700">{c.pickupAddress || c.pickupLabel}</strong>

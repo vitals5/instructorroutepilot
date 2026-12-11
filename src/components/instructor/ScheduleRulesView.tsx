@@ -18,6 +18,7 @@ import {
   Lock,
   MapPin,
   Moon,
+  Navigation,
   Pencil,
   Plus,
   Repeat,
@@ -104,8 +105,9 @@ import { ContextHelpLink } from '../help/ContextHelpLink';
 import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
+import { TrafficProfileEditorCard } from './TrafficProfileEditorCard';
 
-type RulesTabId = 'fleet' | 'vehicle_blockers' | 'hours_b197' | 'blocked' | 'topics';
+type RulesTabId = 'fleet' | 'vehicle_blockers' | 'hours_b197' | 'traffic' | 'blocked' | 'topics';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
   if (vt === 'car_automatic') return ['B78', 'B197', 'BE'];
@@ -803,6 +805,12 @@ export const ScheduleRulesView: React.FC = () => {
             label: 'Arbeitszeit & B197',
             icon: <Clock3 className="h-4 w-4" />,
             tone: 'amber',
+          },
+          {
+            id: 'traffic',
+            label: 'Verkehrsprofile',
+            icon: <Navigation className="h-4 w-4" />,
+            tone: 'indigo',
           },
           {
             id: 'blocked',
@@ -2586,6 +2594,8 @@ export const ScheduleRulesView: React.FC = () => {
           </SectionCard>
         );
       })()}
+
+      {rulesTab === 'traffic' && <TrafficProfileEditorCard />}
 
       <Modal
         isOpen={vehModalOpen}

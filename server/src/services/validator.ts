@@ -9,9 +9,11 @@ import type {
   PlannedRideDto,
   RideTransmissionType,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
+  TrafficProfileDto,
   ValidationIssue,
   VehicleDto,
   WorkRulesDto,
@@ -32,11 +34,13 @@ import {
 import {
   branchToLocation,
   estimateLocationTravel,
+  estimateLocationTravelWithTraffic,
   type LocationDescriptor,
   type RoadMatrix,
   studentHomeToLocation,
 } from './distance.js';
 import { isDateBlocked } from './holidays.js';
+import { calculateRealisticTravelTime, inferSegmentsFromDistanceDuration } from './trafficProfiles.js';
 import {
   evaluateEvVehicleDayChain,
   resolveEvChargingLocation,
@@ -123,6 +127,8 @@ export interface ValidationContext {
   externalStudentBusySlots?: ExternalStudentBusySlot[];
   rideBuddies?: StudentRideBuddyDto[];
   roadMatrix?: RoadMatrix;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
 }
 
 export function estimateHandoverTravelMinutes(params: {
@@ -934,28 +940,44 @@ export function validateLessonAgainstRules(
       lesson.pickupLng != null
     ) {
       const gap = startMin - timeToMinutes(prev.endTime);
-      const transfer = estimateLocationTravel(
-        {
+      const isVehicleSwitchPrev =
+        prev.transmission !== lesson.transmission ||
+        (prev.vehicleId && lesson.vehicleId && prev.vehicleId !== lesson.vehicleId) ||
+        (prev.secondaryVehicleId ?? null) !== (lesson.secondaryVehicleId ?? null);
+      const isBranchSwitchPrev = isSameBranchVehicleSwitch(prev, lesson);
+      const transfer = estimateLocationTravelWithTraffic({
+        from: {
           label: prev.dropoffLabel,
           addressText: prev.dropoffAddress,
           lat: prev.dropoffLat,
           lng: prev.dropoffLng,
         },
-        {
+        to: {
           label: lesson.pickupLabel,
           addressText: lesson.pickupAddress,
           lat: lesson.pickupLat,
           lng: lesson.pickupLng,
         },
-        context.roadMatrix,
-      );
-      if (transfer.minutes > gap + 5) {
+        roadMatrix: context.roadMatrix,
+        trafficProfile: context.trafficProfile,
+        holidayPeriods: context.schoolHolidays,
+        departureDate: lesson.date,
+        departureTime: prev.endTime,
+        contextType: lesson.category === 'practical_exam' ? 'exam' : 'transfer',
+        isVehicleSwitch: Boolean(isVehicleSwitchPrev && !isBranchSwitchPrev),
+      });
+      const transferDriveMin = transfer.driveWithTrafficMin + transfer.fixedBufferMin;
+      if (transferDriveMin > gap + 5) {
+        const delayHint =
+          transfer.trafficDelayMin > 0
+            ? ` (inkl. +${transfer.trafficDelayMin} Min. Verkehrszuschlag)`
+            : '';
         pushIssue(
           'warning',
           'TRANSFER_TIME_EXCEEDS_GAP',
           `Transferzeit von ${prev.dropoffLabel || 'Vorherigem Ziel'} nach ${
             lesson.pickupLabel || 'Abholort'
-          } (ca. ${transfer.minutes} Min.) überschreitet die Pause von ${gap} Min. vor ${
+          } (ca. ${transferDriveMin} Min.${delayHint}) überschreitet die Pause von ${gap} Min. vor ${
             lesson.startTime
           }.`,
         );
@@ -971,7 +993,44 @@ export function validateLessonAgainstRules(
     lesson.dropoffLat != null &&
     lesson.dropoffLng != null
   ) {
-    const oneWayMin = estimateLocationTravel(
+    const oneWayMin = estimateLocationTravelWithTraffic({
+      from: {
+        label: lesson.pickupLabel,
+        addressText: lesson.pickupAddress,
+        lat: lesson.pickupLat,
+        lng: lesson.pickupLng,
+      },
+      to: {
+        label: lesson.dropoffLabel,
+        addressText: lesson.dropoffAddress,
+        lat: lesson.dropoffLat,
+        lng: lesson.dropoffLng,
+      },
+      roadMatrix: context.roadMatrix,
+      trafficProfile: context.trafficProfile,
+      holidayPeriods: context.schoolHolidays,
+      departureDate: lesson.date,
+      departureTime: lesson.startTime,
+    }).minutes;
+    if (oneWayMin >= 20) {
+      pushIssue(
+        'warning',
+        'ONE_WAY_LONG_SINGLE_LESSON',
+        `Einweg-Strecke (${lesson.pickupLabel} → ${lesson.dropoffLabel}) beträgt ca. ${oneWayMin} Min. — nach Möglichkeit Doppelstunde (90 Min.) statt 45 Min. einplanen.`,
+      );
+    }
+  }
+
+  if (
+    context.trafficProfile?.isActive &&
+    context.trafficProfile.presetKey !== 'neutral' &&
+    (lesson.category === 'highway' || lesson.category === 'overland') &&
+    lesson.pickupLat != null &&
+    lesson.pickupLng != null &&
+    lesson.dropoffLat != null &&
+    lesson.dropoffLng != null
+  ) {
+    const baseApproach = estimateLocationTravel(
       {
         label: lesson.pickupLabel,
         addressText: lesson.pickupAddress,
@@ -985,13 +1044,21 @@ export function validateLessonAgainstRules(
         lng: lesson.dropoffLng,
       },
       context.roadMatrix,
-    ).minutes;
-    if (oneWayMin >= 20) {
-      pushIssue(
-        'warning',
-        'ONE_WAY_LONG_SINGLE_LESSON',
-        `Einweg-Strecke (${lesson.pickupLabel} → ${lesson.dropoffLabel}) beträgt ca. ${oneWayMin} Min. — nach Möglichkeit Doppelstunde (90 Min.) statt 45 Min. einplanen.`,
-      );
+    );
+    const specialCalc = calculateRealisticTravelTime({
+      segments: inferSegmentsFromDistanceDuration(
+        Math.round(Math.max(1, baseApproach.km) * 1000),
+        Math.round(Math.max(5, baseApproach.minutes) * 60),
+      ),
+      profile: context.trafficProfile,
+      departureDate: lesson.date,
+      departureTime: lesson.startTime,
+      contextType: lesson.category,
+      bookedDurationMin: lesson.durationMin,
+      holidayPeriods: context.schoolHolidays,
+    });
+    if (specialCalc.specialRideWarning) {
+      pushIssue('warning', 'SPECIAL_RIDE_PEAK_TRAFFIC_NET_TIME', specialCalc.specialRideWarning);
     }
   }
 
@@ -1407,6 +1474,9 @@ export function validateSchedulePlan(
         instructorId: r.instructorId || pair.instructorId,
       })),
       config: fahrlgConfig,
+      trafficProfile: context.trafficProfile,
+      schoolHolidays: context.schoolHolidays,
+      roadMatrix: context.roadMatrix,
     });
 
     if (evalRes.limitExceeded && proposedForInstDay.length > 0) {

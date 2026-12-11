@@ -96,6 +96,10 @@ import {
   syncStudentDefaultHomeLocation,
 } from '../services/studentLocations.js';
 import {
+  loadSchoolHolidayPeriods,
+  loadSchoolTrafficProfile,
+} from '../services/trafficProfiles.js';
+import {
   estimateLocationTravel,
   type LocationDescriptor,
   resolveVehicleDayAnchorLocation,
@@ -5793,6 +5797,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       fahrlgConfig: resolveFahrlgComplianceConfig(ws.school),
       specialRideChainConfig: resolveSpecialRideChainConfig(ws.school, normalizedPlanningOptions),
       darknessOptions: resolveSchoolDarknessOptions(ws.school),
+      trafficProfile: ws.trafficProfile ?? null,
+      schoolHolidays: ws.schoolHolidays ?? [],
     });
 
     return reply.send(proposal);
@@ -6293,19 +6299,34 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
             loadInstructorFavoriteIds(effectiveInstructorId),
           ]);
 
-    const [vehicleBlockedPeriods, scheduleTimeBlocks, fahrlgConfig, vehicleAvailabilityRules] =
-      await Promise.all([
-        loadSchoolVehicleBlockedPeriods(ctx.schoolId, {
-          fromIso: d.date,
-          toIso: d.date,
-        }).catch(() => []),
-        loadSchoolScheduleTimeBlocks(ctx.schoolId, {
-          fromDate: d.date,
-          toDate: d.date,
-        }).catch(() => []),
-        loadSchoolFahrlgConfig(ctx.schoolId),
-        loadSchoolVehicleAvailabilityRules(ctx.schoolId).catch(() => []),
-      ]);
+    const [
+      vehicleBlockedPeriods,
+      scheduleTimeBlocks,
+      fahrlgConfig,
+      vehicleAvailabilityRules,
+      trafficProfile,
+    ] = await Promise.all([
+      loadSchoolVehicleBlockedPeriods(ctx.schoolId, {
+        fromIso: d.date,
+        toIso: d.date,
+      }).catch(() => []),
+      loadSchoolScheduleTimeBlocks(ctx.schoolId, {
+        fromDate: d.date,
+        toDate: d.date,
+      }).catch(() => []),
+      loadSchoolFahrlgConfig(ctx.schoolId),
+      loadSchoolVehicleAvailabilityRules(ctx.schoolId).catch(() => []),
+      loadSchoolTrafficProfile(ctx.schoolId, {
+        fallbackFederalState: workRules.federalState,
+      }).catch(() => null),
+    ]);
+    const gapYear = Number(d.date.slice(0, 4)) || new Date().getFullYear();
+    const schoolHolidays = trafficProfile
+      ? await loadSchoolHolidayPeriods(trafficProfile.federalState ?? workRules.federalState, [
+          gapYear,
+          gapYear + 1,
+        ]).catch(() => [])
+      : [];
 
     const result = computeGapFillerCandidates({
       request: d,
@@ -6323,6 +6344,8 @@ export async function registerInstructorRoutes(app: FastifyInstance): Promise<vo
       vehicleAvailabilityRules,
       scheduleTimeBlocks,
       fahrlgConfig,
+      trafficProfile,
+      schoolHolidays,
     });
 
     return reply.send(result);

@@ -10,9 +10,11 @@ import type {
   PlannedRideDto,
   PlannableRideCategory,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SchoolInstructorSummaryDto,
   SpecialLocationDto,
   StudentDto,
+  TrafficProfileDto,
   VehicleAvailabilityRuleDto,
   VehicleBlockedPeriodDto,
   VehicleDto,
@@ -37,11 +39,12 @@ import {
 } from './dateUtils.js';
 import {
   branchToLocation,
-  estimateLocationTravel,
+  estimateLocationTravelWithTraffic,
   formatAddress,
   type LocationDescriptor,
   resolveEndOfDayAnchorLocation,
   resolveVehicleDayAnchorLocation,
+  type RoadMatrix,
   studentHomeToLocation,
 } from './distance.js';
 import { evaluateInstructorDayFahrlg } from './fahrlgCompliance.js';
@@ -181,6 +184,9 @@ export function findBestSlotsForStudent(params: {
   vehicleAvailabilityRules?: VehicleAvailabilityRuleDto[];
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   fahrlgConfig: FahrlgComplianceConfig;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
+  roadMatrix?: RoadMatrix;
 }): FindBestSlotsResponse {
   const {
     request,
@@ -195,6 +201,9 @@ export function findBestSlotsForStudent(params: {
     vehicleAvailabilityRules = [],
     scheduleTimeBlocks = [],
     fahrlgConfig,
+    trafficProfile,
+    schoolHolidays = [],
+    roadMatrix,
   } = params;
 
   const durationMin = Math.max(30, Math.min(240, Math.round(request.durationMin || 90)));
@@ -544,12 +553,22 @@ export function findBestSlotsForStudent(params: {
             ? eodAnchor.location
             : null;
 
-        const estBefore = estimateLocationTravel(anchorBefore, pickupLoc);
         const isSwitchBefore = Boolean(
           prevRide &&
             ((prevRide.vehicleId ?? null) !== vehMatch.vehicleId ||
               (prevRide.secondaryVehicleId ?? null) !== (vehMatch.secondaryVehicleId ?? null)),
         );
+        const estBefore = estimateLocationTravelWithTraffic({
+          from: anchorBefore,
+          to: pickupLoc,
+          roadMatrix,
+          trafficProfile,
+          holidayPeriods: schoolHolidays,
+          departureDate: dateIso,
+          departureTime: prevRide ? prevRide.endTime : startStr,
+          contextType: category === 'highway' || category === 'overland' ? category : 'transfer',
+          isVehicleSwitch: isSwitchBefore,
+        });
         const minGapBefore = Math.max(
           buf,
           estBefore.minutes,
@@ -560,14 +579,23 @@ export function findBestSlotsForStudent(params: {
           if (gapBefore < minGapBefore) continue;
         }
 
-        const estAfter = anchorAfter
-          ? estimateLocationTravel(dropoffLoc, anchorAfter)
-          : { minutes: 0, km: 0, method: 'fallback' as const };
         const isSwitchAfter = Boolean(
           nextRide &&
             ((nextRide.vehicleId ?? null) !== vehMatch.vehicleId ||
               (nextRide.secondaryVehicleId ?? null) !== (vehMatch.secondaryVehicleId ?? null)),
         );
+        const estAfter = anchorAfter
+          ? estimateLocationTravelWithTraffic({
+              from: dropoffLoc,
+              to: anchorAfter,
+              roadMatrix,
+              trafficProfile,
+              holidayPeriods: schoolHolidays,
+              departureDate: dateIso,
+              departureTime: endStr,
+              isVehicleSwitch: isSwitchAfter,
+            })
+          : { minutes: 0, km: 0, method: 'fallback' as const };
         const minGapAfter = Math.max(
           buf,
           estAfter.minutes,
@@ -581,7 +609,15 @@ export function findBestSlotsForStudent(params: {
         let detourMinutes = estBefore.minutes;
         let detourKm = estBefore.km;
         if (prevRide && nextRide && anchorAfter) {
-          const baseline = estimateLocationTravel(anchorBefore, anchorAfter);
+          const baseline = estimateLocationTravelWithTraffic({
+            from: anchorBefore,
+            to: anchorAfter,
+            roadMatrix,
+            trafficProfile,
+            holidayPeriods: schoolHolidays,
+            departureDate: dateIso,
+            departureTime: prevRide.endTime,
+          });
           detourMinutes = Math.max(0, estBefore.minutes + estAfter.minutes - baseline.minutes);
           detourKm = Math.max(0, Math.round((estBefore.km + estAfter.km - baseline.km) * 10) / 10);
         } else if (prevRide) {

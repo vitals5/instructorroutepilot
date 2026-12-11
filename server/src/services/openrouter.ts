@@ -18,10 +18,12 @@ import type {
   RideCategory,
   RideTransmissionType,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SpecialLocationDto,
   SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
+  TrafficProfileDto,
   ValidationIssue,
   VehicleAvailabilityRuleDto,
   VehicleDto,
@@ -1154,6 +1156,8 @@ export function parseAndHydrateAiResponse(params: {
   externalStudentBusySlots?: ExternalStudentBusySlot[];
   rideBuddies?: StudentRideBuddyDto[];
   roadMatrix?: RoadMatrix;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
 }): {
   summary: string;
   summaryDetails?: AiPlanProposal['summaryDetails'];
@@ -1386,6 +1390,8 @@ export function parseAndHydrateAiResponse(params: {
       externalStudentBusySlots: params.externalStudentBusySlots,
       rideBuddies: params.rideBuddies,
       roadMatrix: params.roadMatrix,
+      trafficProfile: params.trafficProfile,
+      schoolHolidays: params.schoolHolidays,
     });
 
     return {
@@ -1430,6 +1436,8 @@ export function parseAndHydrateAiResponse(params: {
     externalStudentBusySlots: params.externalStudentBusySlots,
     rideBuddies: params.rideBuddies,
     roadMatrix: params.roadMatrix,
+    trafficProfile: params.trafficProfile,
+    schoolHolidays: params.schoolHolidays,
   });
 
   return {
@@ -2295,6 +2303,8 @@ export async function generateAiSchedulePlan(params: {
   fahrlgConfig?: FahrlgComplianceConfig | null;
   specialRideChainConfig?: SpecialRideChainConfig | null;
   darknessOptions?: DarknessCalculationOptions;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
   modelOverride?: string;
   abortSignal?: AbortSignal;
   preTimings?: { geocodingMs?: number };
@@ -2395,6 +2405,8 @@ export async function generateAiSchedulePlan(params: {
       specialRideChainConfig: params.specialRideChainConfig,
       darknessOptions: params.darknessOptions,
       roadMatrix: routingResult.matrix,
+      trafficProfile: params.trafficProfile,
+      schoolHolidays: params.schoolHolidays,
     });
   params.onPhase?.(
     'prompt',
@@ -2476,6 +2488,8 @@ export async function generateAiSchedulePlan(params: {
       darknessWindows,
       darknessOptions: params.darknessOptions,
       roadMatrix: routingResult.matrix,
+      trafficProfile: params.trafficProfile,
+      schoolHolidays: params.schoolHolidays,
       session,
       usedModel: 'local-heuristic',
       routingSource: routingResult.source,
@@ -2636,6 +2650,8 @@ export async function generateAiSchedulePlan(params: {
       externalStudentBusySlots: params.externalStudentBusySlots,
       rideBuddies: params.rideBuddies,
       roadMatrix: routingResult.matrix,
+      trafficProfile: params.trafficProfile,
+      schoolHolidays: params.schoolHolidays,
     };
 
     const buildSuccessProposal = async (proposalInput: {
@@ -2758,6 +2774,8 @@ export async function generateAiSchedulePlan(params: {
         specialRideChainConfig: params.specialRideChainConfig,
         darknessWindowsByDate,
         roadMatrix: routingResult.matrix,
+        trafficProfile: params.trafficProfile,
+        schoolHolidays: params.schoolHolidays,
       });
       phaseTimings.validationMs = (phaseTimings.validationMs ?? 0) + (Date.now() - valStart);
 
@@ -3062,6 +3080,8 @@ export async function generateAiSchedulePlan(params: {
       darknessWindows,
       darknessOptions: params.darknessOptions,
       roadMatrix: routingResult.matrix,
+      trafficProfile: params.trafficProfile,
+      schoolHolidays: params.schoolHolidays,
       session,
       usedModel: `${usedModel} (Fallback)`,
       routingSource: routingResult.source,

@@ -163,6 +163,15 @@ function resetMemDb() {
     {
       instructor_id: INSTR_ID,
       active_days: [1, 2, 3, 4, 5, 6, 7],
+      day_schedules: {
+        mon: { enabled: true, start: '08:00', end: '19:30' },
+        tue: { enabled: true, start: '08:00', end: '19:30' },
+        wed: { enabled: true, start: '08:00', end: '19:30' },
+        thu: { enabled: true, start: '08:00', end: '19:30' },
+        fri: { enabled: true, start: '08:00', end: '19:30' },
+        sat: { enabled: true, start: '08:00', end: '19:30' },
+        sun: { enabled: true, start: '08:00', end: '19:30' },
+      },
       start_time: '08:00',
       end_time: '19:30',
       buffer_minutes: 10,
@@ -261,7 +270,7 @@ function runMockSql(
     };
   }
 
-  if (sql.includes('FROM instructor_work_rules')) {
+  if (sql.includes('FROM work_rules') || sql.includes('FROM instructor_work_rules')) {
     return { rows: memDb.workRules.map((w) => ({ ...w })), rowCount: memDb.workRules.length };
   }
 

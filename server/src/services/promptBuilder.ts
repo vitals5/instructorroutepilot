@@ -9,10 +9,12 @@ import type {
   InstructorProfileDto,
   PlannedRideDto,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SpecialLocationDto,
   SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
+  TrafficProfileDto,
   ValidationIssue,
   VehicleAvailabilityRuleDto,
   VehicleDto,
@@ -21,6 +23,7 @@ import type {
 import {
   type AnonymizationSession,
   buildAnonymizedDistanceMatrix,
+  buildAnonymizedPeriodTravelMatrices,
   buildAnonymizedTravelTimeMatrix,
   createAnonymizationSession,
   makeCustomLocationKey,
@@ -37,10 +40,12 @@ import {
   getWeekday,
   getWeekdayNumber,
   NUM_TO_WEEKDAY,
+  timeToMinutes,
   WEEKDAY_LABELS_LONG,
 } from './dateUtils.js';
 import {
   estimateLocationTravel,
+  estimateLocationTravelWithTraffic,
   resolveEndOfDayAnchorLocation,
   type RoadMatrix,
 } from './distance.js';
@@ -81,6 +86,7 @@ import {
 } from './scheduleTimeBlocks.js';
 import { getVehicleAllowedWindowsForRange } from './vehicleAvailability.js';
 import { getRideUnitsCount, resolveRequiredVehicle } from './vehicles.js';
+import { resolveWindowForMoment } from './trafficProfiles.js';
 
 export const AI_SYSTEM_PROMPT_MAX_LENGTH = 30_000;
 
@@ -309,6 +315,8 @@ export interface PromptBuildInput {
   darknessOptions?: DarknessCalculationOptions;
   existingSession?: AnonymizationSession;
   roadMatrix?: RoadMatrix;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
 }
 
 export interface BuiltPrompts {
@@ -407,6 +415,13 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
 
   const dates = getDatesInRange(input.rangeStart, input.rangeEnd);
   const weekSet = new Set(dates.map((d) => getIsoWeekNumber(d)));
+  const hasActiveTrafficProfile = Boolean(
+    input.trafficProfile?.isActive && input.trafficProfile.presetKey !== 'neutral',
+  );
+  const sampleWeekdayDate =
+    dates.find((d) => getWeekdayNumber(d) >= 1 && getWeekdayNumber(d) <= 5) ??
+    dates[0] ??
+    input.rangeStart;
 
   const fahrlgConfig = input.fahrlgConfig ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
   const bookedPracticalMinutesByDate = Object.fromEntries(
@@ -921,15 +936,38 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
 
       const pickupNode = mapEndpointToNode(resolved.pickup);
       const dropoffNode = mapEndpointToNode(resolved.dropoff);
+      const effSpecific = overrideSpecificDate ?? a.specificDate;
+      const slotSampleDate =
+        effSpecific ??
+        (a.dayOfWeek ? dates.find((d) => getWeekdayNumber(d) === a.dayOfWeek) : undefined) ??
+        sampleWeekdayDate;
+      const slotTrafficMoment = input.trafficProfile
+        ? resolveWindowForMoment({
+            profile: input.trafficProfile,
+            isoDate: slotSampleDate,
+            minuteOfDay: timeToMinutes(a.startTime),
+            holidayPeriods: input.schoolHolidays,
+          })
+        : null;
       const pickupToDropoffMin = resolved.dropoff.isFlexible
         ? null
         : pickupNode.nodeId === dropoffNode.nodeId
           ? 0
-          : estimateLocationTravel(
-              endpointToLocationDescriptor(resolved.pickup),
-              endpointToLocationDescriptor(resolved.dropoff),
-              input.roadMatrix,
-            ).minutes;
+          : hasActiveTrafficProfile
+            ? estimateLocationTravelWithTraffic({
+                from: endpointToLocationDescriptor(resolved.pickup),
+                to: endpointToLocationDescriptor(resolved.dropoff),
+                roadMatrix: input.roadMatrix,
+                trafficProfile: input.trafficProfile,
+                holidayPeriods: input.schoolHolidays,
+                departureDate: slotSampleDate,
+                departureTime: a.startTime,
+              }).minutes
+            : estimateLocationTravel(
+                endpointToLocationDescriptor(resolved.pickup),
+                endpointToLocationDescriptor(resolved.dropoff),
+                input.roadMatrix,
+              ).minutes;
       const effectiveSlotMaxBlock = primaryIntensive
         ? Math.max(maxBlockUnits, primaryIntensive.intensiveMaxBlockUnits)
         : maxBlockUnits;
@@ -943,7 +981,6 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
           ? pickupNode.nodeId
           : undefined;
 
-      const effSpecific = overrideSpecificDate ?? a.specificDate;
       return {
         day_of_week: effSpecific ? null : a.dayOfWeek,
         weekday: effSpecific
@@ -960,6 +997,7 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
         dropoff_label: dropoffNode.anonLabel,
         pickup_to_dropoff_min: pickupToDropoffMin,
         recommended_min_units: recommendedMinUnits,
+        ...(slotTrafficMoment ? { traffic_regime: slotTrafficMoment.regime } : {}),
         pickup_override_location: customAnon
           ? `Sonderort ${customAnon}`
           : pickupNode.nodeId !== `${anonId}_HOME`
@@ -1122,6 +1160,43 @@ export function buildSchedulingPrompts(input: PromptBuildInput): BuiltPrompts {
     input.roadMatrix,
     input.instructorProfile,
   );
+  const periodTravelMatrices = buildAnonymizedPeriodTravelMatrices({
+    session,
+    branches: input.branches,
+    students: input.students,
+    roadMatrix: input.roadMatrix,
+    instructorProfile: input.instructorProfile,
+    trafficProfile: input.trafficProfile,
+    holidayPeriods: input.schoolHolidays,
+    sampleDate: sampleWeekdayDate,
+  });
+  const trafficProfileSummary =
+    hasActiveTrafficProfile && input.trafficProfile
+      ? {
+          preset: input.trafficProfile.presetKey,
+          handover_buffer_min: input.trafficProfile.handoverBufferMin,
+          vehicle_switch_buffer_min: input.trafficProfile.vehicleSwitchBufferMin,
+          exam_safety_factor: input.trafficProfile.examSafetyFactor,
+          windows: input.trafficProfile.windows.map((w) => ({
+            label: sanitizeFreeTextForAi(
+              w.label,
+              session,
+              input.students,
+              input.branches,
+              input.vehicles,
+              input.instructorProfile,
+              input.specialLocations,
+            ),
+            weekdays: w.weekdays,
+            start_time: w.startTime,
+            end_time: w.endTime,
+            urban_factor: w.urbanFactor,
+            rural_factor: w.ruralFactor,
+            highway_factor: w.highwayFactor,
+            fixed_buffer_min: w.fixedBufferMin,
+          })),
+        }
+      : null;
   const specialLocationsPayload = session.customLocations
     .filter((c) => Boolean(c.realSpecialLocationId))
     .map((c) => ({
@@ -1210,6 +1285,10 @@ ${
             : 'Bei Modus prefer_bundled bevorzugt als zusammenhängende Pakete planen und leere Rückfahrten über Anschlussschüler oder Filial-/Feierabendanker vermeiden.'
         }`
       : ''
+  }${
+    trafficProfileSummary
+      ? `\n- **Tageszeitabhängige Verkehrsprofile & Stoßzeiten (\`traffic_regime\` / \`period_travel_time_matrices\`):** Nutze in Stoßzeiten (\`PEAK_SCHOOL\` morgens, \`PEAK_COMMUTE\` nachmittags) die realistischen Transferzeiten aus \`period_travel_time_matrices\` und bündele Einwegketten räumlich besonders eng.`
+      : ''
   }
 
 ### PLANUNGSZEITRAUM
@@ -1286,7 +1365,11 @@ ${JSON.stringify(studentsPayload, null, 2)}${
 ${proximityText}
 
 ### PAARWEISE FAHRZEIT-MATRIX IN MINUTEN (\`travel_time_matrix\`)
-${JSON.stringify(travelTimeMatrix, null, 2)}
+${JSON.stringify(travelTimeMatrix, null, 2)}${
+  trafficProfileSummary && periodTravelMatrices
+    ? `\n\n### AKTIVES VERKEHRSPROFIL & STOSSZEITEN (\`traffic_profile_summary\`)\n${JSON.stringify(trafficProfileSummary, null, 2)}\n\n### ZEITFENSTER-FAHRZEITMATRIZEN IN MINUTEN (\`period_travel_time_matrices\`)\n${JSON.stringify(periodTravelMatrices, null, 2)}`
+    : ''
+}
 ${sanitizedNote ? `\n### ZUSATZHINWEIS (BEREINIGT)\n${sanitizedNote}\n` : ''}
 Antworte jetzt AUSSCHLIESSLICH mit dem geforderten JSON-Objekt (\`planned_rides\`, \`unscheduled_students\`, \`summary\`).`;
 

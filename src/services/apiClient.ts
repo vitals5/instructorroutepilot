@@ -156,6 +156,13 @@ import type {
   WeeklyBriefingSettingsDto,
   WeeklyBriefingSummaryDto,
   WorkRulesDto,
+  TrafficCalibrationSuggestionDto,
+  TrafficEstimateContextType,
+  TrafficEstimateResponseDto,
+  TrafficPresetKey,
+  TrafficProfileBundleResponseDto,
+  TrafficProfileDto,
+  TrafficTimeWindowDto,
 } from '../types/api';
 
 const TOKEN_STORAGE_KEY = 'irp_auth_token_v1';
@@ -3352,6 +3359,101 @@ export const apiGetVehicleLiveLocations = (params?: { date?: string; at?: string
 
 export const apiFindBestSlots = (payload: FindBestSlotsRequest) =>
   apiRequest<FindBestSlotsResponse>('/api/slots/find-best', {
+    method: 'POST',
+    body: payload,
+  });
+
+// --- Realistische Fahrzeiten & Stau-/Verkehrsprofile (LH-IRP-TRAFFIC-001) ---
+export const apiGetSchoolTrafficProfile = (
+  schoolId: string,
+  params?: { branchId?: string | null; preset?: TrafficPresetKey },
+) => {
+  const sp = new URLSearchParams();
+  if (params?.branchId) sp.set('branchId', params.branchId);
+  if (params?.preset) sp.set('preset', params.preset);
+  const qs = sp.toString();
+  return apiRequest<TrafficProfileBundleResponseDto>(
+    `/api/schools/${encodeURIComponent(schoolId)}/traffic-profile${qs ? `?${qs}` : ''}`,
+  );
+};
+
+export interface UpsertTrafficProfilePayload {
+  branchId?: string | null;
+  name: string;
+  presetKey: TrafficPresetKey;
+  isActive: boolean;
+  federalState: string | null;
+  handoverBufferMin: number;
+  vehicleSwitchBufferMin: number;
+  examSafetyFactor: number;
+  examMinExtraMin: number;
+  windows: Array<Omit<TrafficTimeWindowDto, 'id'> & { id?: string }>;
+}
+
+export const apiUpdateSchoolTrafficProfile = (
+  schoolId: string,
+  payload: UpsertTrafficProfilePayload,
+) =>
+  apiRequest<TrafficProfileBundleResponseDto>(
+    `/api/schools/${encodeURIComponent(schoolId)}/traffic-profile`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
+
+export const apiApplyTrafficCalibration = (
+  schoolId: string,
+  payload: {
+    windowId: string | null;
+    windowLabel: string;
+    weekday: number;
+    departureHour: number;
+    dominantSegment: 'urban' | 'rural' | 'highway';
+    suggestedFactor: number;
+  },
+) =>
+  apiRequest<{
+    profile: TrafficProfileDto;
+    calibrationSuggestions: TrafficCalibrationSuggestionDto[];
+  }>(`/api/schools/${encodeURIComponent(schoolId)}/traffic-profile/apply-calibration`, {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiEstimateRoutingTravel = (payload: {
+  origin: { lat: number; lng: number };
+  destination: { lat: number; lng: number };
+  departureAt?: string;
+  departureDate?: string;
+  departureTime?: string;
+  contextType?: TrafficEstimateContextType;
+  bookedDurationMin?: number;
+  isVehicleSwitch?: boolean;
+  isBuddyHandover?: boolean;
+  includeHandoverBuffer?: boolean;
+  branchId?: string | null;
+}) =>
+  apiRequest<TrafficEstimateResponseDto>('/api/routing/estimate', {
+    method: 'POST',
+    body: payload,
+  });
+
+export const apiSubmitLessonTrafficFeedback = (
+  lessonId: string,
+  payload: {
+    reportedExtraMin: number;
+    dominantSegment?: 'urban' | 'rural' | 'highway';
+    plannedTransferMin?: number;
+    windowLabel?: string | null;
+    note?: string | null;
+  },
+) =>
+  apiRequest<{
+    ok: boolean;
+    feedbackId: string;
+    reportedExtraMin: number;
+  }>(`/api/lessons/${encodeURIComponent(lessonId)}/traffic-feedback`, {
     method: 'POST',
     body: payload,
   });

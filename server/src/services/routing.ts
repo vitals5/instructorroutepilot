@@ -10,13 +10,30 @@ import type {
 import {
   coordKey,
   coordPairKey,
+  haversineKm,
   type LatLng,
   type RoadMatrix,
   type RoadMatrixEntry,
 } from './distance.js';
+import {
+  inferSegmentsFromDistanceDuration,
+  parseOsrmRouteStepsToSegments,
+  type OsrmRouteLike,
+  type SegmentDurationsSec,
+} from './trafficProfiles.js';
 
 const MATRIX_CACHE_LIMIT = 1500;
 const matrixCache: RoadMatrix = {};
+
+const SEGMENT_CACHE_LIMIT = 2000;
+const segmentCache = new Map<string, SegmentDurationsSec>();
+
+export function clearSegmentCacheForTests(): void {
+  segmentCache.clear();
+  for (const k of Object.keys(matrixCache)) {
+    delete matrixCache[k];
+  }
+}
 
 const GEOCODE_CACHE_LIMIT = 1000;
 const GEOCODE_MISS_TTL_MS = 10 * 60 * 1000;
@@ -621,6 +638,134 @@ function putCachedPair(key: string, entry: RoadMatrixEntry): void {
   matrixCache[key] = entry;
 }
 
+function putCachedSegment(key: string, seg: SegmentDurationsSec): void {
+  if (segmentCache.size >= SEGMENT_CACHE_LIMIT) {
+    const firstKey = segmentCache.keys().next().value;
+    if (firstKey !== undefined) segmentCache.delete(firstKey);
+  }
+  segmentCache.set(key, seg);
+}
+
+/**
+ * Resolves road distance and urban/rural/highway base segment durations between two coordinates.
+ * Uses RAM cache -> PostgreSQL `route_segment_cache` (4-decimal grid ≈ 11m) -> OSRM steps route -> Haversine fallback.
+ */
+export async function resolveRouteSegmentsWithCache(
+  from: LatLng,
+  to: LatLng,
+  settings: RoutingSettings,
+  db?: { query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> },
+): Promise<{
+  segments: SegmentDurationsSec;
+  routingSource: 'osrm_cached' | 'osrm_live' | 'heuristic';
+}> {
+  const originHash = coordKey(from);
+  const destHash = coordKey(to);
+  if (originHash === destHash) {
+    return {
+      segments: { distanceM: 0, baseDurationSec: 0, urbanSec: 0, ruralSec: 0, highwaySec: 0 },
+      routingSource: 'osrm_cached',
+    };
+  }
+
+  const pairKey = `${originHash}->${destHash}`;
+  const memHit = segmentCache.get(pairKey);
+  if (memHit) {
+    return { segments: memHit, routingSource: 'osrm_cached' };
+  }
+
+  const runner = db ?? getPool();
+  try {
+    const dbRes = await runner.query(
+      `SELECT distance_m, base_duration_sec, urban_sec, rural_sec, highway_sec
+         FROM route_segment_cache
+        WHERE origin_hash = $1 AND dest_hash = $2
+        LIMIT 1`,
+      [originHash, destHash],
+    );
+    const row = dbRes.rows[0];
+    if (row) {
+      const seg: SegmentDurationsSec = {
+        distanceM: Math.max(0, Number(row.distance_m ?? 0)),
+        baseDurationSec: Math.max(0, Number(row.base_duration_sec ?? 0)),
+        urbanSec: Math.max(0, Number(row.urban_sec ?? 0)),
+        ruralSec: Math.max(0, Number(row.rural_sec ?? 0)),
+        highwaySec: Math.max(0, Number(row.highway_sec ?? 0)),
+      };
+      putCachedSegment(pairKey, seg);
+      return { segments: seg, routingSource: 'osrm_cached' };
+    }
+  } catch {
+    // Pre-038 schema or minimal DB test mock
+  }
+
+  if (settings.enableExternalRouting) {
+    const baseUrl = (settings.osrmBaseUrl || 'https://router.project-osrm.org')
+      .trim()
+      .replace(/\/+$/, '');
+    const url = `${baseUrl}/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?steps=true&overview=false`;
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'InstructorRoutePilot/1.0',
+        },
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (res.ok) {
+        const parsed = (await res.json()) as {
+          code?: string;
+          routes?: OsrmRouteLike[];
+        };
+        const route = parsed.code === 'Ok' ? parsed.routes?.[0] : undefined;
+        if (route && typeof route.duration === 'number' && typeof route.distance === 'number') {
+          const seg = parseOsrmRouteStepsToSegments(route);
+          putCachedSegment(pairKey, seg);
+          putCachedPair(pairKey, {
+            minutes: osrmDurationToMinutes(seg.baseDurationSec, seg.distanceM),
+            km: osrmDistanceToKm(seg.distanceM),
+          });
+          await runner
+            .query(
+              `INSERT INTO route_segment_cache (
+                 origin_hash, dest_hash, distance_m, base_duration_sec,
+                 urban_sec, rural_sec, highway_sec, updated_at
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+               ON CONFLICT (origin_hash, dest_hash) DO UPDATE
+                 SET distance_m = EXCLUDED.distance_m,
+                     base_duration_sec = EXCLUDED.base_duration_sec,
+                     urban_sec = EXCLUDED.urban_sec,
+                     rural_sec = EXCLUDED.rural_sec,
+                     highway_sec = EXCLUDED.highway_sec,
+                     updated_at = NOW()`,
+              [
+                originHash,
+                destHash,
+                seg.distanceM,
+                seg.baseDurationSec,
+                seg.urbanSec,
+                seg.ruralSec,
+                seg.highwaySec,
+              ],
+            )
+            .catch(() => {});
+          return { segments: seg, routingSource: 'osrm_live' };
+        }
+      }
+    } catch {
+      // Fallback to haversine heuristic below
+    }
+  }
+
+  const hav = haversineKm(from, to);
+  const heuristicSeg = inferSegmentsFromDistanceDuration(
+    Math.round(hav.roadKm * 1000),
+    Math.round(hav.minutes * 60),
+  );
+  return { segments: heuristicSeg, routingSource: 'heuristic' };
+}
+
 export function collectPlannableCoordinates(
   branches: BranchDto[],
   students: StudentDto[],
@@ -787,6 +932,26 @@ export async function fetchOsrmDistanceMatrix(
           const pk = coordPairKey(unique[i], unique[j]);
           result[pk] = entry;
           putCachedPair(pk, entry);
+          const inferredSeg = inferSegmentsFromDistanceDuration(dist, dur);
+          putCachedSegment(pk, inferredSeg);
+          void getPool()
+            .query(
+              `INSERT INTO route_segment_cache (
+                 origin_hash, dest_hash, distance_m, base_duration_sec,
+                 urban_sec, rural_sec, highway_sec, updated_at
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+               ON CONFLICT (origin_hash, dest_hash) DO NOTHING`,
+              [
+                coordKey(unique[i]),
+                coordKey(unique[j]),
+                inferredSeg.distanceM,
+                inferredSeg.baseDurationSec,
+                inferredSeg.urbanSec,
+                inferredSeg.ruralSec,
+                inferredSeg.highwaySec,
+              ],
+            )
+            .catch(() => {});
         }
       }
     }

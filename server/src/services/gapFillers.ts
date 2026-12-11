@@ -12,8 +12,10 @@ import type {
   RideCategory,
   RideTransmissionType,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SpecialLocationDto,
   StudentDto,
+  TrafficProfileDto,
   TransmissionType,
   VehicleAvailabilityRuleDto,
   VehicleBlockedPeriodDto,
@@ -35,10 +37,11 @@ import {
   todayBerlinIso,
 } from './dateUtils.js';
 import {
-  estimateLocationTravel,
+  estimateLocationTravelWithTraffic,
   formatAddress,
   LocationDescriptor,
   resolveVehicleDayAnchorLocation,
+  type RoadMatrix,
   studentHomeToLocation,
 } from './distance.js';
 import {
@@ -613,6 +616,9 @@ export interface ComputeGapFillersInput {
   scheduleTimeBlocks?: ScheduleTimeBlockDto[];
   fahrlgConfig?: FahrlgComplianceConfig | null;
   darknessOptions?: DarknessCalculationOptions;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
+  roadMatrix?: RoadMatrix;
   todayIso?: string;
 }
 
@@ -929,12 +935,31 @@ export function computeGapFillerCandidates(
         ? resolvedEndpoints.pickup.realLabel
         : `Wohnort ${stu.fullName}`;
 
-    const beforeEst = estimateLocationTravel(anchorBeforeDesc, pickupLoc);
-    const afterEst = estimateLocationTravel(dropoffLoc, anchorAfterDesc);
+    const beforeEst = estimateLocationTravelWithTraffic({
+      from: anchorBeforeDesc,
+      to: pickupLoc,
+      roadMatrix: input.roadMatrix,
+      trafficProfile: input.trafficProfile,
+      holidayPeriods: input.schoolHolidays,
+      departureDate: date,
+      departureTime: prevRide ? prevRide.endTime : startTime,
+      isVehicleSwitch: vehMatch.requiresVehicleSwitch,
+    });
+    const afterEst = estimateLocationTravelWithTraffic({
+      from: dropoffLoc,
+      to: anchorAfterDesc,
+      roadMatrix: input.roadMatrix,
+      trafficProfile: input.trafficProfile,
+      holidayPeriods: input.schoolHolidays,
+      departureDate: date,
+      departureTime: endTime,
+      isVehicleSwitch: vehMatch.requiresVehicleSwitch,
+    });
     const detourBeforeMin = beforeEst.minutes;
     const detourAfterMin = afterEst.minutes;
     const totalDetourMin = detourBeforeMin + detourAfterMin;
     const detourMaxMin = Math.max(detourBeforeMin, detourAfterMin);
+    const totalTrafficDelayMin = beforeEst.trafficDelayMin + afterEst.trafficDelayMin;
 
     const switchMinBuffer = vehMatch.requiresVehicleSwitch
       ? workRules.vehicleSwitchBufferMinutes
@@ -1008,9 +1033,13 @@ export function computeGapFillerCandidates(
 
     const suggestedTopic = getDefaultLessonTopicForCategory(suggestedCategory, stu.licenseClass);
 
+    const delaySuffix =
+      totalTrafficDelayMin > 0
+        ? ` (+${totalTrafficDelayMin} Min. Stau · ${beforeEst.appliedWindowLabel})`
+        : '';
     const detourSummaryLabel = prevRide
-      ? `Nur ${detourBeforeMin} Min. vom vorherigen Termin entfernt (An/Ab ${detourBeforeMin}/${detourAfterMin} Min.)`
-      : `Anfahrt ${detourBeforeMin} Min. · Weiterfahrt ${detourAfterMin} Min.`;
+      ? `Nur ${detourBeforeMin} Min. vom vorherigen Termin entfernt (An/Ab ${detourBeforeMin}/${detourAfterMin} Min.)${delaySuffix}`
+      : `Anfahrt ${detourBeforeMin} Min. · Weiterfahrt ${detourAfterMin} Min.${delaySuffix}`;
 
     const matchReasons: string[] = [];
     if (activeIntensive) {
@@ -1082,6 +1111,12 @@ export function computeGapFillerCandidates(
       availabilityMatch: avCheck.status === 'exact_slot' ? 'exact_slot' : 'no_slot_fallback',
       detourBeforeMin,
       detourAfterMin,
+      baseDetourBeforeMin: beforeEst.baseMinutes,
+      baseDetourAfterMin: afterEst.baseMinutes,
+      trafficDelayBeforeMin: beforeEst.trafficDelayMin,
+      trafficDelayAfterMin: afterEst.trafficDelayMin,
+      trafficWindowLabel: beforeEst.appliedWindowLabel,
+      trafficRegime: beforeEst.trafficRegime,
       totalDetourMin,
       detourMaxMin,
       detourSummaryLabel,
@@ -1134,6 +1169,9 @@ export function computeGapFillerCandidates(
     date,
     rides: instructorDayRides,
     config: fahrlgConfig,
+    trafficProfile: input.trafficProfile,
+    schoolHolidays: input.schoolHolidays,
+    roadMatrix: input.roadMatrix,
   });
   const projectedDayFahrlg = evaluateInstructorDayFahrlg({
     instructorId,
@@ -1152,6 +1190,9 @@ export function computeGapFillerCandidates(
       },
     ],
     config: fahrlgConfig,
+    trafficProfile: input.trafficProfile,
+    schoolHolidays: input.schoolHolidays,
+    roadMatrix: input.roadMatrix,
   });
 
   const conflictingTimeBlock = scheduleTimeBlocks.find((tb) => {

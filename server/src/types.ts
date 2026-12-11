@@ -1026,6 +1026,8 @@ export interface InstructorWorkspaceDto {
   recentPlanBatches?: AiPlanningBatchDto[];
   aiLimits?: AiPlanningLimitsDto;
   rideBuddies?: StudentRideBuddyDto[];
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
 }
 
 export type ExamVehicleWarningCode =
@@ -1712,6 +1714,12 @@ export interface GapFillerCandidateDto {
   availabilityMatch: 'exact_slot' | 'no_slot_fallback';
   detourBeforeMin: number;
   detourAfterMin: number;
+  baseDetourBeforeMin?: number;
+  baseDetourAfterMin?: number;
+  trafficDelayBeforeMin?: number;
+  trafficDelayAfterMin?: number;
+  trafficWindowLabel?: string | null;
+  trafficRegime?: TrafficRegime;
   totalDetourMin: number;
   detourMaxMin: number;
   detourSummaryLabel: string;
@@ -2965,4 +2973,121 @@ export interface FindBestSlotsResponse {
     darknessConflicts: number;
     fahrlgLimitConflicts: number;
   };
+}
+
+export type TrafficPresetKey = 'neutral' | 'rural' | 'mid_city' | 'metro' | 'custom';
+
+export type TrafficRegime =
+  | 'PEAK_SCHOOL'
+  | 'PEAK_COMMUTE'
+  | 'OFF_PEAK'
+  | 'HOLIDAY_REDUCED'
+  | 'WEEKEND'
+  | 'NEUTRAL';
+
+export type TrafficEstimateContextType =
+  | 'transfer'
+  | 'exam'
+  | 'highway'
+  | 'overland'
+  | 'night';
+
+export interface TrafficSegmentBreakdown {
+  urbanSec: number;
+  ruralSec: number;
+  highwaySec: number;
+  urbanPct: number;
+  ruralPct: number;
+  highwayPct: number;
+}
+
+export interface TrafficTimeWindowDto {
+  id: string;
+  label: string;
+  weekdays: number[];
+  startTime: string;
+  endTime: string;
+  urbanFactor: number;
+  ruralFactor: number;
+  highwayFactor: number;
+  fixedBufferMin: number;
+  isSchoolTraffic: boolean;
+  applyDuringSchoolHolidays: boolean;
+  holidayFallbackFactor: number | null;
+  sortOrder: number;
+}
+
+export interface TrafficProfileDto {
+  id: string;
+  schoolId: string;
+  branchId?: string | null;
+  name: string;
+  presetKey: TrafficPresetKey;
+  isActive: boolean;
+  federalState: string | null;
+  handoverBufferMin: number;
+  vehicleSwitchBufferMin: number;
+  examSafetyFactor: number;
+  examMinExtraMin: number;
+  windows: TrafficTimeWindowDto[];
+  updatedAt?: string;
+}
+
+export interface SchoolHolidayPeriodDto {
+  federalState: string;
+  year: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface TrafficEstimateResponseDto {
+  distanceM: number;
+  km: number;
+  baseMin: number;
+  driveWithTrafficMin: number;
+  trafficDelayMin: number;
+  fixedBufferMin: number;
+  handoverBufferMin: number;
+  vehicleSwitchBufferMin: number;
+  examSafetyMin: number;
+  bufferMin: number;
+  realTotalMin: number;
+  appliedWindowLabel: string;
+  trafficRegime: TrafficRegime;
+  segmentBreakdown: TrafficSegmentBreakdown;
+  holidayStatus: {
+    isPublicHoliday: boolean;
+    isSchoolHoliday: boolean;
+    label: string | null;
+  };
+  specialRideWarning: string | null;
+  routingSource: 'osrm_cached' | 'osrm_live' | 'heuristic';
+}
+
+export interface TrafficCalibrationSuggestionDto {
+  id: string;
+  windowId: string | null;
+  windowLabel: string;
+  weekday: number;
+  departureHour: number;
+  dominantSegment: 'urban' | 'rural' | 'highway';
+  sampleCount: number;
+  avgExtraMin: number;
+  currentFactor: number;
+  suggestedFactor: number;
+  reason: string;
+}
+
+export interface TrafficProfileBundleResponseDto {
+  profile: TrafficProfileDto;
+  branchProfiles?: TrafficProfileDto[];
+  holidayPeriods: SchoolHolidayPeriodDto[];
+  currentHolidayStatus: {
+    date: string;
+    isPublicHoliday: boolean;
+    isSchoolHoliday: boolean;
+    label: string | null;
+  };
+  calibrationSuggestions: TrafficCalibrationSuggestionDto[];
 }

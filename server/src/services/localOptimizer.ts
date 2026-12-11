@@ -14,10 +14,12 @@ import type {
   RideCategory,
   RideTransmissionType,
   ScheduleTimeBlockDto,
+  SchoolHolidayPeriodDto,
   SpecialLocationDto,
   SpecialRideChainConfig,
   StudentDto,
   StudentRideBuddyDto,
+  TrafficProfileDto,
   VehicleAvailabilityRuleDto,
   VehicleDto,
   WorkRulesDto,
@@ -42,6 +44,7 @@ import {
 import {
   branchToLocation,
   estimateLocationTravel,
+  estimateLocationTravelWithTraffic,
   getEndOfDayWeightMultiplier,
   type LocationDescriptor,
   resolveEndOfDayAnchorLocation,
@@ -136,6 +139,8 @@ export interface LocalPlannerInput {
   darknessWindows?: DarknessWindowDto[];
   darknessOptions?: DarknessCalculationOptions;
   roadMatrix?: RoadMatrix;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
   session: AnonymizationSession;
   usedModel?: string;
   routingSource?: 'osrm' | 'heuristic';
@@ -538,6 +543,9 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             date,
             rides: dayLessons.map((l) => ({ ...l, instructorId: effInstrId })),
             config: fahrlgConfig,
+            trafficProfile: input.trafficProfile,
+            schoolHolidays: input.schoolHolidays,
+            roadMatrix: input.roadMatrix,
           });
           if (
             fahrlgConfig.enforceFahrlgLimit &&
@@ -666,20 +674,40 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 }).location;
                 for (const opt of candidateDropoffs) {
                   const afterCost = nextRide
-                    ? estimateLocationTravel(
-                        opt.loc,
-                        {
+                    ? estimateLocationTravelWithTraffic({
+                        from: opt.loc,
+                        to: {
                           label: nextRide.pickupLabel,
                           addressText: nextRide.pickupAddress,
                           lat: nextRide.pickupLat,
                           lng: nextRide.pickupLng,
                         },
-                        input.roadMatrix,
-                      ).minutes
+                        roadMatrix: input.roadMatrix,
+                        trafficProfile: input.trafficProfile,
+                        holidayPeriods: input.schoolHolidays,
+                        departureDate: date,
+                        departureTime: minutesToTime(endMin),
+                      }).minutes
                     : flexEodTarget
-                      ? estimateLocationTravel(opt.loc, flexEodTarget, input.roadMatrix).minutes
+                      ? estimateLocationTravelWithTraffic({
+                          from: opt.loc,
+                          to: flexEodTarget,
+                          roadMatrix: input.roadMatrix,
+                          trafficProfile: input.trafficProfile,
+                          holidayPeriods: input.schoolHolidays,
+                          departureDate: date,
+                          departureTime: minutesToTime(endMin),
+                        }).minutes
                       : branch
-                        ? estimateLocationTravel(opt.loc, branchToLocation(branch), input.roadMatrix).minutes
+                        ? estimateLocationTravelWithTraffic({
+                            from: opt.loc,
+                            to: branchToLocation(branch),
+                            roadMatrix: input.roadMatrix,
+                            trafficProfile: input.trafficProfile,
+                            holidayPeriods: input.schoolHolidays,
+                            departureDate: date,
+                            departureTime: minutesToTime(endMin),
+                          }).minutes
                         : 0;
                   if (afterCost < bestFlexCost) {
                     bestFlexCost = afterCost;
@@ -701,7 +729,15 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
             const tripMin =
               pickupLoc.label === dropoffLoc.label && pickupLoc.addressText === dropoffLoc.addressText
                 ? 0
-                : estimateLocationTravel(pickupLoc, dropoffLoc, input.roadMatrix).minutes;
+                : estimateLocationTravelWithTraffic({
+                    from: pickupLoc,
+                    to: dropoffLoc,
+                    roadMatrix: input.roadMatrix,
+                    trafficProfile: input.trafficProfile,
+                    holidayPeriods: input.schoolHolidays,
+                    departureDate: date,
+                    departureTime: minutesToTime(startMin),
+                  }).minutes;
 
             const studentExternallyBusy = (input.externalStudentBusySlots ?? []).some(
               (ex) =>
@@ -1008,9 +1044,22 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                     durationMin: duration,
                     category: chosenCategory,
                     status: 'draft',
+                    studentId: s.id,
+                    vehicleId: reqVehicle.vehicleId,
+                    pickupLabel: pickupLoc.label,
+                    pickupAddress: pickupLoc.addressText,
+                    pickupLat: pickupLoc.lat ?? null,
+                    pickupLng: pickupLoc.lng ?? null,
+                    dropoffLabel: dropoffLoc.label,
+                    dropoffAddress: dropoffLoc.addressText,
+                    dropoffLat: dropoffLoc.lat ?? null,
+                    dropoffLng: dropoffLoc.lng ?? null,
                   },
                 ],
                 config: fahrlgConfig,
+                trafficProfile: input.trafficProfile,
+                schoolHolidays: input.schoolHolidays,
+                roadMatrix: input.roadMatrix,
               });
               if (projectedDayFahrlg.limitExceeded) {
                 continue;
@@ -1155,10 +1204,6 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               : undefined;
             const buddyPartnerFirstName = extractFirstName(buddyPartnerStudent?.fullName ?? null);
 
-            const deadheadEst = isBuddyPrev
-              ? { minutes: 0, km: 0 }
-              : estimateLocationTravel(prevEndLoc, pickupLoc, input.roadMatrix);
-
             const isSwitchPrev =
               prevRide &&
               (prevRide.transmission !== reqVehicle.transmission ||
@@ -1166,6 +1211,26 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                   reqVehicle.vehicleId &&
                   prevRide.vehicleId !== reqVehicle.vehicleId) ||
                 (prevRide.secondaryVehicleId ?? null) !== (reqVehicle.secondaryVehicleId ?? null));
+
+            const deadheadEst = isBuddyPrev
+              ? {
+                  minutes: 0,
+                  km: 0,
+                  realTotalMin: 0,
+                  trafficDelayMin: 0,
+                  trafficRegime: 'OFF_PEAK' as const,
+                }
+              : estimateLocationTravelWithTraffic({
+                  from: prevEndLoc,
+                  to: pickupLoc,
+                  roadMatrix: input.roadMatrix,
+                  trafficProfile: input.trafficProfile,
+                  holidayPeriods: input.schoolHolidays,
+                  departureDate: date,
+                  departureTime: prevRide ? prevRide.endTime : startStr,
+                  isVehicleSwitch: Boolean(isSwitchPrev),
+                  includeHandoverBuffer: Boolean(prevRide && prevRide.studentId !== s.id),
+                });
 
             const dockedPrev =
               prevRide &&
@@ -1190,8 +1255,25 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                 : null;
 
             const gapAfterPrev = prevRide ? startMin - timeToMinutes(prevRide.endTime) : 0;
+            const isPeakRegime =
+              deadheadEst.trafficRegime === 'PEAK_COMMUTE' ||
+              deadheadEst.trafficRegime === 'PEAK_SCHOOL';
+            const hasTrafficProfileActive = Boolean(
+              input.trafficProfile?.isActive && input.trafficProfile.presetKey !== 'neutral',
+            );
 
-            let score = deadheadEst.minutes * 4 + deadheadEst.km;
+            let score =
+              deadheadEst.minutes * (isPeakRegime ? 7 : 4) +
+              deadheadEst.km * (isPeakRegime ? 1.5 : 1);
+            if (
+              hasTrafficProfileActive &&
+              prevRide &&
+              !isBuddyPrev &&
+              prevRide.studentId !== s.id &&
+              gapAfterPrev < deadheadEst.realTotalMin
+            ) {
+              score += (deadheadEst.realTotalMin - gapAfterPrev) * 14;
+            }
             const nextTimeBlockAnchor = dayTimeBlocks
               .filter(
                 (tbWin) =>
@@ -1204,11 +1286,15 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               ? input.branches.find((b) => b.id === nextTimeBlockAnchor.block.branchId)
               : undefined;
             if (nextTimeBlockBranch) {
-              const toBlockEst = estimateLocationTravel(
-                dropoffLoc,
-                branchToLocation(nextTimeBlockBranch),
-                input.roadMatrix,
-              );
+              const toBlockEst = estimateLocationTravelWithTraffic({
+                from: dropoffLoc,
+                to: branchToLocation(nextTimeBlockBranch),
+                roadMatrix: input.roadMatrix,
+                trafficProfile: input.trafficProfile,
+                holidayPeriods: input.schoolHolidays,
+                departureDate: date,
+                departureTime: endStr,
+              });
               score += Math.round(toBlockEst.minutes * 1.5);
             }
             if (!nextRide && endMin >= dayEnd - 90) {
@@ -1220,11 +1306,15 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
               });
               if (eodRes.enabled && eodRes.location) {
                 const { minutesFactor, kmFactor } = getEndOfDayWeightMultiplier(eodRes.weight);
-                const returnEst = estimateLocationTravel(
-                  dropoffLoc,
-                  eodRes.location,
-                  input.roadMatrix,
-                );
+                const returnEst = estimateLocationTravelWithTraffic({
+                  from: dropoffLoc,
+                  to: eodRes.location,
+                  roadMatrix: input.roadMatrix,
+                  trafficProfile: input.trafficProfile,
+                  holidayPeriods: input.schoolHolidays,
+                  departureDate: date,
+                  departureTime: endStr,
+                });
                 score += Math.round(returnEst.minutes * minutesFactor + returnEst.km * kmFactor);
               }
             }
@@ -1260,7 +1350,15 @@ export function generateLocalHeuristicPlan(input: LocalPlannerInput): AiPlanProp
                     }).pickup,
                   )
                 : studentHomeToLocation(other);
-              const chainMin = estimateLocationTravel(dropoffLoc, oPickupLoc, input.roadMatrix).minutes;
+              const chainMin = estimateLocationTravelWithTraffic({
+                from: dropoffLoc,
+                to: oPickupLoc,
+                roadMatrix: input.roadMatrix,
+                trafficProfile: input.trafficProfile,
+                holidayPeriods: input.schoolHolidays,
+                departureDate: date,
+                departureTime: endStr,
+              }).minutes;
               if (bestChainPeerMin === null || chainMin < bestChainPeerMin) {
                 bestChainPeerMin = chainMin;
               }

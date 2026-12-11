@@ -11,16 +11,23 @@ import type {
   FahrlgTrafficLight,
   LessonStatus,
   RideCategory,
+  SchoolHolidayPeriodDto,
   StudentDto,
+  TrafficProfileDto,
 } from '../types.js';
 import {
   formatDateDe,
   formatIsoDate,
   isValidIsoDate,
   isValidTime,
+  minutesToTime,
   normalizePgTime,
   timeToMinutes,
 } from './dateUtils.js';
+import {
+  estimateLocationTravelWithTraffic,
+  type RoadMatrix,
+} from './distance.js';
 import { isRideActiveStatus } from './trainingRules.js';
 import { loadDrivingSchool, loadSchoolInstructors } from './workspace.js';
 
@@ -138,6 +145,16 @@ export interface FahrlgRideInput {
   category?: RideCategory | string | null;
   status: LessonStatus;
   isWarmUp?: boolean;
+  studentId?: string;
+  vehicleId?: string | null;
+  pickupLabel?: string;
+  pickupAddress?: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  dropoffLabel?: string;
+  dropoffAddress?: string;
+  dropoffLat?: number | null;
+  dropoffLng?: number | null;
 }
 
 export function isStudentTrainingActive(
@@ -182,6 +199,9 @@ export function evaluateInstructorDayFahrlg(params: {
   date: string;
   rides: FahrlgRideInput[];
   config?: FahrlgComplianceConfig | null;
+  trafficProfile?: TrafficProfileDto | null;
+  schoolHolidays?: SchoolHolidayPeriodDto[];
+  roadMatrix?: RoadMatrix;
 }): FahrlgDailyStatusDto {
   const config = params.config ?? DEFAULT_FAHRLG_COMPLIANCE_CONFIG;
   const counted = params.rides
@@ -226,20 +246,57 @@ export function evaluateInstructorDayFahrlg(params: {
 
   if (counted.length > 0) {
     let chainEnd = counted[0].endMin;
+    let chainPrev = counted[0];
     let currentStretch = counted[0].dur;
 
     for (let i = 1; i < counted.length; i += 1) {
       const cur = counted[i];
       const gap = cur.startMin - chainEnd;
-      if (gap >= 15) {
-        qualifyingBreakMinutes += gap;
-        if (gap > longestBreakMinutes) longestBreakMinutes = gap;
+      let transferMin = 0;
+      if (
+        gap > 0 &&
+        params.trafficProfile?.isActive &&
+        params.trafficProfile.presetKey !== 'neutral' &&
+        (cur.studentId !== chainPrev.studentId ||
+          !cur.studentId ||
+          (cur.vehicleId && chainPrev.vehicleId && cur.vehicleId !== chainPrev.vehicleId)) &&
+        (chainPrev.dropoffLat != null || Boolean(chainPrev.dropoffAddress?.trim())) &&
+        (cur.pickupLat != null || Boolean(cur.pickupAddress?.trim()))
+      ) {
+        const transferEst = estimateLocationTravelWithTraffic({
+          from: {
+            label: chainPrev.dropoffLabel || 'Vorheriger Ort',
+            addressText: chainPrev.dropoffAddress || '',
+            lat: chainPrev.dropoffLat ?? null,
+            lng: chainPrev.dropoffLng ?? null,
+          },
+          to: {
+            label: cur.pickupLabel || 'Nächster Abholort',
+            addressText: cur.pickupAddress || '',
+            lat: cur.pickupLat ?? null,
+            lng: cur.pickupLng ?? null,
+          },
+          roadMatrix: params.roadMatrix,
+          trafficProfile: params.trafficProfile,
+          holidayPeriods: params.schoolHolidays,
+          departureDate: params.date,
+          departureTime: minutesToTime(chainEnd),
+        });
+        transferMin = transferEst.driveWithTrafficMin + transferEst.fixedBufferMin;
+      }
+      const effectiveBreak = Math.max(0, gap - transferMin);
+      if (effectiveBreak >= 15) {
+        qualifyingBreakMinutes += effectiveBreak;
+        if (effectiveBreak > longestBreakMinutes) longestBreakMinutes = effectiveBreak;
         if (currentStretch > maxConsecutiveMinutes) maxConsecutiveMinutes = currentStretch;
         currentStretch = cur.dur;
       } else {
         currentStretch += cur.dur;
       }
-      if (cur.endMin > chainEnd) chainEnd = cur.endMin;
+      if (cur.endMin > chainEnd) {
+        chainEnd = cur.endMin;
+        chainPrev = cur;
+      }
     }
     if (currentStretch > maxConsecutiveMinutes) maxConsecutiveMinutes = currentStretch;
   }

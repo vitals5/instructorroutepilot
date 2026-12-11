@@ -71,6 +71,7 @@ import {
   apiSetVehicleElectricProfile,
   apiSignRideInCar,
   apiStartAiPlanJob,
+  apiSubmitLessonTrafficFeedback,
   apiUpdateBranch,
   apiUpdateInstructorNotificationSettings,
   apiUpdateInstructorProfile,
@@ -84,6 +85,8 @@ import {
   apiUpdateSchoolFahrlgCompliance,
   apiUpdateSchoolNightRideRules,
   apiUpdateSchoolSpecialRideChains,
+  apiUpdateSchoolTrafficProfile,
+  apiApplyTrafficCalibration,
   apiUpdateSchoolReminderDefaults,
   apiUpdateSpecialLocation,
   apiUpdateStudent,
@@ -109,6 +112,7 @@ import {
   type UpsertSpecialLocationPayload,
   type UpsertStudentPayload,
   type UpsertStudentSavedLocationPayload,
+  type UpsertTrafficProfilePayload,
   type VehicleBlockerUpsertPayload,
 } from '../services/apiClient';
 import {
@@ -176,6 +180,9 @@ import type {
   StudentDto,
   StudentRideBuddyDto,
   StudentSavedLocationDto,
+  TrafficCalibrationSuggestionDto,
+  TrafficProfileBundleResponseDto,
+  TrafficProfileDto,
   UpdateScheduleTimeBlockPayload,
   UpdateStudentMilestonesPayload,
   UpdateVehicleAvailabilityRulePayload,
@@ -360,6 +367,34 @@ interface InstructorContextValue {
   updateSchoolSpecialRideChains: (
     payload: SpecialRideChainConfig,
   ) => Promise<DrivingSchoolDto | null>;
+  updateTrafficProfile: (
+    payload: UpsertTrafficProfilePayload,
+    schoolIdOverride?: string,
+  ) => Promise<TrafficProfileBundleResponseDto>;
+  applyTrafficCalibration: (
+    payload: {
+      windowId: string | null;
+      windowLabel: string;
+      weekday: number;
+      departureHour: number;
+      dominantSegment: 'urban' | 'rural' | 'highway';
+      suggestedFactor: number;
+    },
+    schoolIdOverride?: string,
+  ) => Promise<{
+    profile: TrafficProfileDto;
+    calibrationSuggestions: TrafficCalibrationSuggestionDto[];
+  }>;
+  submitLessonTrafficFeedback: (
+    lessonId: string,
+    payload: {
+      reportedExtraMin: number;
+      dominantSegment?: 'urban' | 'rural' | 'highway';
+      plannedTransferMin?: number;
+      windowLabel?: string | null;
+      note?: string | null;
+    },
+  ) => Promise<{ ok: boolean; feedbackId: string; reportedExtraMin: number }>;
   updateSchoolReminderDefaults: (payload: {
     reminder24hDefaultEnabled: boolean;
     reminder2hDefaultEnabled: boolean;
@@ -651,6 +686,8 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
   const { user } = useAuth();
   const { pushToast } = useToast();
   const [workspace, setWorkspace] = useState<InstructorWorkspaceDto | null>(null);
+  const workspaceRef = useRef<InstructorWorkspaceDto | null>(null);
+  workspaceRef.current = workspace;
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [targetInstructorId, setTargetInstructorIdState] = useState<string | null>(null);
@@ -1290,6 +1327,75 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
       setWorkspace((prev) => (prev ? { ...prev, school: res.school ?? prev.school } : prev));
       return res.school;
     },
+    [],
+  );
+
+  const updateTrafficProfile = useCallback(
+    async (payload: UpsertTrafficProfilePayload, schoolIdOverride?: string) => {
+      const cur = workspaceRef.current;
+      const schoolId =
+        schoolIdOverride ?? cur?.school?.id ?? cur?.instructorProfile?.schoolId;
+      if (!schoolId) {
+        throw new Error('Keine Fahrschul-ID zum Speichern des Verkehrsprofils gefunden.');
+      }
+      const res = await apiUpdateSchoolTrafficProfile(schoolId, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              trafficProfile: res.profile,
+              schoolHolidays: res.holidayPeriods ?? prev.schoolHolidays,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const applyTrafficCalibration = useCallback(
+    async (
+      payload: {
+        windowId: string | null;
+        windowLabel: string;
+        weekday: number;
+        departureHour: number;
+        dominantSegment: 'urban' | 'rural' | 'highway';
+        suggestedFactor: number;
+      },
+      schoolIdOverride?: string,
+    ) => {
+      const cur = workspaceRef.current;
+      const schoolId =
+        schoolIdOverride ?? cur?.school?.id ?? cur?.instructorProfile?.schoolId;
+      if (!schoolId) {
+        throw new Error('Keine Fahrschul-ID gefunden.');
+      }
+      const res = await apiApplyTrafficCalibration(schoolId, payload);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              trafficProfile: res.profile,
+            }
+          : prev,
+      );
+      return res;
+    },
+    [],
+  );
+
+  const submitLessonTrafficFeedback = useCallback(
+    async (
+      lessonId: string,
+      payload: {
+        reportedExtraMin: number;
+        dominantSegment?: 'urban' | 'rural' | 'highway';
+        plannedTransferMin?: number;
+        windowLabel?: string | null;
+        note?: string | null;
+      },
+    ) => apiSubmitLessonTrafficFeedback(lessonId, payload),
     [],
   );
 
@@ -2913,6 +3019,9 @@ export const InstructorProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSchoolAutoSlotSwap,
         updateSchoolNightRideRules,
         updateSchoolSpecialRideChains,
+        updateTrafficProfile,
+        applyTrafficCalibration,
+        submitLessonTrafficFeedback,
         updateSchoolReminderDefaults,
         findBestSlots,
         updateSchoolCompetencyAreas,

@@ -12,6 +12,10 @@ import {
   type InstructorSchedulingContext,
 } from '../services/slotFinder.js';
 import { loadSchoolSpecialLocations } from '../services/studentLocations.js';
+import {
+  loadSchoolHolidayPeriods,
+  loadSchoolTrafficProfile,
+} from '../services/trafficProfiles.js';
 import { loadSchoolVehicleAvailabilityRules } from '../services/vehicleAvailability.js';
 import { loadSchoolVehicleBlockedPeriods } from '../services/vehicleBlockers.js';
 import {
@@ -115,6 +119,7 @@ export async function registerSlotFinderRoutes(app: FastifyInstance): Promise<vo
       vehicleAvailabilityRules,
       scheduleTimeBlocks,
       fahrlgConfig,
+      trafficProfile,
     ] = await Promise.all([
       loadDrivingSchool(ctx.schoolId, db),
       loadSchoolInstructors(ctx.schoolId, db),
@@ -137,6 +142,7 @@ export async function registerSlotFinderRoutes(app: FastifyInstance): Promise<vo
         db,
       }).catch(() => []),
       loadSchoolFahrlgConfig(ctx.schoolId, db),
+      loadSchoolTrafficProfile(ctx.schoolId, { db }).catch(() => null),
     ]);
 
     const student = students.find((s) => s.id === reqData.studentId);
@@ -163,6 +169,13 @@ export async function registerSlotFinderRoutes(app: FastifyInstance): Promise<vo
       }),
     );
 
+    const slotYear = Number(reqData.dateFrom.slice(0, 4)) || new Date().getFullYear();
+    const schoolHolidays = trafficProfile
+      ? await loadSchoolHolidayPeriods(trafficProfile.federalState ?? 'BY', [slotYear, slotYear + 1], {
+          db,
+        }).catch(() => [])
+      : [];
+
     const response = findBestSlotsForStudent({
       request: {
         ...reqData,
@@ -180,6 +193,8 @@ export async function registerSlotFinderRoutes(app: FastifyInstance): Promise<vo
       vehicleAvailabilityRules,
       scheduleTimeBlocks,
       fahrlgConfig,
+      trafficProfile,
+      schoolHolidays,
     });
 
     return reply.send(response);
