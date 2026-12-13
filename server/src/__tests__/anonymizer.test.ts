@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deanonymizeText,
   findLeakedStudentPii,
+  isGenericNonPiiLocationLabel,
   resolveRealStudentId,
   resolveRealVehicleFromAnon,
   sanitizeLegacyCustomLabel,
@@ -12,6 +13,7 @@ import type {
   BranchDto,
   InstructorProfileDto,
   PlannedRideDto,
+  SpecialLocationDto,
   StudentDto,
   VehicleDto,
   WorkRulesDto,
@@ -357,5 +359,100 @@ describe('DSGVO anonymizer with vehicles & student availabilities', () => {
     expect(deanonymizeText('Erste Fahrt ab Wohnort H1, Rückweg H1', built.session)).toBe(
       'Erste Fahrt ab Wohnort Fahrlehrer, Rückweg Wohnort Fahrlehrer',
     );
+  });
+
+  it('does not flag generic non-PII category labels like Übungsplatz or Schule while still catching real leaks', () => {
+    expect(isGenericNonPiiLocationLabel('Übungsplatz')).toBe(true);
+    expect(isGenericNonPiiLocationLabel('  Schule  ')).toBe(true);
+    expect(isGenericNonPiiLocationLabel('Filiale')).toBe(true);
+    expect(isGenericNonPiiLocationLabel('Verkehrsübungsplatz Nord')).toBe(false);
+
+    const genericSpecialLocation: SpecialLocationDto = {
+      id: 'sp-generic',
+      schoolId: 'sch-1',
+      label: 'Übungsplatz',
+      locationCategory: 'practice_area',
+      street: 'Gewerbering 18',
+      postalCode: '94315',
+      city: 'Straubing',
+      latitude: 48.881,
+      longitude: 12.574,
+      isActive: true,
+    };
+    const specificSpecialLocation: SpecialLocationDto = {
+      ...genericSpecialLocation,
+      id: 'sp-specific',
+      label: 'Verkehrsübungsplatz Nord',
+    };
+    const genericBranch: BranchDto = {
+      ...BRANCHES[0],
+      id: 'br-generic',
+      name: 'Filiale',
+    };
+    const stuWithGenericLoc: StudentDto = {
+      ...STUDENTS[0],
+      defaultBranchId: genericBranch.id,
+      savedLocations: [
+        {
+          id: 'loc-school',
+          studentId: STUDENTS[0].id,
+          label: 'Schule',
+          locationCategory: 'school',
+          street: 'Schulweg 5',
+          postalCode: '81373',
+          city: 'München',
+          latitude: 48.12,
+          longitude: 11.54,
+          isDefaultHome: false,
+        },
+      ],
+      availabilities: [
+        {
+          ...STUDENTS[0].availabilities[0],
+          pickupLocationType: 'special_location',
+          pickupLocationId: genericSpecialLocation.id,
+          dropoffLocationType: 'student_saved',
+          dropoffLocationId: 'loc-school',
+        },
+      ],
+    };
+
+    const built = buildSchedulingPrompts({
+      rangeStart: '2026-12-14',
+      rangeEnd: '2026-12-19',
+      branches: [genericBranch],
+      specialLocations: [genericSpecialLocation],
+      vehicles: VEHICLES,
+      students: [stuWithGenericLoc],
+      workRules: WORK_RULES,
+      blockedPeriods: [],
+      lockedLessons: [],
+    });
+
+    const promptText = `${built.systemPrompt}\n${built.userPrompt}`;
+    expect(promptText).toContain('"category": "Übungsplatz"');
+    expect(
+      findLeakedStudentPii(
+        promptText,
+        [stuWithGenericLoc],
+        [genericBranch],
+        VEHICLES,
+        null,
+        [genericSpecialLocation],
+      ),
+    ).toEqual([]);
+
+    const caughtRealLeaks = findLeakedStudentPii(
+      'Treffpunkt Verkehrsübungsplatz Nord an Gewerbering 18 in Straubing neben Schulweg 5 / Depot am Hafen 99',
+      [stuWithGenericLoc],
+      [genericBranch],
+      VEHICLES,
+      null,
+      [genericSpecialLocation, specificSpecialLocation],
+    );
+    expect(caughtRealLeaks).toContain('specialLocation.label:Verkehrsübungsplatz Nord');
+    expect(caughtRealLeaks).toContain('specialLocation.street:Gewerbering 18');
+    expect(caughtRealLeaks).toContain('student.savedLocationStreet:Schulweg 5');
+    expect(caughtRealLeaks).toContain('vehicle.homeLocation:Depot am Hafen 99');
   });
 });

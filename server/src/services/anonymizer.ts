@@ -1393,6 +1393,57 @@ export function sanitizeLegacyCustomNote(
   return note.replace(LEGACY_CUSTOM_UUID_REPLACE_RE, replacement);
 }
 
+function buildGenericNonPiiLocationLabels(): Set<string> {
+  const labels = new Set<string>([
+    'filiale',
+    'depot',
+    'standort',
+    'parkplatz',
+    'ladeort',
+    'werkstatt',
+    'zentrum',
+    'büro',
+    'zuhause',
+    'heimat',
+    'arbeit',
+    'berufsschule',
+    'prüfungszentrum',
+    'pruefstelle',
+    'uebungsplatz',
+    'tüv',
+    'dekra',
+    'tüv/dekra',
+    'übergabeort',
+    'abholort',
+    'zielort',
+    'basis',
+  ]);
+  for (const val of [
+    ...Object.values(SPECIAL_LOCATION_CATEGORY_ANON_LABELS),
+    ...Object.values(STUDENT_LOCATION_CATEGORY_ANON_LABELS),
+  ]) {
+    const clean = val.trim().toLowerCase();
+    if (!clean) continue;
+    labels.add(clean);
+    for (const part of clean.split('/')) {
+      const trimmedPart = part.trim();
+      if (trimmedPart) labels.add(trimmedPart);
+    }
+  }
+  return labels;
+}
+
+export const GENERIC_NON_PII_LOCATION_LABELS: ReadonlySet<string> =
+  buildGenericNonPiiLocationLabels();
+
+/**
+ * Returns true if `raw` is a generic non-PII category/place word that also
+ * appears intentionally inside anonymized prompt schemas or system instructions.
+ */
+export function isGenericNonPiiLocationLabel(raw: string): boolean {
+  return GENERIC_NON_PII_LOCATION_LABELS.has(raw.trim().toLowerCase());
+}
+
 export function findLeakedStudentPii(
   text: string,
   students: StudentDto[],
@@ -1483,7 +1534,12 @@ export function findLeakedStudentPii(
         );
         if (re.test(text)) leaks.push(`student.savedLocationCity:${loc.city}`);
       }
-      if (!loc.isDefaultHome && loc.label.trim().length >= 4 && lower.includes(loc.label.trim().toLowerCase())) {
+      if (
+        !loc.isDefaultHome &&
+        loc.label.trim().length >= 4 &&
+        !isGenericNonPiiLocationLabel(loc.label) &&
+        lower.includes(loc.label.trim().toLowerCase())
+      ) {
         leaks.push(`student.savedLocationLabel:${loc.label}`);
       }
     }
@@ -1520,7 +1576,11 @@ export function findLeakedStudentPii(
   }
 
   for (const sp of specialLocations) {
-    if (sp.label.trim().length >= 4 && lower.includes(sp.label.trim().toLowerCase())) {
+    if (
+      sp.label.trim().length >= 4 &&
+      !isGenericNonPiiLocationLabel(sp.label) &&
+      lower.includes(sp.label.trim().toLowerCase())
+    ) {
       leaks.push(`specialLocation.label:${sp.label}`);
     }
     if (sp.street.trim().length >= 4 && lower.includes(sp.street.trim().toLowerCase())) {
@@ -1529,7 +1589,11 @@ export function findLeakedStudentPii(
   }
 
   for (const b of branches) {
-    if (b.name.trim() && lower.includes(b.name.trim().toLowerCase())) {
+    if (
+      b.name.trim() &&
+      !isGenericNonPiiLocationLabel(b.name) &&
+      lower.includes(b.name.trim().toLowerCase())
+    ) {
       leaks.push(`branch.name:${b.name}`);
     }
     if (b.street.trim().length >= 4 && lower.includes(b.street.trim().toLowerCase())) {
@@ -1542,6 +1606,7 @@ export function findLeakedStudentPii(
     if (
       loc &&
       loc.length >= 5 &&
+      !isGenericNonPiiLocationLabel(loc) &&
       loc.toLowerCase() !== v.code.trim().toLowerCase() &&
       lower.includes(loc.toLowerCase())
     ) {
