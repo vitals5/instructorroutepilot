@@ -247,6 +247,16 @@ export const AiPlannerView: React.FC = () => {
     batchId?: string | null;
   }>({ isOpen: false, initialMode: 'history' });
   const liveReasoningPreRef = useRef<HTMLPreElement | null>(null);
+  const [plannerStep, setPlannerStep] = useState<1 | 2 | 3>(() =>
+    aiJobState?.status === 'running' || stagedProposal ? 3 : 1,
+  );
+  const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false);
+
+  useEffect(() => {
+    if (aiJobState?.status === 'running' || stagedProposal) {
+      setPlannerStep(3);
+    }
+  }, [aiJobState?.status, stagedProposal]);
 
   useEffect(() => {
     setConfirmedNoTimeBlocks(false);
@@ -832,6 +842,74 @@ export const AiPlannerView: React.FC = () => {
         </div>
       )}
 
+      <div className="no-print grid grid-cols-1 gap-2 rounded-2xl border border-indigo-200/80 bg-white p-2 shadow-xs sm:grid-cols-3">
+        {(
+          [
+            {
+              step: 1 as const,
+              title: '1. Zeitraum & Blocker',
+              subtitle:
+                rangeStart && rangeEnd
+                  ? `${formatDateDe(rangeStart)} – ${formatDateDe(rangeEnd)} · ${rangeTimeBlocks.length} Blocker`
+                  : 'Zeitraum festlegen',
+            },
+            {
+              step: 2 as const,
+              title: '2. Schüler & Optionen',
+              subtitle: `${
+                selectedStudentIds.length > 0
+                  ? `${selectedStudentIds.length} Schüler`
+                  : favoriteStudents.length > 0
+                    ? `${favoriteStudents.length} Favoriten`
+                    : `${activeStudents.length} Schüler`
+              } · ${enabledCategories.length} Kat.`,
+            },
+            {
+              step: 3 as const,
+              title: '3. Vorschau & Freigabe',
+              subtitle: stagedProposal
+                ? `${stagedProposal.lessons.length} Vorschläge bereit`
+                : isJobRunning
+                  ? 'Berechnung läuft…'
+                  : 'Noch kein Vorschlag',
+            },
+          ] as const
+        ).map((item) => {
+          const active = plannerStep === item.step;
+          const completed =
+            (item.step === 1 && plannerStep > 1) ||
+            (item.step === 2 && Boolean(stagedProposal || isJobRunning));
+          return (
+            <button
+              key={item.step}
+              type="button"
+              onClick={() => setPlannerStep(item.step)}
+              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors ${
+                active
+                  ? 'border-indigo-600 bg-indigo-50/90 text-indigo-950 shadow-2xs'
+                  : 'border-transparent bg-slate-50/70 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                  active
+                    ? 'bg-indigo-600 text-white'
+                    : completed
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {item.step}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-xs font-bold">{item.title}</div>
+                <div className="truncate text-[11px] text-slate-500">{item.subtitle}</div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
       <SectionCard
         tone="indigo"
         leadingVisual={
@@ -848,7 +926,8 @@ export const AiPlannerView: React.FC = () => {
           </>
         }
       >
-        <form onSubmit={(e) => void handleGenerate(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleGenerate(e)} className={plannerStep === 3 ? 'hidden' : 'space-y-4'}>
+          <div className={plannerStep === 1 ? 'space-y-4' : 'hidden'}>
           <div className="space-y-4 rounded-xl border border-indigo-200/75 bg-indigo-50/35 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tracking-wide text-indigo-900 uppercase">
               <div className="flex items-center gap-2">
@@ -1003,181 +1082,6 @@ export const AiPlannerView: React.FC = () => {
                 {specialPreferredUnits.highway} · NF {specialPreferredUnits.night} Einh. (
                 {specialChainMode === 'strict_bundled' ? 'Strikt' : 'Bevorzugt'})
               </span>
-            </div>
-
-            <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="text-xs font-semibold text-slate-700">
-                    Maximale Blockgröße (nacheinander)
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Begrenzt einzelne und nahtlos gebündelte Fahrstunden (à 45 Min.) pro Schüler.
-                  </p>
-                </div>
-                <div
-                  className="inline-flex shrink-0 flex-wrap gap-1.5"
-                  role="group"
-                  aria-label="Maximale Blockgröße"
-                >
-                  {MAX_BLOCK_UNIT_OPTIONS.map((units) => {
-                    const active = maxBlockUnits === units;
-                    return (
-                      <button
-                        key={units}
-                        type="button"
-                        onClick={() => setMaxBlockUnits(units)}
-                        className={`rounded-xl border px-3 py-1.5 text-left transition-colors ${
-                          active
-                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="text-xs font-bold">{units} Std.</div>
-                        <div
-                          className={`text-[10px] ${
-                            active ? 'text-indigo-100' : 'text-slate-500'
-                          }`}
-                        >
-                          max. {units * 45} Min.
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700">
-                  Fahrten-Kategorien für diese KI-Planung
-                </span>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={preferSpecialBlocks}
-                    onChange={(e) => setPreferSpecialBlocks(e.target.checked)}
-                  />
-                  <span>Sonderfahrten bevorzugt als Verbundblock bündeln</span>
-                </label>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {ALL_RIDE_CATEGORIES.map((cat) => {
-                  const checked = enabledCategories.includes(cat);
-                  return (
-                    <label
-                      key={cat}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                        checked
-                          ? 'border-indigo-500 bg-indigo-50 text-indigo-900'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleCategory(cat)}
-                      />
-                      <span>
-                        {RIDE_CATEGORY_LABELS[cat]}
-                        {cat === 'night' ? ' (nutzt saisonale Dunkelzeiten)' : ''}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-              {preferSpecialBlocks &&
-                enabledCategories.some((c) => c === 'overland' || c === 'highway' || c === 'night') && (
-                  <div className="mt-3 space-y-2 border-t border-slate-200/80 pt-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-700">
-                        Ketten- &amp; Blockungs-Regel für Sonderfahrten
-                      </span>
-                      <select
-                        value={specialChainMode}
-                        onChange={(e) =>
-                          setSpecialChainMode(e.target.value as SpecialRideChainMode)
-                        }
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-                      >
-                        <option value="prefer_bundled">Bevorzugt gebündelt</option>
-                        <option value="strict_bundled">Strikt gebündelt</option>
-                      </select>
-                    </div>
-                    <div className="flex flex-wrap gap-3 text-[11px]">
-                      {enabledCategories.includes('overland') && (
-                        <label className="inline-flex items-center gap-1.5 font-medium text-emerald-900">
-                          <span>Überland-Block:</span>
-                          <select
-                            value={specialPreferredUnits.overland}
-                            onChange={(e) =>
-                              setSpecialPreferredUnits((p) => ({
-                                ...p,
-                                overland: Number(e.target.value),
-                              }))
-                            }
-                            className="rounded-lg border border-emerald-300 bg-emerald-50/60 px-2 py-0.5 text-xs font-semibold"
-                          >
-                            {SPECIAL_RIDE_UNIT_RANGES.overland.map((u) => (
-                              <option key={u} value={u}>
-                                {u} Einh. ({u * 45} Min.)
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      {enabledCategories.includes('highway') && (
-                        <label className="inline-flex items-center gap-1.5 font-medium text-sky-900">
-                          <span>Autobahn-Block:</span>
-                          <select
-                            value={specialPreferredUnits.highway}
-                            onChange={(e) =>
-                              setSpecialPreferredUnits((p) => ({
-                                ...p,
-                                highway: Number(e.target.value),
-                              }))
-                            }
-                            className="rounded-lg border border-sky-300 bg-sky-50/60 px-2 py-0.5 text-xs font-semibold"
-                          >
-                            {SPECIAL_RIDE_UNIT_RANGES.highway.map((u) => (
-                              <option key={u} value={u}>
-                                {u} Einh. ({u * 45} Min.)
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      {enabledCategories.includes('night') && (
-                        <label className="inline-flex items-center gap-1.5 font-medium text-indigo-900">
-                          <span>Nacht-Block:</span>
-                          <select
-                            value={specialPreferredUnits.night}
-                            onChange={(e) =>
-                              setSpecialPreferredUnits((p) => ({
-                                ...p,
-                                night: Number(e.target.value),
-                              }))
-                            }
-                            className="rounded-lg border border-indigo-300 bg-indigo-50/60 px-2 py-0.5 text-xs font-semibold"
-                          >
-                            {SPECIAL_RIDE_UNIT_RANGES.night.map((u) => (
-                              <option key={u} value={u}>
-                                {u} Einh. ({u * 45} Min.)
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                    </div>
-                    {maxBlockUnits === 1 && (
-                      <p className="text-[11px] font-medium text-amber-700">
-                        Hinweis: Da oben „Maximale Blockgröße = 1 Std.“ gewählt ist, werden alle
-                        Fahrten für diesen Lauf auf 45 Min. begrenzt.
-                      </p>
-                    )}
-                  </div>
-                )}
             </div>
           </div>
 
@@ -1622,6 +1526,18 @@ export const AiPlannerView: React.FC = () => {
             })()}
           </div>
 
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setPlannerStep(2)}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-800"
+            >
+              <span>Weiter zu Schritt 2: Schüler &amp; Optionen →</span>
+            </button>
+          </div>
+          </div>
+
+          <div className={plannerStep === 2 ? 'space-y-4' : 'hidden'}>
           <div className="rounded-xl border border-teal-200/75 bg-teal-50/35 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-teal-900 uppercase">
@@ -1919,6 +1835,208 @@ export const AiPlannerView: React.FC = () => {
             </div>
           </div>
 
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <button
+              type="button"
+              onClick={() => setAdvancedOptionsOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-3 bg-slate-50/80 px-4 py-2.5 text-start hover:bg-slate-100/70"
+            >
+              <div>
+                <div className="text-xs font-bold text-slate-800">
+                  Erweiterte KI-Optionen (Blockgröße, Kategorien &amp; Sonderfahrten-Ketten)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Max. {maxBlockUnits} Std. ({maxBlockUnits * 45} Min.) · {enabledCategories.length}{' '}
+                  Kategorien · {specialChainMode === 'strict_bundled' ? 'Strikt gebündelt' : 'Bevorzugt gebündelt'}
+                </div>
+              </div>
+              {advancedOptionsOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+              )}
+            </button>
+
+            {advancedOptionsOpen && (
+              <div className="space-y-3 border-t border-slate-100 p-4">
+                <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-700">
+                        Maximale Blockgröße (nacheinander)
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Begrenzt einzelne und nahtlos gebündelte Fahrstunden (à 45 Min.) pro Schüler.
+                      </p>
+                    </div>
+                    <div
+                      className="inline-flex shrink-0 flex-wrap gap-1.5"
+                      role="group"
+                      aria-label="Maximale Blockgröße"
+                    >
+                      {MAX_BLOCK_UNIT_OPTIONS.map((units) => {
+                        const active = maxBlockUnits === units;
+                        return (
+                          <button
+                            key={units}
+                            type="button"
+                            onClick={() => setMaxBlockUnits(units)}
+                            className={`rounded-xl border px-3 py-1.5 text-left transition-colors ${
+                              active
+                                ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="text-xs font-bold">{units} Std.</div>
+                            <div
+                              className={`text-[10px] ${
+                                active ? 'text-indigo-100' : 'text-slate-500'
+                              }`}
+                            >
+                              max. {units * 45} Min.
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Fahrten-Kategorien für diese KI-Planung
+                    </span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={preferSpecialBlocks}
+                        onChange={(e) => setPreferSpecialBlocks(e.target.checked)}
+                      />
+                      <span>Sonderfahrten bevorzugt als Verbundblock bündeln</span>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {ALL_RIDE_CATEGORIES.map((cat) => {
+                      const checked = enabledCategories.includes(cat);
+                      return (
+                        <label
+                          key={cat}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            checked
+                              ? 'border-indigo-500 bg-indigo-50 text-indigo-900'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleCategory(cat)}
+                          />
+                          <span>
+                            {RIDE_CATEGORY_LABELS[cat]}
+                            {cat === 'night' ? ' (nutzt saisonale Dunkelzeiten)' : ''}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {preferSpecialBlocks &&
+                    enabledCategories.some((c) => c === 'overland' || c === 'highway' || c === 'night') && (
+                      <div className="mt-3 space-y-2 border-t border-slate-200/80 pt-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-700">
+                            Ketten- &amp; Blockungs-Regel für Sonderfahrten
+                          </span>
+                          <select
+                            value={specialChainMode}
+                            onChange={(e) =>
+                              setSpecialChainMode(e.target.value as SpecialRideChainMode)
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                          >
+                            <option value="prefer_bundled">Bevorzugt gebündelt</option>
+                            <option value="strict_bundled">Strikt gebündelt</option>
+                          </select>
+                        </div>
+                        <div className="flex flex-wrap gap-3 text-[11px]">
+                          {enabledCategories.includes('overland') && (
+                            <label className="inline-flex items-center gap-1.5 font-medium text-emerald-900">
+                              <span>Überland-Block:</span>
+                              <select
+                                value={specialPreferredUnits.overland}
+                                onChange={(e) =>
+                                  setSpecialPreferredUnits((p) => ({
+                                    ...p,
+                                    overland: Number(e.target.value),
+                                  }))
+                                }
+                                className="rounded-lg border border-emerald-300 bg-emerald-50/60 px-2 py-0.5 text-xs font-semibold"
+                              >
+                                {SPECIAL_RIDE_UNIT_RANGES.overland.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u} Einh. ({u * 45} Min.)
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          {enabledCategories.includes('highway') && (
+                            <label className="inline-flex items-center gap-1.5 font-medium text-sky-900">
+                              <span>Autobahn-Block:</span>
+                              <select
+                                value={specialPreferredUnits.highway}
+                                onChange={(e) =>
+                                  setSpecialPreferredUnits((p) => ({
+                                    ...p,
+                                    highway: Number(e.target.value),
+                                  }))
+                                }
+                                className="rounded-lg border border-sky-300 bg-sky-50/60 px-2 py-0.5 text-xs font-semibold"
+                              >
+                                {SPECIAL_RIDE_UNIT_RANGES.highway.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u} Einh. ({u * 45} Min.)
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          {enabledCategories.includes('night') && (
+                            <label className="inline-flex items-center gap-1.5 font-medium text-indigo-900">
+                              <span>Nacht-Block:</span>
+                              <select
+                                value={specialPreferredUnits.night}
+                                onChange={(e) =>
+                                  setSpecialPreferredUnits((p) => ({
+                                    ...p,
+                                    night: Number(e.target.value),
+                                  }))
+                                }
+                                className="rounded-lg border border-indigo-300 bg-indigo-50/60 px-2 py-0.5 text-xs font-semibold"
+                              >
+                                {SPECIAL_RIDE_UNIT_RANGES.night.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u} Einh. ({u * 45} Min.)
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                        {maxBlockUnits === 1 && (
+                          <p className="text-[11px] font-medium text-amber-700">
+                            Hinweis: Da oben „Maximale Blockgröße = 1 Std.“ gewählt ist, werden alle
+                            Fahrten für diesen Lauf auf 45 Min. begrenzt.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                </div>
+              </div>
+            )}
+          </section>
+
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold tracking-wide text-slate-800 uppercase">
               <div className="flex items-center gap-2">
@@ -1997,9 +2115,41 @@ export const AiPlannerView: React.FC = () => {
                   {isJobRunning ? 'Optimiere Fahrplan…' : 'KI-Fahrplan berechnen'}
                 </span>
               </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPlannerStep(1)}
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  ← Zurück zu Schritt 1
+                </button>
+              </div>
             </div>
           </div>
+          </div>
         </form>
+
+        {plannerStep === 3 &&
+          !isJobRunning &&
+          !stagedProposal &&
+          aiJobState?.status !== 'failed' &&
+          aiJobState?.status !== 'cancelled' && (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center">
+              <p className="text-sm font-semibold text-slate-800">
+                Aktuell liegt noch kein KI-Planvorschlag vor.
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Starte in Schritt 2 eine Berechnung, um hier den Routen- und Terminvorschlag zu prüfen.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPlannerStep(2)}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-800"
+              >
+                <span>← Zu Schritt 2: Planung starten</span>
+              </button>
+            </div>
+          )}
 
         {aiJobState && aiJobState.status === 'running' && (() => {
           const activeStepIdx = getPlannerStepIndex(aiJobState.phase);

@@ -113,6 +113,16 @@ import { VehicleBlockerModal } from './VehicleBlockerModal';
 import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
 import { TrafficProfileEditorCard } from './TrafficProfileEditorCard';
 
+export type ScheduleRulesEmbeddedMode =
+  | 'full'
+  | 'fleet_only'
+  | 'profile_hours'
+  | 'planning_rules';
+
+interface ScheduleRulesViewProps {
+  embeddedMode?: ScheduleRulesEmbeddedMode;
+}
+
 type RulesTabId = 'fleet' | 'vehicle_blockers' | 'hours_b197' | 'traffic' | 'blocked' | 'topics';
 
 function defaultClassesForType(vt: VehicleType): LicenseClass[] {
@@ -133,7 +143,9 @@ const VEHICLE_COLOR_PRESETS = [
   '#ea580c',
 ] as const;
 
-export const ScheduleRulesView: React.FC = () => {
+export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
+  embeddedMode = 'full',
+}) => {
   const { user } = useAuth();
   const {
     workspace,
@@ -289,7 +301,27 @@ export const ScheduleRulesView: React.FC = () => {
   };
   const { pushToast } = useToast();
 
-  const [rulesTab, setRulesTab] = useState<RulesTabId>('fleet');
+  const [rulesTab, setRulesTab] = useState<RulesTabId>(
+    embeddedMode === 'planning_rules' || embeddedMode === 'profile_hours'
+      ? 'hours_b197'
+      : 'fleet',
+  );
+
+  useEffect(() => {
+    if (embeddedMode === 'fleet_only') {
+      setRulesTab((prev) =>
+        prev === 'fleet' || prev === 'vehicle_blockers' ? prev : 'fleet',
+      );
+    } else if (embeddedMode === 'profile_hours') {
+      setRulesTab('hours_b197');
+    } else if (embeddedMode === 'planning_rules') {
+      setRulesTab((prev) =>
+        prev === 'hours_b197' || prev === 'blocked' || prev === 'topics' || prev === 'traffic'
+          ? prev
+          : 'hours_b197',
+      );
+    }
+  }, [embeddedMode]);
   const [rulesDraft, setRulesDraft] = useState<Omit<WorkRulesDto, 'instructorId'> | null>(
     null,
   );
@@ -808,94 +840,110 @@ export const ScheduleRulesView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <SummaryStrip
-        items={[
-          {
-            label: 'Aktive Fahrzeuge',
-            value: `${activeVehiclesCount} / ${workspace.vehicles.length}`,
-            hint: hasInstructorHome ? 'Privat-Wohnort H1 gesetzt' : 'Start ab Filiale',
-            icon: <CarFront className="h-4 w-4" />,
-            tone: 'emerald',
-          },
-          {
-            label: 'Arbeitstage / Woche',
-            value: `${activeWeekdaysCount} Tage`,
-            hint: `Puffer ${rulesDraft.bufferMinutes} Min.`,
-            icon: <Clock3 className="h-4 w-4" />,
-            tone: 'teal',
-          },
-          {
-            label: 'B197-Wechselschwelle',
-            value: `Ab ${rulesDraft.b197ManualFromLesson}. Std.`,
-            hint: rulesDraft.b197ManualLessonCount
-              ? `${rulesDraft.b197ManualLessonCount} Schalt-Termine`
-              : 'Danach flexibel',
-            icon: <Save className="h-4 w-4" />,
-            tone: 'amber',
-          },
-          {
-            label: 'Urlaube & Sperrtage',
-            value: workspace.blockedPeriods.length,
-            hint: `Bundesland ${rulesDraft.federalState}`,
-            icon: <CalendarOff className="h-4 w-4" />,
-            tone: workspace.blockedPeriods.length > 0 ? 'rose' : 'slate',
-          },
-        ]}
-      />
+      {embeddedMode === 'full' && (
+        <SummaryStrip
+          items={[
+            {
+              label: 'Aktive Fahrzeuge',
+              value: `${activeVehiclesCount} / ${workspace.vehicles.length}`,
+              hint: hasInstructorHome ? 'Privat-Wohnort H1 gesetzt' : 'Start ab Filiale',
+              icon: <CarFront className="h-4 w-4" />,
+              tone: 'emerald',
+            },
+            {
+              label: 'Arbeitstage / Woche',
+              value: `${activeWeekdaysCount} Tage`,
+              hint: `Puffer ${rulesDraft.bufferMinutes} Min.`,
+              icon: <Clock3 className="h-4 w-4" />,
+              tone: 'teal',
+            },
+            {
+              label: 'B197-Wechselschwelle',
+              value: `Ab ${rulesDraft.b197ManualFromLesson}. Std.`,
+              hint: rulesDraft.b197ManualLessonCount
+                ? `${rulesDraft.b197ManualLessonCount} Schalt-Termine`
+                : 'Danach flexibel',
+              icon: <Save className="h-4 w-4" />,
+              tone: 'amber',
+            },
+            {
+              label: 'Urlaube & Sperrtage',
+              value: workspace.blockedPeriods.length,
+              hint: `Bundesland ${rulesDraft.federalState}`,
+              icon: <CalendarOff className="h-4 w-4" />,
+              tone: workspace.blockedPeriods.length > 0 ? 'rose' : 'slate',
+            },
+          ]}
+        />
+      )}
 
-      <SegmentedTabs
-        value={rulesTab}
-        onChange={setRulesTab}
-        items={[
-          {
-            id: 'fleet',
-            label: 'Fuhrpark & Wohnort',
-            icon: <CarFront className="h-4 w-4" />,
-            badge: activeVehiclesCount,
-            tone: 'emerald',
-          },
-          {
-            id: 'vehicle_blockers',
-            label: 'Fahrzeug-Blocker',
-            icon: <Wrench className="h-4 w-4" />,
-            badge: vehicleBlockers.length > 0 ? vehicleBlockers.length : undefined,
-            tone: 'amber',
-          },
-          {
-            id: 'hours_b197',
-            label: 'Arbeitszeit & B197',
-            icon: <Clock3 className="h-4 w-4" />,
-            tone: 'amber',
-          },
-          {
-            id: 'traffic',
-            label: 'Verkehrsprofile',
-            icon: <Navigation className="h-4 w-4" />,
-            tone: 'indigo',
-          },
-          {
-            id: 'blocked',
-            label: 'Urlaub & Sperrtage',
-            icon: <CalendarOff className="h-4 w-4" />,
-            badge:
-              workspace.blockedPeriods.length > 0 ? workspace.blockedPeriods.length : undefined,
-            tone: 'rose',
-          },
-          {
-            id: 'topics',
-            label: 'Themen-Vorlagen',
-            icon: <BookOpen className="h-4 w-4" />,
-            badge:
-              (workspace.topicTemplates?.length ?? 0) > 0
-                ? workspace.topicTemplates?.length
-                : undefined,
-            tone: 'teal',
-          },
-        ]}
-      />
+      {embeddedMode !== 'profile_hours' && (
+        <SegmentedTabs
+          value={rulesTab}
+          onChange={setRulesTab}
+          items={[
+            ...(embeddedMode === 'full' || embeddedMode === 'fleet_only'
+              ? [
+                  {
+                    id: 'fleet' as const,
+                    label: embeddedMode === 'fleet_only' ? 'Fahrzeugpool' : 'Fuhrpark & Wohnort',
+                    icon: <CarFront className="h-4 w-4" />,
+                    badge: activeVehiclesCount,
+                    tone: 'emerald' as const,
+                  },
+                  {
+                    id: 'vehicle_blockers' as const,
+                    label: 'Fahrzeug-Blocker',
+                    icon: <Wrench className="h-4 w-4" />,
+                    badge: vehicleBlockers.length > 0 ? vehicleBlockers.length : undefined,
+                    tone: 'amber' as const,
+                  },
+                ]
+              : []),
+            ...(embeddedMode === 'full' || embeddedMode === 'planning_rules'
+              ? [
+                  {
+                    id: 'hours_b197' as const,
+                    label: 'Arbeitszeit & B197',
+                    icon: <Clock3 className="h-4 w-4" />,
+                    tone: 'amber' as const,
+                  },
+                  {
+                    id: 'traffic' as const,
+                    label: 'Verkehrsprofile',
+                    icon: <Navigation className="h-4 w-4" />,
+                    tone: 'indigo' as const,
+                  },
+                  {
+                    id: 'blocked' as const,
+                    label: 'Urlaub & Sperrtage',
+                    icon: <CalendarOff className="h-4 w-4" />,
+                    badge:
+                      workspace.blockedPeriods.length > 0
+                        ? workspace.blockedPeriods.length
+                        : undefined,
+                    tone: 'rose' as const,
+                  },
+                  {
+                    id: 'topics' as const,
+                    label: 'Themen-Vorlagen',
+                    icon: <BookOpen className="h-4 w-4" />,
+                    badge:
+                      (workspace.topicTemplates?.length ?? 0) > 0
+                        ? workspace.topicTemplates?.length
+                        : undefined,
+                    tone: 'teal' as const,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
 
-      {rulesTab === 'fleet' && (
+      {(embeddedMode === 'profile_hours' || rulesTab === 'fleet') && (
         <div className="space-y-5">
+          {embeddedMode !== 'fleet_only' && (
+            <>
           {/* 0. Wohnort des Fahrlehrers (Start/Ende für Privatfahrzeuge) */}
           <SectionCard
             tone="indigo"
@@ -1059,8 +1107,10 @@ export const ScheduleRulesView: React.FC = () => {
               </div>
             </form>
           </SectionCard>
+            </>
+          )}
 
-          {/* 1. Fahrzeuge */}
+          {embeddedMode !== 'profile_hours' && (
           <SectionCard
             tone="emerald"
             leadingVisual={
@@ -1380,8 +1430,9 @@ export const ScheduleRulesView: React.FC = () => {
               })}
             </div>
           </SectionCard>
+          )}
 
-          <VehicleLiveLocationsPanel mode="panel" />
+          {embeddedMode === 'full' && <VehicleLiveLocationsPanel mode="panel" />}
         </div>
       )}
 
@@ -1543,7 +1594,7 @@ export const ScheduleRulesView: React.FC = () => {
         );
       })()}
 
-      {rulesTab === 'hours_b197' && (
+      {(embeddedMode === 'profile_hours' || rulesTab === 'hours_b197') && (
         <>
         <SectionCard
           tone="amber"
@@ -1743,6 +1794,8 @@ export const ScheduleRulesView: React.FC = () => {
           </div>
         </SectionCard>
 
+        {embeddedMode !== 'profile_hours' && (
+          <>
         <SectionCard
           tone="indigo"
           icon={<FahrlgShieldIcon className="h-4.5 w-4.5" />}
@@ -2315,6 +2368,8 @@ export const ScheduleRulesView: React.FC = () => {
             </div>
           </div>
         </SectionCard>
+          </>
+        )}
         </>
       )}
 

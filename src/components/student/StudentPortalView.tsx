@@ -18,6 +18,7 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  Navigation,
   PenTool,
   Plane,
   Plus,
@@ -417,6 +418,63 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
   const removeSlot = (index: number) => {
     if (profile?.allowStudentPreferredSlots === false) return;
     setSlots((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const [quickDays, setQuickDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [quickPresetKey, setQuickPresetKey] = useState<'morning' | 'afternoon' | 'evening' | 'fullday'>(
+    'afternoon',
+  );
+
+  const handleApplyQuickAvailability = () => {
+    if (profile?.allowStudentPreferredSlots === false) return;
+    if (quickDays.length === 0) {
+      pushToast('warning', 'Bitte mindestens einen Wochentag auswählen.');
+      return;
+    }
+    const presetMap = {
+      morning: { startTime: '08:00', endTime: '12:00' },
+      afternoon: { startTime: '14:00', endTime: '18:00' },
+      evening: { startTime: '17:00', endTime: '20:00' },
+      fullday: { startTime: '08:00', endTime: '18:00' },
+    } as const;
+    const { startTime, endTime } = presetMap[quickPresetKey];
+    let addedCount = 0;
+    setSlots((prev) => {
+      const next = [...prev];
+      for (const dow of quickDays) {
+        const exists = next.some(
+          (s) =>
+            !s.isExclusion &&
+            s.specificDate == null &&
+            s.dayOfWeek === dow &&
+            s.startTime === startTime &&
+            s.endTime === endTime,
+        );
+        if (!exists) {
+          next.push({
+            dayOfWeek: dow,
+            specificDate: null,
+            startTime,
+            endTime,
+            pickupOverrideAddress: null,
+            isExclusion: false,
+            priority: 'available',
+            validUntil: null,
+            note: null,
+          });
+          addedCount += 1;
+        }
+      }
+      return next;
+    });
+    if (addedCount > 0) {
+      pushToast(
+        'success',
+        `${addedCount} Zeitfenster hinzugefügt — bitte unten auf „Speichern“ klicken.`,
+      );
+    } else {
+      pushToast('info', 'Diese Zeitfenster sind bereits eingetragen.');
+    }
   };
 
   const handleSaveSlots = async () => {
@@ -973,7 +1031,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
+      <main className="mx-auto max-w-4xl space-y-5 p-4 pb-24 sm:p-6 sm:pb-8">
         {profile && tab !== 'help' && (
           <div className="no-print overflow-hidden rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/75 via-white to-sky-50/55 shadow-xs">
             <div className="h-[3px] w-full bg-gradient-to-r from-teal-600 via-emerald-500 to-sky-500" />
@@ -1184,56 +1242,137 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             );
           })()}
 
-        <SegmentedTabs
-          value={tab}
-          onChange={setTab}
-          items={[
-            {
-              id: 'lessons',
-              label: t('student.tabRides'),
-              icon: <CalendarDays className="h-4 w-4" />,
-              badge: upcomingLessons.length,
-              tone: 'teal',
-            },
-            ...(profile?.cancellationPolicy?.allowStudentSlotRequests !== false ||
-            studentOpenSlots.length > 0 ||
-            studentSlotRequests.length > 0
-              ? [
-                  {
-                    id: 'requests' as const,
-                    label: t('student.tabBooking'),
-                    icon: <CalendarPlus className="h-4 w-4" />,
-                    badge:
-                      studentOpenSlots.length +
-                      studentSlotRequests.filter((r) => r.status === 'pending').length,
-                    tone: 'indigo' as const,
-                  },
-                ]
-              : []),
-            {
-              id: 'availability',
-              label: t('student.tabAvailability'),
-              icon: <Clock3 className="h-4 w-4" />,
-              badge: slots.length,
-              tone: 'sky',
-            },
-            {
-              id: 'profile',
-              label: t('student.tabProfile'),
-              icon: <User className="h-4 w-4" />,
-              tone: 'emerald',
-            },
-            {
-              id: 'help',
-              label: t('nav.help'),
-              icon: <BookOpen className="h-4 w-4" />,
-              tone: 'slate',
-            },
-          ]}
-        />
+        <div className="hidden sm:block">
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            items={[
+              {
+                id: 'lessons',
+                label: t('student.tabRides'),
+                icon: <CalendarDays className="h-4 w-4" />,
+                badge: upcomingLessons.length,
+                tone: 'teal',
+              },
+              ...(profile?.cancellationPolicy?.allowStudentSlotRequests !== false ||
+              studentOpenSlots.length > 0 ||
+              studentSlotRequests.length > 0
+                ? [
+                    {
+                      id: 'requests' as const,
+                      label: t('student.tabBooking'),
+                      icon: <CalendarPlus className="h-4 w-4" />,
+                      badge:
+                        studentOpenSlots.length +
+                        studentSlotRequests.filter((r) => r.status === 'pending').length,
+                      tone: 'indigo' as const,
+                    },
+                  ]
+                : []),
+              {
+                id: 'availability',
+                label: t('student.tabAvailability'),
+                icon: <Clock3 className="h-4 w-4" />,
+                badge: slots.length,
+                tone: 'sky',
+              },
+              {
+                id: 'profile',
+                label: t('student.tabProfile'),
+                icon: <User className="h-4 w-4" />,
+                tone: 'emerald',
+              },
+              {
+                id: 'help',
+                label: t('nav.help'),
+                icon: <BookOpen className="h-4 w-4" />,
+                tone: 'slate',
+              },
+            ]}
+          />
+        </div>
 
         {tab === 'lessons' && (
           <div className="space-y-4">
+            {upcomingLessons.length > 0 && (() => {
+              const nextLesson = upcomingLessons[0];
+              const nextBusy = busyLessonId === nextLesson.id;
+              const nextNavQuery =
+                nextLesson.pickupAddress?.trim() || nextLesson.pickupLabel?.trim() || '';
+              return (
+                <div className="no-print overflow-hidden rounded-2xl border border-teal-300 bg-gradient-to-br from-teal-700 via-teal-700 to-emerald-700 p-4 text-white shadow-md">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-teal-100">
+                        Deine nächste Fahrstunde
+                      </div>
+                      <div className="mt-1 text-lg font-bold">
+                        {formatWeekdayShortLocalized(nextLesson.date)},{' '}
+                        {formatDateLocalized(nextLesson.date)} · {nextLesson.startTime}–{nextLesson.endTime}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-teal-50">
+                        <span>{nextLesson.pickupLabel}</span>
+                        {nextLesson.pickupAddress && (
+                          <span className="opacity-90">({nextLesson.pickupAddress})</span>
+                        )}
+                        {nextLesson.instructorName && (
+                          <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
+                            {t('common.instructor')}: {nextLesson.instructorName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-white/20 px-2.5 py-1 text-xs font-bold text-white">
+                      {nextLesson.vehicleCode}
+                    </span>
+                  </div>
+
+                  <div className="mt-3.5 flex flex-wrap gap-2">
+                    {nextNavQuery && (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nextNavQuery)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-teal-800 shadow-2xs hover:bg-teal-50"
+                      >
+                        <Navigation className="h-3.5 w-3.5" />
+                        <span>Treffpunkt in Maps</span>
+                      </a>
+                    )}
+                    {nextLesson.status === 'draft' && (
+                      <button
+                        type="button"
+                        disabled={nextBusy}
+                        onClick={() => void handleStudentLessonStatus(nextLesson, 'confirmed')}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        {nextBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Termin bestätigen</span>
+                      </button>
+                    )}
+                    {nextLesson.status !== 'completed' && (
+                      <button
+                        type="button"
+                        disabled={nextBusy}
+                        onClick={() => {
+                          setCancelReason('');
+                          setCancelFeeAck(false);
+                          setCancelTarget(nextLesson);
+                        }}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>{t('student.cancelButton')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
             {swapOffers.length > 0 && (
               <div className="space-y-2 rounded-2xl border border-emerald-300 bg-emerald-50/75 p-4 text-xs">
                 <div className="flex items-center gap-2 font-bold text-emerald-950">
@@ -2298,6 +2437,88 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               </div>
             )}
 
+            {profile?.allowStudentPreferredSlots !== false && (
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-sky-950">
+                      1-Tap-Schnellauswahl für regelmäßige Wochenzeiten
+                    </div>
+                    <div className="text-[11px] text-sky-800">
+                      Zeitraum &amp; Wochentage antippen und mit einem Klick hinzufügen.
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { key: 'morning', label: 'Vormittag (08–12)' },
+                      { key: 'afternoon', label: 'Nachmittag (14–18)' },
+                      { key: 'evening', label: 'Abend (17–20)' },
+                      { key: 'fullday', label: 'Ganztägig (08–18)' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => setQuickPresetKey(p.key)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        quickPresetKey === p.key
+                          ? 'border-sky-700 bg-sky-700 text-white shadow-2xs'
+                          : 'border-sky-200 bg-white text-sky-900 hover:bg-sky-100/60'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { dow: 1, label: 'Mo' },
+                        { dow: 2, label: 'Di' },
+                        { dow: 3, label: 'Mi' },
+                        { dow: 4, label: 'Do' },
+                        { dow: 5, label: 'Fr' },
+                        { dow: 6, label: 'Sa' },
+                      ] as const
+                    ).map((d) => {
+                      const active = quickDays.includes(d.dow);
+                      return (
+                        <button
+                          key={d.dow}
+                          type="button"
+                          onClick={() =>
+                            setQuickDays((prev) =>
+                              prev.includes(d.dow)
+                                ? prev.filter((x) => x !== d.dow)
+                                : [...prev, d.dow].sort((a, b) => a - b),
+                            )
+                          }
+                          className={`h-8 min-w-9 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                            active
+                              ? 'border-teal-700 bg-teal-700 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {d.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleApplyQuickAvailability}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Zeitfenster hinzufügen</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-3">
               {slots.length === 0 ? (
                 <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
@@ -3250,6 +3471,75 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
           onRefreshAll={loadData}
         />
       )}
+
+      <nav
+        aria-label="Mobile Schüler-Navigation"
+        className="no-print fixed inset-x-0 bottom-0 z-[1020] flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.12)] sm:hidden"
+      >
+        {(
+          [
+            {
+              id: 'lessons' as const,
+              label: t('student.tabRides'),
+              icon: <CalendarDays className="h-5 w-5" />,
+              badge: upcomingLessons.length > 0 ? upcomingLessons.length : undefined,
+            },
+            ...(profile?.cancellationPolicy?.allowStudentSlotRequests !== false ||
+            studentOpenSlots.length > 0 ||
+            studentSlotRequests.length > 0
+              ? [
+                  {
+                    id: 'requests' as const,
+                    label: t('student.tabBooking'),
+                    icon: <CalendarPlus className="h-5 w-5" />,
+                    badge:
+                      studentOpenSlots.length +
+                        studentSlotRequests.filter((r) => r.status === 'pending').length ||
+                      undefined,
+                  },
+                ]
+              : []),
+            {
+              id: 'availability' as const,
+              label: t('student.tabAvailability'),
+              icon: <Clock3 className="h-5 w-5" />,
+              badge: undefined,
+            },
+            {
+              id: 'profile' as const,
+              label: t('student.tabProfile'),
+              icon: <User className="h-5 w-5" />,
+              badge: undefined,
+            },
+            {
+              id: 'help' as const,
+              label: t('nav.help'),
+              icon: <BookOpen className="h-5 w-5" />,
+              badge: undefined,
+            },
+          ] as const
+        ).map((navItem) => {
+          const isActive = tab === navItem.id;
+          return (
+            <button
+              key={navItem.id}
+              type="button"
+              onClick={() => setTab(navItem.id)}
+              className={`relative flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition-colors ${
+                isActive ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {navItem.icon}
+              <span className="max-w-full truncate px-1">{navItem.label}</span>
+              {navItem.badge !== undefined && navItem.badge > 0 && (
+                <span className="absolute top-1 end-2 rounded-full bg-teal-600 px-1 text-[9px] font-bold text-white">
+                  {navItem.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 };

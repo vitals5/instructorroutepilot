@@ -43,6 +43,7 @@ interface HelpProviderProps {
   currentRole: HelpRole;
   onNavigate: (deepLink: HelpDeepLink) => void;
   onOpenFullManual: () => void;
+  onSearchShortcut?: () => void;
   children: React.ReactNode;
 }
 
@@ -50,6 +51,7 @@ export const HelpProvider: React.FC<HelpProviderProps> = ({
   currentRole,
   onNavigate,
   onOpenFullManual,
+  onSearchShortcut,
   children,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -131,7 +133,11 @@ export const HelpProvider: React.FC<HelpProviderProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        openQuickHelp();
+        if (onSearchShortcut) {
+          onSearchShortcut();
+        } else {
+          openQuickHelp();
+        }
         return;
       }
 
@@ -144,7 +150,7 @@ export const HelpProvider: React.FC<HelpProviderProps> = ({
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [drawerOpen, openQuickHelp, closeQuickHelp]);
+  }, [drawerOpen, openQuickHelp, closeQuickHelp, onSearchShortcut]);
 
   return (
     <HelpContext.Provider

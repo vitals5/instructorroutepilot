@@ -54,9 +54,19 @@ import { MessagingIntegrationsCard } from './MessagingIntegrationsCard';
 import { PushNotificationsCard } from './PushNotificationsCard';
 import { WeeklyBriefingSettingsCard } from './WeeklyBriefingSettingsCard';
 
+export type SettingsEmbeddedMode = 'full' | 'messaging_only' | 'export_gdpr_only';
+
+interface SettingsViewProps {
+  embeddedMode?: SettingsEmbeddedMode;
+  onOpenOnboarding?: () => void;
+}
+
 type SettingsTabId = 'notifications' | 'export' | 'maps_app' | 'security_gdpr';
 
-export const SettingsView: React.FC = () => {
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  embeddedMode = 'full',
+  onOpenOnboarding,
+}) => {
   const {
     workspace,
     canManageSchool,
@@ -71,7 +81,17 @@ export const SettingsView: React.FC = () => {
   const pwa = usePwaInstall();
   const isElectron = isElectronEnvironment();
 
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('notifications');
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>(
+    embeddedMode === 'export_gdpr_only' ? 'export' : 'notifications',
+  );
+
+  useEffect(() => {
+    if (embeddedMode === 'messaging_only') {
+      setSettingsTab('notifications');
+    } else if (embeddedMode === 'export_gdpr_only') {
+      setSettingsTab((prev) => (prev === 'notifications' ? 'export' : prev));
+    }
+  }, [embeddedMode]);
   const [exportingGdpr, setExportingGdpr] = useState(false);
   const [retentionMonthsDraft, setRetentionMonthsDraft] = useState<string>('');
   const [autoDeleteDraft, setAutoDeleteDraft] = useState(false);
@@ -174,106 +194,119 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <SummaryStrip
-        items={[
-          {
-            label: 'Terminerinnerungen',
-            value: formatReminderSummaryLabel({
-              remindersMasterEnabled: workspace.instructorProfile.remindersMasterEnabled ?? true,
-              reminder24hDefaultEnabled: workspace.school?.reminder24hDefaultEnabled ?? true,
-              reminder2hDefaultEnabled: workspace.school?.reminder2hDefaultEnabled ?? false,
-            }),
-            icon: <BellRing className="h-4 w-4" />,
-            tone: 'sky',
-          },
-          {
-            label: 'Sofort-E-Mail (.ics)',
-            value: workspace.instructorProfile.notifyStudentOnLessonCreated
-              ? 'Standard aktiv'
-              : 'Optional pro Termin',
-            icon: <MailCheck className="h-4 w-4" />,
-            tone: 'teal',
-          },
-          {
-            label: 'OSRM-Routing',
-            value: workspace.workRules.routingSettings.enableExternalRouting
-              ? 'Straßenrouten aktiv'
-              : 'Nur Luftlinie',
-            icon: <MapIcon className="h-4 w-4" />,
-            tone: 'indigo',
-          },
-          {
-            label: 'AVV (Art. 28 DSGVO)',
-            value: dpaConsent ? `Bestätigt (v${dpaConsent.documentVersion})` : 'Ausstehend',
-            icon: <ShieldCheck className="h-4 w-4" />,
-            tone: dpaConsent ? 'emerald' : 'amber',
-          },
-        ]}
-      />
+      {embeddedMode === 'full' && (
+        <SummaryStrip
+          items={[
+            {
+              label: 'Terminerinnerungen',
+              value: formatReminderSummaryLabel({
+                remindersMasterEnabled: workspace.instructorProfile.remindersMasterEnabled ?? true,
+                reminder24hDefaultEnabled: workspace.school?.reminder24hDefaultEnabled ?? true,
+                reminder2hDefaultEnabled: workspace.school?.reminder2hDefaultEnabled ?? false,
+              }),
+              icon: <BellRing className="h-4 w-4" />,
+              tone: 'sky',
+            },
+            {
+              label: 'Sofort-E-Mail (.ics)',
+              value: workspace.instructorProfile.notifyStudentOnLessonCreated
+                ? 'Standard aktiv'
+                : 'Optional pro Termin',
+              icon: <MailCheck className="h-4 w-4" />,
+              tone: 'teal',
+            },
+            {
+              label: 'OSRM-Routing',
+              value: workspace.workRules.routingSettings.enableExternalRouting
+                ? 'Straßenrouten aktiv'
+                : 'Nur Luftlinie',
+              icon: <MapIcon className="h-4 w-4" />,
+              tone: 'indigo',
+            },
+            {
+              label: 'AVV (Art. 28 DSGVO)',
+              value: dpaConsent ? `Bestätigt (v${dpaConsent.documentVersion})` : 'Ausstehend',
+              icon: <ShieldCheck className="h-4 w-4" />,
+              tone: dpaConsent ? 'emerald' : 'amber',
+            },
+          ]}
+        />
+      )}
 
-      <SegmentedTabs
-        value={settingsTab}
-        onChange={setSettingsTab}
-        items={[
-          {
-            id: 'notifications',
-            label: 'Benachrichtigungen',
-            icon: <BellRing className="h-4 w-4" />,
-            tone: 'sky',
-          },
-          {
-            id: 'export',
-            label: 'Kalender-Abo & Export',
-            icon: <Calendar className="h-4 w-4" />,
-            tone: 'amber',
-          },
-          {
-            id: 'maps_app',
-            label: 'Karten & App',
-            icon: <MapIcon className="h-4 w-4" />,
-            tone: 'teal',
-          },
-          {
-            id: 'security_gdpr',
-            label: 'Sicherheit & DSGVO',
-            icon: <ShieldCheck className="h-4 w-4" />,
-            tone: 'slate',
-          },
-        ]}
-      />
+      {embeddedMode !== 'messaging_only' && (
+        <SegmentedTabs
+          value={settingsTab}
+          onChange={setSettingsTab}
+          items={[
+            ...(embeddedMode === 'full'
+              ? [
+                  {
+                    id: 'notifications' as const,
+                    label: 'Benachrichtigungen',
+                    icon: <BellRing className="h-4 w-4" />,
+                    tone: 'sky' as const,
+                  },
+                ]
+              : []),
+            {
+              id: 'export',
+              label: 'Kalender-Abo & Export',
+              icon: <Calendar className="h-4 w-4" />,
+              tone: 'amber',
+            },
+            {
+              id: 'maps_app',
+              label: 'Karten & App',
+              icon: <MapIcon className="h-4 w-4" />,
+              tone: 'teal',
+            },
+            {
+              id: 'security_gdpr',
+              label: 'Sicherheit & DSGVO',
+              icon: <ShieldCheck className="h-4 w-4" />,
+              tone: 'slate',
+            },
+          ]}
+        />
+      )}
 
-      {settingsTab === 'notifications' && (
+      {settingsTab === 'notifications' && embeddedMode !== 'export_gdpr_only' && (
         <div className="space-y-5">
           <PushNotificationsCard />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/60 px-4 py-3 text-xs">
-            <div className="flex items-center gap-2.5 text-teal-950">
-              <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
-              <div>
-                <div className="font-semibold">Live-Kalender-Abo (iCal / WebCal)</div>
-                <div className="text-[11px] text-teal-800">
-                  Synchronisiert Termine &amp; Theorieblöcke automatisch mit Apple Kalender, Google
-                  Calendar &amp; Outlook (inkl. Anonymisierungs- &amp; Büro-Feed-Schalter).
+          {embeddedMode === 'full' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/60 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2.5 text-teal-950">
+                <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
+                <div>
+                  <div className="font-semibold">Live-Kalender-Abo (iCal / WebCal)</div>
+                  <div className="text-[11px] text-teal-800">
+                    Synchronisiert Termine &amp; Theorieblöcke automatisch mit Apple Kalender, Google
+                    Calendar &amp; Outlook (inkl. Anonymisierungs- &amp; Büro-Feed-Schalter).
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setSettingsTab('export')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
+              >
+                <CalendarSync className="h-3.5 w-3.5" />
+                <span>Kalender-Abo einrichten</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSettingsTab('export')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
-            >
-              <CalendarSync className="h-3.5 w-3.5" />
-              <span>Kalender-Abo einrichten</span>
-            </button>
-          </div>
+          )}
 
           <AvailabilityReminderSettingsCard />
 
           {workspace.currentUserRole !== 'dispatcher' && <WeeklyBriefingSettingsCard />}
 
-          <CancellationPolicySettingsCard />
-
-          <AutoSlotSwapSettingsCard />
+          {embeddedMode === 'full' && (
+            <>
+              <CancellationPolicySettingsCard />
+              <AutoSlotSwapSettingsCard />
+            </>
+          )}
 
           <MessagingIntegrationsCard />
 
@@ -535,6 +568,25 @@ export const SettingsView: React.FC = () => {
 
       {settingsTab === 'security_gdpr' && (
         <div className="space-y-5">
+          {onOpenOnboarding && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/65 px-4 py-3 text-xs">
+              <div>
+                <div className="font-bold text-teal-950">
+                  Start-Einrichtung (Onboarding-Assistent)
+                </div>
+                <div className="text-[11px] text-teal-800">
+                  Alle wichtigen Basis-Einstellungen Schritt für Schritt überprüfen oder nachtragen.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenOnboarding}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+              >
+                <span>Start-Einrichtung erneut öffnen</span>
+              </button>
+            </div>
+          )}
           <ChangePasswordCard />
 
           <SectionCard

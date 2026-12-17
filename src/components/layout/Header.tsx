@@ -11,7 +11,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   Download,
-  HelpCircle,
   Menu,
   PhoneCall,
   Plus,
@@ -22,9 +21,8 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { formatDateDe, getIsoWeekNumber } from '../../domain/dateUtils';
 import { getRoleLabelDe } from '../../domain/roles';
-import { APP_VERSION_INFO } from '../../domain/version';
+import type { InboxActionItem } from '../../domain/uiNavigation';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { isElectronEnvironment } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
@@ -37,6 +35,7 @@ import type {
 } from '../../types/api';
 import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { UI_TONE_STYLES, type UiTone } from '../common/UiChrome';
+import { ActionInboxPopover } from './ActionInboxPopover';
 
 function getInstructorStatusMeta(
   inst: Pick<SchoolInstructorSummaryDto, 'currentStatus' | 'currentBlockLabel'> | null | undefined,
@@ -96,6 +95,9 @@ interface HeaderProps {
   onOpenSlotFinder?: () => void;
   onOpenOnboarding?: () => void;
   onboardingPending?: boolean;
+  onOpenCommandPalette?: () => void;
+  inboxItems?: InboxActionItem[];
+  onInboxAction?: (item: InboxActionItem) => void;
 }
 
 const TAB_TITLES: Record<
@@ -170,6 +172,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSlotFinder,
   onOpenOnboarding,
   onboardingPending = false,
+  onOpenCommandPalette,
+  inboxItems = [],
+  onInboxAction,
 }) => {
   const { user } = useAuth();
   const {
@@ -178,8 +183,6 @@ export const Header: React.FC<HeaderProps> = ({
     targetInstructorId,
     setTargetInstructorId,
     activeTab,
-    setActiveTab,
-    selectedDate,
   } = useInstructor();
   const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
@@ -298,7 +301,7 @@ export const Header: React.FC<HeaderProps> = ({
             <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
               {meta.title}
             </h1>
-            <p className="text-xs text-slate-500 sm:text-sm">{meta.subtitle}</p>
+            <p className="hidden text-xs text-slate-500 md:block sm:text-sm">{meta.subtitle}</p>
           </div>
         </div>
 
@@ -425,13 +428,6 @@ export const Header: React.FC<HeaderProps> = ({
 
           <LanguageSwitcher compact className="lg:hidden" />
 
-          <span
-            className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-500 lg:hidden"
-            title={APP_VERSION_INFO.tooltip}
-          >
-            {APP_VERSION_INFO.label}
-          </span>
-
           {pwa.hasUpdate && (
             <button
               type="button"
@@ -454,69 +450,56 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          <span className="hidden rounded-xl border border-teal-200/70 bg-teal-50/65 px-3 py-1.5 text-xs font-semibold text-teal-800 md:inline-flex">
-            KW {getIsoWeekNumber(selectedDate)} · {formatDateDe(selectedDate)}
-          </span>
-
-          {onOpenOnboarding && (
+          {onboardingPending && onOpenOnboarding && (
             <button
               type="button"
               onClick={onOpenOnboarding}
               title="Schritt-für-Schritt Start-Einrichtung öffnen"
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold sm:text-sm ${
-                onboardingPending
-                  ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
+              className="hidden items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 xl:inline-flex"
             >
-              <Sparkles className="h-4 w-4 text-teal-700" />
+              <Sparkles className="h-3.5 w-3.5 text-teal-700" />
               <span>Start-Einrichtung</span>
             </button>
           )}
 
           <button
             type="button"
-            onClick={() => openQuickHelp()}
-            title="Handbuch & Schnellsuche öffnen (Strg+K)"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:text-sm"
+            onClick={() => (onOpenCommandPalette ? onOpenCommandPalette() : openQuickHelp())}
+            title="Schnellsuche & Befehle öffnen (Strg+K)"
+            className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-900 sm:inline-flex"
           >
-            <HelpCircle className="h-4 w-4 text-teal-700" />
-            <span>Handbuch</span>
-            <kbd className="hidden rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] font-medium text-slate-500 xl:inline">
+            <Search className="h-3.5 w-3.5 text-slate-400" />
+            <span className="hidden md:inline">Suchen…</span>
+            <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 xl:inline">
               Strg+K
             </kbd>
           </button>
 
-          {activeTab !== 'planner' && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('planner')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 sm:text-sm"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>KI-Planung</span>
-            </button>
-          )}
+          <ActionInboxPopover
+            items={inboxItems}
+            onSelectItem={(item) => onInboxAction?.(item)}
+          />
 
           {onOpenSlotFinder && (
             <button
               type="button"
               onClick={onOpenSlotFinder}
               title="Büro-Terminfinder für schnelle Terminvergabe am Telefon öffnen"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 sm:text-sm"
+              className="hidden items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 sm:inline-flex sm:text-sm"
             >
               <PhoneCall className="h-4 w-4 text-emerald-700" />
-              <span>Terminfinder</span>
+              <span className="hidden md:inline">Terminfinder</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onQuickNewLesson}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 sm:text-sm"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 sm:px-3.5 sm:text-sm"
           >
             <Plus className="h-4 w-4" />
-            <span>Fahrt anlegen</span>
+            <span className="sm:hidden">Fahrt</span>
+            <span className="hidden sm:inline">Fahrt anlegen</span>
           </button>
         </div>
       </div>

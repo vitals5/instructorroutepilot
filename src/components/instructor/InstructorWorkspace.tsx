@@ -1,13 +1,23 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RefreshCw, Sparkles, WifiOff } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
-import { HelpProvider } from '../../store/HelpContext';
+import { HelpProvider, useHelp } from '../../store/HelpContext';
 import { InstructorProvider, useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
-import type { PlannedRideDto } from '../../types/api';
+import type { InstructorWorkspaceDto, PlannedRideDto } from '../../types/api';
+import { isRideActiveStatus } from '../../domain/trainingRules';
+import {
+  computeInboxSummary,
+  type CommandPaletteActionSpec,
+  type InboxActionItem,
+  type StudentQuickFilterId,
+  type UnifiedSettingsSectionId,
+} from '../../domain/uiNavigation';
 import { Header } from '../layout/Header';
+import { MobileBottomNav } from '../layout/MobileBottomNav';
 import { Sidebar } from '../layout/Sidebar';
 import { LegalFooter } from '../legal/LegalFooter';
+import type { CalendarExternalModalKey } from './CalendarView';
 
 function lazyComponent<TProps>(
   loader: () => Promise<React.ComponentType<TProps>>,
@@ -17,21 +27,16 @@ function lazyComponent<TProps>(
 
 const CalendarView = lazyComponent(() => import('./CalendarView').then((m) => m.CalendarView));
 const AiPlannerView = lazyComponent(() => import('./AiPlannerView').then((m) => m.AiPlannerView));
-const BillingSyncView = lazyComponent(() =>
-  import('./BillingSyncView').then((m) => m.BillingSyncView),
-);
-const EfficiencyReportView = lazyComponent(() =>
-  import('./EfficiencyReportView').then((m) => m.EfficiencyReportView),
+const OfficeAndReportsHub = lazyComponent(() =>
+  import('./OfficeAndReportsHub').then((m) => m.OfficeAndReportsHub),
 );
 const StudentsView = lazyComponent(() => import('./StudentsView').then((m) => m.StudentsView));
-const BranchesView = lazyComponent(() => import('./BranchesView').then((m) => m.BranchesView));
-const ScheduleRulesView = lazyComponent(() =>
-  import('./ScheduleRulesView').then((m) => m.ScheduleRulesView),
+const FleetAndLocationsHub = lazyComponent(() =>
+  import('./FleetAndLocationsHub').then((m) => m.FleetAndLocationsHub),
 );
-const SchoolTeamView = lazyComponent(() =>
-  import('./SchoolTeamView').then((m) => m.SchoolTeamView),
+const UnifiedSettingsHub = lazyComponent(() =>
+  import('./UnifiedSettingsHub').then((m) => m.UnifiedSettingsHub),
 );
-const SettingsView = lazyComponent(() => import('./SettingsView').then((m) => m.SettingsView));
 const HelpManualView = lazyComponent(() =>
   import('../help/HelpManualView').then((m) => m.HelpManualView),
 );
@@ -48,6 +53,111 @@ const StaffOnboardingWizard = lazyComponent(() =>
 const QuickSlotFinderDrawer = lazyComponent(() =>
   import('./QuickSlotFinderDrawer').then((m) => m.QuickSlotFinderDrawer),
 );
+const CommandPaletteModal = lazyComponent(() =>
+  import('../layout/CommandPaletteModal').then((m) => m.CommandPaletteModal),
+);
+
+const COMMAND_PALETTE_ACTIONS: CommandPaletteActionSpec[] = [
+  {
+    id: 'new-lesson',
+    title: 'Neue Fahrstunde anlegen',
+    subtitle: 'Direkt im Kalender mit Konfliktprüfung buchen',
+    keywords: 'fahrt termin neu anlegen buchen',
+    actionKey: 'new_lesson',
+  },
+  {
+    id: 'slot-finder',
+    title: 'Büro-Terminfinder starten',
+    subtitle: 'Besten freien Termin über alle Fahrlehrer & Autos finden',
+    keywords: 'terminfinder telefon slot buero frei suchen',
+    actionKey: 'slot_finder',
+  },
+  {
+    id: 'quick-student',
+    title: '+ Schnell-Schüler anlegen',
+    subtitle: 'Neuen Fahrschüler in 15 Sekunden erfassen',
+    keywords: 'schueler neu erfassen quick add',
+    actionKey: 'new_student',
+  },
+  {
+    id: 'open-planner',
+    title: 'KI-Wochenplaner öffnen',
+    subtitle: 'Routenoptimierte Wochenplanung erstellen',
+    keywords: 'ki planer ai wochenplan optimierung',
+    tab: 'planner',
+    actionKey: 'goto_tab',
+  },
+  {
+    id: 'vehicle-locations',
+    title: 'Wo steht das Auto? (Live-Standort)',
+    subtitle: 'Aktuellen Standort und Tagesend-Parkplatz aller Fahrzeuge prüfen',
+    keywords: 'auto fahrzeug standort wo parken live',
+    actionKey: 'vehicle_locations',
+  },
+  {
+    id: 'ical-feed',
+    title: 'Live-Kalender-Abo (iCal / WebCal)',
+    subtitle: 'Abo-Link für Apple Kalender, Google Calendar & Outlook',
+    keywords: 'ical webcal kalender abo sync handy',
+    actionKey: 'ical_feed',
+  },
+  {
+    id: 'absence-assistant',
+    title: 'Ausfall- & Vertretungsassistent',
+    subtitle: 'Krankheitsausfall umbuchen oder gesammelt absagen',
+    keywords: 'krankheit ausfall vertretung umplanen',
+    actionKey: 'absence_assistant',
+  },
+  {
+    id: 'open-billing',
+    title: 'Büro, Abrechnung & Auswertung',
+    subtitle: 'Abgleich für fahren-lernen & Wirtschaftlichkeits-Report',
+    keywords: 'abrechnung export bilanz report leerfahrten controlling',
+    tab: 'billing',
+    actionKey: 'goto_tab',
+  },
+];
+
+interface CommandPaletteBridgeProps {
+  isOpen: boolean;
+  onClose: () => void;
+  workspace: InstructorWorkspaceDto | null;
+  canManageSchool: boolean;
+  onExecuteAction: (spec: CommandPaletteActionSpec) => void;
+  onSelectStudent: (studentId: string, openSlotFinder?: boolean) => void;
+  onSelectVehicle: () => void;
+  onSelectSettingsSection: (section: UnifiedSettingsSectionId) => void;
+}
+
+const CommandPaletteBridge: React.FC<CommandPaletteBridgeProps> = ({
+  isOpen,
+  onClose,
+  workspace,
+  canManageSchool,
+  onExecuteAction,
+  onSelectStudent,
+  onSelectVehicle,
+  onSelectSettingsSection,
+}) => {
+  const { openQuickHelp } = useHelp();
+  if (!isOpen) return null;
+  return (
+    <Suspense fallback={null}>
+      <CommandPaletteModal
+        isOpen={isOpen}
+        onClose={onClose}
+        workspace={workspace}
+        canManageSchool={canManageSchool}
+        actions={COMMAND_PALETTE_ACTIONS}
+        onExecuteAction={onExecuteAction}
+        onSelectStudent={onSelectStudent}
+        onSelectVehicle={onSelectVehicle}
+        onSelectSettingsSection={onSelectSettingsSection}
+        onSelectManualEntry={(entryId) => openQuickHelp({ entryId })}
+      />
+    </Suspense>
+  );
+};
 
 const TabLoadingFallback: React.FC = () => (
   <div className="py-12 text-center text-sm font-medium text-slate-500">Ansicht wird geladen…</div>
@@ -71,6 +181,7 @@ const InstructorShell: React.FC = () => {
     syncOfflineSignatures,
     aiJobState,
     stagedProposal,
+    pendingSlotRequestsCount,
   } = useInstructor();
   const { pushToast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -78,7 +189,28 @@ const InstructorShell: React.FC = () => {
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [slotFinderOpen, setSlotFinderOpen] = useState(false);
+  const [slotFinderStudentId, setSlotFinderStudentId] = useState<string | undefined>(undefined);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [calendarModalRequest, setCalendarModalRequest] = useState<{
+    modal: CalendarExternalModalKey;
+    nonce: number;
+  } | null>(null);
+  const [studentNavRequest, setStudentNavRequest] = useState<{
+    quickFilter?: StudentQuickFilterId;
+    focusedStudentId?: string | null;
+    quickCreateNonce?: number;
+    nonce: number;
+  } | null>(null);
+  const [requestedSettingsSection, setRequestedSettingsSection] = useState<{
+    section: UnifiedSettingsSectionId;
+    nonce: number;
+  } | null>(null);
   const onboardingAutoOpenedRef = useRef(false);
+
+  const triggerCalendarModal = (modal: CalendarExternalModalKey) => {
+    setActiveTab('calendar');
+    setCalendarModalRequest({ modal, nonce: Date.now() + Math.random() });
+  };
 
   useEffect(() => {
     if (
@@ -143,6 +275,59 @@ const InstructorShell: React.FC = () => {
     );
   }
 
+  const unpublishedRidesCount = workspace
+    ? workspace.lessons.filter(
+        (l) => l.isPublished === false && isRideActiveStatus(l.status),
+      ).length
+    : 0;
+  const openCancelledStandbyCount = workspace
+    ? workspace.lessons.filter(
+        (l) =>
+          !l.filledCancelledRideId &&
+          (l.status === 'cancelled_by_student' ||
+            l.status === 'cancelled_billable' ||
+            l.status === 'cancelled'),
+      ).length
+    : 0;
+  const inboxItems = computeInboxSummary({
+    pendingSlotRequestsCount,
+    unpublishedRidesCount,
+    openCancelledStandbyCount,
+    pendingOfflineSignaturesCount: pendingOfflineSignatures.length,
+    hasStagedProposal: aiJobState?.status !== 'running' && stagedProposal !== null,
+    stagedProposalCount: stagedProposal?.lessons.length ?? 0,
+    aiJobFailed: aiJobState?.status === 'failed',
+    aiJobErrorLabel: aiJobState?.error || aiJobState?.phaseLabel || null,
+    onboardingPending: user?.onboardingCompletedAt === null,
+  });
+
+  const handleInboxAction = (item: InboxActionItem) => {
+    switch (item.type) {
+      case 'slot_requests':
+        triggerCalendarModal('slot_inbox');
+        break;
+      case 'offline_signatures':
+        setSyncingOffline(true);
+        void syncOfflineSignatures(false).finally(() => setSyncingOffline(false));
+        break;
+      case 'ai_proposal':
+      case 'ai_error':
+        setActiveTab('planner');
+        break;
+      case 'unpublished_drafts':
+        setActiveTab('calendar');
+        break;
+      case 'standby_radar':
+        triggerCalendarModal('gap_filler');
+        break;
+      case 'onboarding':
+        setOnboardingOpen(true);
+        break;
+      default:
+        break;
+    }
+  };
+
   return (
     <HelpProvider
       currentRole="instructor"
@@ -156,6 +341,7 @@ const InstructorShell: React.FC = () => {
         }
       }}
       onOpenFullManual={() => setActiveTab('help')}
+      onSearchShortcut={() => setCommandPaletteOpen(true)}
     >
       <div className="print-overflow-visible irp-shell-bg flex h-screen overflow-hidden">
         <Sidebar
@@ -169,12 +355,18 @@ const InstructorShell: React.FC = () => {
             onQuickNewLesson={() =>
               openLessonModal(null, { date: selectedDate, startTime: '09:00' })
             }
-            onOpenSlotFinder={() => setSlotFinderOpen(true)}
+            onOpenSlotFinder={() => {
+              setSlotFinderStudentId(undefined);
+              setSlotFinderOpen(true);
+            }}
             onOpenOnboarding={() => setOnboardingOpen(true)}
             onboardingPending={user?.onboardingCompletedAt === null}
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            inboxItems={inboxItems}
+            onInboxAction={handleInboxAction}
           />
 
-          <main className="print-overflow-visible flex-1 overflow-y-auto p-4 sm:p-6">
+          <main className="print-overflow-visible flex-1 overflow-y-auto p-4 pb-24 sm:p-6 lg:pb-6">
             <div className="mx-auto max-w-7xl">
               {pendingOfflineSignatures.length > 0 && (
                 <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 shadow-2xs">
@@ -263,24 +455,49 @@ const InstructorShell: React.FC = () => {
                   <CalendarView
                     onOpenLessonModal={openLessonModal}
                     onOpenSignatureModal={(lesson) => setSignatureModalRideId(lesson.id)}
+                    externalOpenModal={calendarModalRequest}
                   />
                 )}
                 {activeTab === 'planner' && <AiPlannerView />}
-                {activeTab === 'billing' && <BillingSyncView />}
-                {activeTab === 'reports' && <EfficiencyReportView />}
-                {activeTab === 'students' && <StudentsView />}
-                {activeTab === 'branches' && <BranchesView />}
-                {activeTab === 'rules' && <ScheduleRulesView />}
-                {activeTab === 'team' &&
-                  (canManageSchool ? (
-                    <SchoolTeamView />
-                  ) : (
-                    <CalendarView
-                      onOpenLessonModal={openLessonModal}
-                      onOpenSignatureModal={(lesson) => setSignatureModalRideId(lesson.id)}
-                    />
-                  ))}
-                {activeTab === 'settings' && <SettingsView />}
+                {(activeTab === 'billing' || activeTab === 'reports') && (
+                  <OfficeAndReportsHub
+                    initialSubTab={activeTab === 'reports' ? 'reports' : 'billing'}
+                  />
+                )}
+                {activeTab === 'students' && (
+                  <StudentsView
+                    initialQuickFilter={studentNavRequest?.quickFilter}
+                    initialQuickCreateNonce={studentNavRequest?.quickCreateNonce}
+                    initialFocusedStudentId={studentNavRequest?.focusedStudentId}
+                    onOpenSlotFinderForStudent={(stuId) => {
+                      setSlotFinderStudentId(stuId);
+                      setSlotFinderOpen(true);
+                    }}
+                    onNewLessonForStudent={(stuId) =>
+                      openLessonModal(null, {
+                        date: selectedDate,
+                        startTime: '09:00',
+                        studentId: stuId,
+                      })
+                    }
+                  />
+                )}
+                {(activeTab === 'branches' || activeTab === 'rules') && (
+                  <FleetAndLocationsHub
+                    initialSubTab={activeTab === 'branches' ? 'branches' : 'fleet'}
+                  />
+                )}
+                {(activeTab === 'team' || activeTab === 'settings') && (
+                  <UnifiedSettingsHub
+                    initialSection={
+                      activeTab === 'team' && canManageSchool
+                        ? 'school_team'
+                        : requestedSettingsSection?.section ?? 'profile_hours'
+                    }
+                    sectionNonce={requestedSettingsSection?.nonce}
+                    onOpenOnboarding={() => setOnboardingOpen(true)}
+                  />
+                )}
                 {activeTab === 'help' && <HelpManualView />}
               </Suspense>
               <div className="mt-8">
@@ -344,8 +561,12 @@ const InstructorShell: React.FC = () => {
           <Suspense fallback={null}>
             <QuickSlotFinderDrawer
               isOpen={slotFinderOpen}
-              onClose={() => setSlotFinderOpen(false)}
+              onClose={() => {
+                setSlotFinderOpen(false);
+                setSlotFinderStudentId(undefined);
+              }}
               initialDate={selectedDate}
+              initialStudentId={slotFinderStudentId}
               onBooked={(cand) => {
                 setSelectedDate(cand.date);
                 setActiveTab('calendar');
@@ -360,6 +581,88 @@ const InstructorShell: React.FC = () => {
             />
           </Suspense>
         )}
+
+        <MobileBottomNav
+          activeTab={activeTab}
+          onSelectTab={(next) => setActiveTab(next)}
+          onOpenMoreMenu={() => setMobileMenuOpen(true)}
+          onNewLesson={() =>
+            openLessonModal(null, { date: selectedDate, startTime: '09:00' })
+          }
+          onOpenSlotFinder={() => {
+            setSlotFinderStudentId(undefined);
+            setSlotFinderOpen(true);
+          }}
+          onQuickCreateStudent={() => {
+            setActiveTab('students');
+            setStudentNavRequest({
+              quickCreateNonce: Date.now() + Math.random(),
+              nonce: Date.now() + Math.random(),
+            });
+          }}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        />
+
+        <CommandPaletteBridge
+          isOpen={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen(false)}
+          workspace={workspace}
+          canManageSchool={canManageSchool}
+          onExecuteAction={(spec) => {
+            switch (spec.actionKey) {
+              case 'new_lesson':
+                openLessonModal(null, { date: selectedDate, startTime: '09:00' });
+                break;
+              case 'slot_finder':
+                setSlotFinderStudentId(undefined);
+                setSlotFinderOpen(true);
+                break;
+              case 'new_student':
+                setActiveTab('students');
+                setStudentNavRequest({
+                  quickCreateNonce: Date.now() + Math.random(),
+                  nonce: Date.now() + Math.random(),
+                });
+                break;
+              case 'vehicle_locations':
+                triggerCalendarModal('vehicle_locations');
+                break;
+              case 'ical_feed':
+                triggerCalendarModal('ical_feed');
+                break;
+              case 'absence_assistant':
+                triggerCalendarModal('absence');
+                break;
+              case 'goto_tab':
+                if (spec.tab) setActiveTab(spec.tab);
+                break;
+              default:
+                break;
+            }
+          }}
+          onSelectStudent={(stuId, openSlotFinder) => {
+            if (openSlotFinder) {
+              setSlotFinderStudentId(stuId);
+              setSlotFinderOpen(true);
+            } else {
+              setActiveTab('students');
+              setStudentNavRequest({
+                focusedStudentId: stuId,
+                nonce: Date.now() + Math.random(),
+              });
+            }
+          }}
+          onSelectVehicle={() => {
+            setActiveTab('rules');
+          }}
+          onSelectSettingsSection={(sec) => {
+            setRequestedSettingsSection({
+              section: sec,
+              nonce: Date.now() + Math.random(),
+            });
+            setActiveTab('settings');
+          }}
+        />
       </div>
     </HelpProvider>
   );

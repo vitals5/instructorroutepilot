@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BellOff,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Eye,
   Flame,
   GraduationCap,
   History,
@@ -154,7 +155,27 @@ export function buildStudentInviteLink(token: string): string {
   return `${window.location.origin}${window.location.pathname}#/invite?token=${encodeURIComponent(token)}`;
 }
 
-export const StudentsView: React.FC = () => {
+import {
+  filterQuickStudents,
+  type StudentQuickFilterId,
+} from '../../domain/uiNavigation';
+import { StudentQuickDrawer } from './StudentQuickDrawer';
+
+interface StudentsViewProps {
+  initialQuickFilter?: StudentQuickFilterId;
+  initialQuickCreateNonce?: number;
+  initialFocusedStudentId?: string | null;
+  onOpenSlotFinderForStudent?: (studentId: string) => void;
+  onNewLessonForStudent?: (studentId: string) => void;
+}
+
+export const StudentsView: React.FC<StudentsViewProps> = ({
+  initialQuickFilter,
+  initialQuickCreateNonce,
+  initialFocusedStudentId,
+  onOpenSlotFinderForStudent,
+  onNewLessonForStudent,
+}) => {
   const { user } = useAuth();
   const {
     workspace,
@@ -201,6 +222,34 @@ export const StudentsView: React.FC = () => {
   const [archiveFilter, setArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [examFilter, setExamFilter] = useState<'all' | 'upcoming_exams' | 'bottlenecks'>('all');
   const [intensiveOnlyFilter, setIntensiveOnlyFilter] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<StudentQuickFilterId>(
+    initialQuickFilter ?? 'all',
+  );
+  const [drawerStudentId, setDrawerStudentId] = useState<string | null>(
+    initialFocusedStudentId ?? null,
+  );
+
+  useEffect(() => {
+    if (initialQuickFilter) {
+      setQuickFilter(initialQuickFilter);
+    }
+  }, [initialQuickFilter]);
+
+  useEffect(() => {
+    if (initialFocusedStudentId) {
+      setDrawerStudentId(initialFocusedStudentId);
+    }
+  }, [initialFocusedStudentId]);
+
+  useEffect(() => {
+    if (initialQuickCreateNonce) {
+      setQuickName('');
+      setQuickPhone('');
+      setQuickAddress('');
+      setQuickEmail('');
+      setQuickAddOpen(true);
+    }
+  }, [initialQuickCreateNonce]);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickName, setQuickName] = useState('');
@@ -299,8 +348,20 @@ export const StudentsView: React.FC = () => {
     if (!workspace) return [];
     const today = todayIso();
     const q = search.trim().toLowerCase();
+    const quickMatchedIds =
+      quickFilter === 'all'
+        ? null
+        : new Set(
+            filterQuickStudents(
+              workspace.students,
+              quickFilter,
+              workspace.favoriteStudentIds,
+              today,
+            ).map((s) => s.id),
+          );
     return workspace.students
       .filter((s) => {
+        if (quickMatchedIds && !quickMatchedIds.has(s.id)) return false;
         if (archiveFilter === 'active' && isStudentArchivedOrPassed(s)) return false;
         if (archiveFilter === 'archived' && !isStudentArchivedOrPassed(s)) return false;
         if (favoriteFilter === 'favorites' && !s.isFavorite) return false;
@@ -342,6 +403,7 @@ export const StudentsView: React.FC = () => {
     favoriteFilter,
     examFilter,
     intensiveOnlyFilter,
+    quickFilter,
   ]);
 
   const duplicateNameMatches = useMemo(() => {
@@ -1053,8 +1115,53 @@ export const StudentsView: React.FC = () => {
         requestingStudentId={requestingAvailId}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/90 p-3.5 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white/90 p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: 'Alle' },
+              { id: 'favorites', label: '★ Favoriten' },
+              { id: 'exam_soon', label: 'Prüfung bald' },
+              { id: 'missing_availability', label: 'Ohne Zeitfenster' },
+              { id: 'b197_open', label: 'B197 offen' },
+            ] as const
+          ).map((chip) => {
+            const count =
+              chip.id === 'all'
+                ? workspace.students.length
+                : filterQuickStudents(
+                    workspace.students,
+                    chip.id,
+                    workspace.favoriteStudentIds,
+                    todayIso(),
+                  ).length;
+            const active = quickFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setQuickFilter(chip.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-teal-700 bg-teal-700 text-white shadow-2xs'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                    active ? 'bg-teal-800 text-teal-100' : 'bg-white text-slate-500'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-[220px]">
             <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
             <input
@@ -1209,6 +1316,7 @@ export const StudentsView: React.FC = () => {
             <Plus className="h-4 w-4" />
             <span>Neuer Fahrschüler</span>
           </button>
+        </div>
         </div>
       </div>
 
@@ -1750,6 +1858,15 @@ export const StudentsView: React.FC = () => {
                   )}
                   <button
                     type="button"
+                    onClick={() => setDrawerStudentId(stu.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    title="Kompakte Kurzansicht rechts öffnen"
+                  >
+                    <Eye className="h-3.5 w-3.5 text-teal-700" />
+                    <span>Kurzansicht</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setHistoryStudent(stu);
                       setHistoryEditRideId(null);
@@ -1828,6 +1945,25 @@ export const StudentsView: React.FC = () => {
           })}
         </div>
       )}
+
+      <StudentQuickDrawer
+        student={
+          drawerStudentId
+            ? workspace.students.find((s) => s.id === drawerStudentId) ?? null
+            : null
+        }
+        lessons={workspace.lessons}
+        school={workspace.school}
+        onClose={() => setDrawerStudentId(null)}
+        onOpenSlotFinder={onOpenSlotFinderForStudent}
+        onNewLesson={onNewLessonForStudent}
+        onEditStudent={(s) => openEdit(s)}
+        onOpenHistory={(s) => {
+          setHistoryStudent(s);
+          setHistoryEditRideId(null);
+        }}
+        onOpenProof={(s) => setProofStudent(s)}
+      />
 
       <Modal
         isOpen={modalOpen}

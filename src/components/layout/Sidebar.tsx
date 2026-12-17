@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
-  BarChart3,
   BookOpen,
-  Building2,
   CalendarDays,
   CarFront,
   ClipboardCheck,
@@ -36,6 +34,7 @@ interface SidebarProps {
 
 interface NavGroupItem {
   id: ActiveInstructorTab;
+  matchTabs?: ActiveInstructorTab[];
   label: string;
   icon: React.ReactNode;
   tone: UiTone;
@@ -48,7 +47,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const { t } = useI18n();
   const {
     workspace,
-    canManageSchool,
     activeTab,
     setActiveTab,
     stagedProposal,
@@ -62,7 +60,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     workspace?.students.filter((s) => s.studentStatus === 'active' && s.isActive).length ?? 0;
   const activeBranchesCount = workspace?.branches.filter((b) => b.isActive).length ?? 0;
   const activeVehiclesCount = workspace?.vehicles.filter((v) => v.isActive).length ?? 0;
-  const schoolInstructorsCount = workspace?.schoolInstructors?.filter((i) => i.isActive).length ?? 0;
   const draftLessonsCount =
     workspace?.lessons.filter((l) => l.status === 'draft').length ?? 0;
   const openBillingCount = workspace?.openBillingSyncCount ?? 0;
@@ -97,25 +94,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           badgeTone: 'amber',
         },
         {
-          id: 'billing',
-          label: 'Abrechnungs-Abgleich',
-          icon: <ClipboardCheck className="h-4 w-4" />,
-          tone: 'emerald',
-          badge: openBillingCount > 0 ? `${openBillingCount} offen` : undefined,
-          badgeTone: 'amber',
-        },
-        {
-          id: 'reports',
-          label: t('nav.economy'),
-          icon: <BarChart3 className="h-4 w-4" />,
-          tone: 'sky',
-        },
-      ],
-    },
-    {
-      groupLabel: 'Stammdaten & Betrieb',
-      items: [
-        {
           id: 'students',
           label: t('nav.students'),
           icon: <Users className="h-4 w-4" />,
@@ -123,37 +101,34 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           badge: activeStudentsCount,
           badgeTone: 'slate',
         },
-        {
-          id: 'branches',
-          label: t('nav.locations'),
-          icon: <Building2 className="h-4 w-4" />,
-          tone: 'sky',
-          badge: activeBranchesCount,
-          badgeTone: 'slate',
-        },
+      ],
+    },
+    {
+      groupLabel: 'Betrieb & Büro',
+      items: [
         {
           id: 'rules',
-          label: t('nav.fleet'),
+          matchTabs: ['rules', 'branches'],
+          label: 'Fuhrpark & Filialen',
           icon: <CarFront className="h-4 w-4" />,
           tone: 'amber',
           badge:
             activeVehicleBlockersCount > 0
-              ? `${activeVehiclesCount} · ${activeVehicleBlockersCount} Bl.`
-              : activeVehiclesCount,
+              ? `${activeVehiclesCount} Kfz · ${activeVehicleBlockersCount} Bl.`
+              : activeBranchesCount > 0
+                ? `${activeVehiclesCount} Kfz · ${activeBranchesCount} Fil.`
+                : activeVehiclesCount,
           badgeTone: 'slate',
         },
-        ...(canManageSchool
-          ? [
-              {
-                id: 'team' as const,
-                label: t('nav.schoolAdmin'),
-                icon: <Users className="h-4 w-4" />,
-                tone: 'indigo' as const,
-                badge: schoolInstructorsCount > 0 ? schoolInstructorsCount : undefined,
-                badgeTone: 'slate' as const,
-              },
-            ]
-          : []),
+        {
+          id: 'billing',
+          matchTabs: ['billing', 'reports'],
+          label: 'Büro & Auswertung',
+          icon: <ClipboardCheck className="h-4 w-4" />,
+          tone: 'emerald',
+          badge: openBillingCount > 0 ? `${openBillingCount} offen` : undefined,
+          badgeTone: 'amber',
+        },
       ],
     },
     {
@@ -161,6 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       items: [
         {
           id: 'settings',
+          matchTabs: ['settings', 'team'],
           label: t('nav.settings'),
           icon: <Settings className="h-4 w-4" />,
           tone: 'slate',
@@ -230,7 +206,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             </div>
             <div className="space-y-1">
               {group.items.map((item) => {
-                const isActive = activeTab === item.id;
+                const isActive = item.matchTabs
+                  ? item.matchTabs.includes(activeTab)
+                  : activeTab === item.id;
                 const palette = UI_TONE_STYLES[item.tone];
                 return (
                   <button

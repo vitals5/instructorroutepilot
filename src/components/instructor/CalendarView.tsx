@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -11,6 +11,7 @@ import {
   CalendarX2,
   CarFront,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -26,9 +27,9 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  MoreHorizontal,
   Pencil,
   PenTool,
-  PhoneCall,
   Plus,
   Radar,
   Repeat,
@@ -131,9 +132,21 @@ import { AiPlanRollbackModal } from './AiPlanRollbackModal';
 import { ScheduleTimeBlockModal, type ScheduleTimeBlockPrefill } from './ScheduleTimeBlockModal';
 import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
-import { QuickSlotFinderDrawer } from './QuickSlotFinderDrawer';
 import { SlotRequestsInboxModal } from './SlotRequestsInboxModal';
 import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
+import { CarModeNextRideCard } from './CarModeNextRideCard';
+import { selectNextRideForCarMode } from '../../domain/uiNavigation';
+
+export type CalendarExternalModalKey =
+  | 'vehicle_locations'
+  | 'ical_feed'
+  | 'absence'
+  | 'slot_inbox'
+  | 'exam_session'
+  | 'time_block'
+  | 'vehicle_blocker'
+  | 'rollback'
+  | 'gap_filler';
 
 interface CalendarViewProps {
   onOpenLessonModal: (
@@ -141,11 +154,13 @@ interface CalendarViewProps {
     prefill?: { date: string; startTime: string; studentId?: string },
   ) => void;
   onOpenSignatureModal?: (lesson: PlannedRideDto) => void;
+  externalOpenModal?: { modal: CalendarExternalModalKey; nonce: number } | null;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
   onOpenLessonModal,
   onOpenSignatureModal,
+  externalOpenModal,
 }) => {
   const { user } = useAuth();
   const {
@@ -219,8 +234,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [calendarFeedModalOpen, setCalendarFeedModalOpen] = useState(false);
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
   const [vehicleLocationsOpen, setVehicleLocationsOpen] = useState(false);
-  const [slotFinderOpen, setSlotFinderOpen] = useState(false);
   const [slotInboxModalOpen, setSlotInboxModalOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastHandledExternalNonceRef = useRef<number | null>(null);
   const [trafficFeedbackOpenId, setTrafficFeedbackOpenId] = useState<string | null>(null);
   const [trafficFeedbackBusyId, setTrafficFeedbackBusyId] = useState<string | null>(null);
   const [submittedTrafficFeedbackById, setSubmittedTrafficFeedbackById] = useState<
@@ -633,6 +650,103 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     });
   };
 
+  useEffect(() => {
+    if (!toolsMenuOpen) return undefined;
+    const onPointerDown = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToolsMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolsMenuOpen]);
+
+  useEffect(() => {
+    if (!externalOpenModal || !workspace) return;
+    if (lastHandledExternalNonceRef.current === externalOpenModal.nonce) return;
+    lastHandledExternalNonceRef.current = externalOpenModal.nonce;
+
+    switch (externalOpenModal.modal) {
+      case 'vehicle_locations':
+        setVehicleLocationsOpen(true);
+        break;
+      case 'ical_feed':
+        setCalendarFeedModalOpen(true);
+        break;
+      case 'absence':
+        setAbsenceModalOpen(true);
+        break;
+      case 'slot_inbox':
+        setSlotInboxModalOpen(true);
+        break;
+      case 'exam_session':
+        setExamSessionModalState({
+          isOpen: true,
+          initialDate: selectedDate,
+          initialStudentId: null,
+        });
+        break;
+      case 'time_block':
+        setTimeBlockModalState({ isOpen: true, initialBlock: null });
+        break;
+      case 'vehicle_blocker':
+        setBlockerModalState({
+          isOpen: true,
+          blocker: null,
+          prefillDate: selectedDate,
+        });
+        break;
+      case 'rollback':
+        setRollbackModalState({
+          isOpen: true,
+          initialMode: 'history',
+          batchId: null,
+        });
+        break;
+      case 'gap_filler': {
+        const openCancelled = workspace.lessons.find(
+          (l) =>
+            !l.filledCancelledRideId &&
+            (l.status === 'cancelled_by_student' ||
+              l.status === 'cancelled_billable' ||
+              l.status === 'cancelled'),
+        );
+        if (openCancelled) {
+          setViewMode('day');
+          setSelectedDate(openCancelled.date);
+          openGapFillerForCancelledRide(openCancelled);
+        } else {
+          openGapFillerManual();
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }, [externalOpenModal, workspace, selectedDate, setSelectedDate]);
+
+  const currentTodayIso = todayIso();
+  const nowObj = new Date();
+  const nowMinutes = nowObj.getHours() * 60 + nowObj.getMinutes();
+  const carModeInfo =
+    viewMode === 'day' && selectedDate === currentTodayIso
+      ? selectNextRideForCarMode(
+          workspace.lessons,
+          workspace.students,
+          currentTodayIso,
+          nowMinutes,
+        )
+      : null;
+
   const handleStatusChange = async (
     lesson: PlannedRideDto,
     nextStatus: LessonStatus,
@@ -861,173 +975,235 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setExamSessionModalState({
-                isOpen: true,
-                initialDate: selectedDate,
-                initialStudentId: null,
-              })
-            }
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
-            title="Mehrere praktische Prüfungen inkl. Aufwärm-Fahrstunden als TÜV/DEKRA-Block bündeln"
-          >
-            <GraduationCap className="h-3.5 w-3.5" />
-            <span>Prüfungstag (TÜV/DEKRA)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openGapFillerManual({ date: selectedDate, startTime: '14:00', endTime: '15:30' })}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
-            title="Passende Nachrücker für eine freie Lücke oder Absage suchen"
-          >
-            <Radar className="h-3.5 w-3.5" />
-            <span>Nachrücker-Radar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSlotInboxModalOpen(true)}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
-            title="Eingehende Schüler-Terminwünsche & offene Buchungs-Slots verwalten"
-          >
-            <CalendarPlus className="h-3.5 w-3.5 text-indigo-700" />
-            <span>Terminwünsche &amp; Slots</span>
-            {pendingSlotRequestsCount > 0 && (
-              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+          {pendingSlotRequestsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setSlotInboxModalOpen(true)}
+              className="no-print inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              title="Offene Schüler-Terminwünsche verwalten"
+            >
+              <CalendarPlus className="h-3.5 w-3.5 text-amber-700" />
+              <span>Terminwünsche</span>
+              <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {pendingSlotRequestsCount}
               </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setBlockerModalState({
-                isOpen: true,
-                blocker: null,
-                prefillDate: selectedDate,
-                prefillBlockType: workspace.vehicles.some((v) => v.isElectric)
-                  ? 'charging'
-                  : 'maintenance',
-              })
-            }
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-            title="E-Auto Ladefenster oder Werkstatt-/HU-Blocker eintragen"
-          >
-            {workspace.vehicles.some((v) => v.isElectric) ? (
-              <BatteryCharging className="h-3.5 w-3.5 text-sky-700" />
-            ) : (
-              <Wrench className="h-3.5 w-3.5 text-amber-700" />
-            )}
-            <span>Laden / Werkstatt</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setTimeBlockModalState({
-                isOpen: true,
-                initialBlock: null,
-                prefill: {
-                  blockDate: selectedDate,
-                  startTime: '18:00',
-                  endTime: '19:30',
-                  bufferBeforeMin: 15,
-                  bufferAfterMin: 0,
-                  blockCategory: 'theory_class',
-                  title: 'Theorieunterricht',
-                  branchId: workspace.branches[0]?.id ?? null,
-                  instructorId: workspace.instructorProfile.id,
-                },
-              })
-            }
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100"
-            title="Theorieunterricht oder flexiblen Wochen-Zeitblock eintragen"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-violet-700" />
-            <span>Zeitblock / Theorie</span>
-          </button>
+            </button>
+          )}
+
           {(() => {
             const latestBatch = findLatestRevertibleBatch(
               workspace.recentPlanBatches,
               workspace.instructorProfile.id,
               canSwitchInstructor,
             );
-            const hasAnyBatches = (workspace.recentPlanBatches?.length ?? 0) > 0;
-            if (!latestBatch && !hasAnyBatches) return null;
+            if (!latestBatch) return null;
             return (
-              <div className="no-print inline-flex items-center gap-1">
-                {latestBatch && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRollbackModalState({
-                        isOpen: true,
-                        initialMode: 'preview',
-                        batchId: latestBatch.id,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100"
-                    title="Zuletzt übernommenen KI-Plan selektiv rückgängig machen"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>KI-Plan rückgängig ({latestBatch.remainingRidesCount})</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRollbackModalState({
-                      isOpen: true,
-                      initialMode: 'history',
-                      batchId: latestBatch?.id ?? null,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  title="Letzte KI-Planungsläufe (7 Tage)"
-                >
-                  <History className="h-3.5 w-3.5" />
-                  <span>KI-Läufe</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setRollbackModalState({
+                    isOpen: true,
+                    initialMode: 'preview',
+                    batchId: latestBatch.id,
+                  })
+                }
+                className="no-print inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100"
+                title="Zuletzt übernommenen KI-Plan selektiv rückgängig machen"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>KI-Plan rückgängig ({latestBatch.remainingRidesCount})</span>
+              </button>
             );
           })()}
-          <button
-            type="button"
-            onClick={() => setAbsenceModalOpen(true)}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/75 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-            title="Fahrlehrer-Ausfall / Krankheits-Vertretungsassistent öffnen"
-          >
-            <CalendarX2 className="h-3.5 w-3.5 text-rose-700" />
-            <span>Ausfall / Vertretung</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSlotFinderOpen(true)}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-            title="Büro-Telefon-Assistent: freien Slot über alle Fahrlehrer & Fahrzeuge finden"
-          >
-            <PhoneCall className="h-3.5 w-3.5 text-emerald-700" />
-            <span>Terminfinder</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setVehicleLocationsOpen(true)}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100"
-            title="Live-Fahrzeugstandorte („Wo steht das Auto gerade?“)"
-          >
-            <CarFront className="h-3.5 w-3.5 text-sky-700" />
-            <span>Wo steht das Auto?</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCalendarFeedModalOpen(true)}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
-            title="Live-Kalender-Abo (iCal / WebCal) für Apple Kalender, Google Calendar & Outlook"
-          >
-            <CalendarSync className="h-3.5 w-3.5 text-teal-700" />
-            <span>Kalender-Abo</span>
-          </button>
-          <ContextHelpLink category="calendar" />
+
+          <div ref={toolsMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setToolsMenuOpen((prev) => !prev)}
+              aria-expanded={toolsMenuOpen}
+              className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5 text-slate-600" />
+              <span>Werkzeuge &amp; Aktionen</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
+                  toolsMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {toolsMenuOpen && (
+              <div className="absolute start-0 top-full z-[1045] mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                <div className="p-1.5">
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Planung &amp; Termine
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setExamSessionModalState({
+                        isOpen: true,
+                        initialDate: selectedDate,
+                        initialStudentId: null,
+                      });
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-indigo-50"
+                  >
+                    <GraduationCap className="h-4 w-4 text-indigo-600" />
+                    <span>Prüfungstag (TÜV/DEKRA)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setTimeBlockModalState({
+                        isOpen: true,
+                        initialBlock: null,
+                        prefill: {
+                          blockDate: selectedDate,
+                          startTime: '18:00',
+                          endTime: '19:30',
+                          bufferBeforeMin: 15,
+                          bufferAfterMin: 0,
+                          blockCategory: 'theory_class',
+                          title: 'Theorieunterricht',
+                          branchId: workspace.branches[0]?.id ?? null,
+                          instructorId: workspace.instructorProfile.id,
+                        },
+                      });
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-violet-50"
+                  >
+                    <BookOpen className="h-4 w-4 text-violet-600" />
+                    <span>Zeitblock / Theorie eintragen</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      openGapFillerManual({
+                        date: selectedDate,
+                        startTime: '14:00',
+                        endTime: '15:30',
+                      });
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-teal-50"
+                  >
+                    <Radar className="h-4 w-4 text-teal-600" />
+                    <span>Nachrücker-Radar öffnen</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setSlotInboxModalOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-indigo-50"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <CalendarPlus className="h-4 w-4 text-indigo-600" />
+                      <span>Terminwünsche &amp; Slots</span>
+                    </span>
+                    {pendingSlotRequestsCount > 0 && (
+                      <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {pendingSlotRequestsCount}
+                      </span>
+                    )}
+                  </button>
+                  {(workspace.recentPlanBatches?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const latestBatch = findLatestRevertibleBatch(
+                          workspace.recentPlanBatches,
+                          workspace.instructorProfile.id,
+                          canSwitchInstructor,
+                        );
+                        setToolsMenuOpen(false);
+                        setRollbackModalState({
+                          isOpen: true,
+                          initialMode: 'history',
+                          batchId: latestBatch?.id ?? null,
+                        });
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      <History className="h-4 w-4 text-slate-600" />
+                      <span>KI-Plan-Historie / Rückgängig</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-100 p-1.5">
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Fuhrpark &amp; Betrieb
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setBlockerModalState({
+                        isOpen: true,
+                        blocker: null,
+                        prefillDate: selectedDate,
+                        prefillBlockType: workspace.vehicles.some((v) => v.isElectric)
+                          ? 'charging'
+                          : 'maintenance',
+                      });
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-amber-50"
+                  >
+                    {workspace.vehicles.some((v) => v.isElectric) ? (
+                      <BatteryCharging className="h-4 w-4 text-sky-600" />
+                    ) : (
+                      <Wrench className="h-4 w-4 text-amber-600" />
+                    )}
+                    <span>Laden / Werkstatt-Blocker</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setVehicleLocationsOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-sky-50"
+                  >
+                    <CarFront className="h-4 w-4 text-sky-600" />
+                    <span>Wo steht das Auto? (Live)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setAbsenceModalOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-rose-50"
+                  >
+                    <CalendarX2 className="h-4 w-4 text-rose-600" />
+                    <span>Ausfall / Vertretung regeln</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setCalendarFeedModalOpen(true);
+                    }}
+                    className="flex flex-1 items-center gap-2 rounded-xl px-2.5 py-2 text-start text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                  >
+                    <CalendarSync className="h-4 w-4 text-teal-700" />
+                    <span>Kalender-Abo (WebCal)</span>
+                  </button>
+                  <div onClick={() => setToolsMenuOpen(false)} className="pe-1">
+                    <ContextHelpLink category="calendar" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasTeamPool && (
@@ -1160,6 +1336,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {viewMode === 'day' && (
         <div className="space-y-3">
+          {carModeInfo && (
+            <CarModeNextRideCard
+              info={carModeInfo}
+              onEditRide={(ride) => onOpenLessonModal(ride)}
+              onOpenSignatureModal={(ride) =>
+                onOpenSignatureModal ? onOpenSignatureModal(ride) : onOpenLessonModal(ride)
+              }
+            />
+          )}
           {(dayLessons.length > 0 || cancelledDayLessons.length > 0 || activeDayFahrlg.practicalMinutes > 0) && (() => {
             const vehicleSwitches = dayLessons.reduce((acc, l, i) => {
               if (i === 0) return 0;
@@ -3363,22 +3548,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         isOpen={slotInboxModalOpen}
         onClose={() => setSlotInboxModalOpen(false)}
         defaultDate={selectedDate}
-      />
-
-      <QuickSlotFinderDrawer
-        isOpen={slotFinderOpen}
-        onClose={() => setSlotFinderOpen(false)}
-        initialDate={selectedDate}
-        onBooked={(cand) => {
-          setSelectedDate(cand.date);
-          if (
-            canSwitchInstructor &&
-            workspace &&
-            cand.instructorId !== workspace.instructorProfile.id
-          ) {
-            setTargetInstructorId(cand.instructorId);
-          }
-        }}
       />
     </div>
   );
