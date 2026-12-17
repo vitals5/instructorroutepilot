@@ -112,6 +112,7 @@ import { VehicleAvailabilityModal } from './VehicleAvailabilityModal';
 import { VehicleBlockerModal } from './VehicleBlockerModal';
 import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
 import { TrafficProfileEditorCard } from './TrafficProfileEditorCard';
+import { useI18n } from '../../store/I18nContext';
 
 export type ScheduleRulesEmbeddedMode =
   | 'full'
@@ -146,6 +147,7 @@ const VEHICLE_COLOR_PRESETS = [
 export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
   embeddedMode = 'full',
 }) => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const {
     workspace,
@@ -761,7 +763,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         'Vertretung';
       pushToast(
         'success',
-        `${handoffSelectedIds.length} Schüler an ${subName} übergeben (${addedCount} neue Favoriten hinzugefügt).`,
+        tr('{{v0}} Schüler an {{v1}} übergeben ({{v2}} neue Favoriten hinzugefügt).', { v0: handoffSelectedIds.length, v1: subName, v2: addedCount }),
       );
       setHandoffOpen(false);
       setRecentAbsenceRange(null);
@@ -819,9 +821,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
       await setVehicleElectricProfile(v.id, nextProfile);
       pushToast(
         'success',
-        `${v.code}: E-Auto-Reichweite auf ${
-          nextProfile === 'winter' ? 'Winter-Profil (−20 %)' : 'Sommer-Profil'
-        } umgestellt.`,
+        tr('{{v0}}: E-Auto-Reichweite auf {{v1}} umgestellt.', { v0: v.code, v1: nextProfile === 'winter' ? 'Winter-Profil (−20 %)' : 'Sommer-Profil' }),
       );
     } catch (err) {
       pushToast(
@@ -948,8 +948,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <SectionCard
             tone="indigo"
             icon={<Home className="h-4.5 w-4.5" />}
-            title="Wohnort des Fahrlehrers (für Privatfahrzeuge)"
-            subtitle="Wird ein Fahrzeug privat genutzt, startet die erste Fahrt des Tages ab diesem Wohnort und der Feierabend wird bevorzugt wieder in diese Richtung geplant."
+            title={tr('Wohnort des Fahrlehrers (für Privatfahrzeuge)')}
+            subtitle={tr('Wird ein Fahrzeug privat genutzt, startet die erste Fahrt des Tages ab diesem Wohnort und der Feierabend wird bevorzugt wieder in diese Richtung geplant.')}
             action={
               <>
                 <ContextHelpLink category="vehicles-classes" />
@@ -962,7 +962,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     }`}
                   >
                     <MapPin className="h-3 w-3" />
-                    {hasInstructorCoords ? 'GPS ermittelt' : 'GPS ausstehend'}
+                    {hasInstructorCoords ? tr('GPS ermittelt') : tr('GPS ausstehend')}
                   </span>
                 )}
               </>
@@ -976,7 +976,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 type="text"
                 value={homeAddressInput}
                 onChange={(e) => setHomeAddressInput(e.target.value)}
-                placeholder="z. B. Musterstraße 12, 94315 Straubing"
+                placeholder={tr('z. B. Musterstraße 12, 94315 Straubing')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
               <button
@@ -985,22 +985,19 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingHome ? 'Ermittle & speichere…' : 'Wohnort speichern'}</span>
+                <span>{savingHome ? tr('Ermittle & speichere…') : tr('Wohnort speichern')}</span>
               </button>
             </form>
             <p className="mt-2 text-[11px] text-slate-500">
-              Die GPS-Koordinaten werden beim Speichern automatisch bestimmt. Datenschutz: Der
-              Wohnort wird nur pseudonymisiert als <strong>H1</strong> an die KI übergeben und ist
-              für Fahrschüler nicht sichtbar.
-            </p>
+              {tr('Die GPS-Koordinaten werden beim Speichern automatisch bestimmt. Datenschutz: Der Wohnort wird nur pseudonymisiert als')}{' '}<strong>H1</strong> {tr('an die KI übergeben und ist für Fahrschüler nicht sichtbar.')}</p>
           </SectionCard>
 
           {/* 0b. Tagesend-Zielort-Anker (#1 End-of-Day Home-Routing) */}
           <SectionCard
             tone="teal"
             icon={<Home className="h-4.5 w-4.5" />}
-            title="Tagesend-Zielort-Anker (Feierabend-Routing)"
-            subtitle="Steuert, wo die jeweils letzte Fahrstunde des Tages bevorzugt endet — spart abendliche Leerfahrten (pseudonymisiert als EOD1)."
+            title={tr('Tagesend-Zielort-Anker (Feierabend-Routing)')}
+            subtitle={tr('Steuert, wo die jeweils letzte Fahrstunde des Tages bevorzugt endet — spart abendliche Leerfahrten (pseudonymisiert als EOD1).')}
           >
             <form onSubmit={(e) => void handleSaveEodAnchor(e)} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1011,10 +1008,10 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     onChange={(e) => setEodEnabled(e.target.checked)}
                     className="h-4 w-4 rounded border-slate-300 text-teal-700"
                   />
-                  <span>Tagesend-Zielort bei der KI-Planung bevorzugen</span>
+                  <span>{tr('Tagesend-Zielort bei der KI-Planung bevorzugen')}</span>
                 </label>
                 <div className="flex items-center gap-1.5 text-xs">
-                  <span className="font-semibold text-slate-600">Gewichtung:</span>
+                  <span className="font-semibold text-slate-600">{tr('Gewichtung:')}</span>
                   {(
                     [
                       { id: 'low', label: 'Leicht' },
@@ -1043,32 +1040,30 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Zielort-Typ am Feierabend
-                    </label>
+                      {tr('Zielort-Typ am Feierabend')}</label>
                     <select
                       value={eodType}
                       onChange={(e) => setEodType(e.target.value as EndOfDayAnchorType)}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
                     >
-                      <option value="instructor_home">Wohnort Fahrlehrer</option>
-                      <option value="branch">Fahrschul-Filiale</option>
-                      <option value="vehicle_home">Fahrzeug-Stellplatz</option>
-                      <option value="custom">Abweichende Wunschadresse</option>
-                      <option value="none">Kein fester Tagesend-Anker</option>
+                      <option value="instructor_home">{tr('Wohnort Fahrlehrer')}</option>
+                      <option value="branch">{tr('Fahrschul-Filiale')}</option>
+                      <option value="vehicle_home">{tr('Fahrzeug-Stellplatz')}</option>
+                      <option value="custom">{tr('Abweichende Wunschadresse')}</option>
+                      <option value="none">{tr('Kein fester Tagesend-Anker')}</option>
                     </select>
                   </div>
 
                   {eodType === 'branch' && (
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Ziel-Filiale
-                      </label>
+                        {tr('Ziel-Filiale')}</label>
                       <select
                         value={eodBranchId}
                         onChange={(e) => setEodBranchId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                       >
-                        <option value="">Standard-Filiale nutzen</option>
+                        <option value="">{tr('Standard-Filiale nutzen')}</option>
                         {workspace.branches.map((b) => (
                           <option key={b.id} value={b.id}>
                             {b.name} ({b.city})
@@ -1081,13 +1076,12 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                   {eodType === 'custom' && (
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Feierabend-Adresse (wird geocodiert)
-                      </label>
+                        {tr('Feierabend-Adresse (wird geocodiert)')}</label>
                       <input
                         type="text"
                         value={eodCustomAddress}
                         onChange={(e) => setEodCustomAddress(e.target.value)}
-                        placeholder="Straße, PLZ Ort"
+                        placeholder={tr('Straße, PLZ Ort')}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                       />
                     </div>
@@ -1102,7 +1096,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>{savingEod ? 'Speichere…' : 'Feierabend-Anker speichern'}</span>
+                  <span>{savingEod ? tr('Speichere…') : tr('Feierabend-Anker speichern')}</span>
                 </button>
               </div>
             </form>
@@ -1119,8 +1113,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="h-11 w-11 shrink-0 drop-shadow-2xs"
               />
             }
-            title="Fahrzeugpool (PKW, Zweirad, Anhänger & Begleitfahrzeuge)"
-            subtitle="Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen sowie Standort/Filial-Depot."
+            title={tr('Fahrzeugpool (PKW, Zweirad, Anhänger & Begleitfahrzeuge)')}
+            subtitle={tr('Variabler Fuhrpark mit Fahrzeugtyp, Getriebeart, kompatiblen Führerscheinklassen sowie Standort/Filial-Depot.')}
             action={
               canManageSchool ? (
                 <button
@@ -1129,7 +1123,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Fahrzeug hinzufügen</span>
+                  <span>{tr('Fahrzeug hinzufügen')}</span>
                 </button>
               ) : undefined
             }
@@ -1138,27 +1132,18 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               <div className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
                 <span>
-                  Gemeinsamer Fuhrpark der Fahrschule: Änderungen am Fuhrpark werden durch die
-                  Fahrschulleitung vorgenommen. Alle aktiven Fahrzeuge können für Ihre Fahrten
-                  gebucht werden.
-                </span>
+                  {tr('Gemeinsamer Fuhrpark der Fahrschule: Änderungen am Fuhrpark werden durch die Fahrschulleitung vorgenommen. Alle aktiven Fahrzeuge können für Ihre Fahrten gebucht werden.')}</span>
               </div>
             )}
             <div className="mb-3 flex items-start gap-2 rounded-xl border border-teal-200/80 bg-teal-50/70 px-3 py-2 text-xs text-teal-900">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
               <div className="space-y-0.5 leading-relaxed">
                 <div>
-                  <strong>Verbund- &amp; Fahrzeugregeln:</strong> Jede{' '}
-                  <strong>Motorrad-Fahrstunde</strong> (A/A2/A1/AM) wird automatisch mit einem
-                  freien Begleit-PKW (Begleitfahrzeug oder freier Schalter-/Automatik-PKW) im
-                  Verbund geplant.
-                </div>
+                  <strong>{tr('Verbund- & Fahrzeugregeln:')}</strong> {tr('Jede')}{' '}
+                  <strong>{tr('Motorrad-Fahrstunde')}</strong> {tr('(A/A2/A1/AM) wird automatisch mit einem freien Begleit-PKW (Begleitfahrzeug oder freier Schalter-/Automatik-PKW) im Verbund geplant.')}</div>
                 <div>
-                  <strong>Anhänger (BE):</strong> Das Zugfahrzeug (Schalter oder Automatik) bleibt
-                  flexibel. Übungsstunden dürfen ohne Anhänger stattfinden; die{' '}
-                  <strong>5 Pflicht-Sonderfahrten</strong> (3× Überland, 1× Autobahn, 1× Nacht)
-                  werden fest mit Anhänger geplant.
-                </div>
+                  <strong>{tr('Anhänger (BE):')}</strong> {tr('Das Zugfahrzeug (Schalter oder Automatik) bleibt flexibel. Übungsstunden dürfen ohne Anhänger stattfinden; die')}{' '}
+                  <strong>{tr('5 Pflicht-Sonderfahrten')}</strong> {tr('(3× Überland, 1× Autobahn, 1× Nacht) werden fest mit Anhänger geplant.')}</div>
               </div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1188,7 +1173,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                         <span
                           className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
                           style={{ backgroundColor: v.color || '#0f766e' }}
-                          title="Kartenfarbe"
+                          title={tr('Kartenfarbe')}
                         />
                         <VehicleBadge
                           code={v.code}
@@ -1198,9 +1183,9 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       </div>
                       <div className="mt-1.5 text-xs font-medium text-slate-800">{v.label}</div>
                       <div className="text-[11px] text-slate-500">
-                        {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
-                        {v.isDefaultForTransmission ? ' · Standard' : ''}
-                        {!v.isActive ? ' · Deaktiviert' : ''}
+                        {tr(VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual'])}
+                        {v.isDefaultForTransmission ? tr('· Standard') : ''}
+                        {!v.isActive ? tr('· Deaktiviert') : ''}
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {(v.compatibleClasses ?? []).map((cls) => (
@@ -1215,28 +1200,27 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         {defaultInst && (
                           <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200">
-                            Stamm: {defaultInst}
+                            {tr('Stamm:')}{' '}{defaultInst}
                           </span>
                         )}
                         {privateWithHome ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
                             <Home className="h-2.5 w-2.5" />
-                            Privatfahrzeug · Start: Wohnort
-                          </span>
+                            {tr('Privatfahrzeug · Start: Wohnort')}</span>
                         ) : privateMissingHome ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
                             <AlertTriangle className="h-2.5 w-2.5" />
-                            Privatfahrzeug (Wohnort fehlt → {effectiveStartBranchName})
+                            {tr('Privatfahrzeug (Wohnort fehlt →')}{' '}{effectiveStartBranchName})
                           </span>
                         ) : (
                           <span className="inline-flex items-center rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200">
-                            Start-Filiale: {effectiveStartBranchName}
+                            {tr('Start-Filiale:')}{' '}{effectiveStartBranchName}
                           </span>
                         )}
                       </div>
                       {v.homeLocation && !depotBranch && (
                         <div className="mt-1 truncate text-[11px] text-slate-500">
-                          Hinweis: {v.homeLocation}
+                          {tr('Hinweis:')}{' '}{v.homeLocation}
                         </div>
                       )}
                       {(() => {
@@ -1281,8 +1265,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                     }
                                     className="rounded-md border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-200"
                                   >
-                                    HU-Termin blocken
-                                  </button>
+                                    {tr('HU-Termin blocken')}</button>
                                 )}
                               </div>
                             )}
@@ -1292,7 +1275,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                                   <span className="inline-flex items-center gap-1 font-bold text-sky-900">
                                     <BatteryCharging className="h-3.5 w-3.5 text-sky-700" />
-                                    <span>E-Auto</span>
+                                    <span>{tr('E-Auto')}</span>
                                   </span>
                                   <button
                                     type="button"
@@ -1303,30 +1286,28 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                         ? 'border-indigo-300 bg-indigo-100 text-indigo-900 hover:bg-indigo-200'
                                         : 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200'
                                     }`}
-                                    title="Zwischen Sommer- und Winter-Reichweitenprofil (-20 %) umschalten"
+                                    title={tr('Zwischen Sommer- und Winter-Reichweitenprofil (-20 %) umschalten')}
                                   >
                                     {v.electricSeasonProfile === 'winter' ? (
                                       <>
                                         <Snowflake className="h-2.5 w-2.5" />
-                                        <span>Winter (−20 %)</span>
+                                        <span>{tr('Winter (−20 %)')}</span>
                                       </>
                                     ) : (
                                       <>
                                         <Sun className="h-2.5 w-2.5" />
-                                        <span>Sommer</span>
+                                        <span>{tr('Sommer')}</span>
                                       </>
                                     )}
                                   </button>
                                 </div>
                                 <div className="mt-1 text-sky-900">
                                   {effMaxEv > 0
-                                    ? `Max. ${effMaxEv} Min. am Stück · Pause ${
-                                        v.requiredChargeDurationMinutes ?? 30
-                                      } Min.`
-                                    : 'Kein automatischer Zwangspuffer'}
+                                    ? tr('Max. {{v0}} Min. am Stück · Pause {{v1}} Min.', { v0: effMaxEv, v1: v.requiredChargeDurationMinutes ?? 30 })
+                                    : tr('Kein automatischer Zwangspuffer')}
                                 </div>
                                 <div className="truncate text-[10px] text-sky-800">
-                                  Ladeort: {prefChargeLabel}
+                                  {tr('Ladeort:')}{' '}{prefChargeLabel}
                                 </div>
                               </div>
                             )}
@@ -1357,7 +1338,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                     <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
                                       <Link2 className="h-2.5 w-2.5" />
                                       <span>
-                                        Kopplung:{' '}
+                                        {tr('Kopplung:')}{' '}
                                         {v.pairedVehicleCode
                                           ? v.pairedVehicleCode
                                           : v.pairedVehicleCategory === 'motorcycle_chase'
@@ -1379,7 +1360,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100"
                               >
                                 <Repeat className="h-3 w-3 text-teal-700" />
-                                <span>Verfügbarkeit / Teilen</span>
+                                <span>{tr('Verfügbarkeit / Teilen')}</span>
                               </button>
                               <button
                                 type="button"
@@ -1398,7 +1379,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                 ) : (
                                   <Wrench className="h-3 w-3 text-amber-700" />
                                 )}
-                                <span>{v.isElectric ? 'Laden / Werkstatt' : 'Werkstatt-Blocker'}</span>
+                                <span>{v.isElectric ? tr('Laden / Werkstatt') : tr('Werkstatt-Blocker')}</span>
                               </button>
                             </div>
                           </div>
@@ -1447,8 +1428,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <SectionCard
             tone="amber"
             icon={<Wrench className="h-4.5 w-4.5" />}
-            title="Fuhrpark-Blocker: Werkstatt, HU/AU, Reifenwechsel & E-Auto-Ladefenster"
-            subtitle="Zentrale Fahrzeugsperren blockieren betroffene Fahrzeuge über alle Fahrlehrer der Fahrschule und warnen direkt bei Terminkonflikten."
+            title={tr('Fuhrpark-Blocker: Werkstatt, HU/AU, Reifenwechsel & E-Auto-Ladefenster')}
+            subtitle={tr('Zentrale Fahrzeugsperren blockieren betroffene Fahrzeuge über alle Fahrlehrer der Fahrschule und warnen direkt bei Terminkonflikten.')}
             action={
               <button
                 type="button"
@@ -1462,21 +1443,20 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Fahrzeug-Blocker anlegen</span>
+                <span>{tr('Fahrzeug-Blocker anlegen')}</span>
               </button>
             }
           >
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Nach Fahrzeug filtern
-                </label>
+                  {tr('Nach Fahrzeug filtern')}</label>
                 <select
                   value={blockerFilterVehicleId}
                   onChange={(e) => setBlockerFilterVehicleId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 >
-                  <option value="">Alle Fahrzeuge ({workspace.vehicles.length})</option>
+                  <option value="">{tr('Alle Fahrzeuge (')}{workspace.vehicles.length})</option>
                   {workspace.vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.code} · {v.label}
@@ -1486,17 +1466,16 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Nach Kategorie filtern
-                </label>
+                  {tr('Nach Kategorie filtern')}</label>
                 <select
                   value={blockerFilterType}
                   onChange={(e) => setBlockerFilterType(e.target.value as '' | VehicleBlockType)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 >
-                  <option value="">Alle Kategorien</option>
+                  <option value="">{tr('Alle Kategorien')}</option>
                   {ALL_VEHICLE_BLOCK_TYPES.map((bt) => (
                     <option key={bt} value={bt}>
-                      {VEHICLE_BLOCK_TYPE_LABELS[bt]}
+                      {tr(VEHICLE_BLOCK_TYPE_LABELS[bt])}
                     </option>
                   ))}
                 </select>
@@ -1505,8 +1484,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
 
             {filteredBlockers.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
-                Keine Fahrzeug-Blocker im ausgewählten Filter eingetragen.
-              </div>
+                {tr('Keine Fahrzeug-Blocker im ausgewählten Filter eingetragen.')}</div>
             ) : (
               <div className="space-y-2.5">
                 {filteredBlockers.map((blk) => {
@@ -1534,7 +1512,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             ) : (
                               <Wrench className="h-3 w-3" />
                             )}
-                            <span>{VEHICLE_BLOCK_TYPE_LABELS[blk.blockType]}</span>
+                            <span>{tr(VEHICLE_BLOCK_TYPE_LABELS[blk.blockType])}</span>
                           </span>
                           <span className="font-mono text-xs font-bold text-slate-900">
                             {formatBlockerRangeLabel(blk)}
@@ -1545,17 +1523,17 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="h-3.5 w-3.5 text-teal-700" />
                               <span>
-                                Rückgabe-/Standort:{' '}
+                                {tr('Rückgabe-/Standort:')}{' '}
                                 {blk.locationBranchName
-                                  ? `Filiale ${blk.locationBranchName}`
+                                  ? tr('Filiale {{v0}}', { v0: blk.locationBranchName })
                                   : blk.locationLabel}
                               </span>
                             </span>
                           )}
-                          {blk.notes && <span>Notiz: {blk.notes}</span>}
+                          {blk.notes && <span>{tr('Notiz:')}{' '}{blk.notes}</span>}
                           {blk.createdByName && (
                             <span className="text-[11px] text-slate-400">
-                              Erstellt von {blk.createdByName}
+                              {tr('Erstellt von')}{' '}{blk.createdByName}
                             </span>
                           )}
                         </div>
@@ -1568,7 +1546,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             setVehBlockerModalState({ isOpen: true, blocker: blk })
                           }
                           className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                          title="Bearbeiten"
+                          title={tr('Bearbeiten')}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -1580,7 +1558,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             )
                           }
                           className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
-                          title="Löschen"
+                          title={tr('Löschen')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1599,8 +1577,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="amber"
           icon={<Clock3 className="h-4.5 w-4.5" />}
-          title="B197-Getriebelogik, Arbeitszeitkorridor & Feiertage"
-          subtitle="Steuert automatische B197-Schaltwechsel, Wechselpuffer und Blockierung von Feiertagen."
+          title={tr('B197-Getriebelogik, Arbeitszeitkorridor & Feiertage')}
+          subtitle={tr('Steuert automatische B197-Schaltwechsel, Wechselpuffer und Blockierung von Feiertagen.')}
           action={
             <button
               type="button"
@@ -1609,15 +1587,14 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>{savingRules ? 'Speichere…' : 'Regeln speichern'}</span>
+              <span>{savingRules ? tr('Speichere…') : tr('Regeln speichern')}</span>
             </button>
           }
         >
           <div className="grid grid-cols-1 gap-4 rounded-xl border border-amber-200/70 bg-amber-50/35 p-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                B197: Schalter ab Termin Nr.
-              </label>
+                {tr('B197: Schalter ab Termin Nr.')}</label>
               <input
                 type="number"
                 min={1}
@@ -1633,8 +1610,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                B197: Anzahl Schalt-Termine (leer = ab dort offen)
-              </label>
+                {tr('B197: Anzahl Schalt-Termine (leer = ab dort offen)')}</label>
               <input
                 type="number"
                 min={1}
@@ -1656,8 +1632,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Standard-Puffer (Min.)
-              </label>
+                {tr('Standard-Puffer (Min.)')}</label>
               <input
                 type="number"
                 min={0}
@@ -1673,8 +1648,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Wechselpuffer Fahrzeugwechsel (Min.)
-              </label>
+                {tr('Wechselpuffer Fahrzeugwechsel (Min.)')}</label>
               <input
                 type="number"
                 min={0}
@@ -1695,8 +1669,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Bundesland (gesetzliche Feiertage)
-              </label>
+                {tr('Bundesland (gesetzliche Feiertage)')}</label>
               <select
                 value={rulesDraft.federalState}
                 onChange={(e) =>
@@ -1728,7 +1701,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                   }`}
                 >
                   <label className="flex cursor-pointer items-center justify-between font-semibold text-slate-800">
-                    <span>{WEEKDAY_LABELS_LONG[wd]}</span>
+                    <span>{tr(WEEKDAY_LABELS_LONG[wd])}</span>
                     <input
                       type="checkbox"
                       checked={cfg.enabled}
@@ -1799,8 +1772,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="indigo"
           icon={<FahrlgShieldIcon className="h-4.5 w-4.5" />}
-          title="B197-Prüfungsanmelde-Wächter (§ 17a FeV)"
-          subtitle="Prüft vor praktischen Prüfungen automatisch die 10 Schalt-Einheiten (450 Min.) und die quittierte 15-Min.-Testfahrt."
+          title={tr('B197-Prüfungsanmelde-Wächter (§ 17a FeV)')}
+          subtitle={tr('Prüft vor praktischen Prüfungen automatisch die 10 Schalt-Einheiten (450 Min.) und die quittierte 15-Min.-Testfahrt.')}
           action={
             canManageSchool ? (
               <button
@@ -1810,7 +1783,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingB197Guard ? 'Speichere…' : 'B197-Wächter speichern'}</span>
+                <span>{savingB197Guard ? tr('Speichere…') : tr('B197-Wächter speichern')}</span>
               </button>
             ) : undefined
           }
@@ -1818,8 +1791,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
             <div>
               <label className="mb-1 block font-semibold text-slate-700">
-                Verhalten bei fehlenden B197-Nachweisen
-              </label>
+                {tr('Verhalten bei fehlenden B197-Nachweisen')}</label>
               <select
                 disabled={!canManageSchool}
                 value={b197GuardModeDraft}
@@ -1827,20 +1799,16 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-50"
               >
                 <option value="warn_confirm">
-                  Warnen + Pflicht-Begründung im Audit-Log (warn_confirm · Empfohlen)
-                </option>
+                  {tr('Warnen + Pflicht-Begründung im Audit-Log (warn_confirm · Empfohlen)')}</option>
                 <option value="strict_block">
-                  Prüfungsanmeldung strikt blockieren (strict_block)
-                </option>
+                  {tr('Prüfungsanmeldung strikt blockieren (strict_block)')}</option>
                 <option value="warn_only">
-                  Nur unverbindlicher Hinweis (warn_only)
-                </option>
+                  {tr('Nur unverbindlicher Hinweis (warn_only)')}</option>
               </select>
             </div>
             <div>
               <label className="mb-1 block font-semibold text-slate-700">
-                Erforderliche Schalt-Minuten (Standard: 450 Min. = 10 × 45 Min.)
-              </label>
+                {tr('Erforderliche Schalt-Minuten (Standard: 450 Min. = 10 × 45 Min.)')}</label>
               <input
                 type="number"
                 disabled={!canManageSchool}
@@ -1862,8 +1830,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="teal"
           icon={<Calendar className="h-4.5 w-4.5" />}
-          title="Schüler-Portal: Wunsch-Zeitfenster & Verfügbarkeiten"
-          subtitle="Steuert, ob Fahrschüler im Portal ihre eigenen Wunschzeiten, verfügbaren Fenster und Sperrzeiten bearbeiten dürfen."
+          title={tr('Schüler-Portal: Wunsch-Zeitfenster & Verfügbarkeiten')}
+          subtitle={tr('Steuert, ob Fahrschüler im Portal ihre eigenen Wunschzeiten, verfügbaren Fenster und Sperrzeiten bearbeiten dürfen.')}
           action={
             canManageSchool ? (
               <button
@@ -1873,7 +1841,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingPortalAvailability ? 'Speichere…' : 'Portal-Regel speichern'}</span>
+                <span>{savingPortalAvailability ? tr('Speichere…') : tr('Portal-Regel speichern')}</span>
               </button>
             ) : undefined
           }
@@ -1888,11 +1856,9 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             />
             <span>
               <strong className="block text-slate-900">
-                Schüler dürfen Wunsch-Zeitfenster &amp; Verfügbarkeiten im Portal selbst pflegen
-              </strong>
+                {tr('Schüler dürfen Wunsch-Zeitfenster & Verfügbarkeiten im Portal selbst pflegen')}</strong>
               <span className="text-slate-600">
-                Wenn deaktiviert, sind die Zeitfenster im Schüler-Portal schreibgeschützt und können nur noch durch Fahrlehrer oder Zuteiler geändert werden.
-              </span>
+                {tr('Wenn deaktiviert, sind die Zeitfenster im Schüler-Portal schreibgeschützt und können nur noch durch Fahrlehrer oder Zuteiler geändert werden.')}</span>
             </span>
           </label>
         </SectionCard>
@@ -1900,8 +1866,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="amber"
           icon={<FahrlgScaleIcon className="h-4.5 w-4.5" />}
-          title="Gesetzlicher FahrlG-Tageslimit-Wächter (§ 28 FahrlG & ArbZG)"
-          subtitle="Überwacht das gesetzliche 495-Min.-Tageslimit (11 EH à 45 Min.) & Pausenregeln in KI-Planer, Kalender & Nachrücker-Radar"
+          title={tr('Gesetzlicher FahrlG-Tageslimit-Wächter (§ 28 FahrlG & ArbZG)')}
+          subtitle={tr('Überwacht das gesetzliche 495-Min.-Tageslimit (11 EH à 45 Min.) & Pausenregeln in KI-Planer, Kalender & Nachrücker-Radar')}
           action={
             canManageSchool ? (
               <button
@@ -1911,7 +1877,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
               >
                 <FahrlgSaveIcon className="h-3.5 w-3.5" />
-                <span>{savingFahrlg ? 'Speichere…' : 'Compliance speichern'}</span>
+                <span>{savingFahrlg ? tr('Speichere…') : tr('Compliance speichern')}</span>
               </button>
             ) : undefined
           }
@@ -1920,9 +1886,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             <div className="mb-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
               <FahrlgShieldIcon className="h-4 w-4 shrink-0 text-amber-700" />
               <span>
-                Hinweis: Diese gesetzlichen Schwellenwerte gelten schulweit und können nur durch
-                die Fahrschulleitung (<code>school_admin</code>) geändert werden.
-              </span>
+                {tr('Hinweis: Diese gesetzlichen Schwellenwerte gelten schulweit und können nur durch die Fahrschulleitung (')}<code>school_admin</code>{tr(') geändert werden.')}</span>
             </div>
           )}
 
@@ -1946,12 +1910,9 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               />
               <span>
                 <strong className="block text-slate-900">
-                  § 28 FahrlG Tageslimit überwachen (max. 495 Min. / Tag)
-                </strong>
+                  {tr('§ 28 FahrlG Tageslimit überwachen (max. 495 Min. / Tag)')}</strong>
                 <span className="text-slate-600">
-                  Begrenzt automatische und manuelle Fahrstunden pro Fahrlehrer auf höchstens 495
-                  Minuten (11 × 45 Min.) über alle Filialen hinweg.
-                </span>
+                  {tr('Begrenzt automatische und manuelle Fahrstunden pro Fahrlehrer auf höchstens 495 Minuten (11 × 45 Min.) über alle Filialen hinweg.')}</span>
               </span>
             </label>
 
@@ -1970,12 +1931,9 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               />
               <span>
                 <strong className="block text-slate-900">
-                  Praktische Prüfungen (TÜV/DEKRA) mitzählen
-                </strong>
+                  {tr('Praktische Prüfungen (TÜV/DEKRA) mitzählen')}</strong>
                 <span className="text-slate-600">
-                  Bezieht Prüfungsfahrten direkt in die 495-Min.-Tagesbilanz ein (Aufwärmfahrten
-                  zählen immer als praktischer Unterricht).
-                </span>
+                  {tr('Bezieht Prüfungsfahrten direkt in die 495-Min.-Tagesbilanz ein (Aufwärmfahrten zählen immer als praktischer Unterricht).')}</span>
               </span>
             </label>
           </div>
@@ -1983,8 +1941,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Max. Praxiszeit / Tag (Min.)
-              </label>
+                {tr('Max. Praxiszeit / Tag (Min.)')}</label>
               <input
                 type="number"
                 disabled={!canManageSchool}
@@ -2004,15 +1961,13 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:bg-slate-50"
               />
               <span className="mt-1 block text-[11px] text-slate-500">
-                Entspricht {(fahrlgDraft.maxDailyPracticalMinutes / 45).toFixed(1).replace('.0', '')}{' '}
-                Einheiten à 45 Min. (Ampel Gelb ab 405 Min.)
-              </span>
+                {tr('Entspricht')}{' '}{(fahrlgDraft.maxDailyPracticalMinutes / 45).toFixed(1).replace('.0', '')}{' '}
+                {tr('Einheiten à 45 Min. (Ampel Gelb ab 405 Min.)')}</span>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Durchsetzungs-Modus
-              </label>
+                {tr('Durchsetzungs-Modus')}</label>
               <select
                 disabled={!canManageSchool}
                 value={fahrlgDraft.fahrlgEnforcementMode}
@@ -2025,18 +1980,15 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-50"
               >
                 <option value="strict_block">
-                  Strikte Blockade (strict_block – Empfohlen)
-                </option>
+                  {tr('Strikte Blockade (strict_block – Empfohlen)')}</option>
                 <option value="warn_only">
-                  Warnung mit Bestätigung &amp; Audit (warn_only)
-                </option>
+                  {tr('Warnung mit Bestätigung & Audit (warn_only)')}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                ArbZG-Pause ab / Dauer (&gt;6h)
-              </label>
+                {tr('ArbZG-Pause ab / Dauer (>6h)')}</label>
               <div className="grid grid-cols-2 gap-1.5">
                 <input
                   type="number"
@@ -2054,7 +2006,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       ),
                     }))
                   }
-                  title="Unterrichtsminuten bis Pausenpflicht (Standard 360 = 6h)"
+                  title={tr('Unterrichtsminuten bis Pausenpflicht (Standard 360 = 6h)')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
                 />
                 <input
@@ -2073,19 +2025,17 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       ),
                     }))
                   }
-                  title="Erforderliche Pausenminuten (Standard 30)"
+                  title={tr('Erforderliche Pausenminuten (Standard 30)')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
                 />
               </div>
               <span className="mt-1 block text-[11px] text-slate-500">
-                Pausenlücken ab 15 Min. werden angerechnet
-              </span>
+                {tr('Pausenlücken ab 15 Min. werden angerechnet')}</span>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                ArbZG-Pause lang ab / Dauer (&gt;9h)
-              </label>
+                {tr('ArbZG-Pause lang ab / Dauer (>9h)')}</label>
               <div className="grid grid-cols-2 gap-1.5">
                 <input
                   type="number"
@@ -2103,7 +2053,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       ),
                     }))
                   }
-                  title="Unterrichtsminuten für lange Pause (Standard 540 = 9h)"
+                  title={tr('Unterrichtsminuten für lange Pause (Standard 540 = 9h)')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
                 />
                 <input
@@ -2122,7 +2072,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       ),
                     }))
                   }
-                  title="Erforderliche lange Pausenminuten (Standard 45)"
+                  title={tr('Erforderliche lange Pausenminuten (Standard 45)')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-50"
                 />
               </div>
@@ -2134,8 +2084,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="indigo"
           icon={<Moon className="h-4.5 w-4.5" />}
-          title="Dunkelheits-Automatik für Nachtfahrten (§ 5 FahrschAusbO)"
-          subtitle="Steuert anhand astronomischer Zeiten (Koordinaten & Datum), ab wann Nachtfahrten in KI-Planung & Kalender zulässig sind."
+          title={tr('Dunkelheits-Automatik für Nachtfahrten (§ 5 FahrschAusbO)')}
+          subtitle={tr('Steuert anhand astronomischer Zeiten (Koordinaten & Datum), ab wann Nachtfahrten in KI-Planung & Kalender zulässig sind.')}
           action={
             canManageSchool ? (
               <button
@@ -2145,7 +2095,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingNightRules ? 'Speichere…' : 'Nachtfahrt-Regel speichern'}</span>
+                <span>{savingNightRules ? tr('Speichere…') : tr('Nachtfahrt-Regel speichern')}</span>
               </button>
             ) : undefined
           }
@@ -2163,8 +2113,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">
-                      Beginn der Nachtfahrt-Zeit
-                    </label>
+                      {tr('Beginn der Nachtfahrt-Zeit')}</label>
                     <select
                       disabled={!canManageSchool}
                       value={nightModeDraft}
@@ -2172,17 +2121,14 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-50"
                     >
                       <option value="after_civil_dusk">
-                        Ab bürgerlicher Abenddämmerung (ca. 30–35 Min. nach Sonnenuntergang · Empfohlen)
-                      </option>
+                        {tr('Ab bürgerlicher Abenddämmerung (ca. 30–35 Min. nach Sonnenuntergang · Empfohlen)')}</option>
                       <option value="after_sunset">
-                        Ab astronomischem Sonnenuntergang
-                      </option>
+                        {tr('Ab astronomischem Sonnenuntergang')}</option>
                     </select>
                   </div>
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">
-                      Sicherheits-Puffer / Offset (Min., −60 bis +60)
-                    </label>
+                      {tr('Sicherheits-Puffer / Offset (Min., −60 bis +60)')}</label>
                     <input
                       type="number"
                       disabled={!canManageSchool}
@@ -2200,11 +2146,10 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-950">
                   <Moon className="h-3.5 w-3.5 text-indigo-700" />
                   <span>
-                    <strong>Vorschau heute ({formatDateDe(todayIso())}):</strong>{' '}
-                    Sonnenuntergang {preview.sunset} Uhr · Bürgerl. Dämmerung {preview.civilDusk}{' '}
-                    Uhr → <strong>Nachtfahrten ab {preview.eveningDarkFrom} Uhr</strong>{' '}
-                    (bzw. morgens bis {preview.morningDarkUntil} Uhr)
-                  </span>
+                    <strong>{tr('Vorschau heute (')}{formatDateDe(todayIso())}):</strong>{' '}
+                    {tr('Sonnenuntergang')}{' '}{preview.sunset} {tr('Uhr · Bürgerl. Dämmerung')}{' '}{preview.civilDusk}{' '}
+                    {tr('Uhr →')}{' '}<strong>{tr('Nachtfahrten ab')}{' '}{preview.eveningDarkFrom} {tr('Uhr')}</strong>{' '}
+                    {tr('(bzw. morgens bis')}{' '}{preview.morningDarkUntil} {tr('Uhr)')}</span>
                 </div>
               </div>
             );
@@ -2215,8 +2160,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="emerald"
           icon={<Layers className="h-4.5 w-4.5" />}
-          title="Sonderfahrten-Ketten & Blockungs-Regel (Überland, Autobahn & Nacht)"
-          subtitle="Definiert bevorzugte Blockgrößen (à 45 Min.) für Sonderfahrten im KI-Planer und als Schnell-Vorschlag im Termin-Dialog."
+          title={tr('Sonderfahrten-Ketten & Blockungs-Regel (Überland, Autobahn & Nacht)')}
+          subtitle={tr('Definiert bevorzugte Blockgrößen (à 45 Min.) für Sonderfahrten im KI-Planer und als Schnell-Vorschlag im Termin-Dialog.')}
           action={
             canManageSchool ? (
               <button
@@ -2226,7 +2171,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingSpecialChains ? 'Speichere…' : 'Blockungs-Regeln speichern'}</span>
+                <span>{savingSpecialChains ? tr('Speichere…') : tr('Blockungs-Regeln speichern')}</span>
               </button>
             ) : undefined
           }
@@ -2234,10 +2179,9 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div className="rounded-xl border border-emerald-200/80 bg-white/90 p-3">
-                <div className="mb-1 font-semibold text-slate-800">Überlandfahrt (Soll Kl. B: 5)</div>
+                <div className="mb-1 font-semibold text-slate-800">{tr('Überlandfahrt (Soll Kl. B: 5)')}</div>
                 <p className="mb-2 text-[11px] text-slate-500">
-                  Bevorzugte Einheiten pro Block (Empfehlung: 2–3 Einh.)
-                </p>
+                  {tr('Bevorzugte Einheiten pro Block (Empfehlung: 2–3 Einh.)')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {SPECIAL_RIDE_UNIT_RANGES.overland.map((u) => {
                     const active = specialChainsDraft.overlandPreferredUnits === u;
@@ -2258,18 +2202,16 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-emerald-50'
                         }`}
                       >
-                        {u} ({u * 45} Min.)
-                      </button>
+                        {u} ({u * 45} {tr('Min.)')}</button>
                     );
                   })}
                 </div>
               </div>
 
               <div className="rounded-xl border border-sky-200/80 bg-white/90 p-3">
-                <div className="mb-1 font-semibold text-slate-800">Autobahnfahrt (Soll Kl. B: 4)</div>
+                <div className="mb-1 font-semibold text-slate-800">{tr('Autobahnfahrt (Soll Kl. B: 4)')}</div>
                 <p className="mb-2 text-[11px] text-slate-500">
-                  Bevorzugte Einheiten pro Block (Empfehlung: 2 Einh.)
-                </p>
+                  {tr('Bevorzugte Einheiten pro Block (Empfehlung: 2 Einh.)')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {SPECIAL_RIDE_UNIT_RANGES.highway.map((u) => {
                     const active = specialChainsDraft.highwayPreferredUnits === u;
@@ -2290,18 +2232,16 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-sky-50'
                         }`}
                       >
-                        {u} ({u * 45} Min.)
-                      </button>
+                        {u} ({u * 45} {tr('Min.)')}</button>
                     );
                   })}
                 </div>
               </div>
 
               <div className="rounded-xl border border-indigo-200/80 bg-white/90 p-3">
-                <div className="mb-1 font-semibold text-slate-800">Nachtfahrt (Soll Kl. B: 3)</div>
+                <div className="mb-1 font-semibold text-slate-800">{tr('Nachtfahrt (Soll Kl. B: 3)')}</div>
                 <p className="mb-2 text-[11px] text-slate-500">
-                  Bevorzugte Einheiten im Dunkelfenster (Empfehlung: 2–3 Einh.)
-                </p>
+                  {tr('Bevorzugte Einheiten im Dunkelfenster (Empfehlung: 2–3 Einh.)')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {SPECIAL_RIDE_UNIT_RANGES.night.map((u) => {
                     const active = specialChainsDraft.nightPreferredUnits === u;
@@ -2322,8 +2262,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-indigo-50'
                         }`}
                       >
-                        {u} ({u * 45} Min.)
-                      </button>
+                        {u} ({u * 45} {tr('Min.)')}</button>
                     );
                   })}
                 </div>
@@ -2333,8 +2272,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Planungs-Modus im KI-Planer
-                </label>
+                  {tr('Planungs-Modus im KI-Planer')}</label>
                 <select
                   disabled={!canManageSchool}
                   value={specialChainsDraft.specialRideChainMode}
@@ -2347,23 +2285,20 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-50"
                 >
                   <option value="prefer_bundled">
-                    Bevorzugt gebündelt (Standard) – bevorzugt Blöcke, erlaubt bei knappen Fenstern Einzelstunden
-                  </option>
+                    {tr('Bevorzugt gebündelt (Standard) – bevorzugt Blöcke, erlaubt bei knappen Fenstern Einzelstunden')}</option>
                   <option value="strict_bundled">
-                    Strikt gebündelt – nur konfigurierte Blockgrößen (bzw. verbleibende Rest-Einheiten)
-                  </option>
+                    {tr('Strikt gebündelt – nur konfigurierte Blockgrößen (bzw. verbleibende Rest-Einheiten)')}</option>
                 </select>
               </div>
               <div className="flex items-center rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-950">
                 <span>
-                  <strong>Ketten-Vorschau (Klasse B / B197):</strong> Überland{' '}
+                  <strong>{tr('Ketten-Vorschau (Klasse B / B197):')}</strong> {tr('Überland')}{' '}
                   {buildSpecialRidePackagePlan(5, specialChainsDraft.overlandPreferredUnits).join(' + ')}{' '}
-                  Einh. · Autobahn{' '}
+                  {tr('Einh. · Autobahn')}{' '}
                   {buildSpecialRidePackagePlan(4, specialChainsDraft.highwayPreferredUnits).join(' + ')}{' '}
-                  Einh. · Nacht{' '}
+                  {tr('Einh. · Nacht')}{' '}
                   {buildSpecialRidePackagePlan(3, specialChainsDraft.nightPreferredUnits).join(' + ')}{' '}
-                  Einh.
-                </span>
+                  {tr('Einh.')}</span>
               </div>
             </div>
           </div>
@@ -2377,8 +2312,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
         <SectionCard
           tone="rose"
           icon={<CalendarOff className="h-4.5 w-4.5" />}
-          title="Urlaube & individuelle Sperrtage"
-          subtitle="Blockieren reguläre Planungen im Kalender und in der KI-Planung."
+          title={tr('Urlaube & individuelle Sperrtage')}
+          subtitle={tr('Blockieren reguläre Planungen im Kalender und in der KI-Planung.')}
           action={
             schoolInstructors.length > 1 ? (
               <button
@@ -2387,7 +2322,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50"
               >
                 <ArrowRightLeft className="h-3.5 w-3.5" />
-                <span>Vertretungs-Übergabe</span>
+                <span>{tr('Vertretungs-Übergabe')}</span>
               </button>
             ) : undefined
           }
@@ -2397,9 +2332,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               <span>
                 <strong>{recentAbsenceRange.label}</strong> (
                 {formatDateDe(recentAbsenceRange.startDate)} –{' '}
-                {formatDateDe(recentAbsenceRange.endDate)}) eingetragen. Sollen Favoriten oder
-                betroffene Schüler für diese Zeit an eine Vertretung übergeben werden?
-              </span>
+                {formatDateDe(recentAbsenceRange.endDate)}{tr(') eingetragen. Sollen Favoriten oder betroffene Schüler für diese Zeit an eine Vertretung übergeben werden?')}</span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -2409,15 +2342,14 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                   className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5" />
-                  <span>Übergabe starten</span>
+                  <span>{tr('Übergabe starten')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setRecentAbsenceRange(null)}
                   className="rounded-lg px-2 py-1 text-amber-800 hover:bg-amber-100"
                 >
-                  Später
-                </button>
+                  {tr('Später')}</button>
               </div>
             </div>
           )}
@@ -2449,14 +2381,14 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="vacation">Urlaub</option>
-              <option value="sick">Krankheit</option>
-              <option value="holiday">Eigener Feiertag</option>
-              <option value="other">Sonstige Abwesenheit</option>
+              <option value="vacation">{tr('Urlaub')}</option>
+              <option value="sick">{tr('Krankheit')}</option>
+              <option value="holiday">{tr('Eigener Feiertag')}</option>
+              <option value="other">{tr('Sonstige Abwesenheit')}</option>
             </select>
             <input
               type="text"
-              placeholder="Bezeichnung (z. B. Sommerurlaub)"
+              placeholder={tr('Bezeichnung (z. B. Sommerurlaub)')}
               value={bpLabel}
               onChange={(e) => setBpLabel(e.target.value)}
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -2465,22 +2397,20 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               type="submit"
               className="rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"
             >
-              Eintragen
-            </button>
+              {tr('Eintragen')}</button>
           </form>
 
           <div className="mt-4 divide-y divide-slate-100 text-xs">
             {workspace.blockedPeriods.length === 0 ? (
               <p className="py-4 text-center text-slate-500">
-                Aktuell keine individuellen Sperrzeiten eingetragen.
-              </p>
+                {tr('Aktuell keine individuellen Sperrzeiten eingetragen.')}</p>
             ) : (
               workspace.blockedPeriods.map((bp) => (
                 <div key={bp.id} className="flex items-center justify-between gap-2 py-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10.5px] font-semibold text-rose-800">
                       {bp.reason === 'vacation'
-                        ? 'Urlaub'
+                        ? tr('Urlaub')
                         : bp.reason === 'sick'
                           ? 'Krankheit'
                           : bp.reason === 'holiday'
@@ -2502,7 +2432,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
                         >
                           <ArrowRightLeft className="h-3 w-3" />
-                          <span>Übergabe</span>
+                          <span>{tr('Übergabe')}</span>
                         </button>
                       )}
                     <button
@@ -2608,18 +2538,15 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <SectionCard
             tone="teal"
             icon={<BookOpen className="h-4.5 w-4.5" />}
-            title="Themen-Vorlagen je Fahrstunden-Kategorie"
-            subtitle="One-Tap-Chips für den Termin-Dialog und die Schnellbearbeitung im Kalender (pro Fahrschule verwaltet)."
+            title={tr('Themen-Vorlagen je Fahrstunden-Kategorie')}
+            subtitle={tr('One-Tap-Chips für den Termin-Dialog und die Schnellbearbeitung im Kalender (pro Fahrschule verwaltet).')}
           >
             <div className="space-y-4">
               {!canEditTopicTemplates && (
                 <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                   <Lock className="h-4 w-4 shrink-0" />
                   <span>
-                    Schreibgeschützte Ansicht: Als Zuteiler können Sie alle Vorlagen in Terminen
-                    per One-Tap wählen; das Bearbeiten oder Löschen ist Fahrlehrern und der
-                    Fahrschulleitung vorbehalten.
-                  </span>
+                    {tr('Schreibgeschützte Ansicht: Als Zuteiler können Sie alle Vorlagen in Terminen per One-Tap wählen; das Bearbeiten oder Löschen ist Fahrlehrern und der Fahrschulleitung vorbehalten.')}</span>
                 </div>
               )}
 
@@ -2642,7 +2569,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <span>{RIDE_CATEGORY_LABELS[cat]}</span>
+                      <span>{tr(RIDE_CATEGORY_LABELS[cat])}</span>
                       {count > 0 && (
                         <span
                           className={`rounded-full px-1.5 py-0.2 text-[10px] ${
@@ -2683,20 +2610,18 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     ) : (
                       <Plus className="h-3.5 w-3.5" />
                     )}
-                    <span>Vorlage hinzufügen</span>
+                    <span>{tr('Vorlage hinzufügen')}</span>
                   </button>
                 </form>
               )}
 
               <div className="space-y-2">
                 <h4 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                  Eigene Fahrschul-Vorlagen ({customForCategory.length})
+                  {tr('Eigene Fahrschul-Vorlagen (')}{customForCategory.length})
                 </h4>
                 {customForCategory.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-3 text-xs text-slate-500">
-                    Für „{RIDE_CATEGORY_LABELS[selectedTopicCat]}“ sind noch keine eigenen
-                    Schul-Vorlagen hinterlegt.
-                  </p>
+                    {tr('Für „')}{tr(RIDE_CATEGORY_LABELS[selectedTopicCat])}{tr('“ sind noch keine eigenen Schul-Vorlagen hinterlegt.')}</p>
                 ) : (
                   <div className="space-y-2">
                     {customForCategory.map((tmpl, idx) => {
@@ -2724,7 +2649,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                 className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white"
                               >
                                 <Check className="h-3.5 w-3.5" />
-                                <span>Speichern</span>
+                                <span>{tr('Speichern')}</span>
                               </button>
                               <button
                                 type="button"
@@ -2732,7 +2657,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                 className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
                               >
                                 <X className="h-3.5 w-3.5" />
-                                <span>Abbrechen</span>
+                                <span>{tr('Abbrechen')}</span>
                               </button>
                             </div>
                           ) : (
@@ -2746,7 +2671,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                     type="button"
                                     disabled={isBusy || idx === 0}
                                     onClick={() => void handleMoveTemplate(idx, -1)}
-                                    title="Nach oben"
+                                    title={tr('Nach oben')}
                                     className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                                   >
                                     <ArrowUp className="h-3.5 w-3.5" />
@@ -2755,7 +2680,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                     type="button"
                                     disabled={isBusy || idx === customForCategory.length - 1}
                                     onClick={() => void handleMoveTemplate(idx, 1)}
-                                    title="Nach unten"
+                                    title={tr('Nach unten')}
                                     className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                                   >
                                     <ArrowDown className="h-3.5 w-3.5" />
@@ -2767,7 +2692,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                       setEditingTemplateId(tmpl.id);
                                       setEditingTemplateTitle(tmpl.title);
                                     }}
-                                    title="Bearbeiten"
+                                    title={tr('Bearbeiten')}
                                     className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
@@ -2776,7 +2701,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => void handleDeleteTemplate(tmpl.id)}
-                                    title="Löschen"
+                                    title={tr('Löschen')}
                                     className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -2794,7 +2719,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="mb-1.5 text-xs font-semibold text-slate-700">
-                  Integrierte Standard-Chips für „{RIDE_CATEGORY_LABELS[selectedTopicCat]}“
+                  {tr('Integrierte Standard-Chips für „')}{tr(RIDE_CATEGORY_LABELS[selectedTopicCat])}“
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {builtInForCategory.map((item) => (
@@ -2816,7 +2741,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
 
       <Modal
         isOpen={vehModalOpen}
-        title={editingVeh ? 'Fahrzeug / Gespann-Komponente bearbeiten' : 'Neues Fahrzeug anlegen'}
+        title={editingVeh ? tr('Fahrzeug / Gespann-Komponente bearbeiten') : tr('Neues Fahrzeug anlegen')}
         onClose={() => setVehModalOpen(false)}
         maxWidthClass="max-w-lg"
       >
@@ -2824,26 +2749,24 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Fahrzeugkennung / Kennzeichen *
-              </label>
+                {tr('Fahrzeugkennung / Kennzeichen *')}</label>
               <input
                 type="text"
                 required
                 value={vehCode}
                 onChange={(e) => setVehCode(e.target.value)}
-                placeholder="z. B. SR-FS 101"
+                placeholder={tr('z. B. SR-FS 101')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Beschreibung
-              </label>
+                {tr('Beschreibung')}</label>
               <input
                 type="text"
                 value={vehLabel}
                 onChange={(e) => setVehLabel(e.target.value)}
-                placeholder="z. B. VW Golf / Anhänger / Motorrad"
+                placeholder={tr('z. B. VW Golf / Anhänger / Motorrad')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -2852,8 +2775,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="space-y-3">
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                Fahrzeugtyp / Kategorie (mit Symbol) *
-              </label>
+                {tr('Fahrzeugtyp / Kategorie (mit Symbol) *')}</label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {ALL_VEHICLE_TYPES.map((vt) => {
                   const selected = vehType === vt;
@@ -2869,44 +2791,38 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                       }`}
                     >
                       <VehicleTypeIcon vehicleType={vt} className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{VEHICLE_TYPE_LABELS[vt]}</span>
+                      <span className="truncate">{tr(VEHICLE_TYPE_LABELS[vt])}</span>
                     </button>
                   );
                 })}
               </div>
               {vehType === 'motorcycle' && (
                 <p className="mt-1.5 text-[11px] text-amber-800">
-                  Hinweis: Motorrad-Termine belegen im Kalender und in der KI-Planung automatisch
-                  ein freies Begleitfahrzeug (PKW, Schalter oder Automatik).
-                </p>
+                  {tr('Hinweis: Motorrad-Termine belegen im Kalender und in der KI-Planung automatisch ein freies Begleitfahrzeug (PKW, Schalter oder Automatik).')}</p>
               )}
               {vehType === 'trailer' && (
                 <p className="mt-1.5 text-[11px] text-slate-600">
-                  Hinweis: Erforderlich für die 5 BE-Sonderfahrten (3× Überland, 1× Autobahn, 1×
-                  Nacht). Das Zugfahrzeug bleibt je nach Verfügbarkeit flexibel.
-                </p>
+                  {tr('Hinweis: Erforderlich für die 5 BE-Sonderfahrten (3× Überland, 1× Autobahn, 1× Nacht). Das Zugfahrzeug bleibt je nach Verfügbarkeit flexibel.')}</p>
               )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Getriebeart *
-              </label>
+                {tr('Getriebeart *')}</label>
               <select
                 value={vehTransmission}
                 onChange={(e) => setVehTransmission(e.target.value as TransmissionType)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="manual">Schaltgetriebe (Schalter)</option>
-                <option value="automatic">Automatikgetriebe (Automatik)</option>
-                <option value="none">Kein Getriebe (Anhänger / Sonder)</option>
+                <option value="manual">{tr('Schaltgetriebe (Schalter)')}</option>
+                <option value="automatic">{tr('Automatikgetriebe (Automatik)')}</option>
+                <option value="none">{tr('Kein Getriebe (Anhänger / Sonder)')}</option>
               </select>
             </div>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Kompatible Führerscheinklassen *
-            </label>
+              {tr('Kompatible Führerscheinklassen *')}</label>
             <div className="flex flex-wrap gap-1.5">
               {ALL_LICENSE_CLASSES.map((cls) => {
                 const selected = vehCompatibleClasses.includes(cls);
@@ -2931,14 +2847,13 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Start- / Heimat-Filiale (Depot)
-              </label>
+                {tr('Start- / Heimat-Filiale (Depot)')}</label>
               <select
                 value={vehHomeBranchId}
                 onChange={(e) => setVehHomeBranchId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Keine feste Filiale (Standard-Filiale nutzen)</option>
+                <option value="">{tr('Keine feste Filiale (Standard-Filiale nutzen)')}</option>
                 {workspace.branches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -2948,13 +2863,12 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Abstellort / Standort-Hinweis (optional)
-              </label>
+                {tr('Abstellort / Standort-Hinweis (optional)')}</label>
               <input
                 type="text"
                 value={vehHomeLocation}
                 onChange={(e) => setVehHomeLocation(e.target.value)}
-                placeholder="z. B. Anhänger-Stellplatz Nord"
+                placeholder={tr('z. B. Anhänger-Stellplatz Nord')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -2963,14 +2877,13 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           {schoolInstructors.length > 0 && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Stamm-Fahrlehrer (optional)
-              </label>
+                {tr('Stamm-Fahrlehrer (optional)')}</label>
               <select
                 value={vehDefaultInstructorId}
                 onChange={(e) => setVehDefaultInstructorId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Kein fester (Fahrschul-Pool)</option>
+                <option value="">{tr('Kein fester (Fahrschul-Pool)')}</option>
                 {schoolInstructors.map((inst) => (
                   <option key={inst.id} value={inst.id}>
                     {inst.fullName}
@@ -2982,22 +2895,18 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Fahrzeug-Verfügbarkeit / Teilen zwischen Kollegen
-            </label>
+              {tr('Fahrzeug-Verfügbarkeit / Teilen zwischen Kollegen')}</label>
             <select
               value={vehAvailabilityMode}
               onChange={(e) => setVehAvailabilityMode(e.target.value as VehicleAvailabilityMode)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
             >
-              <option value="unrestricted">Uneingeschränkt (ganzer Fahrschul-Pool)</option>
+              <option value="unrestricted">{tr('Uneingeschränkt (ganzer Fahrschul-Pool)')}</option>
               <option value="scheduled_windows">
-                Feste Zeitfenster / Rhythmus-Teilung (z. B. 2-Wochen-Wechsel)
-              </option>
+                {tr('Feste Zeitfenster / Rhythmus-Teilung (z. B. 2-Wochen-Wechsel)')}</option>
             </select>
             <p className="mt-1 text-[10.5px] text-slate-500">
-              Detaillierte Wochenmuster, 2-Wochen-Assistent &amp; Tagesausnahmen lassen sich direkt
-              über „Verfügbarkeit / Teilen“ an der Fahrzeugkarte pflegen.
-            </p>
+              {tr('Detaillierte Wochenmuster, 2-Wochen-Assistent & Tagesausnahmen lassen sich direkt über „Verfügbarkeit / Teilen“ an der Fahrzeugkarte pflegen.')}</p>
           </div>
 
           <div className="space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
@@ -3011,16 +2920,14 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               <span className="flex items-center gap-1.5">
                 <Link2 className="h-4 w-4 text-indigo-700" />
                 <span>
-                  Benötigt festes Begleit-/Partnerfahrzeug (z. B. Anhänger/Motorrad + PKW)
-                </span>
+                  {tr('Benötigt festes Begleit-/Partnerfahrzeug (z. B. Anhänger/Motorrad + PKW)')}</span>
               </span>
             </label>
             {vehRequiresPaired && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Erforderliche Partner-Kategorie
-                  </label>
+                    {tr('Erforderliche Partner-Kategorie')}</label>
                   <select
                     value={vehPairedCategory}
                     onChange={(e) =>
@@ -3028,24 +2935,23 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                   >
-                    <option value="motorcycle_chase">Begleitfahrzeug Motorrad (PKW)</option>
-                    <option value="car">Beliebiger PKW (Schalter oder Automatik)</option>
-                    <option value="car_manual">PKW Schaltgetriebe</option>
-                    <option value="car_automatic">PKW Automatik</option>
-                    <option value="support_vehicle">Begleit-/Supportfahrzeug</option>
-                    <option value="trailer">Anhänger</option>
+                    <option value="motorcycle_chase">{tr('Begleitfahrzeug Motorrad (PKW)')}</option>
+                    <option value="car">{tr('Beliebiger PKW (Schalter oder Automatik)')}</option>
+                    <option value="car_manual">{tr('PKW Schaltgetriebe')}</option>
+                    <option value="car_automatic">{tr('PKW Automatik')}</option>
+                    <option value="support_vehicle">{tr('Begleit-/Supportfahrzeug')}</option>
+                    <option value="trailer">{tr('Anhänger')}</option>
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Bevorzugtes Partnerfahrzeug (optional fest)
-                  </label>
+                    {tr('Bevorzugtes Partnerfahrzeug (optional fest)')}</label>
                   <select
                     value={vehPairedVehicleId}
                     onChange={(e) => setVehPairedVehicleId(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                   >
-                    <option value="">Automatisch aus passender Kategorie wählen</option>
+                    <option value="">{tr('Automatisch aus passender Kategorie wählen')}</option>
                     {workspace.vehicles
                       .filter((cand) => !editingVeh || cand.id !== editingVeh.id)
                       .map((cand) => (
@@ -3068,18 +2974,13 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="mt-0.5"
               />
               <span>
-                Wird auch privat genutzt (erste Fahrt des Tages ab Fahrlehrer-Wohnort, Feierabend
-                Richtung Wohnort)
-              </span>
+                {tr('Wird auch privat genutzt (erste Fahrt des Tages ab Fahrlehrer-Wohnort, Feierabend Richtung Wohnort)')}</span>
             </label>
             {vehUsedPrivately && !hasInstructorHome && (
               <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 ring-1 ring-amber-200">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
                 <span>
-                  Warnung: Oben ist noch kein Fahrlehrer-Wohnort hinterlegt. Solange kein Wohnort
-                  gespeichert ist, startet die Planung automatisch ab der gewählten bzw.
-                  Standard-Filiale.
-                </span>
+                  {tr('Warnung: Oben ist noch kein Fahrlehrer-Wohnort hinterlegt. Solange kein Wohnort gespeichert ist, startet die Planung automatisch ab der gewählten bzw. Standard-Filiale.')}</span>
               </div>
             )}
           </div>
@@ -3087,8 +2988,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Nächste HU / AU oder Inspektion fällig am (optional)
-              </label>
+                {tr('Nächste HU / AU oder Inspektion fällig am (optional)')}</label>
               <input
                 type="date"
                 value={vehNextInspectionDueDate}
@@ -3096,8 +2996,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
               <p className="mt-1 text-[10.5px] text-slate-500">
-                30 Tage vorher erscheint im Fuhrpark-Panel ein Hinweis-Badge.
-              </p>
+                {tr('30 Tage vorher erscheint im Fuhrpark-Panel ein Hinweis-Badge.')}</p>
             </div>
           </div>
 
@@ -3111,7 +3010,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               />
               <span className="flex items-center gap-1.5">
                 <BatteryCharging className="h-4 w-4 text-sky-700" />
-                <span>Elektrofahrzeug (E-Auto) mit Ladefenster- &amp; Reichweitenregeln</span>
+                <span>{tr('Elektrofahrzeug (E-Auto) mit Ladefenster- & Reichweitenregeln')}</span>
               </span>
             </label>
 
@@ -3119,22 +3018,20 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Max. durchgehende Fahrzeit (Min.; 0 = aus)
-                  </label>
+                    {tr('Max. durchgehende Fahrzeit (Min.; 0 = aus)')}</label>
                   <input
                     type="number"
                     min={0}
                     max={1440}
                     value={vehMaxConsecutiveDriveMinutes}
                     onChange={(e) => setVehMaxConsecutiveDriveMinutes(e.target.value)}
-                    placeholder="z. B. 270 (6×45 Min.)"
+                    placeholder={tr('z. B. 270 (6×45 Min.)')}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Erforderliche Ladepause (Min.)
-                  </label>
+                    {tr('Erforderliche Ladepause (Min.)')}</label>
                   <input
                     type="number"
                     min={0}
@@ -3147,8 +3044,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Saison-Profil (Winter = −20 % Fahrzeit)
-                  </label>
+                    {tr('Saison-Profil (Winter = −20 % Fahrzeit)')}</label>
                   <select
                     value={vehElectricSeasonProfile}
                     onChange={(e) =>
@@ -3156,14 +3052,13 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="summer">Sommer-Profil (100 %)</option>
-                    <option value="winter">Winter-Profil (−20 % Puffer)</option>
+                    <option value="summer">{tr('Sommer-Profil (100 %)')}</option>
+                    <option value="winter">{tr('Winter-Profil (−20 % Puffer)')}</option>
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Bevorzugter Ladeort (Filiale oder Sonderort)
-                  </label>
+                    {tr('Bevorzugter Ladeort (Filiale oder Sonderort)')}</label>
                   <select
                     value={
                       workspace.branches.some((b) => b.id === vehPreferredChargingLocation)
@@ -3187,13 +3082,12 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     }}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="">Heimat-/Standard-Filiale nutzen</option>
+                    <option value="">{tr('Heimat-/Standard-Filiale nutzen')}</option>
                     {workspace.branches.map((b) => (
                       <option key={b.id} value={b.id}>
-                        Filiale {b.name} (Wallbox)
-                      </option>
+                        {tr('Filiale')}{' '}{b.name} {tr('(Wallbox)')}</option>
                     ))}
-                    <option value="__custom__">Eigener Schnellladepark / Adresse…</option>
+                    <option value="__custom__">{tr('Eigener Schnellladepark / Adresse…')}</option>
                   </select>
                   {vehPreferredChargingLocation &&
                     !workspace.branches.some((b) => b.id === vehPreferredChargingLocation) && (
@@ -3201,7 +3095,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                         type="text"
                         value={vehPreferredChargingLocation}
                         onChange={(e) => setVehPreferredChargingLocation(e.target.value)}
-                        placeholder="z. B. Schnellladepark Autobahnausfahrt"
+                        placeholder={tr('z. B. Schnellladepark Autobahnausfahrt')}
                         className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                       />
                     )}
@@ -3211,7 +3105,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-700">Kartenfarbe:</span>
+            <span className="text-xs font-semibold text-slate-700">{tr('Kartenfarbe:')}</span>
             {VEHICLE_COLOR_PRESETS.map((c) => (
               <button
                 key={c}
@@ -3235,16 +3129,14 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 checked={vehDefault}
                 onChange={(e) => setVehDefault(e.target.checked)}
               />
-              Standard für diese Getriebeart
-            </label>
+              {tr('Standard für diese Getriebeart')}</label>
             <label className="inline-flex items-center gap-1.5 font-medium text-slate-700">
               <input
                 type="checkbox"
                 checked={vehActive}
                 onChange={(e) => setVehActive(e.target.checked)}
               />
-              Aktiv
-            </label>
+              {tr('Aktiv')}</label>
           </div>
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
             <button
@@ -3252,21 +3144,19 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               onClick={() => setVehModalOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
             >
-              Speichern
-            </button>
+              {tr('Speichern')}</button>
           </div>
         </form>
       </Modal>
 
       <Modal
         isOpen={handoffOpen}
-        title="Vertretungs-Übergabe (Urlaub / Krankheit)"
+        title={tr('Vertretungs-Übergabe (Urlaub / Krankheit)')}
         subtitle={`Schüler-Favoriten temporär an einen Kollegen der Fahrschule übergeben`}
         onClose={() => setHandoffOpen(false)}
         maxWidthClass="max-w-xl"
@@ -3275,8 +3165,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Vertretung (Kollege) *
-              </label>
+                {tr('Vertretung (Kollege) *')}</label>
               <select
                 required
                 value={handoffSubstituteId}
@@ -3289,7 +3178,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Bitte wählen…</option>
+                <option value="">{tr('Bitte wählen…')}</option>
                 {schoolInstructors
                   .filter((inst) => inst.id !== workspace.instructorProfile.id && inst.isActive)
                   .map((inst) => (
@@ -3301,8 +3190,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Abwesenheit von
-              </label>
+                {tr('Abwesenheit von')}</label>
               <input
                 type="date"
                 value={handoffRangeStart}
@@ -3312,8 +3200,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Abwesenheit bis
-              </label>
+                {tr('Abwesenheit bis')}</label>
               <input
                 type="date"
                 value={handoffRangeEnd}
@@ -3337,7 +3224,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               {handoffLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Schülerliste aktualisieren</span>
+              <span>{tr('Schülerliste aktualisieren')}</span>
             </button>
             <div className="flex gap-2 text-xs">
               <button
@@ -3345,27 +3232,23 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                 onClick={() => setHandoffSelectedIds(handoffSuggestions.map((s) => s.id))}
                 className="font-medium text-teal-700 hover:underline"
               >
-                Alle wählen
-              </button>
+                {tr('Alle wählen')}</button>
               <button
                 type="button"
                 onClick={() => setHandoffSelectedIds([])}
                 className="font-medium text-slate-500 hover:underline"
               >
-                Keine
-              </button>
+                {tr('Keine')}</button>
             </div>
           </div>
 
           <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
             {handoffLoading ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                Ermittle betroffene Schüler…
-              </div>
+                {tr('Ermittle betroffene Schüler…')}</div>
             ) : handoffSuggestions.length === 0 ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                Keine aktiven Schüler für die Übergabe gefunden.
-              </div>
+                {tr('Keine aktiven Schüler für die Übergabe gefunden.')}</div>
             ) : (
               handoffSuggestions.map((stu) => {
                 const checked = handoffSelectedIds.includes(stu.id);
@@ -3398,18 +3281,15 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
                     <span className="flex flex-wrap items-center gap-1">
                       {stu.hasPlannedRideInRange && (
                         <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                          Termin im Zeitraum
-                        </span>
+                          {tr('Termin im Zeitraum')}</span>
                       )}
                       {stu.isFavoriteOfAbsent && (
                         <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                          Eigener Favorit
-                        </span>
+                          {tr('Eigener Favorit')}</span>
                       )}
                       {stu.alreadyFavoriteForSubstitute && (
                         <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          Bereits bei Vertretung
-                        </span>
+                          {tr('Bereits bei Vertretung')}</span>
                       )}
                     </span>
                   </label>
@@ -3424,8 +3304,7 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               onClick={() => setHandoffOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={!handoffSubstituteId || handoffSelectedIds.length === 0 || handoffApplying}
@@ -3434,8 +3313,8 @@ export const ScheduleRulesView: React.FC<ScheduleRulesViewProps> = ({
               <UserCheck className="h-4 w-4" />
               <span>
                 {handoffApplying
-                  ? 'Übertrage…'
-                  : `Ausgewählte (${handoffSelectedIds.length}) übergeben`}
+                  ? tr('Übertrage…')
+                  : tr('Ausgewählte ({{v0}}) übergeben', { v0: handoffSelectedIds.length })}
               </span>
             </button>
           </div>

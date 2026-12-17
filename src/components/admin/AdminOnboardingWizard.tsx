@@ -38,6 +38,7 @@ import type {
   SmtpSecureMode,
 } from '../../types/api';
 import { Modal } from '../common/Modal';
+import { useI18n } from '../../store/I18nContext';
 
 export type AdminOnboardingTabTarget =
   | 'ai'
@@ -81,6 +82,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
   onJumpToTab,
   onRefreshAll,
 }) => {
+  const { tr } = useI18n();
   const { user, markOnboardingCompleted } = useAuth();
   const { pushToast } = useToast();
   const steps = useMemo(() => getOnboardingStepsForRole(user?.role ?? 'admin'), [user?.role]);
@@ -302,8 +304,8 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Admin-Start-Einrichtung"
-      subtitle={`Schritt ${step} von ${steps.length}: ${currentStepDef.title}`}
+      title={tr('Admin-Start-Einrichtung')}
+      subtitle={tr('Schritt {{v0}} von {{v1}}: {{v2}}', { v0: step, v1: steps.length, v2: tr(currentStepDef.title) })}
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
@@ -329,7 +331,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                 ) : (
                   <span>{s.step}.</span>
                 )}
-                <span>{s.shortTitle}</span>
+                <span>{tr(s.shortTitle)}</span>
               </button>
             );
           })}
@@ -338,7 +340,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
 
         <p className="rounded-xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-xs text-slate-600">
           <Sparkles className="mr-1 inline h-3.5 w-3.5 text-teal-700" />
-          {currentStepDef.description}
+          {tr(currentStepDef.description)}
         </p>
 
         {/* Step 1: OpenRouter AI */}
@@ -347,7 +349,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Bot className="h-4 w-4 text-indigo-700" />
-                <span>OpenRouter API &amp; KI-Modell</span>
+                <span>{tr('OpenRouter API & KI-Modell')}</span>
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
@@ -357,15 +359,15 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                 }`}
               >
                 {localSettings?.hasApiKey
-                  ? `Key hinterlegt (${localSettings.apiKeyMasked})`
-                  : 'Kein Key hinterlegt'}
+                  ? tr('Key hinterlegt ({{v0}})', { v0: localSettings.apiKeyMasked })
+                  : tr('Kein Key hinterlegt')}
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  OpenRouter API-Key {localSettings?.hasApiKey ? '(leer lassen = behalten)' : ''}
+                  {tr('OpenRouter API-Key')}{' '}{localSettings?.hasApiKey ? tr('(leer lassen = behalten)') : ''}
                 </label>
                 <input
                   type="password"
@@ -377,20 +379,18 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  KI-Modell-ID
-                </label>
+                  {tr('KI-Modell-ID')}</label>
                 <input
                   type="text"
                   value={modelDraft}
                   onChange={(e) => setModelDraft(e.target.value)}
-                  placeholder="z. B. openai/gpt-4o-mini"
+                  placeholder={tr('z. B. openai/gpt-4o-mini')}
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-mono"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Temperatur (0.0 – 2.0)
-                </label>
+                  {tr('Temperatur (0.0 – 2.0)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -403,8 +403,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Timeout (Sekunden)
-                </label>
+                  {tr('Timeout (Sekunden)')}</label>
                 <input
                   type="number"
                   min={30}
@@ -424,7 +423,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
               >
                 {testingAi && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>OpenRouter-Verbindung testen</span>
+                <span>{tr('OpenRouter-Verbindung testen')}</span>
               </button>
               {aiTestFeedback && (
                 <span
@@ -445,7 +444,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Mail className="h-4 w-4 text-teal-700" />
-                <span>SMTP-Postausgangsserver</span>
+                <span>{tr('SMTP-Postausgangsserver')}</span>
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
@@ -454,15 +453,14 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                     : 'bg-amber-50 text-amber-800'
                 }`}
               >
-                {smtpInfo?.configured ? `Aktiv (${smtpInfo.source})` : 'Noch nicht konfiguriert'}
+                {smtpInfo?.configured ? tr('Aktiv ({{v0}})', { v0: smtpInfo.source }) : tr('Noch nicht konfiguriert')}
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  SMTP-Host
-                </label>
+                  {tr('SMTP-Host')}</label>
                 <input
                   type="text"
                   value={smtpHost}
@@ -473,8 +471,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Port &amp; Verschlüsselung
-                </label>
+                  {tr('Port & Verschlüsselung')}</label>
                 <div className="flex gap-1.5">
                   <input
                     type="number"
@@ -487,9 +484,9 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                     onChange={(e) => setSmtpSecure(e.target.value as SmtpSecureMode)}
                     className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
                   >
-                    <option value="starttls">STARTTLS</option>
-                    <option value="tls">TLS (465)</option>
-                    <option value="none">Ohne</option>
+                    <option value="starttls">{tr('STARTTLS')}</option>
+                    <option value="tls">{tr('TLS (465)')}</option>
+                    <option value="none">{tr('Ohne')}</option>
                   </select>
                 </div>
               </div>
@@ -498,8 +495,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Benutzername
-                </label>
+                  {tr('Benutzername')}</label>
                 <input
                   type="text"
                   value={smtpUser}
@@ -509,7 +505,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Passwort {smtpInfo?.hasPassword ? '(leer = unverändert)' : ''}
+                  {tr('Passwort')}{' '}{smtpInfo?.hasPassword ? tr('(leer = unverändert)') : ''}
                 </label>
                 <input
                   type="password"
@@ -521,8 +517,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Absender-Name
-                </label>
+                  {tr('Absender-Name')}</label>
                 <input
                   type="text"
                   value={smtpFromName}
@@ -532,8 +527,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Absender-E-Mail
-                </label>
+                  {tr('Absender-E-Mail')}</label>
                 <input
                   type="email"
                   value={smtpFromEmail}
@@ -556,15 +550,14 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                 ) : (
                   <Send className="h-3.5 w-3.5" />
                 )}
-                <span>Test-E-Mail an {user?.email || 'Admin'} senden</span>
+                <span>{tr('Test-E-Mail an')}{' '}{user?.email || 'Admin'} senden</span>
               </button>
               <button
                 type="button"
                 onClick={() => onJumpToTab('smtp')}
                 className="text-[11px] font-semibold text-teal-700 hover:underline"
               >
-                Erweiterte SMTP-Einstellungen →
-              </button>
+                {tr('Erweiterte SMTP-Einstellungen →')}</button>
             </div>
           </div>
         )}
@@ -575,21 +568,19 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <ShieldCheck className="h-4 w-4 text-teal-700" />
-                <span>Betreiberangaben für Impressum, Datenschutz &amp; AVV</span>
+                <span>{tr('Betreiberangaben für Impressum, Datenschutz & AVV')}</span>
               </span>
               <button
                 type="button"
                 onClick={() => onJumpToTab('legal')}
                 className="text-[11px] font-semibold text-teal-700 hover:underline"
               >
-                Rechtstexte bearbeiten →
-              </button>
+                {tr('Rechtstexte bearbeiten →')}</button>
             </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Name / Inhaber *
-                </label>
+                  {tr('Name / Inhaber *')}</label>
                 <input
                   type="text"
                   value={operatorDraft.name}
@@ -599,8 +590,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Firma / Fahrschul-Verbund
-                </label>
+                  {tr('Firma / Fahrschul-Verbund')}</label>
                 <input
                   type="text"
                   value={operatorDraft.company}
@@ -610,8 +600,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Straße &amp; Hausnummer
-                </label>
+                  {tr('Straße & Hausnummer')}</label>
                 <input
                   type="text"
                   value={operatorDraft.street}
@@ -621,7 +610,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div className="grid grid-cols-[100px_1fr] gap-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">PLZ</label>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('PLZ')}</label>
                   <input
                     type="text"
                     value={operatorDraft.postalCode}
@@ -632,7 +621,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">Ort</label>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Ort')}</label>
                   <input
                     type="text"
                     value={operatorDraft.city}
@@ -643,8 +632,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Kontakt-E-Mail (§ 5 DDG) *
-                </label>
+                  {tr('Kontakt-E-Mail (§ 5 DDG) *')}</label>
                 <input
                   type="email"
                   value={operatorDraft.email}
@@ -654,8 +642,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Telefon
-                </label>
+                  {tr('Telefon')}</label>
                 <input
                   type="text"
                   value={operatorDraft.phone}
@@ -674,12 +661,11 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <HardDrive className="h-4 w-4 text-teal-700" />
-                  <span>Automatische PostgreSQL-Datensicherung</span>
+                  <span>{tr('Automatische PostgreSQL-Datensicherung')}</span>
                 </span>
                 {backupsOverview && (
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
-                    {backupsOverview.backups.length} Sicherung(en) vorhanden
-                  </span>
+                    {backupsOverview.backups.length} {tr('Sicherung(en) vorhanden')}</span>
                 )}
               </div>
 
@@ -690,14 +676,13 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                   onChange={(e) => setBackupEnabled(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700"
                 />
-                <span>Geplante automatische Backups aktivieren</span>
+                <span>{tr('Geplante automatische Backups aktivieren')}</span>
               </label>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                    Intervall (Stunden)
-                  </label>
+                    {tr('Intervall (Stunden)')}</label>
                   <input
                     type="number"
                     min={1}
@@ -711,8 +696,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                    Aufbewahrung (Anzahl Backups)
-                  </label>
+                    {tr('Aufbewahrung (Anzahl Backups)')}</label>
                   <input
                     type="number"
                     min={1}
@@ -730,7 +714,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
             <div className="rounded-xl border border-slate-200 bg-slate-50/75 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800">
                 <span>
-                  System-Bereitschaft ({checklist.completedCount} / {checklist.totalCount})
+                  {tr('System-Bereitschaft (')}{checklist.completedCount} / {checklist.totalCount})
                 </span>
                 {pendingUsersCount > 0 && (
                   <button
@@ -739,7 +723,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                     className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
                   >
                     <Users className="h-3 w-3" />
-                    <span>{pendingUsersCount} ausstehende Freigabe(n)</span>
+                    <span>{pendingUsersCount} {tr('ausstehende Freigabe(n)')}</span>
                   </button>
                 )}
               </div>
@@ -753,13 +737,12 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                       item.done ? 'text-emerald-600' : 'text-slate-300'
                     }`}
                   />
-                  <span>{item.label}</span>
+                  <span>{tr(item.label)}</span>
                 </div>
               ))}
               {stats && (
                 <p className="text-[11px] text-slate-500">
-                  Aktuell im System: {stats.totalSchools ?? 0} Fahrschulen · {stats.totalInstructors} Fahrlehrer · {stats.totalStudents} Fahrschüler.
-                </p>
+                  {tr('Aktuell im System:')}{' '}{stats.totalSchools ?? 0} {tr('Fahrschulen ·')}{' '}{stats.totalInstructors} {tr('Fahrlehrer ·')}{' '}{stats.totalStudents} {tr('Fahrschüler.')}</p>
               )}
             </div>
           </div>
@@ -774,8 +757,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
                 onClick={() => setStep((prev) => Math.max(1, prev - 1))}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                Zurück
-              </button>
+                {tr('Zurück')}</button>
             )}
             <button
               type="button"
@@ -783,8 +765,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               onClick={onClose}
               className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50 disabled:opacity-50"
             >
-              Später weiterführen
-            </button>
+              {tr('Später weiterführen')}</button>
           </div>
 
           {step < steps.length ? (
@@ -795,7 +776,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#072f53] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50"
             >
               {savingStep && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Speichern &amp; Weiter</span>
+              <span>{tr('Speichern & Weiter')}</span>
             </button>
           ) : (
             <button
@@ -806,7 +787,7 @@ export const AdminOnboardingWizard: React.FC<AdminOnboardingWizardProps> = ({
             >
               {(savingStep || completing) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Admin-Einrichtung abschließen</span>
+              <span>{tr('Admin-Einrichtung abschließen')}</span>
             </button>
           )}
         </div>

@@ -4,6 +4,7 @@ import { exportTextToFile } from '../../services/routing';
 import { useLegal, type ActiveLegalModalDoc } from '../../store/LegalContext';
 import type { LegalDocType } from '../../types/api';
 import { LegalMarkdown } from './LegalMarkdown';
+import { useI18n } from '../../store/I18nContext';
 
 const DOC_TABS: Array<{ id: LegalDocType; label: string }> = [
   { id: 'imprint', label: 'Impressum' },
@@ -13,6 +14,7 @@ const DOC_TABS: Array<{ id: LegalDocType; label: string }> = [
 ];
 
 export const LegalDocumentModal: React.FC = () => {
+  const { tr } = useI18n();
   const {
     activeDoc,
     openLegalDocument,
@@ -95,7 +97,7 @@ export const LegalDocumentModal: React.FC = () => {
             <div>
               <h2 className="text-base font-bold text-slate-900">{title}</h2>
               <p className="text-xs text-slate-500">
-                Stand / Version {version}
+                {tr('Stand / Version')}{' '}{version}
                 {updatedAt ? ` · ${new Date(updatedAt).toLocaleDateString('de-DE')}` : ''}
               </p>
             </div>
@@ -108,21 +110,19 @@ export const LegalDocumentModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
               <Printer className="h-3.5 w-3.5" />
-              Drucken / PDF
-            </button>
+              {tr('Drucken / PDF')}</button>
             <button
               type="button"
               onClick={() => void handleDownloadMarkdown()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
               <Download className="h-3.5 w-3.5" />
-              Export (.md)
-            </button>
+              {tr('Export (.md)')}</button>
             <button
               type="button"
               onClick={closeLegalDocument}
               className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
-              aria-label="Rechtsdokument schließen"
+              aria-label={tr('Rechtsdokument schließen')}
             >
               <X className="h-5 w-5" />
             </button>
@@ -156,8 +156,7 @@ export const LegalDocumentModal: React.FC = () => {
               }`}
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Mein AVV (Art. 28)
-            </button>
+              {tr('Mein AVV (Art. 28)')}</button>
           )}
         </div>
 

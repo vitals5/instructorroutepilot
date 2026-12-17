@@ -27,6 +27,7 @@ import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { isElectronEnvironment } from '../../services/routing';
 import { useAuth } from '../../store/AuthContext';
 import { useHelp } from '../../store/HelpContext';
+import { useI18n } from '../../store/I18nContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type {
@@ -185,6 +186,7 @@ export const Header: React.FC<HeaderProps> = ({
     activeTab,
   } = useInstructor();
   const { openQuickHelp } = useHelp();
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -288,7 +290,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenMobileMenu}
             className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
-            aria-label="Menü öffnen"
+            aria-label={tr('Menü öffnen')}
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -299,9 +301,9 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div>
             <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-              {meta.title}
+              {tr(meta.title)}
             </h1>
-            <p className="hidden text-xs text-slate-500 md:block sm:text-sm">{meta.subtitle}</p>
+            <p className="hidden text-xs text-slate-500 md:block sm:text-sm">{tr(meta.subtitle)}</p>
           </div>
         </div>
 
@@ -329,7 +331,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <UserCheck className="h-3.5 w-3.5 shrink-0" />
                 <span className="max-w-[150px] truncate">
-                  {activeTarget?.fullName ?? workspace?.instructorProfile.fullName ?? 'Fahrlehrer wählen'}
+                  {activeTarget?.fullName ?? workspace?.instructorProfile.fullName ?? tr('Fahrlehrer wählen')}
                 </span>
                 {activeTarget && (() => {
                   const statusMeta = getInstructorStatusMeta(activeTarget);
@@ -337,7 +339,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span
                       className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${statusMeta.pillClass}`}
                     >
-                      {statusMeta.badge}
+                      {tr(statusMeta.badge)}
                     </span>
                   );
                 })()}
@@ -364,7 +366,7 @@ export const Header: React.FC<HeaderProps> = ({
                         type="text"
                         value={switcherSearch}
                         onChange={(e) => setSwitcherSearch(e.target.value)}
-                        placeholder="Fahrlehrer suchen…"
+                        placeholder={tr('Fahrlehrer suchen…')}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
                       />
                     </div>
@@ -374,8 +376,7 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       {filteredInstructors.length === 0 ? (
                         <div className="px-2.5 py-3 text-center text-xs text-slate-500">
-                          Keine Fahrlehrer gefunden.
-                        </div>
+                          {tr('Keine Fahrlehrer gefunden.')}</div>
                       ) : (
                         filteredInstructors.map((inst) => {
                           const selected =
@@ -399,7 +400,7 @@ export const Header: React.FC<HeaderProps> = ({
                               <div className="min-w-0">
                                 <div className="truncate">{inst.fullName}</div>
                                 <div className="text-[10.5px] text-slate-500">
-                                  {getRoleLabelDe(inst.role)} · ★ {inst.favoriteStudentsCount ?? 0} Favoriten
+                                  {tr(getRoleLabelDe(inst.role))} · ★ {inst.favoriteStudentsCount ?? 0} {tr('Favoriten')}
                                 </div>
                               </div>
                               <div className="flex shrink-0 items-center gap-1.5">
@@ -409,7 +410,7 @@ export const Header: React.FC<HeaderProps> = ({
                                     <span
                                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.dropdownPillClass}`}
                                     >
-                                      {statusMeta.badge}
+                                      {tr(statusMeta.badge)}
                                     </span>
                                   );
                                 })()}
@@ -435,7 +436,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 lg:hidden"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Update</span>
+              <span>{tr('Update')}</span>
             </button>
           )}
 
@@ -446,7 +447,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 lg:hidden"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Installieren</span>
+              <span>{tr('Installieren')}</span>
             </button>
           )}
 
@@ -454,22 +455,22 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenOnboarding}
-              title="Schritt-für-Schritt Start-Einrichtung öffnen"
+              title={tr('Schritt-für-Schritt Start-Einrichtung öffnen')}
               className="hidden items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 xl:inline-flex"
             >
               <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-              <span>Start-Einrichtung</span>
+              <span>{tr('Start-Einrichtung')}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => (onOpenCommandPalette ? onOpenCommandPalette() : openQuickHelp())}
-            title="Schnellsuche & Befehle öffnen (Strg+K)"
+            title={tr('Schnellsuche & Befehle öffnen (Strg+K)')}
             className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-900 sm:inline-flex"
           >
             <Search className="h-3.5 w-3.5 text-slate-400" />
-            <span className="hidden md:inline">Suchen…</span>
+            <span className="hidden md:inline">{tr('Suchen…')}</span>
             <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 xl:inline">
               Strg+K
             </kbd>
@@ -484,11 +485,11 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenSlotFinder}
-              title="Büro-Terminfinder für schnelle Terminvergabe am Telefon öffnen"
+              title={tr('Büro-Terminfinder für schnelle Terminvergabe am Telefon öffnen')}
               className="hidden items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 sm:inline-flex sm:text-sm"
             >
               <PhoneCall className="h-4 w-4 text-emerald-700" />
-              <span className="hidden md:inline">Terminfinder</span>
+              <span className="hidden md:inline">{tr('Terminfinder')}</span>
             </button>
           )}
 
@@ -498,8 +499,8 @@ export const Header: React.FC<HeaderProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 sm:px-3.5 sm:text-sm"
           >
             <Plus className="h-4 w-4" />
-            <span className="sm:hidden">Fahrt</span>
-            <span className="hidden sm:inline">Fahrt anlegen</span>
+            <span className="sm:hidden">{tr('Fahrt')}</span>
+            <span className="hidden sm:inline">{tr('Fahrt anlegen')}</span>
           </button>
         </div>
       </div>
@@ -509,9 +510,9 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <UserCheck className="h-4 w-4 shrink-0 text-amber-700" />
             <span>
-              Du planst gerade für:{' '}
+              {tr('Du planst gerade für:')}{' '}
               <strong>{workspace.instructorProfile.fullName}</strong> (
-              {getRoleLabelDe(user?.role)}-Ansicht)
+              {tr(getRoleLabelDe(user?.role))}-{tr('Ansicht')})
             </span>
             {(() => {
               const statusMeta = getInstructorStatusMeta(activeTarget);
@@ -519,7 +520,7 @@ export const Header: React.FC<HeaderProps> = ({
               return (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
                   <AlertTriangle className="h-3 w-3" />
-                  {statusMeta.bannerLabel}
+                  {tr(statusMeta.bannerLabel)}
                   {statusMeta.blockLabel ? ` (${statusMeta.blockLabel})` : ''}
                 </span>
               );
@@ -531,8 +532,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setTargetInstructorId(user.id)}
               className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
             >
-              Zurück zu meinem Kalender
-            </button>
+              {tr('Zurück zu meinem Kalender')}</button>
           )}
         </div>
       )}

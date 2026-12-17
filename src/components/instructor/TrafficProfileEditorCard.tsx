@@ -39,6 +39,7 @@ import type {
 } from '../../types/api';
 import { SectionCard } from '../common/UiChrome';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { useI18n } from '../../store/I18nContext';
 
 const WEEKDAY_SHORT_BTNS: Array<{ num: number; label: string }> = [
   { num: 1, label: 'Mo' },
@@ -68,6 +69,7 @@ function makeSampleWeekdayIso(weekday1to7: number): string {
 }
 
 export const TrafficProfileEditorCard: React.FC = () => {
+  const { tr } = useI18n();
   const { workspace, canManageSchool, updateTrafficProfile, applyTrafficCalibration } =
     useInstructor();
   const { pushToast } = useToast();
@@ -291,7 +293,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
       });
       setDraft(res.profile);
       setSuggestions(res.calibrationSuggestions ?? []);
-      pushToast('success', `Kalibrierung für „${s.windowLabel}“ übernommen.`);
+      pushToast('success', tr('Kalibrierung für „{{v0}}“ übernommen.', { v0: s.windowLabel }));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Kalibrierung fehlgeschlagen.');
     } finally {
@@ -306,8 +308,8 @@ export const TrafficProfileEditorCard: React.FC = () => {
       <SectionCard
         tone="indigo"
         icon={<Activity className="h-4.5 w-4.5" />}
-        title="Realistische Fahrzeiten & Stau-/Verkehrsprofile"
-        subtitle="Passt OSRM-Transferzeiten automatisch an Schulverkehr, Berufsverkehr, Streckentypen (Innerorts/Überland/Autobahn), Puffer und Bundesland-Schulferien an."
+        title={tr('Realistische Fahrzeiten & Stau-/Verkehrsprofile')}
+        subtitle={tr('Passt OSRM-Transferzeiten automatisch an Schulverkehr, Berufsverkehr, Streckentypen (Innerorts/Überland/Autobahn), Puffer und Bundesland-Schulferien an.')}
         action={
           <div className="flex items-center gap-2">
             <ContextHelpLink category="vehicles-classes" />
@@ -319,9 +321,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             <span>
-              Nur die Fahrschulleitung (Admin) kann Verkehrsprofile zentral ändern. Du siehst hier
-              das aktive Schulprofil und kannst die Live-Routenvorschau nutzen.
-            </span>
+              {tr('Nur die Fahrschulleitung (Admin) kann Verkehrsprofile zentral ändern. Du siehst hier das aktive Schulprofil und kannst die Live-Routenvorschau nutzen.')}</span>
           </div>
         )}
 
@@ -329,7 +329,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
           {/* Presets & Active toggle */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <div className="space-y-1">
-              <div className="text-xs font-semibold text-slate-700">Schnell-Presets</div>
+              <div className="text-xs font-semibold text-slate-700">{tr('Schnell-Presets')}</div>
               <div className="flex flex-wrap gap-1.5">
                 {(['neutral', 'rural', 'mid_city', 'metro'] as TrafficPresetKey[]).map((key) => {
                   const active = draft.presetKey === key;
@@ -345,7 +345,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                           : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      {TRAFFIC_PRESET_LABELS[key]}
+                      {tr(TRAFFIC_PRESET_LABELS[key])}
                     </button>
                   );
                 })}
@@ -359,7 +359,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                 checked={draft.isActive}
                 onChange={(e) => setDraft((p) => ({ ...p, isActive: e.target.checked }))}
               />
-              <span>Verkehrsprofile aktiv</span>
+              <span>{tr('Verkehrsprofile aktiv')}</span>
             </label>
           </div>
 
@@ -367,8 +367,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Bundesland (Ferien- &amp; Feiertagskalender)
-              </label>
+                {tr('Bundesland (Ferien- & Feiertagskalender)')}</label>
               <select
                 disabled={!canManageSchool}
                 value={currentStateCode}
@@ -382,7 +381,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
               >
                 {GERMAN_STATES.map((st) => (
                   <option key={st.code} value={st.code}>
-                    {st.label} ({st.code === 'NONE' ? 'Aus' : `DE-${st.code}`})
+                    {st.label} ({st.code === 'NONE' ? tr('Aus') : tr('DE-{{v0}}', { v0: st.code })})
                   </option>
                 ))}
               </select>
@@ -391,20 +390,16 @@ export const TrafficProfileEditorCard: React.FC = () => {
             <div className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900">
               <Sun className="h-4 w-4 shrink-0 text-sky-600" />
               <div>
-                <span className="font-semibold">Heutiger Status: </span>
+                <span className="font-semibold">{tr('Heutiger Status:')}</span>
                 {todayStatus.isPublicHoliday ? (
                   <span>
-                    Gesetzlicher Feiertag ({todayStatus.label}) — Stoßzeit-Faktoren reduziert.
-                  </span>
+                    {tr('Gesetzlicher Feiertag (')}{todayStatus.label}{tr(') — Stoßzeit-Faktoren reduziert.')}</span>
                 ) : todayStatus.isSchoolHoliday ? (
                   <span>
-                    Schulferien ({todayStatus.label}) — reine Schulverkehrs-Blöcke herabgestuft.
-                  </span>
+                    {tr('Schulferien (')}{todayStatus.label}{tr(') — reine Schulverkehrs-Blöcke herabgestuft.')}</span>
                 ) : (
                   <span>
-                    Regulärer Schultag / Normalbetrieb (
-                    {holidays.length} Ferienzeiträume geladen).
-                  </span>
+                    {tr('Regulärer Schultag / Normalbetrieb (')}{' '}{holidays.length} {tr('Ferienzeiträume geladen).')}</span>
                 )}
               </div>
             </div>
@@ -414,8 +409,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Schülerwechsel-Puffer (Min.)
-              </label>
+                {tr('Schülerwechsel-Puffer (Min.)')}</label>
               <input
                 type="number"
                 min={0}
@@ -430,8 +424,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Fahrzeugwechsel-Puffer (Min.)
-              </label>
+                {tr('Fahrzeugwechsel-Puffer (Min.)')}</label>
               <input
                 type="number"
                 min={0}
@@ -446,8 +439,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Prüfungs-Faktor (z. B. 1.15)
-              </label>
+                {tr('Prüfungs-Faktor (z. B. 1.15)')}</label>
               <input
                 type="number"
                 step={0.05}
@@ -463,8 +455,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Prüfung Mind.-Puffer (Min.)
-              </label>
+                {tr('Prüfung Mind.-Puffer (Min.)')}</label>
               <input
                 type="number"
                 min={0}
@@ -483,17 +474,15 @@ export const TrafficProfileEditorCard: React.FC = () => {
           <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold text-slate-800">
-                Visuelles Wochenraster (Innerorts-Faktoren Mo–So × 06:00–21:00)
-              </div>
+                {tr('Visuelles Wochenraster (Innerorts-Faktoren Mo–So × 06:00–21:00)')}</div>
               <span className="text-[11px] text-slate-500">
-                Grün ≤ 0.98x · Amber ≥ 1.10x · Rot ≥ 1.40x
-              </span>
+                {tr('Grün ≤ 0.98x · Amber ≥ 1.10x · Rot ≥ 1.40x')}</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-center text-[10px]">
                 <thead>
                   <tr>
-                    <th className="py-1 pr-2 text-left font-semibold text-slate-500">Tag</th>
+                    <th className="py-1 pr-2 text-left font-semibold text-slate-500">{tr('Tag')}</th>
                     {GRID_HOURS.map((h) => (
                       <th key={h} className="px-0.5 py-1 font-medium text-slate-500">
                         {String(h).padStart(2, '0')}
@@ -542,7 +531,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold text-slate-800">
-                Konfigurierte Zeitfenster ({draft.windows.length})
+                {tr('Konfigurierte Zeitfenster (')}{draft.windows.length})
               </div>
               {canManageSchool && (
                 <button
@@ -551,7 +540,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Zeitfenster hinzufügen</span>
+                  <span>{tr('Zeitfenster hinzufügen')}</span>
                 </button>
               )}
             </div>
@@ -589,7 +578,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleRemoveWindow(idx)}
-                        title="Zeitfenster löschen"
+                        title={tr('Zeitfenster löschen')}
                         className="rounded-lg border border-rose-200 p-1 text-rose-600 hover:bg-rose-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -629,7 +618,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                           handleUpdateWindow(idx, { isSchoolTraffic: e.target.checked })
                         }
                       />
-                      <span>Schulverkehr (Ferien-Herabstufung)</span>
+                      <span>{tr('Schulverkehr (Ferien-Herabstufung)')}</span>
                     </label>
                     <label className="flex items-center gap-1">
                       <input
@@ -642,14 +631,14 @@ export const TrafficProfileEditorCard: React.FC = () => {
                           })
                         }
                       />
-                      <span>Auch in Ferien</span>
+                      <span>{tr('Auch in Ferien')}</span>
                     </label>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <label className="text-[11px] text-slate-600">
-                    Innerorts ({Math.round((win.urbanFactor - 1) * 100)}%)
+                    {tr('Innerorts (')}{Math.round((win.urbanFactor - 1) * 100)}%)
                     <input
                       type="number"
                       step={0.05}
@@ -664,7 +653,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                     />
                   </label>
                   <label className="text-[11px] text-slate-600">
-                    Überland ({Math.round((win.ruralFactor - 1) * 100)}%)
+                    {tr('Überland (')}{Math.round((win.ruralFactor - 1) * 100)}%)
                     <input
                       type="number"
                       step={0.05}
@@ -679,7 +668,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                     />
                   </label>
                   <label className="text-[11px] text-slate-600">
-                    Autobahn ({Math.round((win.highwayFactor - 1) * 100)}%)
+                    {tr('Autobahn (')}{Math.round((win.highwayFactor - 1) * 100)}%)
                     <input
                       type="number"
                       step={0.05}
@@ -694,8 +683,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                     />
                   </label>
                   <label className="text-[11px] text-slate-600">
-                    Fixpuffer (Min.)
-                    <input
+                    {tr('Fixpuffer (Min.)')}{' '}<input
                       type="number"
                       min={0}
                       max={45}
@@ -722,7 +710,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{saving ? 'Speichere…' : 'Verkehrsprofil speichern'}</span>
+                <span>{saving ? tr('Speichere…') : tr('Verkehrsprofil speichern')}</span>
               </button>
             </div>
           )}
@@ -733,12 +721,12 @@ export const TrafficProfileEditorCard: React.FC = () => {
       <SectionCard
         tone="teal"
         icon={<Route className="h-4.5 w-4.5" />}
-        title="Live-Vorschau an Beispielstrecke"
-        subtitle="Prüft OSRM-Streckenanteile (Innerorts/Überland/Autobahn) und das aktuelle Verkehrsprofil inkl. Ferienstatus."
+        title={tr('Live-Vorschau an Beispielstrecke')}
+        subtitle={tr('Prüft OSRM-Streckenanteile (Innerorts/Überland/Autobahn) und das aktuelle Verkehrsprofil inkl. Ferienstatus.')}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Start</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Start')}</label>
             <select
               value={originKey}
               onChange={(e) => setOriginKey(e.target.value)}
@@ -746,14 +734,14 @@ export const TrafficProfileEditorCard: React.FC = () => {
             >
               {geocodedBranches.map((b, i) => (
                 <option key={b.id} value={`branch_${i}`}>
-                  Filiale {b.name}
+                  {tr('Filiale')}{' '}{b.name}
                 </option>
               ))}
-              <option value="sample_a">Beispielpunkt Innenstadt</option>
+              <option value="sample_a">{tr('Beispielpunkt Innenstadt')}</option>
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Ziel</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Ziel')}</label>
             <select
               value={destKey}
               onChange={(e) => setDestKey(e.target.value)}
@@ -761,14 +749,14 @@ export const TrafficProfileEditorCard: React.FC = () => {
             >
               {geocodedBranches.map((b, i) => (
                 <option key={b.id} value={`branch_${i}`}>
-                  Filiale {b.name}
+                  {tr('Filiale')}{' '}{b.name}
                 </option>
               ))}
-              <option value="sample_b">Beispielpunkt Außenbezirk</option>
+              <option value="sample_b">{tr('Beispielpunkt Außenbezirk')}</option>
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Datum</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Datum')}</label>
             <input
               type="date"
               value={previewDate}
@@ -777,7 +765,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Abfahrt</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Abfahrt')}</label>
             <input
               type="time"
               value={previewTime}
@@ -786,17 +774,17 @@ export const TrafficProfileEditorCard: React.FC = () => {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Kontext</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Kontext')}</label>
             <select
               value={previewContext}
               onChange={(e) => setPreviewContext(e.target.value as TrafficEstimateContextType)}
               className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
             >
-              <option value="transfer">Schüler-Übergang</option>
-              <option value="exam">Prüfungsfahrt (TÜV)</option>
-              <option value="highway">Autobahn-Sonderfahrt</option>
-              <option value="overland">Überland-Sonderfahrt</option>
-              <option value="night">Nachtfahrt</option>
+              <option value="transfer">{tr('Schüler-Übergang')}</option>
+              <option value="exam">{tr('Prüfungsfahrt (TÜV)')}</option>
+              <option value="highway">{tr('Autobahn-Sonderfahrt')}</option>
+              <option value="overland">{tr('Überland-Sonderfahrt')}</option>
+              <option value="night">{tr('Nachtfahrt')}</option>
             </select>
           </div>
         </div>
@@ -808,7 +796,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
               checked={previewVehicleSwitch}
               onChange={(e) => setPreviewVehicleSwitch(e.target.checked)}
             />
-            <span>Mit Fahrzeugwechsel-Puffer berechnen</span>
+            <span>{tr('Mit Fahrzeugwechsel-Puffer berechnen')}</span>
           </label>
           <button
             type="button"
@@ -817,7 +805,7 @@ export const TrafficProfileEditorCard: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             <Clock3 className="h-3.5 w-3.5" />
-            <span>{previewLoading ? 'Berechne…' : 'Fahrzeit berechnen'}</span>
+            <span>{previewLoading ? tr('Berechne…') : tr('Fahrzeit berechnen')}</span>
           </button>
         </div>
 
@@ -825,19 +813,18 @@ export const TrafficProfileEditorCard: React.FC = () => {
           <div className="mt-3 space-y-2 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-xs text-slate-800">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-bold text-teal-950">
-                Gesamtbedarf: {previewResult.realTotalMin} Min.
-              </span>
-              <span>Basis: {previewResult.baseMin} Min. ({previewResult.km} km)</span>
-              <span>Stau-/Verkehrszuschlag: +{previewResult.trafficDelayMin} Min.</span>
-              <span>Puffer gesamt: +{previewResult.bufferMin} Min.</span>
+                {tr('Gesamtbedarf:')}{' '}{previewResult.realTotalMin} {tr('Min.')}</span>
+              <span>{tr('Basis:')}{' '}{previewResult.baseMin} {tr('Min. (')}{previewResult.km} {tr('km)')}</span>
+              <span>{tr('Stau-/Verkehrszuschlag: +')}{previewResult.trafficDelayMin} {tr('Min.')}</span>
+              <span>{tr('Puffer gesamt: +')}{previewResult.bufferMin} {tr('Min.')}</span>
               <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200">
                 {previewResult.appliedWindowLabel}
               </span>
             </div>
             <div className="text-[11px] text-slate-600">
-              Streckenmix: {previewResult.segmentBreakdown.urbanPct}% Innerorts ·{' '}
-              {previewResult.segmentBreakdown.ruralPct}% Überland ·{' '}
-              {previewResult.segmentBreakdown.highwayPct}% Autobahn ({previewResult.routingSource})
+              {tr('Streckenmix:')}{' '}{previewResult.segmentBreakdown.urbanPct}{tr('% Innerorts ·')}{' '}
+              {previewResult.segmentBreakdown.ruralPct}{tr('% Überland ·')}{' '}
+              {previewResult.segmentBreakdown.highwayPct}{tr('% Autobahn (')}{previewResult.routingSource})
             </div>
             {previewResult.specialRideWarning && (
               <div className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
@@ -853,16 +840,14 @@ export const TrafficProfileEditorCard: React.FC = () => {
       <SectionCard
         tone="amber"
         icon={<Sparkles className="h-4.5 w-4.5" />}
-        title="Monatliche Erfahrungs-Kalibrierung (Fahrlehrer-Feedback)"
-        subtitle="Aggregiert anonymisierte Verspätungs-Meldungen aus dem Kalender und schlägt Faktor-Anpassungen vor (Übernahme nur nach Bestätigung)."
+        title={tr('Monatliche Erfahrungs-Kalibrierung (Fahrlehrer-Feedback)')}
+        subtitle={tr('Aggregiert anonymisierte Verspätungs-Meldungen aus dem Kalender und schlägt Faktor-Anpassungen vor (Übernahme nur nach Bestätigung).')}
       >
         {suggestions.length === 0 ? (
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             <span>
-              Aktuell liegen keine offenen Kalibrierungsvorschläge vor. Fahrlehrer können bei
-              Tagesketten direkt über „Stau melden (+10 / +15 Min.)“ Feedback geben.
-            </span>
+              {tr('Aktuell liegen keine offenen Kalibrierungsvorschläge vor. Fahrlehrer können bei Tagesketten direkt über „Stau melden (+10 / +15 Min.)“ Feedback geben.')}</span>
           </div>
         ) : (
           <div className="space-y-2">
@@ -885,8 +870,8 @@ export const TrafficProfileEditorCard: React.FC = () => {
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>
                       {applyingCalId === s.id
-                        ? 'Übernehme…'
-                        : `Auf ${s.suggestedFactor.toFixed(2)}x übernehmen`}
+                        ? tr('Übernehme…')
+                        : tr('Auf {{v0}}x übernehmen', { v0: s.suggestedFactor.toFixed(2) })}
                     </span>
                   </button>
                 )}

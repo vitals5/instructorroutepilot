@@ -37,6 +37,7 @@ import type {
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 import { SectionCard, ToggleOptionCard } from './UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 interface CalendarFeedCardProps {
   embedded?: boolean;
@@ -73,6 +74,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
   compact = false,
   calendarName = 'Fahrschulen RoutePilot',
 }) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const [copiedHttps, setCopiedHttps] = useState(false);
   const [webcalFallbackVisible, setWebcalFallbackVisible] = useState(false);
@@ -208,7 +210,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
       className={secondaryCls}
     >
       <ExternalLink className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
-      <span>Outlook Web</span>
+      <span>{tr('Outlook Web')}</span>
     </a>
   );
 
@@ -221,7 +223,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
       className={secondaryCls}
     >
       <ExternalLink className="h-3.5 w-3.5" />
-      <span>Microsoft 365</span>
+      <span>{tr('Microsoft 365')}</span>
     </a>
   ) : null;
 
@@ -237,7 +239,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
       ) : (
         <Copy className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
       )}
-      <span>{copiedHttps ? 'Link kopiert' : 'Link kopieren (HTTPS)'}</span>
+      <span>{copiedHttps ? tr('Link kopiert') : tr('Link kopieren (HTTPS)')}</span>
     </button>
   );
 
@@ -280,18 +282,16 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <div className="font-semibold">
-                  Keine lokale Kalender-App für <code className="font-mono">webcal://</code> verknüpft?
-                </div>
+                  {tr('Keine lokale Kalender-App für')}{' '}<code className="font-mono">webcal://</code> {tr('verknüpft?')}</div>
                 <p className="mt-0.5 text-[11px] leading-snug text-amber-900">
-                  Auf Android, Windows/Linux ohne lokal verknüpftes Outlook/Thunderbird oder in In-App-Browsern reagiert{' '}
-                  <code className="font-mono">webcal://</code> häufig nicht. Wähle einfach direkt deinen Web-Kalender oder nutze den HTTPS-Link:
-                </p>
+                  {tr('Auf Android, Windows/Linux ohne lokal verknüpftes Outlook/Thunderbird oder in In-App-Browsern reagiert')}{' '}
+                  <code className="font-mono">webcal://</code> {tr('häufig nicht. Wähle einfach direkt deinen Web-Kalender oder nutze den HTTPS-Link:')}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setWebcalFallbackVisible(false)}
-              aria-label="Hinweis schließen"
+              aria-label={tr('Hinweis schließen')}
               className="rounded-md p-0.5 text-amber-800 hover:bg-amber-200/60"
             >
               <X className="h-3.5 w-3.5" />
@@ -305,7 +305,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
               className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-950"
             >
               <Calendar className="h-3 w-3" />
-              <span>Google Calendar öffnen</span>
+              <span>{tr('Google Calendar öffnen')}</span>
             </a>
             <a
               href={links.outlookLiveUrl}
@@ -314,7 +314,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100/60"
             >
               <ExternalLink className="h-3 w-3" />
-              <span>Outlook.com</span>
+              <span>{tr('Outlook.com')}</span>
             </a>
             <a
               href={links.outlookOfficeUrl}
@@ -323,7 +323,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100/60"
             >
               <ExternalLink className="h-3 w-3" />
-              <span>Microsoft 365</span>
+              <span>{tr('Microsoft 365')}</span>
             </a>
             <button
               type="button"
@@ -331,7 +331,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100/60"
             >
               {copiedHttps ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedHttps ? 'HTTPS-Link kopiert' : 'HTTPS-Link kopieren'}</span>
+              <span>{copiedHttps ? tr('HTTPS-Link kopiert') : tr('HTTPS-Link kopieren')}</span>
             </button>
           </div>
         </div>
@@ -341,6 +341,7 @@ export const CalendarSubscribeActions: React.FC<CalendarSubscribeActionsProps> =
 };
 
 export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = false }) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -481,18 +482,18 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
       {loading && !settings ? (
         <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>Lade Kalender-Abo-Einstellungen…</span>
+          <span>{tr('Lade Kalender-Abo-Einstellungen…')}</span>
         </div>
       ) : !settings ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-          <span>Kalender-Abo-Status konnte gerade nicht geladen werden.</span>
+          <span>{tr('Kalender-Abo-Status konnte gerade nicht geladen werden.')}</span>
           <button
             type="button"
             onClick={() => void loadSettings()}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Neu laden</span>
+            <span>{tr('Neu laden')}</span>
           </button>
         </div>
       ) : (
@@ -501,10 +502,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <span>
-                <strong>Konto abgeschlossen / archiviert:</strong> Es werden keine zukünftigen
-                Termine mehr im Feed ausgeliefert. Bestehende Abos werden nach einer Übergangsfrist
-                automatisch beendet.
-              </span>
+                <strong>{tr('Konto abgeschlossen / archiviert:')}</strong> {tr('Es werden keine zukünftigen Termine mehr im Feed ausgeliefert. Bestehende Abos werden nach einer Übergangsfrist automatisch beendet.')}</span>
             </div>
           )}
 
@@ -513,8 +511,8 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
             checked={settings.enabled}
             disabled={saving || rotating || (settings.archivedStudentWarning && !settings.enabled)}
             onChange={handleToggleEnabled}
-            title="Live-Kalender-Abo aktivieren"
-            description="Synchronisiert Fahrstunden, Abholorte, Prüfungstage und Änderungen automatisch per iCal/WebCal in Apple Kalender, Google Calendar, Samsung Calendar und Microsoft Outlook — ohne manuelle .ics-Downloads."
+            title={tr('Live-Kalender-Abo aktivieren')}
+            description={tr('Synchronisiert Fahrstunden, Abholorte, Prüfungstage und Änderungen automatisch per iCal/WebCal in Apple Kalender, Google Calendar, Samsung Calendar und Microsoft Outlook — ohne manuelle .ics-Downloads.')}
           />
 
           {settings.enabled && settings.httpsUrl && webcalUrl && (
@@ -524,34 +522,32 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
               <div className="space-y-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    HTTPS-Feed-URL (z. B. für Google Calendar → „Per URL hinzufügen“)
-                  </label>
+                    {tr('HTTPS-Feed-URL (z. B. für Google Calendar → „Per URL hinzufügen“)')}</label>
                   <input
                     type="text"
                     readOnly
                     value={settings.httpsUrl}
                     onFocus={(e) => e.currentTarget.select()}
-                    aria-label="HTTPS Kalender-Feed URL"
+                    aria-label={tr('HTTPS Kalender-Feed URL')}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] text-slate-800 select-all"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    WebCal-Link (Apple Kalender / macOS / Outlook Desktop)
-                  </label>
+                    {tr('WebCal-Link (Apple Kalender / macOS / Outlook Desktop)')}</label>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
                       readOnly
                       value={webcalUrl}
                       onFocus={(e) => e.currentTarget.select()}
-                      aria-label="WebCal Kalender-Feed URL"
+                      aria-label={tr('WebCal Kalender-Feed URL')}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] text-slate-600 select-all"
                     />
                     <button
                       type="button"
                       onClick={() => void handleCopyWebcalUrl()}
-                      title="WebCal-Link kopieren"
+                      title={tr('WebCal-Link kopieren')}
                       className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
                     >
                       {copiedWebcal ? (
@@ -559,7 +555,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
-                      <span>{copiedWebcal ? 'Kopiert' : 'WebCal'}</span>
+                      <span>{copiedWebcal ? tr('Kopiert') : tr('WebCal')}</span>
                     </button>
                   </div>
                 </div>
@@ -588,7 +584,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                 <EyeOff className="h-4 w-4 text-teal-700" />
-                <span>Datenschutz-Modus für externe Kalender-Clients</span>
+                <span>{tr('Datenschutz-Modus für externe Kalender-Clients')}</span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {(
@@ -639,13 +635,12 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/45 p-3.5 space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-indigo-950">
                 <Users className="h-4 w-4 text-indigo-700" />
-                <span>Büro- &amp; Team-Umfang (Zuteiler / Fahrschulleitung)</span>
+                <span>{tr('Büro- & Team-Umfang (Zuteiler / Fahrschulleitung)')}</span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                    Angezeigte Termine im Feed
-                  </label>
+                    {tr('Angezeigte Termine im Feed')}</label>
                   <select
                     value={settings.scope}
                     disabled={saving}
@@ -653,14 +648,14 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                   >
                     {settings.role === 'school_admin' && (
-                      <option value="own">Nur meine eigenen Termine &amp; Blöcke</option>
+                      <option value="own">{tr('Nur meine eigenen Termine & Blöcke')}</option>
                     )}
-                    <option value="school">Gesamte Fahrschule (alle Fahrlehrer)</option>
+                    <option value="school">{tr('Gesamte Fahrschule (alle Fahrlehrer)')}</option>
                     {settings.availableInstructors.length > 0 && (
-                      <option value="instructor">Einzelner Fahrlehrer</option>
+                      <option value="instructor">{tr('Einzelner Fahrlehrer')}</option>
                     )}
                     {settings.availableBranches.length > 0 && (
-                      <option value="branch">Bestimmte Filiale</option>
+                      <option value="branch">{tr('Bestimmte Filiale')}</option>
                     )}
                   </select>
                 </div>
@@ -668,8 +663,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
                 {settings.scope === 'instructor' && (
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Ausgewählter Fahrlehrer
-                    </label>
+                      {tr('Ausgewählter Fahrlehrer')}</label>
                     <select
                       value={settings.filterInstructorId ?? ''}
                       disabled={saving}
@@ -693,8 +687,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
                 {settings.scope === 'branch' && (
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Ausgewählte Filiale
-                    </label>
+                      {tr('Ausgewählte Filiale')}</label>
                     <select
                       value={settings.filterBranchId ?? ''}
                       disabled={saving}
@@ -723,14 +716,12 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
               <span className="inline-flex items-center gap-1">
                 <ShieldCheck className="h-3.5 w-3.5 text-teal-700" />
                 <span>
-                  Zeitraum: heute − {settings.windowDaysPast} bis +{settings.windowDaysFuture} Tage
-                </span>
+                  {tr('Zeitraum: heute −')}{' '}{settings.windowDaysPast} {tr('bis +')}{settings.windowDaysFuture} {tr('Tage')}</span>
               </span>
               <span>
-                Stornos {settings.cancelledGraceHours} Std. als [ABGESAGT]
-              </span>
+                {tr('Stornos')}{' '}{settings.cancelledGraceHours} {tr('Std. als [ABGESAGT]')}</span>
               <span>
-                Letzter Abruf:{' '}
+                {tr('Letzter Abruf:')}{' '}
                 <strong>{formatCalendarFeedLastAccessedDe(settings.lastAccessedAt)}</strong>
               </span>
             </div>
@@ -747,7 +738,7 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
                 ) : (
                   <RefreshCw className="h-3 w-3" />
                 )}
-                <span>Link neu generieren (alten Link ungültig machen)</span>
+                <span>{tr('Link neu generieren (alten Link ungültig machen)')}</span>
               </button>
             )}
           </div>
@@ -756,9 +747,9 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
 
       <ConfirmDialog
         isOpen={confirmRotateOpen}
-        title="Kalender-Link wirklich neu generieren?"
+        title={tr('Kalender-Link wirklich neu generieren?')}
         message="Der bisherige geheime Kalender-Link wird sofort ungültig (HTTP 404). Bereits abonnierte Geräte müssen anschließend mit dem neuen Link neu verknüpft werden."
-        confirmLabel="Neuen Link erzeugen"
+        confirmLabel={tr('Neuen Link erzeugen')}
         destructive
         onConfirm={() => void handleRotateToken()}
         onCancel={() => setConfirmRotateOpen(false)}
@@ -766,9 +757,9 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
 
       <ConfirmDialog
         isOpen={confirmDisableOpen}
-        title="Live-Kalender-Abo deaktivieren?"
+        title={tr('Live-Kalender-Abo deaktivieren?')}
         message="Beim Ausschalten wird dein persönlicher Token sofort widerrufen. Abonnierte Kalender-Apps erhalten keinen Zugriff mehr, bis du das Abo wieder aktivierst."
-        confirmLabel="Abo deaktivieren"
+        confirmLabel={tr('Abo deaktivieren')}
         destructive
         onConfirm={() => void handleConfirmDisable()}
         onCancel={() => setConfirmDisableOpen(false)}
@@ -784,8 +775,8 @@ export const CalendarFeedCard: React.FC<CalendarFeedCardProps> = ({ embedded = f
     <SectionCard
       tone="teal"
       icon={<CalendarSync className="h-4.5 w-4.5" />}
-      title="Kalender-Abo (iCal / WebCal)"
-      subtitle="Automatisch aktualisierender Live-Feed für Apple Kalender, Google Calendar, Samsung & Outlook."
+      title={tr('Kalender-Abo (iCal / WebCal)')}
+      subtitle={tr('Automatisch aktualisierender Live-Feed für Apple Kalender, Google Calendar, Samsung & Outlook.')}
     >
       {innerContent}
     </SectionCard>
@@ -796,12 +787,13 @@ export const CalendarFeedModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
 }> = ({ isOpen, onClose }) => {
+  const { tr } = useI18n();
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Kalender-Abo (iCal / WebCal)"
-      subtitle="Abonniere deinen aktuellen Fahrstunden-Plan einmalig auf Smartphone oder PC."
+      title={tr('Kalender-Abo (iCal / WebCal)')}
+      subtitle={tr('Abonniere deinen aktuellen Fahrstunden-Plan einmalig auf Smartphone oder PC.')}
       maxWidthClass="max-w-2xl"
     >
       <CalendarFeedCard embedded />

@@ -19,6 +19,7 @@ import type {
   InstructorAbsencePreviewResponseDto,
 } from '../../types/api';
 import { Modal } from '../common/Modal';
+import { useI18n } from '../../store/I18nContext';
 
 interface InstructorAbsenceModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
   initialDate,
   onClose,
 }) => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const { workspace, canSwitchInstructor, previewInstructorAbsence, applyInstructorAbsence } =
     useInstructor();
@@ -302,15 +304,15 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Fahrlehrer-Ausfall & Vertretung regeln"
-      subtitle="Betroffene Termine prüfen, automatisch auf kompatible Kollegen umverteilen (inkl. Klasse, Getriebe & 495-Min.-FahrlG) oder ausfallbedingt absagen."
+      title={tr('Fahrlehrer-Ausfall & Vertretung regeln')}
+      subtitle={tr('Betroffene Termine prüfen, automatisch auf kompatible Kollegen umverteilen (inkl. Klasse, Getriebe & 495-Min.-FahrlG) oder ausfallbedingt absagen.')}
       maxWidthClass="max-w-4xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-slate-500">
             {preview
-              ? `${preview.summary.totalAffectedCount} betroffene Termine (${preview.summary.reassignableCount} direkt übergebbar)`
-              : 'Zeitraum wählen und Prüfung starten'}
+              ? tr('{{v0}} betroffene Termine ({{v1}} direkt übergebbar)', { v0: preview.summary.totalAffectedCount, v1: preview.summary.reassignableCount })
+              : tr('Zeitraum wählen und Prüfung starten')}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -318,8 +320,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
               onClick={onClose}
               className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Schließen
-            </button>
+              {tr('Schließen')}</button>
             {preview && (
               <button
                 type="button"
@@ -328,7 +329,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Entscheidungen & Ausfall-Blocker anwenden</span>
+                <span>{tr('Entscheidungen & Ausfall-Blocker anwenden')}</span>
               </button>
             )}
           </div>
@@ -338,37 +339,33 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
       <div className="space-y-4">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-700">1. Fahrlehrer & Ausfallzeitraum</span>
+            <span className="text-xs font-semibold text-slate-700">{tr('1. Fahrlehrer & Ausfallzeitraum')}</span>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => applyRangePreset('today')}
                 className="rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-50"
               >
-                Heute ganztägig
-              </button>
+                {tr('Heute ganztägig')}</button>
               <button
                 type="button"
                 onClick={() => applyRangePreset('tomorrow')}
                 className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
               >
-                Morgen
-              </button>
+                {tr('Morgen')}</button>
               <button
                 type="button"
                 onClick={() => applyRangePreset('three_days')}
                 className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
               >
-                3 Tage
-              </button>
+                {tr('3 Tage')}</button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="lg:col-span-2">
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Betroffener Fahrlehrer
-              </label>
+                {tr('Betroffener Fahrlehrer')}</label>
               <select
                 value={absentInstructorId}
                 disabled={!canSelectAnyInstructor}
@@ -387,7 +384,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Von Datum</label>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">{tr('Von Datum')}</label>
               <input
                 type="date"
                 value={startDate}
@@ -401,7 +398,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Bis Datum</label>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">{tr('Bis Datum')}</label>
               <input
                 type="date"
                 value={endDate}
@@ -415,7 +412,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
 
             <div className="grid grid-cols-2 gap-1.5">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">Ab</label>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">{tr('Ab')}</label>
                 <input
                   type="time"
                   value={startTime}
@@ -427,7 +424,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">Bis</label>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">{tr('Bis')}</label>
                 <input
                   type="time"
                   value={endTime}
@@ -444,14 +441,13 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Optionaler Hinweis an Schüler
-              </label>
+                {tr('Optionaler Hinweis an Schüler')}</label>
               <input
                 type="text"
                 maxLength={200}
                 value={studentNote}
                 onChange={(e) => setStudentNote(e.target.value)}
-                placeholder="z. B. Krankheitsbedingter Ausfall"
+                placeholder={tr('z. B. Krankheitsbedingter Ausfall')}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
               />
             </div>
@@ -463,7 +459,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                   onChange={(e) => setCreateAbsenceBlock(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700"
                 />
-                <span>Ausfall-Blocker („absence_sick“) im KI-Planer automatisch setzen</span>
+                <span>{tr('Ausfall-Blocker („absence_sick“) im KI-Planer automatisch setzen')}</span>
               </label>
               <label className="flex items-center gap-2 text-xs text-slate-700">
                 <input
@@ -472,7 +468,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                   onChange={(e) => setNotifyStudents(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700"
                 />
-                <span>Betroffene Fahrschüler automatisch per E-Mail informieren</span>
+                <span>{tr('Betroffene Fahrschüler automatisch per E-Mail informieren')}</span>
               </label>
             </div>
           </div>
@@ -489,7 +485,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
               ) : (
                 <Users className="h-3.5 w-3.5" />
               )}
-              <span>Betroffene Termine & Vertretungen prüfen</span>
+              <span>{tr('Betroffene Termine & Vertretungen prüfen')}</span>
             </button>
           </div>
         </div>
@@ -507,8 +503,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900 flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>
-              Im gewählten Zeitraum ({formatDateDe(preview.startDate)} – {formatDateDe(preview.endDate)}) liegen keine aktiven Fahrtermine vor. Sie können dennoch den Ausfall-Blocker direkt speichern.
-            </span>
+              {tr('Im gewählten Zeitraum (')}{formatDateDe(preview.startDate)} – {formatDateDe(preview.endDate)}{tr(') liegen keine aktiven Fahrtermine vor. Sie können dennoch den Ausfall-Blocker direkt speichern.')}</span>
           </div>
         )}
 
@@ -516,23 +511,20 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-700">
-                2. Aktionsliste pro Termin ({preview.affectedRides.length} Termine)
-              </span>
+                {tr('2. Aktionsliste pro Termin (')}{preview.affectedRides.length} {tr('Termine)')}</span>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={handleSelectAllEligible}
                   className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
                 >
-                  Alle lösbaren automatisch übergeben
-                </button>
+                  {tr('Alle lösbaren automatisch übergeben')}</button>
                 <button
                   type="button"
                   onClick={handleCancelRemainingWithoutSub}
                   className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
                 >
-                  Übrige ausfallbedingt absagen
-                </button>
+                  {tr('Übrige ausfallbedingt absagen')}</button>
               </div>
             </div>
 
@@ -557,13 +549,12 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="font-semibold text-slate-900">
-                          {formatDateDe(ride.date)}, {ride.startTime}–{ride.endTime} Uhr
-                        </span>
+                          {formatDateDe(ride.date)}, {ride.startTime}–{ride.endTime} {tr('Uhr')}</span>
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-800">
                           {ride.studentName}
                         </span>
                         <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                          Kl. {ride.licenseClass}
+                          {tr('Kl.')}{' '}{ride.licenseClass}
                         </span>
                         <span className="text-[11px] text-slate-500">
                           {ride.vehicleCode} · {ride.pickupLabel}
@@ -577,8 +568,8 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                         }`}
                       >
                         {eligibleCount > 0
-                          ? `${eligibleCount} Vertretung(en) frei`
-                          : 'Keine freie Vertretung'}
+                          ? tr('{{v0}} Vertretung(en) frei', { v0: eligibleCount })
+                          : tr('Keine freie Vertretung')}
                       </span>
                     </div>
 
@@ -594,7 +585,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                         }`}
                       >
                         <UserCheck className="h-3 w-3" />
-                        <span>An Kollege übergeben</span>
+                        <span>{tr('An Kollege übergeben')}</span>
                       </button>
 
                       <button
@@ -607,7 +598,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                         }`}
                       >
                         <CalendarX2 className="h-3 w-3" />
-                        <span>Ausfallbedingt absagen</span>
+                        <span>{tr('Ausfallbedingt absagen')}</span>
                       </button>
 
                       <button
@@ -619,7 +610,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        <span>Unverändert</span>
+                        <span>{tr('Unverändert')}</span>
                       </button>
                     </div>
 
@@ -627,8 +618,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
                         <div>
                           <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
-                            Vertretungsfahrlehrer (inkl. FahrlG-Minuten)
-                          </label>
+                            {tr('Vertretungsfahrlehrer (inkl. FahrlG-Minuten)')}</label>
                           <select
                             value={dec.substituteInstructorId}
                             onChange={(e) =>
@@ -644,8 +634,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                               >
                                 {cand.eligible ? '✓ ' : '✗ '}
                                 {cand.instructorName} ({cand.dailyMinutesBefore}→
-                                {cand.dailyMinutesAfter}/{cand.maxDailyPracticalMinutes} Min.)
-                                {!cand.eligible && cand.ineligibleReasons[0]
+                                {cand.dailyMinutesAfter}/{cand.maxDailyPracticalMinutes} {tr('Min.)')}{' '}{!cand.eligible && cand.ineligibleReasons[0]
                                   ? ` — ${cand.ineligibleReasons[0]}`
                                   : ''}
                               </option>
@@ -656,8 +645,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                         {selectedCand && selectedCand.compatibleVehicles.length > 0 && (
                           <div>
                             <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
-                              Kompatibles Fahrzeug
-                            </label>
+                              {tr('Kompatibles Fahrzeug')}</label>
                             <select
                               value={dec.vehicleId}
                               onChange={(e) =>
@@ -674,7 +662,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                                 <option key={v.vehicleId} value={v.vehicleId}>
                                   {v.vehicleCode} · {v.vehicleLabel}
                                   {v.isOriginalRideVehicle
-                                    ? ' (bisheriges Fahrzeug)'
+                                    ? tr('(bisheriges Fahrzeug)')
                                     : v.isInstructorDefaultVehicle
                                       ? ' (Stammfahrzeug Kollege)'
                                       : ''}
@@ -691,8 +679,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                       <div className="rounded-lg border border-rose-100 bg-rose-50/70 px-2.5 py-1.5 text-[11px] text-rose-800 flex items-center gap-1.5">
                         <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                         <span>
-                          Status wird auf „Fahrschul-Absage (Ausfall)“ gesetzt — Slot wird sofort frei, dem Schüler wird nichts angelastet.
-                        </span>
+                          {tr('Status wird auf „Fahrschul-Absage (Ausfall)“ gesetzt — Slot wird sofort frei, dem Schüler wird nichts angelastet.')}</span>
                       </div>
                     )}
                   </div>
@@ -708,7 +695,7 @@ export const InstructorAbsenceModal: React.FC<InstructorAbsenceModalProps> = ({
                   onChange={(e) => setConfirmFahrlgOverride(e.target.checked)}
                   className="rounded border-amber-400 text-amber-700"
                 />
-                <span>FahrlG-Warnung bei Vertretung ausdrücklich bestätigen (warn_only)</span>
+                <span>{tr('FahrlG-Warnung bei Vertretung ausdrücklich bestätigen (warn_only)')}</span>
               </label>
             )}
           </div>

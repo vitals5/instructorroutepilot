@@ -40,6 +40,7 @@ import type {
 } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { useI18n } from '../../store/I18nContext';
 
 export interface VehicleAvailabilityModalProps {
   isOpen: boolean;
@@ -54,6 +55,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
   vehicle,
   onClose,
 }) => {
+  const { tr } = useI18n();
   const {
     workspace,
     setVehicleAvailabilityMode,
@@ -326,7 +328,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
       );
       pushToast(
         'success',
-        `${wizIntervalWeeks}-Wochen-Wechsel eingerichtet (A: KW ${res.previewWeeksA.join(', ')}; B: KW ${res.previewWeeksB.join(', ')}).`,
+        tr('{{v0}}-Wochen-Wechsel eingerichtet (A: KW {{v1}}; B: KW {{v2}}).', { v0: wizIntervalWeeks, v1: res.previewWeeksA.join(', '), v2: res.previewWeeksB.join(', ') }),
       );
       setTab('overview');
     } catch (err) {
@@ -425,7 +427,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Fahrzeug-Verfügbarkeit & Rhythmus-Teilung"
+      title={tr('Fahrzeug-Verfügbarkeit & Rhythmus-Teilung')}
       subtitle={`${liveVehicle.code} · ${liveVehicle.label}`}
       maxWidthClass="max-w-3xl"
     >
@@ -447,8 +449,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
-              Uneingeschränkt (ganzer Pool)
-            </button>
+              {tr('Uneingeschränkt (ganzer Pool)')}</button>
             <button
               type="button"
               disabled={busy}
@@ -460,7 +461,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
               }`}
             >
               <Repeat className="h-3.5 w-3.5" />
-              <span>Feste Zeitfenster / Teilen</span>
+              <span>{tr('Feste Zeitfenster / Teilen')}</span>
             </button>
           </div>
         </div>
@@ -475,7 +476,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            Übersicht &amp; Regeln ({vehicleRules.length})
+            {tr('Übersicht & Regeln (')}{vehicleRules.length})
           </button>
           <button
             type="button"
@@ -492,7 +493,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
             }`}
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
-            <span>2-Wochen-Wechsel Assistent</span>
+            <span>{tr('2-Wochen-Wechsel Assistent')}</span>
           </button>
           <button
             type="button"
@@ -509,7 +510,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
             }`}
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>{editingRuleId ? 'Regel bearbeiten' : 'Ausnahme / Tausch / Regel'}</span>
+            <span>{editingRuleId ? tr('Regel bearbeiten') : tr('Ausnahme / Tausch / Regel')}</span>
           </button>
         </div>
 
@@ -547,10 +548,9 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
             {currentMode === 'scheduled_windows' && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-700">
-                  <span>14-Tage-Vorschau für {workspace.instructorProfile.fullName || 'Sie'}</span>
+                  <span>{tr('14-Tage-Vorschau für')}{' '}{workspace.instructorProfile.fullName || 'Sie'}</span>
                   <span className="text-[11px] font-normal text-slate-500">
-                    Grün = zugewiesen · Grau schraffiert = Kollege / nicht zugewiesen
-                  </span>
+                    {tr('Grün = zugewiesen · Grau schraffiert = Kollege / nicht zugewiesen')}</span>
                 </div>
                 <div className="grid grid-cols-7 gap-1.5">
                   {preview14Days.map((day) => (
@@ -559,7 +559,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                       title={
                         day.allowed
                           ? `${formatDateDe(day.dateIso)}: ${day.windowLabel}`
-                          : `${formatDateDe(day.dateIso)}: nicht zugewiesen`
+                          : tr('{{v0}}: nicht zugewiesen', { v0: formatDateDe(day.dateIso) })
                       }
                       className={`rounded-lg border px-1.5 py-1 text-center text-[10px] ${
                         day.allowed
@@ -570,7 +570,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                       <div className="font-bold">
                         {formatWeekdayShortDe(day.dateIso)} {formatDateShortDe(day.dateIso)}
                       </div>
-                      <div className="text-[9.5px] opacity-80">KW {day.isoWeek}</div>
+                      <div className="text-[9.5px] opacity-80">{tr('KW')}{' '}{day.isoWeek}</div>
                     </div>
                   ))}
                 </div>
@@ -580,12 +580,9 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
             {vehicleRules.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-xs text-slate-600">
                 <p className="font-semibold text-slate-800">
-                  Noch keine Verfügbarkeitsregeln oder Ausnahmen hinterlegt.
-                </p>
+                  {tr('Noch keine Verfügbarkeitsregeln oder Ausnahmen hinterlegt.')}</p>
                 <p className="mt-1">
-                  Starten Sie z. B. den <strong>2-Wochen-Wechsel Assistenten</strong>, um das
-                  Fahrzeug im KW-Rhythmus zwischen zwei Fahrlehrern aufzuteilen.
-                </p>
+                  {tr('Starten Sie z. B. den')}{' '}<strong>{tr('2-Wochen-Wechsel Assistenten')}</strong>{tr(', um das Fahrzeug im KW-Rhythmus zwischen zwei Fahrlehrern aufzuteilen.')}</p>
               </div>
             ) : (
               <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
@@ -650,20 +647,20 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                                   key={kw.mondayIso}
                                   className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700"
                                 >
-                                  KW {kw.isoWeek}
+                                  {tr('KW')}{' '}{kw.isoWeek}
                                 </span>
                               ))}
                             </>
                           ) : (
                             <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
                               <CalendarDays className="h-3 w-3" />
-                              {r.specificDate ? formatDateDe(r.specificDate) : 'Datum'}
+                              {r.specificDate ? formatDateDe(r.specificDate) : tr('Datum')}
                             </span>
                           )}
                           {handoverText && (
                             <span className="inline-flex items-center gap-1 text-slate-700">
                               <MapPin className="h-3 w-3" />
-                              Übergabe: {handoverText}
+                              {tr('Übergabe:')}{' '}{handoverText}
                             </span>
                           )}
                         </div>
@@ -675,7 +672,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                           disabled={busy}
                           onClick={() => openEditRule(r)}
                           className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                          title="Regel bearbeiten"
+                          title={tr('Regel bearbeiten')}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -684,7 +681,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                           disabled={busy}
                           onClick={() => void handleDeleteRule(r.id)}
                           className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
-                          title="Regel löschen"
+                          title={tr('Regel löschen')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -700,20 +697,17 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
         {tab === 'wizard' && (
           <form onSubmit={handleApplyWizard} className="space-y-3 text-xs">
             <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-teal-950">
-              Richtet das abwechselnde Fahrzeug-Sharing mit einem Klick ein und aktiviert automatisch
-              die Zeitfenster-Steuerung für dieses Fahrzeug.
-            </div>
+              {tr('Richtet das abwechselnde Fahrzeug-Sharing mit einem Klick ein und aktiviert automatisch die Zeitfenster-Steuerung für dieses Fahrzeug.')}</div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Fahrlehrer A (startet ab Startwoche)
-                </label>
+                  {tr('Fahrlehrer A (startet ab Startwoche)')}</label>
                 <select
                   value={wizInstrA}
                   onChange={(e) => setWizInstrA(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
                 >
-                  <option value="">Bitte wählen…</option>
+                  <option value="">{tr('Bitte wählen…')}</option>
                   {instructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.fullName}
@@ -726,21 +720,20 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                       key={w.mondayIso}
                       className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-900"
                     >
-                      KW {w.isoWeek}
+                      {tr('KW')}{' '}{w.isoWeek}
                     </span>
                   ))}
                 </div>
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Fahrlehrer B (Folgewoche)
-                </label>
+                  {tr('Fahrlehrer B (Folgewoche)')}</label>
                 <select
                   value={wizInstrB}
                   onChange={(e) => setWizInstrB(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
                 >
-                  <option value="">Bitte wählen…</option>
+                  <option value="">{tr('Bitte wählen…')}</option>
                   {instructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.fullName}
@@ -753,7 +746,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                       key={w.mondayIso}
                       className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-900"
                     >
-                      KW {w.isoWeek}
+                      {tr('KW')}{' '}{w.isoWeek}
                     </span>
                   ))}
                 </div>
@@ -762,7 +755,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="col-span-2 sm:col-span-1">
-                <label className="mb-1 block font-semibold text-slate-700">Startwoche (Datum)</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Startwoche (Datum)')}</label>
                 <input
                   type="date"
                   value={wizAnchorDate}
@@ -771,7 +764,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 />
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Rhythmus (Wochen)</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Rhythmus (Wochen)')}</label>
                 <input
                   type="number"
                   min={2}
@@ -782,7 +775,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 />
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Von</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Von')}</label>
                 <input
                   type="time"
                   value={wizStartTime}
@@ -791,7 +784,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 />
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Bis</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Bis')}</label>
                 <input
                   type="time"
                   value={wizEndTime}
@@ -802,7 +795,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
             </div>
 
             <div>
-              <label className="mb-1 block font-semibold text-slate-700">Wochentage</label>
+              <label className="mb-1 block font-semibold text-slate-700">{tr('Wochentage')}</label>
               <div className="flex flex-wrap gap-1.5">
                 {WEEKDAYS.map((wd) => {
                   const num = WEEKDAY_TO_NUM[wd];
@@ -818,7 +811,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                           : 'border-slate-300 bg-white text-slate-700'
                       }`}
                     >
-                      {WEEKDAY_LABELS_SHORT[wd]}
+                      {tr(WEEKDAY_LABELS_SHORT[wd])}
                     </button>
                   );
                 })}
@@ -828,14 +821,13 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Übergabe-Filiale (optional)
-                </label>
+                  {tr('Übergabe-Filiale (optional)')}</label>
                 <select
                   value={wizHandoverBranchId}
                   onChange={(e) => setWizHandoverBranchId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2"
                 >
-                  <option value="">Keine</option>
+                  <option value="">{tr('Keine')}</option>
                   {workspace.branches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
@@ -845,14 +837,13 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Übergabe-Sonderort (optional)
-                </label>
+                  {tr('Übergabe-Sonderort (optional)')}</label>
                 <select
                   value={wizHandoverSpecialId}
                   onChange={(e) => setWizHandoverSpecialId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2"
                 >
-                  <option value="">Keiner</option>
+                  <option value="">{tr('Keiner')}</option>
                   {(workspace.specialLocations ?? []).map((sl) => (
                     <option key={sl.id} value={sl.id}>
                       {sl.label}
@@ -862,13 +853,12 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Übergabe-Hinweis (optional)
-                </label>
+                  {tr('Übergabe-Hinweis (optional)')}</label>
                 <input
                   type="text"
                   value={wizHandoverLabel}
                   onChange={(e) => setWizHandoverLabel(e.target.value)}
-                  placeholder="z. B. Schlüsselbox Filiale Nord"
+                  placeholder={tr('z. B. Schlüsselbox Filiale Nord')}
                   className="w-full rounded-xl border border-slate-300 px-2.5 py-2"
                 />
               </div>
@@ -880,7 +870,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 checked={wizReplaceExisting}
                 onChange={(e) => setWizReplaceExisting(e.target.checked)}
               />
-              <span>Bestehende wiederkehrende Rhythmus-Regeln dieses Fahrzeugs ersetzen</span>
+              <span>{tr('Bestehende wiederkehrende Rhythmus-Regeln dieses Fahrzeugs ersetzen')}</span>
             </label>
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
@@ -890,15 +880,14 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 onClick={() => void handleCheckWizardConflicts()}
                 className="rounded-xl border border-slate-300 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Konflikte prüfen
-              </button>
+                {tr('Konflikte prüfen')}</button>
               <button
                 type="submit"
                 disabled={busy}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>Wechselrhythmus aktivieren</span>
+                <span>{tr('Wechselrhythmus aktivieren')}</span>
               </button>
             </div>
           </form>
@@ -908,25 +897,25 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
           <form onSubmit={handleSaveRuleForm} className="space-y-3 text-xs">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Regeltyp</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Regeltyp')}</label>
                 <select
                   value={ruleKind}
                   onChange={(e) => setRuleKind(e.target.value as VehicleAvailabilityRuleKind)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
                 >
-                  <option value="date_override_deny">Einmalige Sperre / Abgabe</option>
-                  <option value="date_override_allow">Einmalige Sonder-Freigabe</option>
-                  <option value="recurring_pattern">Wiederkehrendes Muster</option>
+                  <option value="date_override_deny">{tr('Einmalige Sperre / Abgabe')}</option>
+                  <option value="date_override_allow">{tr('Einmalige Sonder-Freigabe')}</option>
+                  <option value="recurring_pattern">{tr('Wiederkehrendes Muster')}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Fahrlehrer</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Fahrlehrer')}</label>
                 <select
                   value={ruleInstructorId}
                   onChange={(e) => setRuleInstructorId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
                 >
-                  <option value="">Alle Fahrlehrer</option>
+                  <option value="">{tr('Alle Fahrlehrer')}</option>
                   {instructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.fullName}
@@ -940,7 +929,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Alle X Wochen</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Alle X Wochen')}</label>
                     <input
                       type="number"
                       min={1}
@@ -951,7 +940,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Startwoche</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Startwoche')}</label>
                     <input
                       type="date"
                       value={ruleAnchorDate}
@@ -960,7 +949,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Von</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Von')}</label>
                     <input
                       type="time"
                       value={ruleStartTime}
@@ -969,7 +958,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Bis</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Bis')}</label>
                     <input
                       type="time"
                       value={ruleEndTime}
@@ -993,7 +982,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                             : 'border-slate-300 bg-white text-slate-700'
                         }`}
                       >
-                        {WEEKDAY_LABELS_SHORT[wd]}
+                        {tr(WEEKDAY_LABELS_SHORT[wd])}
                       </button>
                     );
                   })}
@@ -1003,7 +992,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
               <div className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Datum</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Datum')}</label>
                     <input
                       type="date"
                       value={ruleSpecificDate}
@@ -1012,7 +1001,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Von</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Von')}</label>
                     <input
                       type="time"
                       value={ruleStartTime}
@@ -1021,7 +1010,7 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Bis</label>
+                    <label className="mb-1 block font-semibold text-slate-700">{tr('Bis')}</label>
                     <input
                       type="time"
                       value={ruleEndTime}
@@ -1034,20 +1023,18 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 {!editingRuleId && (
                   <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-2.5">
                     <label className="mb-1 block font-semibold text-indigo-950">
-                      Optional: Direkt mit Kollege tauschen (Gegenbuchung automatisch anlegen)
-                    </label>
+                      {tr('Optional: Direkt mit Kollege tauschen (Gegenbuchung automatisch anlegen)')}</label>
                     <select
                       value={ruleSwapWithInstructorId}
                       onChange={(e) => setRuleSwapWithInstructorId(e.target.value)}
                       className="w-full rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5"
                     >
-                      <option value="">Kein automatischer Tausch (nur diese Ausnahme)</option>
+                      <option value="">{tr('Kein automatischer Tausch (nur diese Ausnahme)')}</option>
                       {instructors
                         .filter((i) => i.id !== ruleInstructorId)
                         .map((inst) => (
                           <option key={inst.id} value={inst.id}>
-                            {inst.fullName} (bekommt automatisch Gegenregel)
-                          </option>
+                            {inst.fullName} {tr('(bekommt automatisch Gegenregel)')}</option>
                         ))}
                     </select>
                   </div>
@@ -1057,13 +1044,13 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Übergabe-Filiale</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Übergabe-Filiale')}</label>
                 <select
                   value={ruleHandoverBranchId}
                   onChange={(e) => setRuleHandoverBranchId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2"
                 >
-                  <option value="">Keine</option>
+                  <option value="">{tr('Keine')}</option>
                   {workspace.branches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
@@ -1072,13 +1059,13 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Übergabe-Sonderort</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Übergabe-Sonderort')}</label>
                 <select
                   value={ruleHandoverSpecialId}
                   onChange={(e) => setRuleHandoverSpecialId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2"
                 >
-                  <option value="">Keiner</option>
+                  <option value="">{tr('Keiner')}</option>
                   {(workspace.specialLocations ?? []).map((sl) => (
                     <option key={sl.id} value={sl.id}>
                       {sl.label}
@@ -1087,24 +1074,24 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Übergabe-Hinweis</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Übergabe-Hinweis')}</label>
                 <input
                   type="text"
                   value={ruleHandoverLabel}
                   onChange={(e) => setRuleHandoverLabel(e.target.value)}
-                  placeholder="Optional"
+                  placeholder={tr('Optional')}
                   className="w-full rounded-xl border border-slate-300 px-2.5 py-2"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block font-semibold text-slate-700">Notiz (optional)</label>
+              <label className="mb-1 block font-semibold text-slate-700">{tr('Notiz (optional)')}</label>
               <input
                 type="text"
                 value={ruleNotes}
                 onChange={(e) => setRuleNotes(e.target.value)}
-                placeholder="z. B. Prüfung vormittags bei Kollege B"
+                placeholder={tr('z. B. Prüfung vormittags bei Kollege B')}
                 className="w-full rounded-xl border border-slate-300 px-2.5 py-2"
               />
             </div>
@@ -1116,15 +1103,14 @@ export const VehicleAvailabilityModal: React.FC<VehicleAvailabilityModalProps> =
                 onClick={() => void handleCheckRuleConflicts()}
                 className="rounded-xl border border-slate-300 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Konflikte prüfen
-              </button>
+                {tr('Konflikte prüfen')}</button>
               <button
                 type="submit"
                 disabled={busy}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>{editingRuleId ? 'Regel aktualisieren' : 'Regel speichern'}</span>
+                <span>{editingRuleId ? tr('Regel aktualisieren') : tr('Regel speichern')}</span>
               </button>
             </div>
           </form>

@@ -1,9 +1,11 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { useI18n } from '../../store/I18nContext';
 import { useToast } from '../../store/ToastContext';
 
 export const ToastContainer: React.FC = () => {
   const { toasts, dismissToast } = useToast();
+  const { tr } = useI18n();
   if (toasts.length === 0) return null;
 
   return (
@@ -31,10 +33,11 @@ export const ToastContainer: React.FC = () => {
                 <Info className="h-4 w-4 text-teal-600" />
               )}
             </span>
-            <p className="flex-1 leading-relaxed font-medium">{t.text}</p>
+            <p className="flex-1 leading-relaxed font-medium">{tr(t.text)}</p>
             <button
               type="button"
               onClick={() => dismissToast(t.id)}
+              aria-label={tr('Schließen')}
               className="rounded p-0.5 opacity-60 hover:opacity-100"
             >
               <X className="h-3.5 w-3.5" />

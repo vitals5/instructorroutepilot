@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { useI18n } from '../../store/I18nContext';
 import { Modal } from './Modal';
 
 interface ConfirmDialogProps {
@@ -23,6 +24,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const { tr } = useI18n();
   return (
     <Modal
       isOpen={isOpen}
@@ -36,7 +38,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={onCancel}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            {cancelLabel}
+            {tr(cancelLabel)}
           </button>
           <button
             type="button"
@@ -47,7 +49,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 : 'bg-teal-700 hover:bg-teal-800'
             }`}
           >
-            {confirmLabel}
+            {tr(confirmLabel)}
           </button>
         </>
       }
@@ -58,7 +60,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <AlertTriangle className="h-5 w-5" />
           </div>
         )}
-        <p className="text-sm leading-relaxed text-slate-600">{message}</p>
+        <p className="text-sm leading-relaxed text-slate-600">{tr(message)}</p>
       </div>
     </Modal>
   );

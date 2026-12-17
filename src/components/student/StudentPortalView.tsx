@@ -242,7 +242,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     setLanguage,
     t,
     formatDateLocalized,
-    formatWeekdayShortLocalized,
+    formatWeekdayShortLocalized, tr,
   } = useI18n();
   const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
@@ -470,7 +470,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
     if (addedCount > 0) {
       pushToast(
         'success',
-        `${addedCount} Zeitfenster hinzugefügt — bitte unten auf „Speichern“ klicken.`,
+        tr('{{v0}} Zeitfenster hinzugefügt — bitte unten auf „Speichern“ klicken.', { v0: addedCount }),
       );
     } else {
       pushToast('info', 'Diese Zeitfenster sind bereits eingetragen.');
@@ -542,12 +542,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         if (res.autoSlotSwap?.triggered && res.autoSlotSwap.offersSentCount > 0) {
           pushToast(
             'info',
-            `Termin kurzfristig abgesagt – ${res.autoSlotSwap.offersSentCount} passende Nachrücker wurden automatisch angefragt.`,
+            tr('Termin kurzfristig abgesagt – {{v0}} passende Nachrücker wurden automatisch angefragt.', { v0: res.autoSlotSwap.offersSentCount }),
           );
         } else {
           pushToast(
             'warning',
-            `Termin abgesagt (kurzfristig < ${res.effectiveFreeCancellationHours ?? res.minCancelNoticeHours ?? 24} Std. — Fahrlehrer wurde informiert).`,
+            tr('Termin abgesagt (kurzfristig < {{v0}} Std. — Fahrlehrer wurde informiert).', { v0: res.effectiveFreeCancellationHours ?? res.minCancelNoticeHours ?? 24 }),
           );
         }
       } else {
@@ -578,7 +578,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       setStudentOpenSlots(osRes.slots ?? []);
       pushToast(
         'success',
-        `Fahrstunde am ${formatDateDe(slot.slotDate)} (${slot.startTime}–${slot.endTime}) verbindlich gebucht!`,
+        tr('Fahrstunde am {{v0}} ({{v1}}–{{v2}}) verbindlich gebucht!', { v0: formatDateDe(slot.slotDate), v1: slot.startTime, v2: slot.endTime }),
       );
     } catch (err) {
       const osRes = await apiGetStudentOpenSlots().catch(() => ({
@@ -875,7 +875,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       setVacationFormOpen(false);
       pushToast(
         'success',
-        `Sperrzeit für ${formatDateDe(vacationStartDate)} bis ${formatDateDe(vacationEndDate)} gespeichert.`,
+        tr('Sperrzeit für {{v0}} bis {{v1}} gespeichert.', { v0: formatDateDe(vacationStartDate), v1: formatDateDe(vacationEndDate) }),
       );
     } catch (err) {
       pushToast(
@@ -954,7 +954,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 <span>{profile?.schoolName || 'Fahrschulen RoutePilot'}</span>
                 {profile && (
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
-                    Klasse {profile.licenseClass}
+                    {tr('Klasse')}{' '}{profile.licenseClass}
                   </span>
                 )}
                 <span className="font-mono text-[11px]">{APP_VERSION_INFO.label}</span>
@@ -971,7 +971,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Update</span>
+                <span>{tr('Update')}</span>
               </button>
             ) : (
               !pwa.isStandalone &&
@@ -983,7 +983,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>App installieren</span>
+                  <span>{tr('App installieren')}</span>
                 </button>
               )
             )}
@@ -991,7 +991,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               <button
                 type="button"
                 onClick={() => setOnboardingOpen(true)}
-                title="3-Schritte-Start-Einrichtung öffnen"
+                title={tr('3-Schritte-Start-Einrichtung öffnen')}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                   !profile.onboardingCompletedAt
                     ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
@@ -999,23 +999,23 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-                <span>Start-Einrichtung</span>
+                <span>{tr('Start-Einrichtung')}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => openQuickHelp()}
-              title="Hilfe & Handbuch öffnen (Strg+K)"
+              title={tr('Hilfe & Handbuch öffnen (Strg+K)')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <HelpCircle className="h-3.5 w-3.5 text-teal-700" />
-              <span>Hilfe</span>
+              <span>{tr('Hilfe')}</span>
             </button>
             <button
               type="button"
               onClick={() => void loadData()}
               className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
-              title="Aktualisieren"
+              title={tr('Aktualisieren')}
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -1039,7 +1039,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5 text-xs text-slate-600">
                   <div className="font-semibold text-slate-900">
-                    Nächste geplante Fahrzeugzuordnung (Allg. Std.{' '}
+                    {tr('Nächste geplante Fahrzeugzuordnung (Allg. Std.')}{' '}
                     {(profile.completedCounts?.regular ?? profile.completedLessonsCount) + 1})
                   </div>
                   <div>{profile.nextLessonVehicle.reason}</div>
@@ -1058,11 +1058,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
               <div className="flex flex-wrap items-stretch gap-2 border-t border-teal-100/80 pt-3 text-[11px]">
                 <div className="flex items-center rounded-lg border border-slate-200 bg-white/90 px-3 py-1.5 font-semibold text-slate-800">
-                  Allg. Stunden: {profile.completedCounts?.regular ?? profile.completedLessonsCount}
+                  {tr('Allg. Stunden:')}{' '}{profile.completedCounts?.regular ?? profile.completedLessonsCount}
                 </div>
                 {profile.requiredSpecialUnits?.overland > 0 && (
                   <MiniProgressBar
-                    label="Überland"
+                    label={tr('Überland')}
                     current={profile.completedCounts?.overland ?? 0}
                     target={profile.requiredSpecialUnits.overland}
                     tone="emerald"
@@ -1070,7 +1070,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
                 {profile.requiredSpecialUnits?.highway > 0 && (
                   <MiniProgressBar
-                    label="Autobahn"
+                    label={tr('Autobahn')}
                     current={profile.completedCounts?.highway ?? 0}
                     target={profile.requiredSpecialUnits.highway}
                     tone="sky"
@@ -1078,7 +1078,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
                 {profile.requiredSpecialUnits?.night > 0 && (
                   <MiniProgressBar
-                    label="Nacht"
+                    label={tr('Nacht')}
                     current={profile.completedCounts?.night ?? 0}
                     target={profile.requiredSpecialUnits.night}
                     tone="indigo"
@@ -1086,7 +1086,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
                 {profile.completedCounts?.specialClass > 0 && (
                   <div className="flex items-center rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 font-semibold text-purple-800">
-                    Klassen-SF: {profile.completedCounts.specialClass}
+                    {tr('Klassen-SF:')}{' '}{profile.completedCounts.specialClass}
                   </div>
                 )}
               </div>
@@ -1139,7 +1139,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   }
                   return (
                     <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-2.5 py-1.5 text-[11px] font-medium text-emerald-950">
-                      <strong>Empfohlene Sonderfahrten-Pakete:</strong> {parts.join(' · ')}
+                      <strong>{tr('Empfohlene Sonderfahrten-Pakete:')}</strong> {parts.join(' · ')}
                     </div>
                   );
                 })()}
@@ -1178,7 +1178,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       <GraduationCap className="h-4.5 w-4.5 text-teal-800" />
                       <span className="text-sm font-bold text-slate-900">
                         {isPassed
-                          ? 'Praktische Prüfung bestanden – Herzlichen Glückwunsch!'
+                          ? tr('Praktische Prüfung bestanden – Herzlichen Glückwunsch!')
                           : isFailed
                             ? 'Praktische Prüfung nicht bestanden – Wiederholungsplanung'
                             : 'Dein Prüfungs-Countdown'}
@@ -1198,11 +1198,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
                     {isFailed && cd.failedRetakeEarliestDateIso ? (
                       <p className="text-xs text-rose-900">
-                        Hinweis zur gesetzlichen Sperrfrist: Die Wiederholungsprüfung ist
-                        frühestens ab{' '}
-                        <strong>{formatDateDe(cd.failedRetakeEarliestDateIso)}</strong> möglich
-                        {cd.failedRetakeRemainingDays !== null && cd.failedRetakeRemainingDays > 0
-                          ? ` (noch ${cd.failedRetakeRemainingDays} Tage)`
+                        {tr('Hinweis zur gesetzlichen Sperrfrist: Die Wiederholungsprüfung ist frühestens ab')}{' '}
+                        <strong>{formatDateDe(cd.failedRetakeEarliestDateIso)}</strong> {tr('möglich')}{' '}{cd.failedRetakeRemainingDays !== null && cd.failedRetakeRemainingDays > 0
+                          ? tr('(noch {{v0}} Tage)', { v0: cd.failedRetakeRemainingDays })
                           : ''}
                         .
                       </p>
@@ -1234,7 +1232,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
                     >
                       <Clock3 className="h-3.5 w-3.5" />
-                      <span>Zeitfenster jetzt ergänzen</span>
+                      <span>{tr('Zeitfenster jetzt ergänzen')}</span>
                     </button>
                   )}
                 </div>
@@ -1304,8 +1302,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="text-[11px] font-bold uppercase tracking-wider text-teal-100">
-                        Deine nächste Fahrstunde
-                      </div>
+                        {tr('Deine nächste Fahrstunde')}</div>
                       <div className="mt-1 text-lg font-bold">
                         {formatWeekdayShortLocalized(nextLesson.date)},{' '}
                         {formatDateLocalized(nextLesson.date)} · {nextLesson.startTime}–{nextLesson.endTime}
@@ -1336,7 +1333,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-teal-800 shadow-2xs hover:bg-teal-50"
                       >
                         <Navigation className="h-3.5 w-3.5" />
-                        <span>Treffpunkt in Maps</span>
+                        <span>{tr('Treffpunkt in Maps')}</span>
                       </a>
                     )}
                     {nextLesson.status === 'draft' && (
@@ -1351,7 +1348,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         ) : (
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         )}
-                        <span>Termin bestätigen</span>
+                        <span>{tr('Termin bestätigen')}</span>
                       </button>
                     )}
                     {nextLesson.status !== 'completed' && (
@@ -1377,7 +1374,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               <div className="space-y-2 rounded-2xl border border-emerald-300 bg-emerald-50/75 p-4 text-xs">
                 <div className="flex items-center gap-2 font-bold text-emerald-950">
                   <Sparkles className="h-4 w-4 text-emerald-700" />
-                  <span>Kurzfristig freie Fahrtermine (Slot-Tausch-Angebote)</span>
+                  <span>{tr('Kurzfristig freie Fahrtermine (Slot-Tausch-Angebote)')}</span>
                 </div>
                 <div className="space-y-2">
                   {swapOffers.map((offer) => (
@@ -1408,16 +1405,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                           onClick={() => void handleRespondSwapOffer(offer, 'accept')}
                           className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                         >
-                          Termin übernehmen
-                        </button>
+                          {tr('Termin übernehmen')}</button>
                         <button
                           type="button"
                           disabled={actingSwapOfferId === offer.id}
                           onClick={() => void handleRespondSwapOffer(offer, 'decline')}
                           className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                         >
-                          Ablehnen
-                        </button>
+                          {tr('Ablehnen')}</button>
                       </div>
                     </div>
                   ))}
@@ -1429,12 +1424,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
                 <div>
                   <div className="font-semibold text-slate-900">
-                    Fahrstunden automatisch im Smartphone-Kalender
-                  </div>
+                    {tr('Fahrstunden automatisch im Smartphone-Kalender')}</div>
                   <div className="text-[11px] text-slate-600">
-                    Abonniere deinen Live-Kalender (iCal / WebCal) einmalig für Apple Kalender,
-                    Google Calendar oder Outlook — Verschiebungen erscheinen automatisch.
-                  </div>
+                    {tr('Abonniere deinen Live-Kalender (iCal / WebCal) einmalig für Apple Kalender, Google Calendar oder Outlook — Verschiebungen erscheinen automatisch.')}</div>
                 </div>
               </div>
               <button
@@ -1443,7 +1435,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white shadow-2xs hover:bg-teal-800"
               >
                 <CalendarSync className="h-3.5 w-3.5" />
-                <span>Kalender-Abo (iCal / WebCal)</span>
+                <span>{tr('Kalender-Abo (iCal / WebCal)')}</span>
               </button>
             </div>
 
@@ -1518,19 +1510,18 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             {lesson.originalInstructorName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
                                 <UserCheck className="h-3 w-3" />
-                                Vertretung für {lesson.originalInstructorName}
+                                {tr('Vertretung für')}{' '}{lesson.originalInstructorName}
                               </span>
                             )}
                             {lesson.seriesId && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
                                 <Repeat className="h-3 w-3" />
-                                Serientermin
-                              </span>
+                                {tr('Serientermin')}</span>
                             )}
                             {isOneWayRide(lesson) && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
                                 <Route className="h-3 w-3" />
-                                <span>Einwegfahrt</span>
+                                <span>{tr('Einwegfahrt')}</span>
                               </span>
                             )}
                             {lesson.buddyHandoverFirstName && (
@@ -1629,12 +1620,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                     ) : (
                                       <CheckCircle2 className="h-3.5 w-3.5" />
                                     )}
-                                    <span>Termin bestätigen</span>
+                                    <span>{tr('Termin bestätigen')}</span>
                                   </button>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
                                     <CheckCircle2 className="h-3.5 w-3.5" />
-                                    <span>Bestätigt</span>
+                                    <span>{tr('Bestätigt')}</span>
                                   </span>
                                 )}
 
@@ -1663,7 +1654,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 {cancelledUpcomingLessons.length > 0 && (
                   <div className="space-y-2 pt-2">
                     <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                      Abgesagte / Ausgefallene Termine ({cancelledUpcomingLessons.length})
+                      {tr('Abgesagte / Ausgefallene Termine (')}{cancelledUpcomingLessons.length})
                     </h2>
                     {cancelledUpcomingLessons.map((lesson) => (
                       <div
@@ -1700,36 +1691,35 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             </span>
                             {lesson.originalInstructorName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
-                                Vertretung für {lesson.originalInstructorName}
+                                {tr('Vertretung für')}{' '}{lesson.originalInstructorName}
                               </span>
                             )}
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.instructorName && (
                               <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                                Fahrlehrer: {lesson.instructorName}
+                                {tr('Fahrlehrer:')}{' '}{lesson.instructorName}
                               </span>
                             )}
                             {lesson.originalInstructorName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
                                 <UserCheck className="h-3 w-3" />
-                                Vertretung für {lesson.originalInstructorName}
+                                {tr('Vertretung für')}{' '}{lesson.originalInstructorName}
                               </span>
                             )}
                             {lesson.seriesId && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
                                 <Repeat className="h-3 w-3" />
-                                Serientermin
-                              </span>
+                                {tr('Serientermin')}</span>
                             )}
                             {isOneWayRide(lesson) && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
                                 <Route className="h-3 w-3" />
-                                <span>Einwegfahrt</span>
+                                <span>{tr('Einwegfahrt')}</span>
                               </span>
                             )}
                             {lesson.buddyHandoverFirstName && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">
-                                🤝 Direkte Übergabe mit {lesson.buddyHandoverFirstName}
+                                {tr('🤝 Direkte Übergabe mit')}{' '}{lesson.buddyHandoverFirstName}
                               </span>
                             )}
                           </div>
@@ -1744,13 +1734,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         </div>
                         {lesson.cancellationReason && (
                           <div className="mt-1.5 text-xs text-slate-600">
-                            <strong>Grund:</strong> {lesson.cancellationReason}
+                            <strong>{tr('Grund:')}</strong> {lesson.cancellationReason}
                           </div>
                         )}
                         {lesson.status === 'cancelled_by_school' && (
                           <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                            Hinweis: Dieser Termin wurde fahrschulseitig abgesagt (kostenfrei – dein Fahrlehrer meldet sich ggf. für einen Ersatztermin).
-                          </div>
+                            {tr('Hinweis: Dieser Termin wurde fahrschulseitig abgesagt (kostenfrei – dein Fahrlehrer meldet sich ggf. für einen Ersatztermin).')}</div>
                         )}
                       </div>
                     ))}
@@ -1768,13 +1757,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   {unsignedCompletedCount > 0 ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
                       <Clock3 className="h-3 w-3" />
-                      {unsignedCompletedCount} offen zur Bestätigung
-                    </span>
+                      {unsignedCompletedCount} {tr('offen zur Bestätigung')}</span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
                       <CheckCircle2 className="h-3 w-3" />
-                      Alle Fahrten bestätigt
-                    </span>
+                      {tr('Alle Fahrten bestätigt')}</span>
                   )}
                 </div>
 
@@ -1873,7 +1860,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             {otherPastLessons.length > 0 && (
               <div className="rounded-2xl border border-slate-200 bg-white p-4">
                 <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                  Weitere vergangene Termine ({otherPastLessons.length})
+                  {tr('Weitere vergangene Termine (')}{otherPastLessons.length})
                 </h2>
                 <div className="mt-2 divide-y divide-slate-100 text-xs">
                   {otherPastLessons.slice(0, 25).map((l) => (
@@ -1931,7 +1918,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               tone="teal"
               icon={<Sparkles className="h-4.5 w-4.5" />}
               title={t('student.openSlotsHeading')}
-              subtitle="First-Come-First-Served"
+              subtitle={tr('First-Come-First-Served')}
             >
               {studentOpenSlots.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
@@ -2070,36 +2057,34 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         }
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                       >
-                        <option value="home">Wohnadresse</option>
-                        <option value="branch">Fahrschul-Filiale</option>
-                        <option value="custom">Abweichende Adresse / Treffpunkt</option>
+                        <option value="home">{tr('Wohnadresse')}</option>
+                        <option value="branch">{tr('Fahrschul-Filiale')}</option>
+                        <option value="custom">{tr('Abweichende Adresse / Treffpunkt')}</option>
                       </select>
                     </div>
                     {reqPickupType === 'custom' && (
                       <div className="sm:col-span-2">
                         <label className="mb-1 block font-semibold text-slate-700">
-                          Abholadresse
-                        </label>
+                          {tr('Abholadresse')}</label>
                         <input
                           type="text"
                           required
                           value={reqPickupAddress}
                           onChange={(e) => setReqPickupAddress(e.target.value)}
-                          placeholder="Straße Hausnummer, PLZ Ort"
+                          placeholder={tr('Straße Hausnummer, PLZ Ort')}
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                         />
                       </div>
                     )}
                     <div className={reqPickupType === 'custom' ? 'sm:col-span-3' : 'sm:col-span-2'}>
                       <label className="mb-1 block font-semibold text-slate-700">
-                        Hinweis an deinen Fahrlehrer (optional)
-                      </label>
+                        {tr('Hinweis an deinen Fahrlehrer (optional)')}</label>
                       <input
                         type="text"
                         maxLength={400}
                         value={reqNote}
                         onChange={(e) => setReqNote(e.target.value)}
-                        placeholder="z. B. Gerne Einparken üben oder direkt ab Berufsschule"
+                        placeholder={tr('z. B. Gerne Einparken üben oder direkt ab Berufsschule')}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                       />
                     </div>
@@ -2192,11 +2177,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             <div className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50/80 via-white to-amber-50/70 p-4 space-y-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  Ferien oder Urlaub eintragen? Wähle direkt aus:
-                </h2>
+                  {tr('Ferien oder Urlaub eintragen? Wähle direkt aus:')}</h2>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Damit keine Verwechslung passiert: Gib kurz an, ob du im Zeitraum nicht da bist oder ob du in den Ferien extra viel fahren möchtest.
-                </p>
+                  {tr('Damit keine Verwechslung passiert: Gib kurz an, ob du im Zeitraum nicht da bist oder ob du in den Ferien extra viel fahren möchtest.')}</p>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <button
@@ -2213,11 +2196,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   </span>
                   <span>
                     <span className="block text-xs font-bold text-slate-900">
-                      Ich bin verreist / nicht da (Sperrzeit eintragen)
-                    </span>
+                      {tr('Ich bin verreist / nicht da (Sperrzeit eintragen)')}</span>
                     <span className="mt-0.5 block text-[11px] text-slate-600">
-                      Blockiert den Zeitraum zuverlässig für deine Fahrstundenplanung.
-                    </span>
+                      {tr('Blockiert den Zeitraum zuverlässig für deine Fahrstundenplanung.')}</span>
                   </span>
                 </button>
 
@@ -2234,11 +2215,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   </span>
                   <span>
                     <span className="block text-xs font-bold text-slate-900">
-                      Ich habe frei / Ferien und möchte intensiv fahren
-                    </span>
+                      {tr('Ich habe frei / Ferien und möchte intensiv fahren')}</span>
                     <span className="mt-0.5 block text-[11px] text-slate-600">
-                      Erhöht dein Wochenziel &amp; nutzt ganztägige Vormittags-/Ferienzeiten.
-                    </span>
+                      {tr('Erhöht dein Wochenziel & nutzt ganztägige Vormittags-/Ferienzeiten.')}</span>
                   </span>
                 </button>
               </div>
@@ -2248,8 +2227,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Nicht da ab
-                      </label>
+                        {tr('Nicht da ab')}</label>
                       <input
                         type="date"
                         value={vacationStartDate}
@@ -2259,8 +2237,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Bis einschließlich
-                      </label>
+                        {tr('Bis einschließlich')}</label>
                       <input
                         type="date"
                         value={vacationEndDate}
@@ -2270,14 +2247,13 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Grund (optional)
-                      </label>
+                        {tr('Grund (optional)')}</label>
                       <input
                         type="text"
                         value={vacationReason}
                         onChange={(e) => setVacationReason(e.target.value)}
                         maxLength={80}
-                        placeholder="z. B. Urlaub"
+                        placeholder={tr('z. B. Urlaub')}
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                       />
                     </div>
@@ -2288,15 +2264,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       onClick={() => setVacationFormOpen(false)}
                       className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600"
                     >
-                      Abbrechen
-                    </button>
+                      {tr('Abbrechen')}</button>
                     <button
                       type="button"
                       disabled={savingVacation}
                       onClick={() => void handleSaveVacationExclusions()}
                       className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                     >
-                      {savingVacation ? 'Speichere…' : 'Sperrzeit direkt speichern'}
+                      {savingVacation ? tr('Speichere…') : tr('Sperrzeit direkt speichern')}
                     </button>
                   </div>
                 </div>
@@ -2375,7 +2350,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>+ Wunschzeit</span>
+                  <span>{tr('+ Wunschzeit')}</span>
                 </button>
                 <button
                   type="button"
@@ -2384,7 +2359,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Wöchentlich</span>
+                  <span>{tr('Wöchentlich')}</span>
                 </button>
                 <button
                   type="button"
@@ -2393,7 +2368,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Einzeldatum</span>
+                  <span>{tr('Einzeldatum')}</span>
                 </button>
                 <button
                   type="button"
@@ -2402,7 +2377,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Sperrzeit</span>
+                  <span>{tr('Sperrzeit')}</span>
                 </button>
               </div>
             </div>
@@ -2414,12 +2389,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               >
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                 <div>
-                  <p className="font-semibold">Zeitfenster schreibgeschützt</p>
+                  <p className="font-semibold">{tr('Zeitfenster schreibgeschützt')}</p>
                   <p>
-                    Deine Fahrschule hat die Selbstpflege von Wunsch-Zeitfenstern und
-                    Verfügbarkeiten im Schüler-Portal deaktiviert. Bitte wende dich für
-                    Änderungen direkt an deinen Fahrlehrer.
-                  </p>
+                    {tr('Deine Fahrschule hat die Selbstpflege von Wunsch-Zeitfenstern und Verfügbarkeiten im Schüler-Portal deaktiviert. Bitte wende dich für Änderungen direkt an deinen Fahrlehrer.')}</p>
                 </div>
               </div>
             )}
@@ -2431,7 +2403,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                 <div>
-                  <p className="font-semibold">Hinweis zur Adress-Verortung</p>
+                  <p className="font-semibold">{tr('Hinweis zur Adress-Verortung')}</p>
                   <p>{slotGeocodingWarning}</p>
                 </div>
               </div>
@@ -2442,11 +2414,9 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold text-sky-950">
-                      1-Tap-Schnellauswahl für regelmäßige Wochenzeiten
-                    </div>
+                      {tr('1-Tap-Schnellauswahl für regelmäßige Wochenzeiten')}</div>
                     <div className="text-[11px] text-sky-800">
-                      Zeitraum &amp; Wochentage antippen und mit einem Klick hinzufügen.
-                    </div>
+                      {tr('Zeitraum & Wochentage antippen und mit einem Klick hinzufügen.')}</div>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -2513,7 +2483,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Zeitfenster hinzufügen</span>
+                    <span>{tr('Zeitfenster hinzufügen')}</span>
                   </button>
                 </div>
               </div>
@@ -2522,9 +2492,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             <div className="space-y-3">
               {slots.length === 0 ? (
                 <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
-                  Noch keine Zeitfenster eingetragen (ohne Eintrag gilt: flexibel innerhalb
-                  der Arbeitszeiten deines Fahrlehrers).
-                </p>
+                  {tr('Noch keine Zeitfenster eingetragen (ohne Eintrag gilt: flexibel innerhalb der Arbeitszeiten deines Fahrlehrers).')}</p>
               ) : (
                 slots.map((slot, idx) => {
                   const canEditSlots = profile?.allowStudentPreferredSlots !== false;
@@ -2565,11 +2533,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                                 : 'bg-teal-100 text-teal-800'
                             }`}
                           >
-                            {slot.specificDate ? 'Konkretes Datum' : 'Wöchentlich'}
+                            {slot.specificDate ? tr('Konkretes Datum') : tr('Wöchentlich')}
                           </span>
                           {expired && slot.validUntil && (
                             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                              Abgelaufen ({formatDateDe(slot.validUntil)})
+                              {tr('Abgelaufen (')}{formatDateDe(slot.validUntil)})
                             </span>
                           )}
                         </div>
@@ -2578,7 +2546,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                           disabled={!canEditSlots}
                           onClick={() => removeSlot(idx)}
                           className="rounded-lg p-1 text-rose-600 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
-                          title="Eintrag entfernen"
+                          title={tr('Eintrag entfernen')}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -2588,8 +2556,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         {slot.specificDate !== null ? (
                           <div>
                             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                              Datum
-                            </label>
+                              {tr('Datum')}</label>
                             <input
                               type="date"
                               disabled={!canEditSlots}
@@ -2603,8 +2570,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         ) : (
                           <div>
                             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                              Wochentag
-                            </label>
+                              {tr('Wochentag')}</label>
                             <select
                               disabled={!canEditSlots}
                               value={slot.dayOfWeek ?? 1}
@@ -2618,7 +2584,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             >
                               {DAY_OPTIONS.map((d) => (
                                 <option key={d.num} value={d.num}>
-                                  {d.label}
+                                  {tr(d.label)}
                                 </option>
                               ))}
                             </select>
@@ -2627,8 +2593,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Von
-                          </label>
+                            {tr('Von')}</label>
                           <input
                             type="time"
                             disabled={!canEditSlots}
@@ -2640,8 +2605,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Bis
-                          </label>
+                            {tr('Bis')}</label>
                           <input
                             type="time"
                             disabled={!canEditSlots}
@@ -2655,8 +2619,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Priorität
-                          </label>
+                            {tr('Priorität')}</label>
                           <select
                             disabled={!canEditSlots}
                             value={effPrio}
@@ -2676,8 +2639,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         </div>
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                            Gültig bis (optional)
-                          </label>
+                            {tr('Gültig bis (optional)')}</label>
                           <input
                             type="date"
                             disabled={!canEditSlots}
@@ -2779,43 +2741,41 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
-                Ausbildungsprofil &amp; Zuordnung
-              </h2>
+                {tr('Ausbildungsprofil & Zuordnung')}</h2>
               <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                 <div className="rounded-xl bg-slate-50 p-3">
-                  <dt className="text-slate-500">Fahrlehrer</dt>
+                  <dt className="text-slate-500">{tr('Fahrlehrer')}</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900">
                     {profile.instructorName}
                   </dd>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3">
-                  <dt className="text-slate-500">Ausbildungsvariante</dt>
+                  <dt className="text-slate-500">{tr('Ausbildungsvariante')}</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900">
-                    Klasse {profile.licenseClass} · {profile.completedLessonsCount}{' '}
-                    absolvierte Termine
-                  </dd>
+                    {tr('Klasse')}{' '}{profile.licenseClass} · {profile.completedLessonsCount}{' '}
+                    {tr('absolvierte Termine')}</dd>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3">
-                  <dt className="text-slate-500">Hinterlegte Wohnadresse</dt>
+                  <dt className="text-slate-500">{tr('Hinterlegte Wohnadresse')}</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900">
                     {formatSingleLineAddress(profile.homeAddress) ||
                       'Keine Adresse hinterlegt'}
                   </dd>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3">
-                  <dt className="text-slate-500">Stammfiliale</dt>
+                  <dt className="text-slate-500">{tr('Stammfiliale')}</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900">
                     {profile.defaultBranch
                       ? `${profile.defaultBranch.name} (${formatSingleLineAddress(
                           profile.defaultBranch,
                         )})`
-                      : 'Keine Stammfiliale'}
+                      : tr('Keine Stammfiliale')}
                   </dd>
                 </div>
               </dl>
               {profile.licenseClass === 'B197' && (
                 <p className="mt-3 rounded-xl bg-teal-50 p-3 text-xs text-teal-800">
-                  <strong>B197-Hinweis:</strong>{' '}
+                  <strong>{tr('B197-Hinweis:')}</strong>{' '}
                   {
                     getB197PhaseInfo(
                       profile.completedCounts?.regular ?? profile.completedLessonsCount,
@@ -2855,7 +2815,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     )
                   }
                   title={t('student.reminderEmails')}
-                  description="24h / 2h + .ics"
+                  description={tr('24h / 2h + .ics')}
                 />
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <ToggleOptionCard
@@ -2896,14 +2856,14 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                     )
                   }
                   title={t('student.reminderPush')}
-                  description="Web-Push"
+                  description={tr('Web-Push')}
                 />
                 {isWebPushSupported() && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/55 px-3 py-2.5 text-xs">
                     <div className="text-indigo-950">
-                      <strong>Dieses Gerät:</strong>{' '}
+                      <strong>{tr('Dieses Gerät:')}</strong>{' '}
                       {studentPushHasThisDevice
-                        ? 'Push-Benachrichtigungen sind auf diesem Gerät aktiv.'
+                        ? tr('Push-Benachrichtigungen sind auf diesem Gerät aktiv.')
                         : studentPushConfigured
                           ? `Noch nicht auf diesem Gerät aktiviert (${studentPushSubCount} Gerät(e) verknüpft).`
                           : 'Browser-Push bereit (abhängig von Server-Konfiguration).'}
@@ -2921,7 +2881,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                       <BellRing className="h-3.5 w-3.5" />
                       <span>
                         {togglingStudentDevicePush
-                          ? 'Speichere…'
+                          ? tr('Speichere…')
                           : studentPushHasThisDevice
                             ? 'Push auf diesem Gerät deaktivieren'
                             : 'Push auf diesem Gerät aktivieren'}
@@ -2931,13 +2891,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 )}
                 {!profile.reminderEmailsEnabled && !(profile.reminderPushEnabled ?? true) && (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                    Hinweis: Sowohl E-Mail- als auch Push-Erinnerungen sind aktuell deaktiviert – aktiviere mindestens einen Kanal, um 24h-/2h-Erinnerungen zu erhalten.
-                  </p>
+                    {tr('Hinweis: Sowohl E-Mail- als auch Push-Erinnerungen sind aktuell deaktiviert – aktiviere mindestens einen Kanal, um 24h-/2h-Erinnerungen zu erhalten.')}</p>
                 )}
                 {!profile.instructorRemindersEnabled && (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                    Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.
-                  </p>
+                    {tr('Hinweis: Dein Fahrlehrer hat globale Erinnerungen aktuell deaktiviert.')}</p>
                 )}
                 <ToggleOptionCard
                   tone="amber"
@@ -2946,10 +2904,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   onChange={(checked) => void handleToggleWeeklyAvailReminders(checked)}
                   title={
                     profile.availabilityReminderOptIn !== false
-                      ? 'Wöchentlicher Zeitfenster-Reminder aktiviert'
-                      : 'Wöchentlicher Zeitfenster-Reminder deaktiviert'
+                      ? tr('Wöchentlicher Zeitfenster-Reminder aktiviert')
+                      : tr('Wöchentlicher Zeitfenster-Reminder deaktiviert')
                   }
-                  description="Erinnert dich einmal wöchentlich nur dann per E-Mail, wenn du für die nächste Woche noch keine freien Zeitfenster hinterlegt hast (und dein Wochenkontingent noch nicht ausgebucht ist)."
+                  description={tr('Erinnert dich einmal wöchentlich nur dann per E-Mail, wenn du für die nächste Woche noch keine freien Zeitfenster hinterlegt hast (und dein Wochenkontingent noch nicht ausgebucht ist).')}
                 />
               </div>
             </SectionCard>
@@ -2970,7 +2928,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
                   {messagingPrefs.phoneMasked && (
                     <div className="text-xs text-slate-600">
-                      <strong>Tel:</strong> <code>{messagingPrefs.phoneMasked}</code>
+                      <strong>{tr('Tel:')}</strong> <code>{messagingPrefs.phoneMasked}</code>
                     </div>
                   )}
 
@@ -3141,12 +3099,12 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                           }
                           className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
                         >
-                          <option value={15}>15 Min.</option>
-                          <option value={30}>30 Min.</option>
-                          <option value={45}>45 Min.</option>
-                          <option value={60}>60 Min.</option>
-                          <option value={90}>90 Min.</option>
-                          <option value={120}>120 Min.</option>
+                          <option value={15}>{tr('15 Min.')}</option>
+                          <option value={30}>{tr('30 Min.')}</option>
+                          <option value={45}>{tr('45 Min.')}</option>
+                          <option value={60}>{tr('60 Min.')}</option>
+                          <option value={90}>{tr('90 Min.')}</option>
+                          <option value={120}>{tr('120 Min.')}</option>
                         </select>
                       </div>
                     </div>
@@ -3192,8 +3150,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
             <SectionCard
               tone="teal"
               icon={<Radar className="h-4.5 w-4.5" />}
-              title="Spontan-Nachrücker-Liste"
-              subtitle="Kurzfristige Lückenfüller-Anfragen bei Terminabsagen anderer Fahrschüler."
+              title={tr('Spontan-Nachrücker-Liste')}
+              subtitle={tr('Kurzfristige Lückenfüller-Anfragen bei Terminabsagen anderer Fahrschüler.')}
             >
               <ToggleOptionCard
                 tone="teal"
@@ -3202,10 +3160,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 onChange={(checked) => void handleToggleShortNotice(checked)}
                 title={
                   profile.openForShortNotice !== false
-                    ? 'Spontan verfügbar (aktiviert)'
-                    : 'Keine Spontan-Anfragen'
+                    ? tr('Spontan verfügbar (aktiviert)')
+                    : tr('Keine Spontan-Anfragen')
                 }
-                description="Erlaube deiner Fahrschule, dich bei kurzfristigen Terminabsagen für frei gewordene Fahrstunden anzufragen."
+                description={tr('Erlaube deiner Fahrschule, dich bei kurzfristigen Terminabsagen für frei gewordene Fahrstunden anzufragen.')}
               />
               <div className="mt-2.5">
                 <ToggleOptionCard
@@ -3215,10 +3173,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   onChange={(checked) => void handleToggleRideBuddy(checked)}
                   title={
                     profile.allowRideBuddy !== false
-                      ? 'Ride-Buddy-Fahrgemeinschaft erlauben'
-                      : 'Ride-Buddy-Fahrgemeinschaft deaktiviert'
+                      ? tr('Ride-Buddy-Fahrgemeinschaft erlauben')
+                      : tr('Ride-Buddy-Fahrgemeinschaft deaktiviert')
                   }
-                  description="Ermöglicht nahtlose 0-Minuten-Übergaben mit dir verknüpften Fahrschülern (aus Datenschutzgründen wird dabei ausschließlich der Vorname angezeigt)."
+                  description={tr('Ermöglicht nahtlose 0-Minuten-Übergaben mit dir verknüpften Fahrschülern (aus Datenschutzgründen wird dabei ausschließlich der Vorname angezeigt).')}
                 />
               </div>
             </SectionCard>
@@ -3250,7 +3208,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
         return (
           <Modal
             isOpen={Boolean(cancelTarget)}
-            title="Fahrstunde absagen?"
+            title={tr('Fahrstunde absagen?')}
             onClose={() => {
               setCancelTarget(null);
               setCancelReason('');
@@ -3268,8 +3226,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                   }}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  Zurück
-                </button>
+                  {tr('Zurück')}</button>
                 <button
                   type="button"
                   disabled={requiresFeeAck && !cancelFeeAck}
@@ -3321,10 +3278,10 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                             ? cancelEval.isBillable
                               ? 'Verspätete Absage (ggf. kostenpflichtig):'
                               : 'Kurzfristige Absage (Frist abgelaufen):'
-                            : 'Kostenfreie Absage möglich:'}
+                            : tr('Kostenfreie Absage möglich:')}
                         </strong>{' '}
                         {cancelEval.effectiveRuleLabel}
-                        {deadlineText ? ` · Fristende: ${deadlineText} Uhr` : ''}.
+                        {deadlineText ? tr('· Fristende: {{v0}} Uhr', { v0: deadlineText }) : ''}.
                       </div>
                       {profile?.cancellationPolicy?.cancellationFeeNotice &&
                         cancelEval.isLateCancellation && (
@@ -3334,9 +3291,8 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                         )}
                       {profile?.schoolAutoSlotSwapEnabled && cancelEval.isLateCancellation && (
                         <p className="text-[11px] text-amber-900">
-                          Wir fragen automatisch passende Nachrücker an
-                          {profile.schoolAutoSlotSwapWaiveFeeOnFill !== false
-                            ? ' – wird dein Termin übernommen, entfällt eine eventuelle Ausfallgebühr.'
+                          {tr('Wir fragen automatisch passende Nachrücker an')}{' '}{profile.schoolAutoSlotSwapWaiveFeeOnFill !== false
+                            ? tr('– wird dein Termin übernommen, entfällt eine eventuelle Ausfallgebühr.')
                             : '.'}
                         </p>
                       )}
@@ -3379,7 +3335,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 
       <Modal
         isOpen={Boolean(proofConfirmTarget)}
-        title="Absolvierte Fahrstunde bestätigen"
+        title={tr('Absolvierte Fahrstunde bestätigen')}
         subtitle={
           proofConfirmTarget
             ? `${formatDateDe(proofConfirmTarget.date)} · ${proofConfirmTarget.startTime}–${proofConfirmTarget.endTime} Uhr (${proofConfirmTarget.durationMin} Min.)`
@@ -3407,11 +3363,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               </div>
               {proofConfirmTarget.instructorName && (
                 <div className="text-slate-700">
-                  Fahrlehrer: <strong>{proofConfirmTarget.instructorName}</strong>
+                  {tr('Fahrlehrer:')}{' '}<strong>{proofConfirmTarget.instructorName}</strong>
                 </div>
               )}
               <div className="text-slate-700">
-                Thema: <strong>{proofConfirmTarget.lessonTopic?.trim() || '—'}</strong>
+                {tr('Thema:')}{' '}<strong>{proofConfirmTarget.lessonTopic?.trim() || '—'}</strong>
               </div>
             </div>
 
@@ -3420,13 +3376,11 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
               onChange={setPortalSignatureData}
               disabled={confirmingProof}
               heightClass="h-36"
-              label="Optionale Finger-Unterschrift (oder direkt per Klick bestätigen)"
+              label={tr('Optionale Finger-Unterschrift (oder direkt per Klick bestätigen)')}
             />
 
             <p className="text-[11px] leading-snug text-slate-500">
-              Mit deiner Bestätigung über dein persönliches Schüler-Portal gilt diese
-              Ausbildungsfahrt für den digitalen Ausbildungsnachweis als quittiert.
-            </p>
+              {tr('Mit deiner Bestätigung über dein persönliches Schüler-Portal gilt diese Ausbildungsfahrt für den digitalen Ausbildungsnachweis als quittiert.')}</p>
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
               <button
@@ -3438,8 +3392,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 }}
                 className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
               >
-                Abbrechen
-              </button>
+                {tr('Abbrechen')}</button>
               <button
                 type="submit"
                 disabled={confirmingProof}
@@ -3450,7 +3403,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
                 ) : (
                   <CheckCircle2 className="h-3.5 w-3.5" />
                 )}
-                <span>Jetzt verbindlich bestätigen</span>
+                <span>{tr('Jetzt verbindlich bestätigen')}</span>
               </button>
             </div>
           </form>
@@ -3473,7 +3426,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
       )}
 
       <nav
-        aria-label="Mobile Schüler-Navigation"
+        aria-label={tr('Mobile Schüler-Navigation')}
         className="no-print fixed inset-x-0 bottom-0 z-[1020] flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.12)] sm:hidden"
       >
         {(
@@ -3545,6 +3498,7 @@ const StudentPortalInner: React.FC<StudentPortalInnerProps> = ({
 };
 
 const StudentPrivacyExportCard: React.FC = () => {
+  const { tr } = useI18n();
   const { logout } = useAuth();
   const { openLegalDocument, openConsentSettings } = useLegal();
   const { pushToast } = useToast();
@@ -3576,13 +3530,9 @@ const StudentPrivacyExportCard: React.FC = () => {
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div>
           <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
-            Datenschutz &amp; meine Daten (DSGVO)
-          </h2>
+            {tr('Datenschutz & meine Daten (DSGVO)')}</h2>
           <p className="mt-3 text-xs leading-relaxed text-slate-600">
-            Gemäß Art. 15 / Art. 20 DSGVO kannst du deine gespeicherten Profildaten, Zeitfenster,
-            Fahrstunden und Einwilligungsnachweise jederzeit maschinenlesbar als JSON-Datei
-            herunterladen oder deine Konto-Löschung (AGB § 6 Abs. 2) selbst durchführen.
-          </p>
+            {tr('Gemäß Art. 15 / Art. 20 DSGVO kannst du deine gespeicherten Profildaten, Zeitfenster, Fahrstunden und Einwilligungsnachweise jederzeit maschinenlesbar als JSON-Datei herunterladen oder deine Konto-Löschung (AGB § 6 Abs. 2) selbst durchführen.')}</p>
           <div className="mt-3.5 flex flex-wrap gap-2">
             <button
               type="button"
@@ -3591,29 +3541,26 @@ const StudentPrivacyExportCard: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              {exporting ? 'Exportiere…' : 'Meine Daten exportieren (JSON, Art. 20)'}
+              {exporting ? tr('Exportiere…') : tr('Meine Daten exportieren (JSON, Art. 20)')}
             </button>
             <button
               type="button"
               onClick={() => openLegalDocument('privacy')}
               className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Datenschutzerklärung
-            </button>
+              {tr('Datenschutzerklärung')}</button>
             <button
               type="button"
               onClick={() => openLegalDocument('terms')}
               className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              AGB
-            </button>
+              {tr('AGB')}</button>
             <button
               type="button"
               onClick={openConsentSettings}
               className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Cookie- / Speicher-Einstellungen
-            </button>
+              {tr('Cookie- / Speicher-Einstellungen')}</button>
           </div>
         </div>
 
@@ -3622,12 +3569,9 @@ const StudentPrivacyExportCard: React.FC = () => {
             <div>
               <h3 className="flex items-center gap-1.5 text-xs font-bold text-rose-900">
                 <ShieldAlert className="h-4 w-4 text-rose-700" />
-                Mein Fahrschüler-Konto unwiderruflich löschen (Art. 17 DSGVO / AGB § 6)
-              </h3>
+                {tr('Mein Fahrschüler-Konto unwiderruflich löschen (Art. 17 DSGVO / AGB § 6)')}</h3>
               <p className="mt-1 text-xs text-rose-800">
-                Löscht dein Schüler-Konto inklusive Zeitfenstern, Terminhistorie und Zugangsdaten
-                dauerhaft.
-              </p>
+                {tr('Löscht dein Schüler-Konto inklusive Zeitfenstern, Terminhistorie und Zugangsdaten dauerhaft.')}</p>
             </div>
             <button
               type="button"
@@ -3639,16 +3583,15 @@ const StudentPrivacyExportCard: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Konto endgültig löschen…
-            </button>
+              {tr('Konto endgültig löschen…')}</button>
           </div>
         </div>
       </section>
 
       <Modal
         isOpen={deleteModalOpen}
-        title="Fahrschüler-Konto unwiderruflich löschen"
-        subtitle="Diese Aktion kann nicht rückgängig gemacht werden."
+        title={tr('Fahrschüler-Konto unwiderruflich löschen')}
+        subtitle={tr('Diese Aktion kann nicht rückgängig gemacht werden.')}
         onClose={() => setDeleteModalOpen(false)}
         maxWidthClass="max-w-md"
       >
@@ -3677,13 +3620,10 @@ const StudentPrivacyExportCard: React.FC = () => {
           className="space-y-4"
         >
           <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
-            Dein Portalzugang, deine Wunschzeiten und alle zugeordneten Termin-Einträge werden
-            endgültig gelöscht. Lade bei Bedarf vorher oben deinen JSON-Datenexport herunter.
-          </p>
+            {tr('Dein Portalzugang, deine Wunschzeiten und alle zugeordneten Termin-Einträge werden endgültig gelöscht. Lade bei Bedarf vorher oben deinen JSON-Datenexport herunter.')}</p>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Aktuelles Passwort *
-            </label>
+              {tr('Aktuelles Passwort *')}</label>
             <input
               type="password"
               required
@@ -3695,7 +3635,7 @@ const StudentPrivacyExportCard: React.FC = () => {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Zur Bestätigung eingeben: <code>KONTO LÖSCHEN</code> *
+              {tr('Zur Bestätigung eingeben:')}{' '}<code>KONTO LÖSCHEN</code> *
             </label>
             <input
               type="text"
@@ -3712,14 +3652,13 @@ const StudentPrivacyExportCard: React.FC = () => {
               onClick={() => setDeleteModalOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={deleting}
               className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
             >
-              {deleting ? 'Lösche Konto…' : 'Endgültig löschen'}
+              {deleting ? tr('Lösche Konto…') : tr('Endgültig löschen')}
             </button>
           </div>
         </form>

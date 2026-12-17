@@ -70,6 +70,7 @@ import type {
 import { CalendarSubscribeActions, copyTextToClipboard } from '../common/CalendarFeedCard';
 import { Modal } from '../common/Modal';
 import { buildStaffInviteLink } from './SchoolTeamView';
+import { useI18n } from '../../store/I18nContext';
 
 interface StaffOnboardingWizardProps {
   isOpen: boolean;
@@ -106,6 +107,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
   onClose,
   onJumpToTab,
 }) => {
+  const { tr } = useI18n();
   const { user, markOnboardingCompleted } = useAuth();
   const {
     workspace,
@@ -609,7 +611,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
           <Clock3 className="h-4 w-4 text-teal-700" />
-          <span>Arbeitstage &amp; Kernarbeitszeit</span>
+          <span>{tr('Arbeitstage & Kernarbeitszeit')}</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {WEEKDAYS.map((wk) => {
@@ -635,8 +637,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Startzeit
-            </label>
+              {tr('Startzeit')}</label>
             <input
               type="time"
               value={startTimeDraft}
@@ -646,8 +647,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Feierabend
-            </label>
+              {tr('Feierabend')}</label>
             <input
               type="time"
               value={endTimeDraft}
@@ -657,8 +657,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Bundesland (Feiertage)
-            </label>
+              {tr('Bundesland (Feiertage)')}</label>
             <select
               value={federalStateDraft}
               onChange={(e) => setFederalStateDraft(e.target.value as GermanState)}
@@ -676,8 +675,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Standard-Einheit (Min.)
-            </label>
+              {tr('Standard-Einheit (Min.)')}</label>
             <input
               type="number"
               min={15}
@@ -690,8 +688,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Puffer (Min.)
-            </label>
+              {tr('Puffer (Min.)')}</label>
             <input
               type="number"
               min={0}
@@ -703,8 +700,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              B197 Wechsel ab Std.
-            </label>
+              {tr('B197 Wechsel ab Std.')}</label>
             <input
               type="number"
               min={1}
@@ -716,8 +712,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              B197 Schalt-Std.
-            </label>
+              {tr('B197 Schalt-Std.')}</label>
             <input
               type="number"
               min={1}
@@ -735,7 +730,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-950">
               <ShieldCheck className="h-4 w-4 text-amber-700" />
-              <span>Gesetzlicher § 28 FahrlG-Tageslimit-Wächter (Betrieb)</span>
+              <span>{tr('Gesetzlicher § 28 FahrlG-Tageslimit-Wächter (Betrieb)')}</span>
             </span>
             <label className="flex items-center gap-1.5 text-xs font-semibold text-amber-950">
               <input
@@ -744,14 +739,13 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 onChange={(e) => setFahrlgEnabled(e.target.checked)}
                 className="rounded border-amber-400 text-teal-700"
               />
-              <span>Aktiv</span>
+              <span>{tr('Aktiv')}</span>
             </label>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Max. Min./Tag (Gesetz: 495)
-              </label>
+                {tr('Max. Min./Tag (Gesetz: 495)')}</label>
               <input
                 type="number"
                 min={60}
@@ -763,21 +757,19 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Durchsetzungs-Modus
-              </label>
+                {tr('Durchsetzungs-Modus')}</label>
               <select
                 value={fahrlgMode}
                 onChange={(e) => setFahrlgMode(e.target.value as FahrlgEnforcementMode)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="strict_block">Strikt blockieren (§ 28 FahrlG)</option>
-                <option value="warn_only">Warnen &amp; begründet überschreibbar</option>
+                <option value="strict_block">{tr('Strikt blockieren (§ 28 FahrlG)')}</option>
+                <option value="warn_only">{tr('Warnen & begründet überschreibbar')}</option>
               </select>
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Pflichtpause ab 6 Std. (Min.)
-              </label>
+                {tr('Pflichtpause ab 6 Std. (Min.)')}</label>
               <input
                 type="number"
                 min={0}
@@ -795,7 +787,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               onChange={(e) => setFahrlgCountExams(e.target.checked)}
               className="rounded border-slate-300 text-teal-700"
             />
-            <span>Praktische Prüfungen ebenfalls auf das 495-Min.-Tageslimit anrechnen</span>
+            <span>{tr('Praktische Prüfungen ebenfalls auf das 495-Min.-Tageslimit anrechnen')}</span>
           </label>
         </div>
       )}
@@ -806,7 +798,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
     <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
       <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
         <BellRing className="h-4 w-4 text-teal-700" />
-        <span>Schüler-E-Mails &amp; Stornofrist</span>
+        <span>{tr('Schüler-E-Mails & Stornofrist')}</span>
       </div>
       <label className="flex items-start gap-2 text-xs text-slate-700">
         <input
@@ -816,18 +808,16 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           className="mt-0.5 rounded border-slate-300 text-teal-700"
         />
         <span>
-          <strong>Automatische Terminerinnerungen an Fahrschüler senden</strong>
+          <strong>{tr('Automatische Terminerinnerungen an Fahrschüler senden')}</strong>
           <span className="block text-[11px] text-slate-500">
-            Erinnert Schüler automatisch per E-Mail vor bestätigten Fahrstunden (sofern im Schülerkonto aktiv).
-          </span>
+            {tr('Erinnert Schüler automatisch per E-Mail vor bestätigten Fahrstunden (sofern im Schülerkonto aktiv).')}</span>
         </span>
       </label>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-            Erinnerungszeitpunkte (24 Std. &amp; 2 Std.)
-          </label>
+            {tr('Erinnerungszeitpunkte (24 Std. & 2 Std.)')}</label>
           {canManageSchool ? (
             <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs text-slate-700">
               <label className="flex cursor-pointer items-center gap-2">
@@ -837,7 +827,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                   onChange={(e) => setRem24hDefault(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700"
                 />
-                <span>24 Std. vorher (Vortag, Standard: EIN)</span>
+                <span>{tr('24 Std. vorher (Vortag, Standard: EIN)')}</span>
               </label>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
@@ -846,12 +836,12 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                   onChange={(e) => setRem2hDefault(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700"
                 />
-                <span>2 Std. vorher (Kurz-Ping, Standard: AUS)</span>
+                <span>{tr('2 Std. vorher (Kurz-Ping, Standard: AUS)')}</span>
               </label>
             </div>
           ) : (
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] text-slate-600">
-              Schul-Standard:{' '}
+              {tr('Schul-Standard:')}{' '}
               <strong>
                 {formatReminderSummaryLabel({
                   remindersMasterEnabled: remindersMaster,
@@ -864,8 +854,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-            Kostenfreie Stornofrist für Schüler (Std.)
-          </label>
+            {tr('Kostenfreie Stornofrist für Schüler (Std.)')}</label>
           <input
             type="number"
             min={0}
@@ -884,7 +873,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           onChange={(e) => setNotifyCancel(e.target.checked)}
           className="rounded border-slate-300 text-teal-700"
         />
-        <span>E-Mail &amp; Push-Warnung erhalten, wenn ein Schüler kurzfristig absagt</span>
+        <span>{tr('E-Mail & Push-Warnung erhalten, wenn ein Schüler kurzfristig absagt')}</span>
       </label>
 
       <label className="flex items-center gap-2 text-xs text-slate-700">
@@ -894,7 +883,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           onChange={(e) => setNotifyCreated(e.target.checked)}
           className="rounded border-slate-300 text-teal-700"
         />
-        <span>Termin-Bestätigung inkl. .ics-Anhang standardmäßig direkt beim Anlegen senden</span>
+        <span>{tr('Termin-Bestätigung inkl. .ics-Anhang standardmäßig direkt beim Anlegen senden')}</span>
       </label>
     </div>
   );
@@ -904,14 +893,13 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-teal-950">
           <CalendarSync className="h-4 w-4 text-teal-700" />
-          <span>Live-Kalender-Abo (iCal / WebCal)</span>
+          <span>{tr('Live-Kalender-Abo (iCal / WebCal)')}</span>
         </div>
         {loadingFeed ? (
           <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
         ) : feedSettings?.enabled ? (
           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-            Aktiv ✓
-          </span>
+            {tr('Aktiv ✓')}</span>
         ) : (
           <button
             type="button"
@@ -920,14 +908,13 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             {updatingFeed && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>Live-Kalender-Abo jetzt aktivieren</span>
+            <span>{tr('Live-Kalender-Abo jetzt aktivieren')}</span>
           </button>
         )}
       </div>
 
       <p className="text-xs text-slate-600">
-        Synchronisiert Fahrstunden und Theorieblöcke automatisch mit Apple Kalender, Google Calendar oder Outlook — Entwürfe (`is_published = false`) bleiben automatisch verborgen.
-      </p>
+        {tr('Synchronisiert Fahrstunden und Theorieblöcke automatisch mit Apple Kalender, Google Calendar oder Outlook — Entwürfe (`is_published = false`) bleiben automatisch verborgen.')}</p>
 
       {feedSettings && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -935,7 +922,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             <div>
               <label className="mb-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
                 <EyeOff className="h-3 w-3 text-teal-700" />
-                <span>Datenschutzmodus</span>
+                <span>{tr('Datenschutzmodus')}</span>
               </label>
               <select
                 value={feedSettings.privacyMode}
@@ -945,8 +932,8 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 }
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="full">Vollständig (Schülername &amp; Abholort)</option>
-                <option value="anonymized">Anonymisiert (ohne Schüler-Klarnamen)</option>
+                <option value="full">{tr('Vollständig (Schülername & Abholort)')}</option>
+                <option value="anonymized">{tr('Anonymisiert (ohne Schüler-Klarnamen)')}</option>
               </select>
             </div>
           )}
@@ -955,7 +942,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             <div>
               <label className="mb-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
                 <Users className="h-3 w-3 text-indigo-700" />
-                <span>Büro-Umfang</span>
+                <span>{tr('Büro-Umfang')}</span>
               </label>
               <select
                 value={feedSettings.scope}
@@ -996,12 +983,12 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="school">Gesamte Fahrschule (alle Fahrlehrer)</option>
+                <option value="school">{tr('Gesamte Fahrschule (alle Fahrlehrer)')}</option>
                 {feedSettings.availableInstructors.length > 0 && (
-                  <option value="instructor">Einzelner Fahrlehrer</option>
+                  <option value="instructor">{tr('Einzelner Fahrlehrer')}</option>
                 )}
                 {feedSettings.availableBranches.length > 0 && (
-                  <option value="branch">Bestimmte Filiale</option>
+                  <option value="branch">{tr('Bestimmte Filiale')}</option>
                 )}
               </select>
             </div>
@@ -1023,8 +1010,8 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Start-Einrichtung · Fahrschulen RoutePilot"
-      subtitle={`Rolle: ${getRoleLabelDe(user.role)} · Schritt ${step} von ${steps.length}: ${currentStepDef.title}`}
+      title={tr('Start-Einrichtung · Fahrschulen RoutePilot')}
+      subtitle={tr('Rolle: {{v0}} · Schritt {{v1}} von {{v2}}: {{v3}}', { v0: tr(getRoleLabelDe(user.role)), v1: step, v2: steps.length, v3: tr(currentStepDef.title) })}
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
@@ -1051,7 +1038,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 ) : (
                   <span>{s.step}.</span>
                 )}
-                <span>{s.shortTitle}</span>
+                <span>{tr(s.shortTitle)}</span>
               </button>
             );
           })}
@@ -1059,7 +1046,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
 
         <p className="rounded-xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-xs text-slate-600">
           <Sparkles className="mr-1 inline h-3.5 w-3.5 text-teal-700" />
-          {currentStepDef.description}
+          {tr(currentStepDef.description)}
         </p>
 
         {/* Step Content: SCHOOL_ADMIN */}
@@ -1069,27 +1056,25 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <Building2 className="h-4 w-4 text-teal-700" />
-                  <span>Fahrschul-Stammdaten</span>
+                  <span>{tr('Fahrschul-Stammdaten')}</span>
                 </span>
                 {loadingSchool && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                    Name der Fahrschule
-                  </label>
+                    {tr('Name der Fahrschule')}</label>
                   <input
                     type="text"
                     value={schoolNameDraft}
                     onChange={(e) => setSchoolNameDraft(e.target.value)}
-                    placeholder="z. B. Fahrschule Sonnenschein"
+                    placeholder={tr('z. B. Fahrschule Sonnenschein')}
                     className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                    Ø Erlös je 45-Min.-Einheit (€ · für ROI-Report)
-                  </label>
+                    {tr('Ø Erlös je 45-Min.-Einheit (€ · für ROI-Report)')}</label>
                   <input
                     type="number"
                     min={0}
@@ -1103,8 +1088,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Hauptsitz / Adresse
-                </label>
+                  {tr('Hauptsitz / Adresse')}</label>
                 <input
                   type="text"
                   value={schoolAddressDraft}
@@ -1119,15 +1103,14 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <MapPin className="h-4 w-4 text-teal-700" />
-                  <span>Filialen ({workspace.branches.length})</span>
+                  <span>{tr('Filialen (')}{workspace.branches.length})</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => onJumpToTab('branches')}
                   className="text-[11px] font-semibold text-teal-700 hover:underline"
                 >
-                  Alle in „Filialen“ verwalten →
-                </button>
+                  {tr('Alle in „Filialen“ verwalten →')}</button>
               </div>
               {workspace.branches.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -1151,7 +1134,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                   type="text"
                   value={branchName}
                   onChange={(e) => setBranchName(e.target.value)}
-                  placeholder="Filialname (z. B. Hauptfiliale)"
+                  placeholder={tr('Filialname (z. B. Hauptfiliale)')}
                   className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
                 <input
@@ -1172,7 +1155,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                   ) : (
                     <Plus className="h-3.5 w-3.5" />
                   )}
-                  <span>Filiale anlegen</span>
+                  <span>{tr('Filiale anlegen')}</span>
                 </button>
               </div>
             </div>
@@ -1185,20 +1168,18 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <CarFront className="h-4 w-4 text-teal-700" />
-                  <span>Aktiver Fuhrpark ({workspace.vehicles.length} Fahrzeuge)</span>
+                  <span>{tr('Aktiver Fuhrpark (')}{workspace.vehicles.length} {tr('Fahrzeuge)')}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => onJumpToTab('rules')}
                   className="text-[11px] font-semibold text-teal-700 hover:underline"
                 >
-                  Erweitert in „Fahrzeuge &amp; Regeln“ →
-                </button>
+                  {tr('Erweitert in „Fahrzeuge & Regeln“ →')}</button>
               </div>
               {workspace.vehicles.length === 0 ? (
                 <p className="text-xs text-slate-600">
-                  Noch kein Fahrzeug angelegt. Füge direkt dein erstes Ausbildungsfahrzeug hinzu (z. B. Schaltwagen &amp; optional Automatik):
-                </p>
+                  {tr('Noch kein Fahrzeug angelegt. Füge direkt dein erstes Ausbildungsfahrzeug hinzu (z. B. Schaltwagen & optional Automatik):')}</p>
               ) : (
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {workspace.vehicles.map((v) => (
@@ -1210,7 +1191,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                         {v.code} · {v.label}
                       </span>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                        {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
+                        {tr(VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual'])}
                       </span>
                     </div>
                   ))}
@@ -1219,21 +1200,20 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
 
               <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
                 <div className="text-xs font-semibold text-slate-800">
-                  Fahrzeug schnell hinzufügen
-                </div>
+                  {tr('Fahrzeug schnell hinzufügen')}</div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <input
                     type="text"
                     value={vehCode}
                     onChange={(e) => setVehCode(e.target.value)}
-                    placeholder="Kürzel / Kennzeichen (z. B. SR-RP 1)"
+                    placeholder={tr('Kürzel / Kennzeichen (z. B. SR-RP 1)')}
                     className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
                   <input
                     type="text"
                     value={vehLabel}
                     onChange={(e) => setVehLabel(e.target.value)}
-                    placeholder="Modell (z. B. VW Golf 8 Schaltwagen)"
+                    placeholder={tr('Modell (z. B. VW Golf 8 Schaltwagen)')}
                     className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
                   <select
@@ -1241,10 +1221,10 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                     onChange={(e) => setVehType(e.target.value as VehicleType)}
                     className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="car_manual">PKW Schaltwagen (B / B197 / BE)</option>
-                    <option value="car_automatic">PKW Automatik (B78 / B197 / BE)</option>
-                    <option value="motorcycle">Motorrad (A / A2 / A1 / AM)</option>
-                    <option value="trailer">Anhänger (BE)</option>
+                    <option value="car_manual">{tr('PKW Schaltwagen (B / B197 / BE)')}</option>
+                    <option value="car_automatic">{tr('PKW Automatik (B78 / B197 / BE)')}</option>
+                    <option value="motorcycle">{tr('Motorrad (A / A2 / A1 / AM)')}</option>
+                    <option value="trailer">{tr('Anhänger (BE)')}</option>
                   </select>
                   {workspace.branches.length > 0 && (
                     <select
@@ -1254,7 +1234,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                     >
                       {workspace.branches.map((br) => (
                         <option key={br.id} value={br.id}>
-                          Stammfiliale: {br.name}
+                          {tr('Stammfiliale:')}{' '}{br.name}
                         </option>
                       ))}
                     </select>
@@ -1268,7 +1248,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                       onChange={(e) => setVehDefaultTx(e.target.checked)}
                       className="rounded border-slate-300 text-teal-700"
                     />
-                    <span>Standard-Fahrzeug für dieses Getriebe</span>
+                    <span>{tr('Standard-Fahrzeug für dieses Getriebe')}</span>
                   </label>
                   <button
                     type="button"
@@ -1281,7 +1261,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                     ) : (
                       <Plus className="h-3.5 w-3.5" />
                     )}
-                    <span>Fahrzeug anlegen</span>
+                    <span>{tr('Fahrzeug anlegen')}</span>
                   </button>
                 </div>
               </div>
@@ -1295,8 +1275,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
               <div className="text-xs font-semibold text-slate-800">
-                Eigene Fahrerlaubnisklassen (für Vertretungs-Assistent)
-              </div>
+                {tr('Eigene Fahrerlaubnisklassen (für Vertretungs-Assistent)')}</div>
               <div className="flex flex-wrap gap-1.5">
                 {TEACHING_CLASS_OPTIONS.map((cls) => {
                   const selected = myTeachingClasses.includes(cls);
@@ -1321,30 +1300,28 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 })}
               </div>
               <p className="text-[11px] text-slate-500">
-                Keine Auswahl = alle Klassen erlaubt.
-              </p>
+                {tr('Keine Auswahl = alle Klassen erlaubt.')}</p>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/75 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <Users className="h-4 w-4 text-teal-700" />
-                  <span>Kollegen oder Bürokraft einladen ({staffList.length || activeSchoolInstructors.length} aktiv)</span>
+                  <span>{tr('Kollegen oder Bürokraft einladen (')}{staffList.length || activeSchoolInstructors.length} {tr('aktiv)')}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => onJumpToTab('team')}
                   className="text-[11px] font-semibold text-teal-700 hover:underline"
                 >
-                  Zur Team-Verwaltung →
-                </button>
+                  {tr('Zur Team-Verwaltung →')}</button>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <input
                   type="text"
                   value={invName}
                   onChange={(e) => setInvName(e.target.value)}
-                  placeholder="Vor- und Nachname"
+                  placeholder={tr('Vor- und Nachname')}
                   className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
                 <input
@@ -1361,21 +1338,20 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                   }
                   className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value="instructor">Fahrlehrer</option>
-                  <option value="dispatcher">Zuteiler / Büro</option>
-                  <option value="school_admin">Fahrschulleitung</option>
+                  <option value="instructor">{tr('Fahrlehrer')}</option>
+                  <option value="dispatcher">{tr('Zuteiler / Büro')}</option>
+                  <option value="school_admin">{tr('Fahrschulleitung')}</option>
                 </select>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500">
-                  Aktive Fahrschüler in dieser Schule: <strong>{workspace.students.length}</strong>{' '}
+                  {tr('Aktive Fahrschüler in dieser Schule:')}{' '}<strong>{workspace.students.length}</strong>{' '}
                   (<button
                     type="button"
                     onClick={() => onJumpToTab('students')}
                     className="font-semibold text-teal-700 hover:underline"
                   >
-                    Schüler / CSV-Import öffnen
-                  </button>)
+                    {tr('Schüler / CSV-Import öffnen')}</button>)
                 </span>
                 <button
                   type="button"
@@ -1388,7 +1364,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                   ) : (
                     <Send className="h-3.5 w-3.5" />
                   )}
-                  <span>Einladen</span>
+                  <span>{tr('Einladen')}</span>
                 </button>
               </div>
               {lastInviteLink && (
@@ -1408,7 +1384,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                     className="inline-flex items-center gap-1 rounded bg-teal-700 px-2 py-1 font-semibold text-white"
                   >
                     <Copy className="h-3 w-3" />
-                    <span>Kopieren</span>
+                    <span>{tr('Kopieren')}</span>
                   </button>
                 </div>
               )}
@@ -1429,7 +1405,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Home className="h-4 w-4 text-teal-700" />
-                <span>Persönliche Start-/Heimatadresse</span>
+                <span>{tr('Persönliche Start-/Heimatadresse')}</span>
               </label>
               <input
                 type="text"
@@ -1439,13 +1415,12 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
               <p className="text-[11px] text-slate-500">
-                Wird beim Speichern automatisch geokodiert (falls nicht von einer Filiale gestartet wird).
-              </p>
+                {tr('Wird beim Speichern automatisch geokodiert (falls nicht von einer Filiale gestartet wird).')}</p>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="rounded-xl border border-slate-200 bg-slate-50/75 p-3 text-xs">
                 <div className="font-semibold text-slate-800">
-                  Verfügbare Filialen ({workspace.branches.length})
+                  {tr('Verfügbare Filialen (')}{workspace.branches.length})
                 </div>
                 <p className="mt-1 text-[11px] text-slate-600">
                   {workspace.branches.map((b) => b.name).join(', ') || 'Noch keine Filialen hinterlegt.'}
@@ -1453,7 +1428,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50/75 p-3 text-xs">
                 <div className="font-semibold text-slate-800">
-                  Schulfahrzeuge ({workspace.vehicles.length})
+                  {tr('Schulfahrzeuge (')}{workspace.vehicles.length})
                 </div>
                 <p className="mt-1 text-[11px] text-slate-600">
                   {workspace.vehicles.map((v) => v.code).join(', ') || 'Noch keine Fahrzeuge hinterlegt.'}
@@ -1472,26 +1447,26 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
                 <div className="text-lg font-bold text-slate-900">{activeSchoolInstructors.length}</div>
-                <div className="text-[11px] text-slate-500">Aktive Fahrlehrer</div>
+                <div className="text-[11px] text-slate-500">{tr('Aktive Fahrlehrer')}</div>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
                 <div className="text-lg font-bold text-slate-900">{workspace.branches.length}</div>
-                <div className="text-[11px] text-slate-500">Filialen</div>
+                <div className="text-[11px] text-slate-500">{tr('Filialen')}</div>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
                 <div className="text-lg font-bold text-slate-900">{workspace.vehicles.length}</div>
-                <div className="text-[11px] text-slate-500">Fahrzeuge</div>
+                <div className="text-[11px] text-slate-500">{tr('Fahrzeuge')}</div>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
                 <div className="text-lg font-bold text-slate-900">{workspace.students.length}</div>
-                <div className="text-[11px] text-slate-500">Fahrschüler</div>
+                <div className="text-[11px] text-slate-500">{tr('Fahrschüler')}</div>
               </div>
             </div>
             {activeSchoolInstructors.length > 0 && (
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
                 <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-950">
                   <UserCheck className="h-4 w-4 text-indigo-700" />
-                  <span>Aktiven Kalender-Fahrlehrer für Ihre Büro-Disposition wählen</span>
+                  <span>{tr('Aktiven Kalender-Fahrlehrer für Ihre Büro-Disposition wählen')}</span>
                 </label>
                 <select
                   value={targetInstructorId ?? workspace.instructorProfile.id}
@@ -1500,13 +1475,12 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 >
                   {activeSchoolInstructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
-                      {inst.fullName} ({getRoleLabelDe(inst.role)})
+                      {inst.fullName} ({tr(getRoleLabelDe(inst.role))})
                     </option>
                   ))}
                 </select>
                 <p className="text-[11px] text-indigo-900">
-                  Tipp: Oben im Kopfmenü können Sie jederzeit zwischen Kollegen wechseln. Im Kalender steht zudem der Vertretungs-Assistent für Krankheitsfälle bereit.
-                </p>
+                  {tr('Tipp: Oben im Kopfmenü können Sie jederzeit zwischen Kollegen wechseln. Im Kalender steht zudem der Vertretungs-Assistent für Krankheitsfälle bereit.')}</p>
               </div>
             )}
           </div>
@@ -1516,8 +1490,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
           <div className="space-y-3">
             <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
               <div className="text-xs font-semibold text-slate-800">
-                Einrichtungs-Checkliste ({checklist.completedCount} / {checklist.totalCount} bereit)
-              </div>
+                {tr('Einrichtungs-Checkliste (')}{checklist.completedCount} / {checklist.totalCount} {tr('bereit)')}</div>
               {checklist.items.map((item) => (
                 <div
                   key={item.id}
@@ -1529,7 +1502,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                         item.done ? 'text-emerald-600' : 'text-slate-300'
                       }`}
                     />
-                    <span>{item.label}</span>
+                    <span>{tr(item.label)}</span>
                   </span>
                   {item.tab && (
                     <button
@@ -1537,8 +1510,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                       onClick={() => onJumpToTab(item.tab!)}
                       className="text-[11px] font-semibold text-teal-700 hover:underline"
                     >
-                      Öffnen →
-                    </button>
+                      {tr('Öffnen →')}</button>
                   )}
                 </div>
               ))}
@@ -1549,22 +1521,19 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 onClick={() => onJumpToTab('calendar')}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Zum Kalender
-              </button>
+                {tr('Zum Kalender')}</button>
               <button
                 type="button"
                 onClick={() => onJumpToTab('students')}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Schüler / CSV-Import
-              </button>
+                {tr('Schüler / CSV-Import')}</button>
               <button
                 type="button"
                 onClick={() => onJumpToTab('billing')}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Abrechnungs-Abgleich
-              </button>
+                {tr('Abrechnungs-Abgleich')}</button>
             </div>
           </div>
         )}
@@ -1579,8 +1548,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
                 onClick={() => setStep((prev) => Math.max(1, prev - 1))}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                Zurück
-              </button>
+                {tr('Zurück')}</button>
             )}
             <button
               type="button"
@@ -1588,8 +1556,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               onClick={onClose}
               className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50 disabled:opacity-50"
             >
-              Später weiterführen
-            </button>
+              {tr('Später weiterführen')}</button>
           </div>
 
           {step < steps.length ? (
@@ -1600,7 +1567,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
             >
               {savingStep && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Speichern &amp; Weiter</span>
+              <span>{tr('Speichern & Weiter')}</span>
             </button>
           ) : (
             <button
@@ -1611,7 +1578,7 @@ export const StaffOnboardingWizard: React.FC<StaffOnboardingWizardProps> = ({
             >
               {(savingStep || completing) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Einrichtung abschließen</span>
+              <span>{tr('Einrichtung abschließen')}</span>
             </button>
           )}
         </div>

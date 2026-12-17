@@ -39,6 +39,7 @@ import {
   type MapStopGroup,
   normalizeAddressKey,
 } from './mapHelpers';
+import { useI18n } from '../../store/I18nContext';
 
 interface RouteMapProps {
   date: string;
@@ -180,6 +181,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   heightClass = 'h-80',
   onSelectLesson,
 }) => {
+  const { tr } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
@@ -643,8 +645,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         <div className="flex flex-wrap items-center gap-3 text-slate-600">
           <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
             <MapIcon className="h-3.5 w-3.5 text-teal-700" />
-            OpenStreetMap &amp; Fahrzeug-Routen
-          </span>
+            {tr('OpenStreetMap & Fahrzeug-Routen')}</span>
           {stopData.vehicleLegend.length > 0 ? (
             stopData.vehicleLegend.map((entry) => (
               <span key={entry.key} className="inline-flex items-center gap-1.5">
@@ -657,19 +658,16 @@ export const RouteMap: React.FC<RouteMapProps> = ({
               </span>
             ))
           ) : (
-            <span className="text-[11px] text-slate-400">Keine Fahrten an diesem Tag</span>
+            <span className="text-[11px] text-slate-400">{tr('Keine Fahrten an diesem Tag')}</span>
           )}
           {dayLessons.length > 0 && (
             <>
               <span className="inline-flex items-center gap-1">
-                <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> Leerfahrt
-              </span>
+                <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> {tr('Leerfahrt')}</span>
               <span className="inline-flex items-center gap-1">
                 <span className="rounded-full border-2 border-teal-700 bg-white px-1.5 py-0 text-[9.5px] font-bold text-teal-800">
-                  Ziel
-                </span>
-                Zielort (Einweg)
-              </span>
+                  {tr('Ziel')}</span>
+                {tr('Zielort (Einweg)')}</span>
             </>
           )}
           {showHomeLegend && (
@@ -677,19 +675,16 @@ export const RouteMap: React.FC<RouteMapProps> = ({
               <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-indigo-600 text-[9px] font-bold text-white">
                 H
               </span>{' '}
-              Wohnort
-            </span>
+              {tr('Wohnort')}</span>
           )}
           {hasProposalMode && (
             <>
               <span className="inline-flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-full bg-slate-400 ring-2 ring-teal-400" />{' '}
-                KI-Vorschlag
-              </span>
+                {tr('KI-Vorschlag')}</span>
               <span className="inline-flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-full bg-slate-600 ring-2 ring-slate-900" />{' '}
-                Bestand
-              </span>
+                {tr('Bestand')}</span>
             </>
           )}
         </div>
@@ -702,25 +697,21 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   : 'bg-amber-50 text-amber-800'
               }`}
             >
-              {stopData.localizedItems.length}/{dayLessons.length} Fahrten auf Karte
-            </span>
+              {stopData.localizedItems.length}/{dayLessons.length} {tr('Fahrten auf Karte')}</span>
           )}
           {isGeocoding && (
             <span className="inline-flex items-center gap-1 text-teal-700">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Ermittle Adressen…
-            </span>
+              {tr('Ermittle Adressen…')}</span>
           )}
           {isLoadingRoutes && (
             <span className="inline-flex items-center gap-1 text-teal-700">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Lade OSRM…
-            </span>
+              {tr('Lade OSRM…')}</span>
           )}
           {!isLoadingRoutes && routeSource === 'osrm' && (
             <span className="inline-flex items-center gap-1 text-emerald-700">
-              <Navigation className="h-3 w-3" /> Echte Straßenrouten
-            </span>
+              <Navigation className="h-3 w-3" /> {tr('Echte Straßenrouten')}</span>
           )}
         </div>
       </div>
@@ -731,9 +722,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           <div>
             <span className="font-semibold">
               {stopData.unmappedLessons.length}{' '}
-              {stopData.unmappedLessons.length === 1 ? 'Fahrt' : 'Fahrten'} ohne
-              lokalisierbare GPS-Koordinaten:
-            </span>{' '}
+              {stopData.unmappedLessons.length === 1 ? tr('Fahrt') : tr('Fahrten')} {tr('ohne lokalisierbare GPS-Koordinaten:')}</span>{' '}
             {stopData.unmappedLessons
               .map(
                 (u) =>
@@ -758,13 +747,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
             </div>
             <div className="max-w-md space-y-1">
               <h4 className="text-sm font-bold text-slate-900">
-                Interaktive OpenStreetMap-Karte &amp; OSRM-Routing pausiert
-              </h4>
+                {tr('Interaktive OpenStreetMap-Karte & OSRM-Routing pausiert')}</h4>
               <p className="text-xs leading-relaxed text-slate-600">
-                Zum Schutz Ihrer Privatsphäre (TDDDG / DSGVO) werden externe Kartenkacheln und
-                Routenberechnungen erst nach Ihrer Einwilligung geladen. Bei Aktivierung wird Ihre
-                IP-Adresse an OpenStreetMap- bzw. OSRM-Server übermittelt.
-              </p>
+                {tr('Zum Schutz Ihrer Privatsphäre (TDDDG / DSGVO) werden externe Kartenkacheln und Routenberechnungen erst nach Ihrer Einwilligung geladen. Bei Aktivierung wird Ihre IP-Adresse an OpenStreetMap- bzw. OSRM-Server übermittelt.')}</p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
@@ -772,22 +757,19 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                 onClick={grantExternalMapsConsent}
                 className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
-                Karten &amp; OSRM-Routing aktivieren
-              </button>
+                {tr('Karten & OSRM-Routing aktivieren')}</button>
               <button
                 type="button"
                 onClick={openConsentSettings}
                 className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
-                Cookie-Einstellungen
-              </button>
+                {tr('Cookie-Einstellungen')}</button>
               <button
                 type="button"
                 onClick={() => openLegalDocument('privacy')}
                 className="rounded-xl px-2.5 py-2 text-xs font-medium text-teal-700 underline hover:text-teal-900"
               >
-                Datenschutzerklärung
-              </button>
+                {tr('Datenschutzerklärung')}</button>
             </div>
           </div>
         )}
@@ -804,7 +786,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  <span>Tag simulieren</span>
+                  <span>{tr('Tag simulieren')}</span>
                 </button>
               ) : (
                 <button
@@ -813,7 +795,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
                 >
                   <Layers className="h-3.5 w-3.5" />
-                  <span>Alle anzeigen</span>
+                  <span>{tr('Alle anzeigen')}</span>
                 </button>
               )}
 
@@ -822,25 +804,25 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   type="button"
                   disabled={simIndex === 0}
                   onClick={() => stepSimulation(-1)}
-                  title="Vorherige Fahrt"
+                  title={tr('Vorherige Fahrt')}
                   className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Zurück</span>
+                  <span className="hidden sm:inline">{tr('Zurück')}</span>
                 </button>
                 <span className="px-2 font-mono text-[11px] font-semibold text-slate-700">
                   {activeSimLessonId !== null
-                    ? `Fahrt ${simIndex + 1} / ${dayLessons.length}`
-                    : `Sichtbar: ${visibleLocalizedCount} / ${stopData.localizedItems.length}`}
+                    ? tr('Fahrt {{v0}} / {{v1}}', { v0: simIndex + 1, v1: dayLessons.length })
+                    : tr('Sichtbar: {{v0}} / {{v1}}', { v0: visibleLocalizedCount, v1: stopData.localizedItems.length })}
                 </span>
                 <button
                   type="button"
                   disabled={simIndex === dayLessons.length - 1}
                   onClick={() => stepSimulation(1)}
-                  title="Nächste Fahrt"
+                  title={tr('Nächste Fahrt')}
                   className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                 >
-                  <span className="hidden sm:inline">Weiter</span>
+                  <span className="hidden sm:inline">{tr('Weiter')}</span>
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -854,8 +836,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                     onClick={() => setHiddenLessonIds([])}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    Alle ein
-                  </button>
+                    {tr('Alle ein')}</button>
                 )}
                 {dayLessons.some((l) => !hiddenSet.has(l.id)) && (
                   <button
@@ -865,8 +846,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                     }
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-100"
                   >
-                    Alle aus
-                  </button>
+                    {tr('Alle aus')}</button>
                 )}
               </div>
             )}
@@ -891,14 +871,13 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-600">
-                  Anfahrt ab: <strong>{activeSimLegend.deadheadFromLabel}</strong> (~
-                  {activeSimLegend.lesson.estimatedDeadheadMin} Min.) ·{' '}
+                  {tr('Anfahrt ab:')}{' '}<strong>{activeSimLegend.deadheadFromLabel}</strong> (~
+                  {activeSimLegend.lesson.estimatedDeadheadMin} {tr('Min.) ·')}{' '}
                   {activeSimLegend.lesson.pickupLabel} →{' '}
                   {activeSimLegend.lesson.dropoffLabel}
                   {!activeSimLegend.isLocalized && (
                     <span className="ml-1 font-semibold text-amber-800">
-                      · Keine GPS-Koordinaten
-                    </span>
+                      {tr('· Keine GPS-Koordinaten')}</span>
                   )}
                 </div>
               </div>
@@ -912,7 +891,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                   className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
                 >
                   <Pencil className="h-3 w-3" />
-                  <span>Termin bearbeiten</span>
+                  <span>{tr('Termin bearbeiten')}</span>
                 </button>
               )}
             </div>
@@ -933,11 +912,11 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                 >
                   <button
                     type="button"
-                    aria-label="Fahrt ein-/ausblenden"
+                    aria-label={tr('Fahrt ein-/ausblenden')}
                     title={
                       item.isVisible
-                        ? 'Fahrt auf Karte ausblenden'
-                        : 'Fahrt auf Karte einblenden'
+                        ? tr('Fahrt auf Karte ausblenden')
+                        : tr('Fahrt auf Karte einblenden')
                     }
                     onClick={() => toggleLessonVisibility(item.lesson.id)}
                     className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
@@ -957,7 +936,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                       )
                     }
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    title="Fahrt einzeln mit Leerfahrt simulieren"
+                    title={tr('Fahrt einzeln mit Leerfahrt simulieren')}
                   >
                     <span
                       className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold text-white"
@@ -984,21 +963,19 @@ export const RouteMap: React.FC<RouteMapProps> = ({
                                 : 'bg-slate-200 text-slate-700'
                             }`}
                           >
-                            {item.isProposed ? 'KI' : 'Bestand'}
+                            {item.isProposed ? tr('KI') : tr('Bestand')}
                           </span>
                         )}
                         {!item.isLocalized && (
                           <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
-                            Ohne GPS
-                          </span>
+                            {tr('Ohne GPS')}</span>
                         )}
                       </div>
                       <div className="truncate text-[11px] text-slate-500">
                         {item.lesson.pickupLabel} → {item.lesson.dropoffLabel}
                         {isOneWayRide(item.lesson) && (
                           <span className="ml-1.5 rounded bg-cyan-50 px-1 py-0.2 text-[9.5px] font-semibold text-cyan-800">
-                            Einweg
-                          </span>
+                            {tr('Einweg')}</span>
                         )}
                       </div>
                     </div>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eraser, PenTool } from 'lucide-react';
+import { useI18n } from '../../store/I18nContext';
 
 interface Point {
   x: number;
@@ -96,6 +97,7 @@ export const SignaturePadCanvas: React.FC<SignaturePadCanvasProps> = ({
   heightClass = 'h-44 sm:h-48',
   label = 'Unterschrift Fahrschüler (Finger / Stift)',
 }) => {
+  const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokesRef = useRef<Point[][]>([]);
   const activeStrokeRef = useRef<Point[] | null>(null);
@@ -192,10 +194,9 @@ export const SignaturePadCanvas: React.FC<SignaturePadCanvasProps> = ({
           {hasStrokes ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
               <Check className="h-3 w-3" />
-              Unterschrift erfasst
-            </span>
+              {tr('Unterschrift erfasst')}</span>
           ) : (
-            <span className="text-[11px] text-slate-400">Bitte im Feld unterschreiben</span>
+            <span className="text-[11px] text-slate-400">{tr('Bitte im Feld unterschreiben')}</span>
           )}
           <button
             type="button"
@@ -204,7 +205,7 @@ export const SignaturePadCanvas: React.FC<SignaturePadCanvasProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45"
           >
             <Eraser className="h-3.5 w-3.5" />
-            <span>Löschen / Neu ansetzen</span>
+            <span>{tr('Löschen / Neu ansetzen')}</span>
           </button>
         </div>
       </div>
@@ -220,8 +221,7 @@ export const SignaturePadCanvas: React.FC<SignaturePadCanvasProps> = ({
         />
         {!hasStrokes && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-medium text-slate-400">
-            Hier mit Finger oder Eingabestift unterschreiben
-          </div>
+            {tr('Hier mit Finger oder Eingabestift unterschreiben')}</div>
         )}
         <canvas
           ref={canvasRef}

@@ -136,6 +136,7 @@ import { SlotRequestsInboxModal } from './SlotRequestsInboxModal';
 import { VehicleLiveLocationsPanel } from './VehicleLiveLocationsPanel';
 import { CarModeNextRideCard } from './CarModeNextRideCard';
 import { selectNextRideForCarMode } from '../../domain/uiNavigation';
+import { useI18n } from '../../store/I18nContext';
 
 export type CalendarExternalModalKey =
   | 'vehicle_locations'
@@ -162,6 +163,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onOpenSignatureModal,
   externalOpenModal,
 }) => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const {
     workspace,
@@ -269,7 +271,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       } else {
         pushToast(
           'warning',
-          `Keine aktive Push-/WhatsApp-/SMS-Verbindung für ${studentName} gefunden (Opt-In/Push prüfen).`,
+          tr('Keine aktive Push-/WhatsApp-/SMS-Verbindung für {{v0}} gefunden (Opt-In/Push prüfen).', { v0: studentName }),
         );
       }
     } catch (err) {
@@ -296,7 +298,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       });
       setSubmittedTrafficFeedbackById((p) => ({ ...p, [lesson.id]: extraMin }));
       setTrafficFeedbackOpenId(null);
-      pushToast('success', `Stau-Feedback (+${extraMin} Min.) für die Kalibrierung gespeichert.`);
+      pushToast('success', tr('Stau-Feedback (+{{v0}} Min.) für die Kalibrierung gespeichert.', { v0: extraMin }));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Feedback fehlgeschlagen.');
     } finally {
@@ -431,10 +433,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         await navigator.clipboard?.writeText(shareText);
         pushToast(
           'info',
-          `${stu.fullName} hat keine E-Mail-Adresse hinterlegt — Erinnerungstext wurde in die Zwischenablage kopiert.`,
+          tr('{{v0}} hat keine E-Mail-Adresse hinterlegt — Erinnerungstext wurde in die Zwischenablage kopiert.', { v0: stu.fullName }),
         );
       } catch {
-        pushToast('warning', `${stu.fullName} hat keine E-Mail-Adresse hinterlegt.`);
+        pushToast('warning', tr('{{v0}} hat keine E-Mail-Adresse hinterlegt.', { v0: stu.fullName }));
       }
       return;
     }
@@ -442,7 +444,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setRequestingAvailId(stu.id);
     try {
       const res = await requestStudentAvailability(stu.id);
-      pushToast('success', `Zeitfenster-Bitte per E-Mail an ${res.sentTo} gesendet.`);
+      pushToast('success', tr('Zeitfenster-Bitte per E-Mail an {{v0}} gesendet.', { v0: res.sentTo }));
     } catch (err) {
       pushToast(
         'error',
@@ -533,9 +535,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       } else {
         pushToast(
           'warning',
-          `${res.studentName}: Nicht bestanden verbucht (14-Tage-Sperrfrist bis ${formatDateDe(
+          tr('{{v0}}: Nicht bestanden verbucht (14-Tage-Sperrfrist bis {{v1}}).', { v0: res.studentName, v1: formatDateDe(
             res.retakeEarliestDateIso || addDays(res.examDate, 14),
-          )}).`,
+          ) }),
         );
       }
     } catch (err) {
@@ -598,7 +600,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       } else {
         pushToast(
           'success',
-          `${res.publishedCount} Fahrstunde(n) freigegeben (${res.bundledEmailsQueued} gebündelte Wochenplan-E-Mail(s), ${res.singleEmailsQueued} Einzel-E-Mail(s) eingereiht).`,
+          tr('{{v0}} Fahrstunde(n) freigegeben ({{v1}} gebündelte Wochenplan-E-Mail(s), {{v2}} Einzel-E-Mail(s) eingereiht).', { v0: res.publishedCount, v1: res.bundledEmailsQueued, v2: res.singleEmailsQueued }),
         );
       }
     } catch (err) {
@@ -794,17 +796,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700" />
               <div>
-                <strong>KI-Plan übernommen:</strong> Zeitraum{' '}
+                <strong>{tr('KI-Plan übernommen:')}</strong> {tr('Zeitraum')}{' '}
                 {formatBatchPeriodLabel(
                   lastAcceptedPlanBatch.periodStart,
                   lastAcceptedPlanBatch.periodEnd,
                 )}{' '}
-                mit <strong>{lastAcceptedPlanBatch.remainingRidesCount} Termin(en)</strong> im
-                Kalender
-                {unpublishedLastBatchCount > 0 && (
+                mit <strong>{lastAcceptedPlanBatch.remainingRidesCount} {tr('Termin(en)')}</strong> {tr('im Kalender')}{' '}{unpublishedLastBatchCount > 0 && (
                   <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-900">
-                    davon {unpublishedLastBatchCount} Entwürfe noch unsichtbar
-                  </span>
+                    davon {unpublishedLastBatchCount} {tr('Entwürfe noch unsichtbar')}</span>
                 )}
                 .
               </div>
@@ -823,7 +822,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>KI-Plan jetzt freigeben ({unpublishedLastBatchCount})</span>
+                  <span>{tr('KI-Plan jetzt freigeben (')}{unpublishedLastBatchCount})</span>
                 </button>
               )}
               <button
@@ -839,9 +838,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>
-                  Letzten KI-Plan rückgängig machen (
-                  {lastAcceptedPlanBatch.remainingRidesCount} Termine)
-                </span>
+                  {tr('Letzten KI-Plan rückgängig machen (')}{' '}{lastAcceptedPlanBatch.remainingRidesCount} {tr('Termine)')}</span>
               </button>
               <button
                 type="button"
@@ -855,13 +852,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-white px-2.5 py-1.5 font-semibold text-teal-900 hover:bg-teal-100"
               >
                 <History className="h-3.5 w-3.5" />
-                <span>Historie</span>
+                <span>{tr('Historie')}</span>
               </button>
               <button
                 type="button"
                 onClick={dismissLastAcceptedPlanBatch}
                 className="rounded-lg p-1 text-teal-700 hover:bg-teal-100"
-                title="Hinweis ausblenden"
+                title={tr('Hinweis ausblenden')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -874,13 +871,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
             <div>
-              <strong>Entwurfsmodus:</strong>{' '}
-              <strong>{unpublishedVisibleRides.length} Fahrstunde(n)</strong> für{' '}
-              <strong>{unpublishedVisibleStudentCount} Schüler</strong> im Zeitraum{' '}
+              <strong>{tr('Entwurfsmodus:')}</strong>{' '}
+              <strong>{unpublishedVisibleRides.length} {tr('Fahrstunde(n)')}</strong> {tr('für')}{' '}
+              <strong>{unpublishedVisibleStudentCount} {tr('Schüler')}</strong> {tr('im Zeitraum')}{' '}
               {formatDateDe(visibleDraftStart)}
               {visibleDraftEnd !== visibleDraftStart ? ` – ${formatDateDe(visibleDraftEnd)}` : ''}{' '}
-              sind noch nicht freigegeben (für Schüler-Portal, WebCal &amp; E-Mails unsichtbar).
-            </div>
+              {tr('sind noch nicht freigegeben (für Schüler-Portal, WebCal & E-Mails unsichtbar).')}</div>
           </div>
           <button
             type="button"
@@ -904,8 +900,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             )}
             <span>
               {viewMode === 'day'
-                ? 'Tag freigeben & Schüler benachrichtigen'
-                : 'Woche freigeben & Schüler benachrichtigen'}
+                ? tr('Tag freigeben & Schüler benachrichtigen')
+                : tr('Woche freigeben & Schüler benachrichtigen')}
             </span>
           </button>
         </div>
@@ -919,8 +915,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={() => stepDate(-1)}
-            aria-label="Vorheriger Zeitraum"
-            title="Zurück"
+            aria-label={tr('Vorheriger Zeitraum')}
+            title={tr('Zurück')}
             className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -930,13 +926,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             onClick={() => setSelectedDate(todayIso())}
             className="shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3"
           >
-            Heute
-          </button>
+            {tr('Heute')}</button>
           <button
             type="button"
             onClick={() => stepDate(1)}
-            aria-label="Nächster Zeitraum"
-            title="Weiter"
+            aria-label={tr('Nächster Zeitraum')}
+            title={tr('Weiter')}
             className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
           >
             <ChevronRight className="h-4 w-4" />
@@ -954,8 +949,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </span>
             <input
               type="date"
-              aria-label="Datum direkt auswählen"
-              title="Datum direkt auswählen"
+              aria-label={tr('Datum direkt auswählen')}
+              title={tr('Datum direkt auswählen')}
               value={selectedDate}
               onChange={(e) => {
                 if (e.target.value) setSelectedDate(e.target.value);
@@ -980,10 +975,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               type="button"
               onClick={() => setSlotInboxModalOpen(true)}
               className="no-print inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-              title="Offene Schüler-Terminwünsche verwalten"
+              title={tr('Offene Schüler-Terminwünsche verwalten')}
             >
               <CalendarPlus className="h-3.5 w-3.5 text-amber-700" />
-              <span>Terminwünsche</span>
+              <span>{tr('Terminwünsche')}</span>
               <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {pendingSlotRequestsCount}
               </span>
@@ -1008,10 +1003,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   })
                 }
                 className="no-print inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100"
-                title="Zuletzt übernommenen KI-Plan selektiv rückgängig machen"
+                title={tr('Zuletzt übernommenen KI-Plan selektiv rückgängig machen')}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>KI-Plan rückgängig ({latestBatch.remainingRidesCount})</span>
+                <span>{tr('KI-Plan rückgängig (')}{latestBatch.remainingRidesCount})</span>
               </button>
             );
           })()}
@@ -1024,7 +1019,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
             >
               <MoreHorizontal className="h-3.5 w-3.5 text-slate-600" />
-              <span>Werkzeuge &amp; Aktionen</span>
+              <span>{tr('Werkzeuge & Aktionen')}</span>
               <ChevronDown
                 className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
                   toolsMenuOpen ? 'rotate-180' : ''
@@ -1036,8 +1031,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <div className="absolute start-0 top-full z-[1045] mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
                 <div className="p-1.5">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Planung &amp; Termine
-                  </div>
+                    {tr('Planung & Termine')}</div>
                   <button
                     type="button"
                     onClick={() => {
@@ -1051,7 +1045,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-indigo-50"
                   >
                     <GraduationCap className="h-4 w-4 text-indigo-600" />
-                    <span>Prüfungstag (TÜV/DEKRA)</span>
+                    <span>{tr('Prüfungstag (TÜV/DEKRA)')}</span>
                   </button>
                   <button
                     type="button"
@@ -1076,7 +1070,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-violet-50"
                   >
                     <BookOpen className="h-4 w-4 text-violet-600" />
-                    <span>Zeitblock / Theorie eintragen</span>
+                    <span>{tr('Zeitblock / Theorie eintragen')}</span>
                   </button>
                   <button
                     type="button"
@@ -1091,7 +1085,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-teal-50"
                   >
                     <Radar className="h-4 w-4 text-teal-600" />
-                    <span>Nachrücker-Radar öffnen</span>
+                    <span>{tr('Nachrücker-Radar öffnen')}</span>
                   </button>
                   <button
                     type="button"
@@ -1103,7 +1097,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   >
                     <span className="inline-flex items-center gap-2.5">
                       <CalendarPlus className="h-4 w-4 text-indigo-600" />
-                      <span>Terminwünsche &amp; Slots</span>
+                      <span>{tr('Terminwünsche & Slots')}</span>
                     </span>
                     {pendingSlotRequestsCount > 0 && (
                       <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -1130,15 +1124,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-slate-50"
                     >
                       <History className="h-4 w-4 text-slate-600" />
-                      <span>KI-Plan-Historie / Rückgängig</span>
+                      <span>{tr('KI-Plan-Historie / Rückgängig')}</span>
                     </button>
                   )}
                 </div>
 
                 <div className="border-t border-slate-100 p-1.5">
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Fuhrpark &amp; Betrieb
-                  </div>
+                    {tr('Fuhrpark & Betrieb')}</div>
                   <button
                     type="button"
                     onClick={() => {
@@ -1159,7 +1152,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     ) : (
                       <Wrench className="h-4 w-4 text-amber-600" />
                     )}
-                    <span>Laden / Werkstatt-Blocker</span>
+                    <span>{tr('Laden / Werkstatt-Blocker')}</span>
                   </button>
                   <button
                     type="button"
@@ -1170,7 +1163,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-sky-50"
                   >
                     <CarFront className="h-4 w-4 text-sky-600" />
-                    <span>Wo steht das Auto? (Live)</span>
+                    <span>{tr('Wo steht das Auto? (Live)')}</span>
                   </button>
                   <button
                     type="button"
@@ -1181,7 +1174,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs font-medium text-slate-800 hover:bg-rose-50"
                   >
                     <CalendarX2 className="h-4 w-4 text-rose-600" />
-                    <span>Ausfall / Vertretung regeln</span>
+                    <span>{tr('Ausfall / Vertretung regeln')}</span>
                   </button>
                 </div>
 
@@ -1195,7 +1188,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="flex flex-1 items-center gap-2 rounded-xl px-2.5 py-2 text-start text-xs font-semibold text-teal-800 hover:bg-teal-50"
                   >
                     <CalendarSync className="h-4 w-4 text-teal-700" />
-                    <span>Kalender-Abo (WebCal)</span>
+                    <span>{tr('Kalender-Abo (WebCal)')}</span>
                   </button>
                   <div onClick={() => setToolsMenuOpen(false)} className="pe-1">
                     <ContextHelpLink category="calendar" />
@@ -1217,8 +1210,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     : 'text-indigo-700 hover:text-indigo-900'
                 }`}
               >
-                Mein Plan
-              </button>
+                {tr('Mein Plan')}</button>
               <button
                 type="button"
                 onClick={() => setCalendarScope('school')}
@@ -1229,7 +1221,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                <span>Team &amp; Fuhrpark</span>
+                <span>{tr('Team & Fuhrpark')}</span>
               </button>
             </div>
           )}
@@ -1264,9 +1256,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
-            {formatDateDe(selectedDate)} ist blockiert ({dayBlock.label}) — reguläre
-            Fahrstunden werden an diesem Tag gesperrt.
-          </span>
+            {formatDateDe(selectedDate)} {tr('ist blockiert (')}{dayBlock.label}{tr(') — reguläre Fahrstunden werden an diesem Tag gesperrt.')}</span>
         </div>
       )}
 
@@ -1294,18 +1284,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div>
               <div className="font-bold">
-                {examResultFeedback.studentName}: Nicht bestanden – gesetzliche 14-Tage-Sperrfrist
-              </div>
+                {examResultFeedback.studentName}{tr(': Nicht bestanden – gesetzliche 14-Tage-Sperrfrist')}</div>
               <div className="mt-0.5 text-amber-900">
-                Eine Wiederholungsprüfung ist frühestens ab{' '}
+                {tr('Eine Wiederholungsprüfung ist frühestens ab')}{' '}
                 <strong>
                   {formatDateDe(
                     examResultFeedback.retakeEarliestDateIso ||
                       addDays(examResultFeedback.examDate, 14),
                   )}
                 </strong>{' '}
-                zulässig. Du kannst jetzt direkt neue Übungsstunden einplanen.
-              </div>
+                {tr('zulässig. Du kannst jetzt direkt neue Übungsstunden einplanen.')}</div>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -1321,15 +1309,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Neue Übungsstunde planen</span>
+              <span>{tr('Neue Übungsstunde planen')}</span>
             </button>
             <button
               type="button"
               onClick={() => setExamResultFeedback(null)}
               className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-semibold text-amber-900"
             >
-              Ausblenden
-            </button>
+              {tr('Ausblenden')}</button>
           </div>
         </div>
       )}
@@ -1421,7 +1408,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <span>
                         {activeDayFahrlg.warnings.length > 0
                           ? activeDayFahrlg.warnings.join(' · ')
-                          : `Auslastungshinweis: ${activeDayFahrlg.practicalMinutes} von ${activeDayFahrlg.maxDailyPracticalMinutes} Min. verplant (Gelb-Bereich ab 405 Min.).`}
+                          : tr('Auslastungshinweis: {{v0}} von {{v1}} Min. verplant (Gelb-Bereich ab 405 Min.).', { v0: activeDayFahrlg.practicalMinutes, v1: activeDayFahrlg.maxDailyPracticalMinutes })}
                       </span>
                     </div>
                   )}
@@ -1444,11 +1431,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <span className="inline-flex items-center gap-1.5">
                   <Moon className="h-3.5 w-3.5 text-indigo-700" />
                   <span>
-                    <strong>Dunkelheitsfenster {formatDateDe(selectedDate)}:</strong> Sonnenuntergang{' '}
-                    {dayDark.sunset} Uhr · Bürgerl. Dämmerung {dayDark.civilDusk} Uhr → Nachtfahrt ab{' '}
-                    <strong>{dayDark.eveningDarkFrom} Uhr</strong> (morgens bis{' '}
-                    {dayDark.morningDarkUntil} Uhr)
-                  </span>
+                    <strong>{tr('Dunkelheitsfenster')}{' '}{formatDateDe(selectedDate)}:</strong> {tr('Sonnenuntergang')}{' '}
+                    {dayDark.sunset} {tr('Uhr · Bürgerl. Dämmerung')}{' '}{dayDark.civilDusk} {tr('Uhr → Nachtfahrt ab')}{' '}
+                    <strong>{dayDark.eveningDarkFrom} {tr('Uhr')}</strong> {tr('(morgens bis')}{' '}
+                    {dayDark.morningDarkUntil} {tr('Uhr)')}</span>
                 </span>
               </div>
             );
@@ -1470,7 +1456,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-900 px-2.5 py-0.5 text-[11px] font-bold text-white">
                             <GraduationCap className="h-3.5 w-3.5" />
-                            <span>TÜV/DEKRA-Prüfungstag</span>
+                            <span>{tr('TÜV/DEKRA-Prüfungstag')}</span>
                           </span>
                           <span className="text-sm font-bold text-slate-900">
                             {sess.examLocationLabel}
@@ -1481,7 +1467,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </span>
                           {sess.instructorName && (
                             <span className="text-xs text-slate-600">
-                              Fahrlehrer: <strong>{sess.instructorName}</strong>
+                              {tr('Fahrlehrer:')}{' '}<strong>{sess.instructorName}</strong>
                             </span>
                           )}
                         </div>
@@ -1500,7 +1486,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-50"
                         >
                           <ClipboardList className="h-3.5 w-3.5" />
-                          <span>Laufzettel / A4</span>
+                          <span>{tr('Laufzettel / A4')}</span>
                         </button>
                         <button
                           type="button"
@@ -1508,7 +1494,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          <span>Block löschen</span>
+                          <span>{tr('Block löschen')}</span>
                         </button>
                       </div>
                     </div>
@@ -1527,25 +1513,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               </span>
                               <span className="font-bold text-slate-900">{slot.studentName}</span>
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
-                                Kl. {slot.licenseClass}
+                                {tr('Kl.')}{' '}{slot.licenseClass}
                               </span>
                               {slot.warmUpStartTime && slot.warmUpEndTime && (
                                 <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-teal-900 ring-1 ring-teal-200">
-                                  Aufwärmen {slot.warmUpStartTime}–{slot.warmUpEndTime}
+                                  {tr('Aufwärmen')}{' '}{slot.warmUpStartTime}–{slot.warmUpEndTime}
                                 </span>
                               )}
                               <span className="rounded-md bg-rose-50 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-900 ring-1 ring-rose-200">
-                                Prüfung {slot.examStartTime}–{slot.examEndTime}
+                                {tr('Prüfung')}{' '}{slot.examStartTime}–{slot.examEndTime}
                               </span>
                               {slot.practicalExamStatus === 'passed' && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
-                                  <CheckCircle2 className="h-3 w-3" /> Bestanden
-                                </span>
+                                  <CheckCircle2 className="h-3 w-3" /> {tr('Bestanden')}</span>
                               )}
                               {slot.practicalExamStatus === 'failed' && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-900">
-                                  <XCircle className="h-3 w-3" /> Nicht bestanden (14 T.)
-                                </span>
+                                  <XCircle className="h-3 w-3" /> {tr('Nicht bestanden (14 T.)')}</span>
                               )}
                             </div>
 
@@ -1565,7 +1549,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
-                                    <span>Bestanden ✓</span>
+                                    <span>{tr('Bestanden ✓')}</span>
                                   </button>
                                   <button
                                     type="button"
@@ -1580,7 +1564,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50"
                                   >
                                     <XCircle className="h-3 w-3" />
-                                    <span>Nicht bestanden ✗</span>
+                                    <span>{tr('Nicht bestanden ✗')}</span>
                                   </button>
                                 </>
                               )}
@@ -1597,7 +1581,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-900 hover:bg-teal-100"
                                 >
                                   <Plus className="h-3 w-3" />
-                                  <span>Übungsstunde</span>
+                                  <span>{tr('Übungsstunde')}</span>
                                 </button>
                               )}
                             </div>
@@ -1639,13 +1623,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         compact
                       />
                       <span className="font-bold">
-                        {VEHICLE_BLOCK_TYPE_LABELS[blocker.blockType]}
+                        {tr(VEHICLE_BLOCK_TYPE_LABELS[blocker.blockType])}
                       </span>
                       {(blocker.locationBranchName || blocker.locationLabel) && (
                         <span>
-                          · Ort:{' '}
+                          {tr('· Ort:')}{' '}
                           {blocker.locationBranchName
-                            ? `Filiale ${blocker.locationBranchName}`
+                            ? tr('Filiale {{v0}}', { v0: blocker.locationBranchName })
                             : blocker.locationLabel}
                         </span>
                       )}
@@ -1660,8 +1644,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         className="rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
                       >
                         <Pencil className="mr-1 inline h-3 w-3" />
-                        Bearbeiten
-                      </button>
+                        {tr('Bearbeiten')}</button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1670,7 +1653,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           )
                         }
                         className="rounded-lg border border-rose-200 bg-white/90 p-1 text-rose-600 hover:bg-rose-50"
-                        title={`Blocker löschen (${formatBlockerRangeLabel(blocker)})`}
+                        title={tr('Blocker löschen ({{v0}})', { v0: formatBlockerRangeLabel(blocker) })}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1693,7 +1676,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2">
                       <Repeat className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                       <span className="rounded bg-white/90 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-800">
-                        {isAllDay ? 'Ganztägig' : `${uw.startTime}–${uw.endTime}`}
+                        {isAllDay ? tr('Ganztägig') : `${uw.startTime}–${uw.endTime}`}
                       </span>
                       <VehicleBadge
                         code={uv.code}
@@ -1702,8 +1685,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         compact
                       />
                       <span className="font-semibold text-slate-800">
-                        Fahrzeug nicht zugewiesen
-                        {uw.assignedInstructorName ? ` (bei ${uw.assignedInstructorName})` : ''}
+                        {tr('Fahrzeug nicht zugewiesen')}{' '}{uw.assignedInstructorName ? tr('(bei {{v0}})', { v0: uw.assignedInstructorName }) : ''}
                       </span>
                     </div>
                     <button
@@ -1711,8 +1693,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       onClick={() => setAvailabilityModalVehicle(uv)}
                       className="no-print rounded-lg border border-slate-300 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
                     >
-                      Zeiten / Tausch
-                    </button>
+                      {tr('Zeiten / Tausch')}</button>
                   </div>
                 );
               })}
@@ -1754,7 +1735,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         {tb.startTime}–{tb.endTime}
                       </span>
                       <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-[10px] font-bold uppercase ring-1 ring-black/10">
-                        {SCHEDULE_TIME_BLOCK_CATEGORY_SHORT[tb.blockCategory]}
+                        {tr(SCHEDULE_TIME_BLOCK_CATEGORY_SHORT[tb.blockCategory])}
                       </span>
                       <span className="font-bold">{tb.title}</span>
                       {tb.instructorId ? (
@@ -1765,8 +1746,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         )
                       ) : (
                         <span className="rounded-full bg-purple-700 px-2 py-0.5 text-[10px] font-semibold text-white">
-                          Fahrschulweit
-                        </span>
+                          {tr('Fahrschulweit')}</span>
                       )}
                       {brName && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-slate-700">
@@ -1776,15 +1756,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       )}
                       {(tb.bufferBeforeMin > 0 || tb.bufferAfterMin > 0) && (
                         <span className="text-[11px] opacity-85">
-                          · Sperrzeit inkl. Puffer: {win.effectiveStartTime}–
+                          {tr('· Sperrzeit inkl. Puffer:')}{' '}{win.effectiveStartTime}–
                           {win.effectiveEndTime}
                         </span>
                       )}
                       {conflicts.length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-950">
                           <AlertTriangle className="h-3 w-3" />
-                          {conflicts.length} Fahrt-Konflikt(e)
-                        </span>
+                          {conflicts.length} {tr('Fahrt-Konflikt(e)')}</span>
                       )}
                     </div>
                     <div className="no-print flex items-center gap-1.5">
@@ -1796,17 +1775,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         className="rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
                       >
                         <Pencil className="mr-1 inline h-3 w-3" />
-                        Bearbeiten
-                      </button>
+                        {tr('Bearbeiten')}</button>
                       <button
                         type="button"
                         onClick={() =>
                           void deleteScheduleTimeBlock(tb.id).then(() =>
-                            pushToast('info', `Zeitblock „${tb.title}“ gelöscht.`),
+                            pushToast('info', tr('Zeitblock „{{v0}}“ gelöscht.', { v0: tb.title })),
                           )
                         }
                         className="rounded-lg border border-rose-200 bg-white/90 p-1 text-rose-600 hover:bg-rose-50"
-                        title={`Zeitblock löschen (${tb.startTime}–${tb.endTime})`}
+                        title={tr('Zeitblock löschen ({{v0}}–{{v1}})', { v0: tb.startTime, v1: tb.endTime })}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1823,8 +1801,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           dayScheduleTimeBlocks.length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="h-6 w-6" />}
-              title={`Keine Fahrten am ${formatDateDe(selectedDate)}`}
-              description="Legen Sie manuell eine Fahrt an oder lassen Sie den KI-Planer eine optimierte Tageskette berechnen."
+              title={tr('Keine Fahrten am {{v0}}', { v0: formatDateDe(selectedDate) })}
+              description={tr('Legen Sie manuell eine Fahrt an oder lassen Sie den KI-Planer eine optimierte Tageskette berechnen.')}
               action={
                 <button
                   type="button"
@@ -1834,7 +1812,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Fahrt eintragen</span>
+                  <span>{tr('Fahrt eintragen')}</span>
                 </button>
               }
             />
@@ -1843,7 +1821,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               {dayLessons.length === 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600">
                   <span>
-                    Keine aktiven Fahrten am {formatDateDe(selectedDate)}.
+                    {tr('Keine aktiven Fahrten am')}{' '}{formatDateDe(selectedDate)}.
                   </span>
                   <button
                     type="button"
@@ -1853,7 +1831,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Fahrt eintragen</span>
+                    <span>{tr('Fahrt eintragen')}</span>
                   </button>
                 </div>
               )}
@@ -1986,8 +1964,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       return (
                         <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
                           <span className={`rounded-full px-3 py-0.5 font-medium ${pillColorClass}`}>
-                            Pause: {gapMin} Min.
-                            {lightEval?.light === 'red' && ' · Verspätungsrisiko'}
+                            {tr('Pause:')}{' '}{gapMin} {tr('Min.')}{' '}{lightEval?.light === 'red' && ' · Verspätungsrisiko'}
                             {lightEval?.light === 'yellow' && ' · Knapper Übergang'}
                             {isVehicleSwitch &&
                               ` · Fahrzeugwechsel ${prev?.vehicleCode} → ${lesson.vehicleCode}`}
@@ -2025,7 +2002,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               className="no-print inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
                             >
                               <Radar className="h-3 w-3" />
-                              <span>Lücke füllen</span>
+                              <span>{tr('Lücke füllen')}</span>
                             </button>
                           )}
                         </div>
@@ -2041,7 +2018,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         } else {
                           pushToast(
                             'info',
-                            `Dieser Termin gehört zu ${colleagueName}. Nur Fahrlehrer/Zuteiler im jeweiligen Kalender können ihn bearbeiten.`,
+                            tr('Dieser Termin gehört zu {{v0}}. Nur Fahrlehrer/Zuteiler im jeweiligen Kalender können ihn bearbeiten.', { v0: colleagueName }),
                           );
                         }
                       }}
@@ -2071,16 +2048,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </span>
                           {student && (
                             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                              Klasse {student.licenseClass}
+                              {tr('Klasse')}{' '}{student.licenseClass}
                             </span>
                           )}
                           {student && !student.email?.trim() && (
                             <span
-                              title="Schüler ohne hinterlegte E-Mail-Adresse – bitte manuell per Telefon/WhatsApp benachrichtigen"
+                              title={tr('Schüler ohne hinterlegte E-Mail-Adresse – bitte manuell per Telefon/WhatsApp benachrichtigen')}
                               className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800"
                             >
-                              Ohne E-Mail
-                            </span>
+                              {tr('Ohne E-Mail')}</span>
                           )}
                           {(calendarScope === 'school' || !isOwnTargetLesson) && (
                             <span
@@ -2090,7 +2066,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   : 'bg-indigo-100 text-indigo-900'
                               }`}
                             >
-                              Fahrlehrer: {colleagueName}
+                              {tr('Fahrlehrer:')}{' '}{colleagueName}
                             </span>
                           )}
                           {lesson.createdByUserId &&
@@ -2098,7 +2074,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             lesson.createdByUserName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
                                 <UserCheck className="h-3 w-3" />
-                                Geplant von {lesson.createdByUserName}
+                                {tr('Geplant von')}{' '}{lesson.createdByUserName}
                               </span>
                             )}
                           <span
@@ -2113,7 +2089,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             }`}
                           >
                             {lesson.status === 'completed'
-                              ? 'Absolviert'
+                              ? tr('Absolviert')
                               : lesson.status === 'locked'
                                 ? 'Fixiert'
                                 : lesson.status === 'draft'
@@ -2139,79 +2115,71 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-950"
                                 >
                                   <Moon className="h-3 w-3 text-amber-700" />
-                                  Vor Dunkelheit ({nightWarn.darknessWindow.eveningDarkFrom})
+                                  {tr('Vor Dunkelheit (')}{nightWarn.darknessWindow.eveningDarkFrom})
                                 </span>
                               );
                             })()}
                           {lesson.seriesId && (
                             <span
-                              title="Bestandteil eines wiederkehrenden Serientermins"
+                              title={tr('Bestandteil eines wiederkehrenden Serientermins')}
                               className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900"
                             >
                               <Repeat className="h-3 w-3" />
-                              Serie
-                            </span>
+                              {tr('Serie')}</span>
                           )}
                           {lesson.originalInstructorName && (
                             <span
-                              title={`Ursprünglich bei ${lesson.originalInstructorName} geplant`}
+                              title={tr('Ursprünglich bei {{v0}} geplant', { v0: lesson.originalInstructorName })}
                               className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900"
                             >
                               <UserCheck className="h-3 w-3" />
-                              Vertretung für {lesson.originalInstructorName}
+                              {tr('Vertretung für')}{' '}{lesson.originalInstructorName}
                             </span>
                           )}
                           {lesson.isPublished === false && (
                             <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
-                              Entwurf (unsichtbar)
-                            </span>
+                              {tr('Entwurf (unsichtbar)')}</span>
                           )}
                           {lesson.buddyHandoverFirstName && (
                             <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-900">
-                              🤝 Übergabe: {lesson.buddyHandoverFirstName}
+                              {tr('🤝 Übergabe:')}{' '}{lesson.buddyHandoverFirstName}
                             </span>
                           )}
                           {lesson.isWarmUp && (
                             <span className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
-                              Aufwärmfahrt
-                            </span>
+                              {tr('Aufwärmfahrt')}</span>
                           )}
                           {lesson.examSessionId && (
                             <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
-                              TÜV/DEKRA-Block
-                            </span>
+                              {tr('TÜV/DEKRA-Block')}</span>
                           )}
                           {lesson.category === 'practical_exam' && lesson.billableExamFee && (
                             <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                              Prüfungsgebühr
-                            </span>
+                              {tr('Prüfungsgebühr')}</span>
                           )}
                           {lesson.signatureStatus === 'signed_in_car' && (
                             <span
-                              title="Direkt im Fahrzeug vom Schüler unterschrieben"
+                              title={tr('Direkt im Fahrzeug vom Schüler unterschrieben')}
                               className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
                             >
                               <CheckCircle2 className="h-3 w-3" />
-                              Quittiert ✓
-                            </span>
+                              {tr('Quittiert ✓')}</span>
                           )}
                           {lesson.signatureStatus === 'confirmed_via_portal' && (
                             <span
-                              title="Über das Schüler-Portal bestätigt"
+                              title={tr('Über das Schüler-Portal bestätigt')}
                               className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800"
                             >
                               <CheckCircle2 className="h-3 w-3" />
-                              Portal-Quittung ✓
-                            </span>
+                              {tr('Portal-Quittung ✓')}</span>
                           )}
                           {!isLessonSigned && isOfflineBuffered && (
                             <span
-                              title="Unterschrift im Browser offline gepuffert"
+                              title={tr('Unterschrift im Browser offline gepuffert')}
                               className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
                             >
                               <WifiOff className="h-3 w-3" />
-                              Offline gepuffert
-                            </span>
+                              {tr('Offline gepuffert')}</span>
                           )}
                         </div>
 
@@ -2229,7 +2197,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           className="inline-flex items-center gap-1"
                           title={
                             isOneWayRide(lesson)
-                              ? `Abholung: ${lesson.pickupAddress || lesson.pickupLabel} → Ziel: ${lesson.dropoffAddress || lesson.dropoffLabel}`
+                              ? tr('Abholung: {{v0}} → Ziel: {{v1}}', { v0: lesson.pickupAddress || lesson.pickupLabel, v1: lesson.dropoffAddress || lesson.dropoffLabel })
                               : lesson.pickupAddress || lesson.pickupLabel
                           }
                         >
@@ -2240,14 +2208,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           {isOneWayRide(lesson) && (
                             <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-cyan-50 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
                               <Route className="h-2.5 w-2.5" />
-                              <span>Einweg</span>
+                              <span>{tr('Einweg')}</span>
                             </span>
                           )}
                         </span>
                         {lesson.lessonTopic?.trim() ? (
                           <span className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50/70 px-2 py-0.5 font-medium text-teal-900">
                             <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-700" />
-                            <span>Thema: {lesson.lessonTopic.trim()}</span>
+                            <span>{tr('Thema:')}{' '}{lesson.lessonTopic.trim()}</span>
                           </span>
                         ) : lesson.category !== 'regular' && !isLessonSigned ? (
                           <button
@@ -2259,7 +2227,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             className="no-print inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
                           >
                             <BookOpen className="h-3 w-3 shrink-0" />
-                            <span>Thema ergänzen</span>
+                            <span>{tr('Thema ergänzen')}</span>
                           </button>
                         ) : null}
                         {lesson.aiNote && (
@@ -2272,8 +2240,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
                           <div>
                             <span className="font-semibold text-amber-900">
-                              Interne Notiz (nur Fahrschule):
-                            </span>{' '}
+                              {tr('Interne Notiz (nur Fahrschule):')}</span>{' '}
                             {lesson.internalNotes.trim()}
                           </div>
                         </div>
@@ -2300,7 +2267,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                <span>Bestanden ✓</span>
+                                <span>{tr('Bestanden ✓')}</span>
                               </button>
                               <button
                                 type="button"
@@ -2315,7 +2282,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
-                                <span>Nicht bestanden ✗</span>
+                                <span>{tr('Nicht bestanden ✗')}</span>
                               </button>
                             </div>
                           )}
@@ -2334,7 +2301,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <PenTool className="h-3.5 w-3.5" />
                             <span>
                               {isLessonSigned
-                                ? 'Quittung ansehen'
+                                ? tr('Quittung ansehen')
                                 : lesson.status === 'completed'
                                   ? 'Quittieren'
                                   : 'Stunde abschließen & quittieren'}
@@ -2353,7 +2320,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Freigeben</span>
+                            <span>{tr('Freigeben')}</span>
                           </button>
                         )}
                         {lesson.status === 'draft' && (
@@ -2368,7 +2335,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             ) : (
                               <CheckCircle2 className="h-3.5 w-3.5" />
                             )}
-                            <span>Termin bestätigen</span>
+                            <span>{tr('Termin bestätigen')}</span>
                           </button>
                         )}
 
@@ -2384,7 +2351,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             }
                             title={
                               isLessonSigned
-                                ? 'Bereits quittiert – bitte Unterschrift über „Quittung ansehen“ zurücksetzen'
+                                ? tr('Bereits quittiert – bitte Unterschrift über „Quittung ansehen“ zurücksetzen')
                                 : lesson.status === 'completed'
                                   ? 'Als nicht absolviert zurücksetzen (Zähler wird angepasst)'
                                   : 'Fahrt als wahrgenommen/absolviert markieren (inkrementiert Schüler-Zähler)'
@@ -2401,7 +2368,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               <CheckCircle2 className="h-3.5 w-3.5" />
                             )}
                             <span>
-                              {lesson.status === 'completed' ? 'Absolviert ✓' : 'Absolviert'}
+                              {lesson.status === 'completed' ? tr('Absolviert ✓') : tr('Absolviert')}
                             </span>
                           </button>
                         )}
@@ -2416,7 +2383,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 e.stopPropagation();
                                 void handleSendDelayNotice(lesson, 10);
                               }}
-                              title="1-Klick-Verspätungsinfo (+10 Min.) per WhatsApp / SMS / Push an diesen Schüler senden"
+                              title={tr('1-Klick-Verspätungsinfo (+10 Min.) per WhatsApp / SMS / Push an diesen Schüler senden')}
                               className={`no-print inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                                 sentDelayNoticeById[lesson.id]
                                   ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
@@ -2430,8 +2397,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               )}
                               <span>
                                 {sentDelayNoticeById[lesson.id]
-                                  ? `Verspätung +${sentDelayNoticeById[lesson.id].delayMinutes} Min. ✓`
-                                  : '+10 Min. Verspätung'}
+                                  ? tr('Verspätung +{{v0}} Min. ✓', { v0: sentDelayNoticeById[lesson.id].delayMinutes })
+                                  : tr('+10 Min. Verspätung')}
                               </span>
                             </button>
                           )}
@@ -2439,34 +2406,30 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         {isOwnTargetLesson &&
                           (submittedTrafficFeedbackById[lesson.id] ? (
                             <span className="no-print inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
-                              Stau +{submittedTrafficFeedbackById[lesson.id]} Min. gemeldet
-                            </span>
+                              {tr('Stau +')}{submittedTrafficFeedbackById[lesson.id]} {tr('Min. gemeldet')}</span>
                           ) : trafficFeedbackOpenId === lesson.id ? (
                             <div className="no-print inline-flex flex-wrap items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2 py-1">
                               <span className="text-[11px] font-semibold text-amber-950">
-                                Verzögerung:
-                              </span>
+                                {tr('Verzögerung:')}</span>
                               <button
                                 type="button"
                                 disabled={trafficFeedbackBusyId === lesson.id}
                                 onClick={() => void handleReportLessonTraffic(lesson, 10)}
                                 className="rounded-lg bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
                               >
-                                +10 Min.
-                              </button>
+                                {tr('+10 Min.')}</button>
                               <button
                                 type="button"
                                 disabled={trafficFeedbackBusyId === lesson.id}
                                 onClick={() => void handleReportLessonTraffic(lesson, 15)}
                                 className="rounded-lg bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                               >
-                                +15 Min.
-                              </button>
+                                {tr('+15 Min.')}</button>
                               <button
                                 type="button"
                                 onClick={() => setTrafficFeedbackOpenId(null)}
                                 className="rounded p-0.5 text-slate-500 hover:text-slate-800"
-                                title="Schließen"
+                                title={tr('Schließen')}
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
@@ -2476,11 +2439,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => setTrafficFeedbackOpenId(lesson.id)}
-                              title="Unerwarteten Stau oder Verzögerung für die monatliche Kalibrierung melden"
+                              title={tr('Unerwarteten Stau oder Verzögerung für die monatliche Kalibrierung melden')}
                               className="no-print inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
                             >
                               <Clock3 className="h-3.5 w-3.5" />
-                              <span>Stau melden</span>
+                              <span>{tr('Stau melden')}</span>
                             </button>
                           ))}
 
@@ -2495,8 +2458,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           }
                           title={
                             lesson.status === 'locked'
-                              ? 'Fixierung aufheben'
-                              : 'Termin für KI-Planung fixieren'
+                              ? tr('Fixierung aufheben')
+                              : tr('Termin für KI-Planung fixieren')
                           }
                           className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                             lesson.status === 'locked'
@@ -2512,7 +2475,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <LockOpen className="h-3.5 w-3.5" />
                           )}
                           <span>
-                            {lesson.status === 'locked' ? 'Fixiert' : 'Termin fixieren'}
+                            {lesson.status === 'locked' ? tr('Fixiert') : tr('Termin fixieren')}
                           </span>
                         </button>
 
@@ -2543,18 +2506,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 ),
                               );
                           }}
-                          title="Formatierten Termintext für WhatsApp/SMS kopieren"
+                          title={tr('Formatierten Termintext für WhatsApp/SMS kopieren')}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
                           <Copy className="h-3.5 w-3.5" />
-                          <span>Text kopieren</span>
+                          <span>{tr('Text kopieren')}</span>
                         </button>
 
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => openQuickDetails(lesson)}
-                          title="Thema & interne Notiz direkt bearbeiten (auch nach Fahrt-Abschluss)"
+                          title={tr('Thema & interne Notiz direkt bearbeiten (auch nach Fahrt-Abschluss)')}
                           className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                             editingDetailsId === lesson.id
                               ? 'border-teal-600 bg-teal-50 text-teal-800'
@@ -2562,7 +2525,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           }`}
                         >
                           <FileText className="h-3.5 w-3.5" />
-                          <span>Thema &amp; Notiz</span>
+                          <span>{tr('Thema & Notiz')}</span>
                         </button>
 
                         <button
@@ -2574,13 +2537,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           }}
                           title={
                             isLessonSigned
-                              ? 'Quittierte Stunden können nicht direkt abgesagt werden'
-                              : 'Fahrstunde absagen'
+                              ? tr('Quittierte Stunden können nicht direkt abgesagt werden')
+                              : tr('Fahrstunde absagen')
                           }
                           className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-45"
                         >
                           <XCircle className="h-3.5 w-3.5" />
-                          <span>Termin absagen</span>
+                          <span>{tr('Termin absagen')}</span>
                         </button>
 
                         <button
@@ -2589,13 +2552,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           onClick={() => setDeleteTarget(lesson)}
                           title={
                             isLessonSigned
-                              ? 'Quittierte Stunden sind geschützt (zuerst Unterschrift zurücksetzen)'
-                              : 'Termin endgültig löschen'
+                              ? tr('Quittierte Stunden sind geschützt (zuerst Unterschrift zurücksetzen)')
+                              : tr('Termin endgültig löschen')
                           }
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-45"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          <span>Löschen</span>
+                          <span>{tr('Löschen')}</span>
                         </button>
                       </div>
 
@@ -2608,12 +2571,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-900">
                               <div className="flex items-center gap-1.5 font-semibold">
                                 <Lock className="h-3.5 w-3.5 text-emerald-700" />
-                                <span>Thema durch Schüler-Quittung gesperrt:</span>
+                                <span>{tr('Thema durch Schüler-Quittung gesperrt:')}</span>
                               </div>
                               <div className="mt-0.5 text-slate-700">
-                                {lesson.lessonTopic?.trim() || 'Kein Thema hinterlegt'} (Interne
-                                Notizen bleiben weiterhin bearbeitbar).
-                              </div>
+                                {lesson.lessonTopic?.trim() || 'Kein Thema hinterlegt'} {tr('(Interne Notizen bleiben weiterhin bearbeitbar).')}</div>
                             </div>
                           ) : (
                             <LessonTopicPicker
@@ -2636,18 +2597,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                                 <Lock className="h-3.5 w-3.5 text-amber-700" />
-                                <span>Interne Notiz (nur für Fahrschule)</span>
+                                <span>{tr('Interne Notiz (nur für Fahrschule)')}</span>
                               </label>
                               <span className="rounded-full border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                                Nur intern
-                              </span>
+                                {tr('Nur intern')}</span>
                             </div>
                             <textarea
                               rows={2}
                               maxLength={1500}
                               value={quickInternalNotes}
                               onChange={(e) => setQuickInternalNotes(e.target.value)}
-                              placeholder="Interne Notizen zu Lernstand / Details (niemals für Schüler sichtbar)"
+                              placeholder={tr('Interne Notizen zu Lernstand / Details (niemals für Schüler sichtbar)')}
                               className="w-full rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-amber-500"
                             />
                             <p className="mt-1 flex items-start gap-1 text-[11px] leading-snug text-slate-500">
@@ -2663,8 +2623,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               onClick={() => setEditingDetailsId(null)}
                               className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
-                              Abbrechen
-                            </button>
+                              {tr('Abbrechen')}</button>
                             <button
                               type="button"
                               disabled={savingDetails}
@@ -2672,7 +2631,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                             >
                               {savingDetails && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                              <span>Speichern</span>
+                              <span>{tr('Speichern')}</span>
                             </button>
                           </div>
                         </div>
@@ -2685,7 +2644,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               {cancelledDayLessons.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                    Abgesagte / Ausgefallene Termine ({cancelledDayLessons.length})
+                    {tr('Abgesagte / Ausgefallene Termine (')}{cancelledDayLessons.length})
                   </h3>
                   {cancelledDayLessons.map((lesson) => {
                     const student = workspace.students.find(
@@ -2730,7 +2689,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               }`}
                             >
                               {lesson.status === 'no_show'
-                                ? 'Nicht erschienen'
+                                ? tr('Nicht erschienen')
                                 : lesson.status === 'cancelled_by_student'
                                   ? 'Vom Schüler abgesagt'
                                   : lesson.status === 'cancelled_by_school'
@@ -2744,18 +2703,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             {lesson.seriesId && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
                                 <Repeat className="h-3 w-3" />
-                                Serie
-                              </span>
+                                {tr('Serie')}</span>
                             )}
                             {lesson.originalInstructorName && (
                               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
-                                Vertretung für {lesson.originalInstructorName}
+                                {tr('Vertretung für')}{' '}{lesson.originalInstructorName}
                               </span>
                             )}
                             <CategoryBadge category={lesson.category ?? 'regular'} compact />
                             {lesson.cancellationReason && (
                               <span className="rounded-md bg-rose-50 px-2 py-0.5 text-xs text-rose-800">
-                                Grund: {lesson.cancellationReason}
+                                {tr('Grund:')}{' '}{lesson.cancellationReason}
                               </span>
                             )}
                             {lesson.billableReason && lesson.status === 'cancelled_billable' && (
@@ -2786,7 +2744,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 >
                                   <Radar className="h-3.5 w-3.5 text-emerald-700" />
                                   <span>
-                                    Nachrücker bereit ({lesson.standbyRadarCandidates.length})
+                                    {tr('Nachrücker bereit (')}{lesson.standbyRadarCandidates.length})
                                   </span>
                                 </button>
                               )}
@@ -2794,7 +2752,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 <span>
-                                  Nachbesetzt ({replacementStudent?.fullName ?? 'Nachrücker'})
+                                  {tr('Nachbesetzt (')}{replacementStudent?.fullName ?? 'Nachrücker'})
                                 </span>
                               </span>
                             )}
@@ -2808,7 +2766,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-teal-800"
                               >
                                 <Radar className="h-3.5 w-3.5" />
-                                <span>Lücke füllen (Nachrücker suchen)</span>
+                                <span>{tr('Lücke füllen (Nachrücker suchen)')}</span>
                               </button>
                             )}
                             <button
@@ -2831,8 +2789,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             >
                               <span>
                                 {lesson.status === 'cancelled_billable'
-                                  ? 'Auf kostenfrei ändern'
-                                  : 'Als kostenpflichtig markieren'}
+                                  ? tr('Auf kostenfrei ändern')
+                                  : tr('Als kostenpflichtig markieren')}
                               </span>
                             </button>
                             <button
@@ -2849,7 +2807,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               ) : (
                                 <RotateCcw className="h-3.5 w-3.5" />
                               )}
-                              <span>Wieder bestätigen</span>
+                              <span>{tr('Wieder bestätigen')}</span>
                             </button>
                             <button
                               type="button"
@@ -2858,11 +2816,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 e.stopPropagation();
                                 setDeleteTarget(lesson);
                               }}
-                              title="Termin endgültig löschen"
+                              title={tr('Termin endgültig löschen')}
                               className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              <span>Löschen</span>
+                              <span>{tr('Löschen')}</span>
                             </button>
                           </div>
                         </div>
@@ -3026,16 +2984,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         type="button"
                         onClick={() => setAvailabilityModalVehicle(uv)}
                         className="mb-1 flex w-full items-center gap-1 truncate rounded border border-dashed border-slate-300 bg-[repeating-linear-gradient(45deg,#f8fafc,#f8fafc_5px,#e2e8f0_5px,#e2e8f0_10px)] px-1.5 py-0.5 text-left text-[10px] font-semibold text-slate-700"
-                        title={`${uv.code} · Fahrzeug nicht zugewiesen${
-                          uw.assignedInstructorName ? ` (bei ${uw.assignedInstructorName})` : ''
-                        } (${uw.startTime === '00:00' && uw.endTime === '23:59' ? 'Ganztägig' : `${uw.startTime}–${uw.endTime}`})`}
+                        title={tr('{{v0}} · Fahrzeug nicht zugewiesen{{v1}} ({{v2}})', { v0: uv.code, v1: uw.assignedInstructorName ? ` (bei ${uw.assignedInstructorName})` : '', v2: uw.startTime === '00:00' && uw.endTime === '23:59' ? 'Ganztägig' : `${uw.startTime}–${uw.endTime}` })}
                       >
                         <Repeat className="h-2.5 w-2.5 shrink-0 text-slate-500" />
                         <span className="truncate">
                           {uv.code} ·{' '}
                           {uw.assignedInstructorName
                             ? `bei ${uw.assignedInstructorName}`
-                            : 'nicht zugewiesen'}
+                            : tr('nicht zugewiesen')}
                         </span>
                       </button>
                     ))}
@@ -3060,11 +3016,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           <div className="flex items-center gap-1">
                             {l.isPublished === false && (
                               <span className="rounded bg-amber-100 px-1 py-0.2 text-[9.5px] font-sans font-bold text-amber-900">
-                                Entwurf
-                              </span>
+                                {tr('Entwurf')}</span>
                             )}
                             {l.seriesId && (
-                              <span title="Serientermin" className="text-indigo-600">
+                              <span title={tr('Serientermin')} className="text-indigo-600">
                                 <Repeat className="h-3 w-3 shrink-0" />
                               </span>
                             )}
@@ -3078,12 +3033,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         </div>
                         {l.originalInstructorName && (
                           <div className="truncate text-[10px] font-semibold text-sky-800">
-                            Vertretung ({l.originalInstructorName})
+                            {tr('Vertretung (')}{l.originalInstructorName})
                           </div>
                         )}
                         {l.buddyHandoverFirstName && (
                           <div className="truncate text-[10px] font-semibold text-violet-800">
-                            🤝 Übergabe: {l.buddyHandoverFirstName}
+                            {tr('🤝 Übergabe:')}{' '}{l.buddyHandoverFirstName}
                           </div>
                         )}
                         {l.lessonTopic?.trim() && (
@@ -3124,7 +3079,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <Radar className="h-3 w-3 shrink-0" />
                     <span>
                       {cancelledCount} abgesagt
-                      {firstOpenCancelled ? ' · Nachrücker suchen' : ''}
+                      {firstOpenCancelled ? tr('· Nachrücker suchen') : ''}
                     </span>
                   </button>
                 )}
@@ -3181,12 +3136,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <div className="font-semibold">{d.slice(8, 10)}</div>
                 {count > 0 && (
                   <div className="mt-1 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
-                    {count} {count === 1 ? 'Fahrt' : 'Fahrten'}
+                    {count} {count === 1 ? tr('Fahrt') : tr('Fahrten')}
                   </div>
                 )}
                 {tbCount > 0 && (
                   <div className="mt-1 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-900">
-                    {tbCount} {tbCount === 1 ? 'Zeitblock' : 'Zeitblöcke'}
+                    {tbCount} {tbCount === 1 ? tr('Zeitblock') : tr('Zeitblöcke')}
                   </div>
                 )}
               </button>
@@ -3212,7 +3167,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       <Modal
         isOpen={Boolean(cancelTarget)}
-        title="Termin absagen?"
+        title={tr('Termin absagen?')}
         onClose={() => {
           setCancelTarget(null);
           setCancelBillable(false);
@@ -3228,8 +3183,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               }}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="button"
               onClick={async () => {
@@ -3256,7 +3210,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               }}
               className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
             >
-              {cancelBillable ? 'Kostenpflichtig absagen' : 'Kostenfrei absagen'}
+              {cancelBillable ? tr('Kostenpflichtig absagen') : tr('Kostenfrei absagen')}
             </button>
           </>
         }
@@ -3268,7 +3222,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             <p className="text-sm leading-relaxed text-slate-600">
               {cancelTarget
-                ? `Möchten Sie die Fahrstunde am ${formatDateDe(cancelTarget.date)} (${cancelTarget.startTime}–${cancelTarget.endTime}) wirklich absagen?`
+                ? tr('Möchten Sie die Fahrstunde am {{v0}} ({{v1}}–{{v2}}) wirklich absagen?', { v0: formatDateDe(cancelTarget.date), v1: cancelTarget.startTime, v2: cancelTarget.endTime })
                 : ''}
             </p>
           </div>
@@ -3282,10 +3236,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <div className="font-bold">Kostenfrei / Kulant</div>
+              <div className="font-bold">{tr('Kostenfrei / Kulant')}</div>
               <div className="mt-0.5 text-[11px] text-slate-600">
-                Erscheint nicht in der Abrechnungsliste.
-              </div>
+                {tr('Erscheint nicht in der Abrechnungsliste.')}</div>
             </button>
             <button
               type="button"
@@ -3296,10 +3249,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <div className="font-bold">Kostenpflichtig (kurzfristig)</div>
+              <div className="font-bold">{tr('Kostenpflichtig (kurzfristig)')}</div>
               <div className="mt-0.5 text-[11px] text-slate-600">
-                Erscheint direkt im Abrechnungs-Abgleich.
-              </div>
+                {tr('Erscheint direkt im Abrechnungs-Abgleich.')}</div>
             </button>
           </div>
           <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
@@ -3308,7 +3260,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               checked={cancelWeatherReason}
               onChange={(e) => setCancelWeatherReason(e.target.checked)}
             />
-            <span>Witterungsbedingt abgesagt (Schnee / Glätte / Unwetter)</span>
+            <span>{tr('Witterungsbedingt abgesagt (Schnee / Glätte / Unwetter)')}</span>
           </label>
           <label className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs font-medium text-teal-900">
             <input
@@ -3316,20 +3268,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               checked={openRadarAfterCancel}
               onChange={(e) => setOpenRadarAfterCancel(e.target.checked)}
             />
-            <span>Direkt Nachrücker-Radar öffnen</span>
+            <span>{tr('Direkt Nachrücker-Radar öffnen')}</span>
           </label>
         </div>
       </Modal>
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        title="Termin endgültig löschen?"
+        title={tr('Termin endgültig löschen?')}
         message={
           deleteTarget
-            ? `Möchten Sie die Fahrstunde am ${formatDateDe(deleteTarget.date)} (${deleteTarget.startTime}–${deleteTarget.endTime}) wirklich endgültig löschen? Der Termin wird vollständig entfernt.`
+            ? tr('Möchten Sie die Fahrstunde am {{v0}} ({{v1}}–{{v2}}) wirklich endgültig löschen? Der Termin wird vollständig entfernt.', { v0: formatDateDe(deleteTarget.date), v1: deleteTarget.startTime, v2: deleteTarget.endTime })
             : ''
         }
-        confirmLabel="Endgültig löschen"
+        confirmLabel={tr('Endgültig löschen')}
         destructive
         onConfirm={async () => {
           if (!deleteTarget) return;
@@ -3398,15 +3350,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       <ConfirmDialog
         isOpen={Boolean(deleteExamSessionTarget)}
-        title="TÜV/DEKRA-Prüfungstag wirklich löschen?"
+        title={tr('TÜV/DEKRA-Prüfungstag wirklich löschen?')}
         message={
           deleteExamSessionTarget
-            ? `Alle nicht abgeschlossenen Prüfungstermine und verknüpften Aufwärmfahrten vom ${formatDateDe(
+            ? tr('Alle nicht abgeschlossenen Prüfungstermine und verknüpften Aufwärmfahrten vom {{v0}} ({{v1}}) werden aus dem Kalender entfernt.', { v0: formatDateDe(
                 deleteExamSessionTarget.examDate,
-              )} (${deleteExamSessionTarget.examLocationLabel}) werden aus dem Kalender entfernt.`
+              ), v1: deleteExamSessionTarget.examLocationLabel })
             : ''
         }
-        confirmLabel="Prüfungstag löschen"
+        confirmLabel={tr('Prüfungstag löschen')}
         destructive
         onConfirm={async () => {
           if (!deleteExamSessionTarget) return;
@@ -3431,8 +3383,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             examResultFeedback.outcome === 'passed' &&
             examResultFeedback.futureRidesWarning.length > 0,
         )}
-        title={`Bestanden ✓ — Offene Folgetermine für ${examResultFeedback?.studentName ?? ''}`}
-        subtitle="Der Fahrschüler wurde für zukünftige KI-Planungen abgeschlossen. Folgende bereits eingetragene Zukunftstermine existieren noch:"
+        title={tr('Bestanden ✓ — Offene Folgetermine für {{v0}}', { v0: examResultFeedback?.studentName ?? '' })}
+        subtitle={tr('Der Fahrschüler wurde für zukünftige KI-Planungen abgeschlossen. Folgende bereits eingetragene Zukunftstermine existieren noch:')}
         onClose={() => setExamResultFeedback(null)}
         maxWidthClass="max-w-lg"
       >
@@ -3449,7 +3401,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       {formatDateDe(fr.date)} · {fr.startTime}–{fr.endTime}
                     </span>{' '}
                     <span className="text-slate-600">
-                      ({RIDE_CATEGORY_SHORT_LABELS[fr.category] ?? fr.category})
+                      ({tr(RIDE_CATEGORY_SHORT_LABELS[fr.category] ?? fr.category)})
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -3462,8 +3414,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       }}
                       className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
                     >
-                      Anzeigen
-                    </button>
+                      {tr('Anzeigen')}</button>
                     <button
                       type="button"
                       onClick={async () => {
@@ -3493,8 +3444,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       }}
                       className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50"
                     >
-                      Absagen
-                    </button>
+                      {tr('Absagen')}</button>
                   </div>
                 </div>
               ))}
@@ -3505,8 +3455,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 onClick={() => setExamResultFeedback(null)}
                 className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white"
               >
-                Verstanden
-              </button>
+                {tr('Verstanden')}</button>
             </div>
           </div>
         )}

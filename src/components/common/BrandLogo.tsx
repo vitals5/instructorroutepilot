@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../../store/I18nContext';
 
 export function brandAssetUrl(filename: string): string {
   const base = (import.meta.env?.BASE_URL ?? './').trim() || './';
@@ -82,6 +83,7 @@ export interface BrandBannerProps {
  * Renders the wide Fahrschulen RoutePilot landing banner image.
  */
 export const BrandBanner: React.FC<BrandBannerProps> = ({ className = '' }) => {
+  const { tr } = useI18n();
   return (
     <div
       className={`overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-md ${className}`}
@@ -90,7 +92,7 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({ className = '' }) => {
         <source srcSet={brandAssetUrl('landing-banner.webp')} type="image/webp" />
         <img
           src={brandAssetUrl('landing-banner.png')}
-          alt="Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen"
+          alt={tr('Fahrschulen RoutePilot — KI-Fahrtenplanung für Fahrschulen')}
           width={544}
           height={217}
           loading="eager"

@@ -10,6 +10,7 @@ import type {
   LicenseClass,
   RideCategory,
 } from '../../types/api';
+import { useI18n } from '../../store/I18nContext';
 
 interface LessonTopicPickerProps {
   value: string;
@@ -36,6 +37,7 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
   compact = false,
   showGdprHint = true,
 }) => {
+  const { tr } = useI18n();
   const [savingTemplate, setSavingTemplate] = useState(false);
 
   const isSpecialRide = category !== 'regular';
@@ -78,14 +80,13 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
           <BookOpen className="h-3.5 w-3.5 text-teal-700" />
-          <span>Thema der Fahrstunde</span>
-          {!isSpecialRide && <span className="font-normal text-slate-400">(optional)</span>}
+          <span>{tr('Thema der Fahrstunde')}</span>
+          {!isSpecialRide && <span className="font-normal text-slate-400">{tr('(optional)')}</span>}
         </label>
         {isSpecialRide && (
           <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
             <Sparkles className="h-3 w-3" />
-            Empfohlen für Ausbildungsnachweis
-          </span>
+            {tr('Empfohlen für Ausbildungsnachweis')}</span>
         )}
       </div>
 
@@ -98,8 +99,8 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
           onChange={(e) => onChange(e.target.value)}
           placeholder={
             isSpecialRide
-              ? 'z. B. Überland – Kurventechnik & Geschwindigkeit'
-              : 'z. B. Grundfahraufgaben: Rückwärts einparken'
+              ? tr('z. B. Überland – Kurventechnik & Geschwindigkeit')
+              : tr('z. B. Grundfahraufgaben: Rückwärts einparken')
           }
           className={`w-full rounded-xl border bg-white py-2 pl-3 pr-8 text-sm outline-none transition-colors focus:ring-2 ${
             isSpecialRide
@@ -111,7 +112,7 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
           <button
             type="button"
             onClick={() => onChange('')}
-            title="Thema leeren"
+            title={tr('Thema leeren')}
             className="absolute right-2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
           >
             <X className="h-3.5 w-3.5" />
@@ -131,8 +132,8 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
                 onClick={() => onChange(applyLessonTopicChip(value, chip.title))}
                 title={
                   chip.isCustom
-                    ? 'Fahrschul-Vorlage übernehmen / ergänzen'
-                    : 'Standard-Thema übernehmen / ergänzen'
+                    ? tr('Fahrschul-Vorlage übernehmen / ergänzen')
+                    : tr('Standard-Thema übernehmen / ergänzen')
                 }
                 className={`inline-flex min-h-[30px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   isSelected
@@ -151,7 +152,7 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
       )}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-        <span>Für Schüler im Portal &amp; Export sichtbar ({value.trim().length}/250)</span>
+        <span>{tr('Für Schüler im Portal & Export sichtbar (')}{value.trim().length}/250)</span>
         {canSaveAsTemplate &&
           onSaveAsTemplate &&
           trimmedValue.length >= 2 &&
@@ -164,7 +165,7 @@ export const LessonTopicPicker: React.FC<LessonTopicPickerProps> = ({
             >
               <Plus className="h-3 w-3" />
               <span>
-                {savingTemplate ? 'Speichert...' : 'Als Fahrschul-Vorlage speichern'}
+                {savingTemplate ? tr('Speichert...') : tr('Als Fahrschul-Vorlage speichern')}
               </span>
             </button>
           )}

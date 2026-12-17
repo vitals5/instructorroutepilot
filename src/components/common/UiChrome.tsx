@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../../store/I18nContext';
 
 export type UiTone = 'teal' | 'indigo' | 'sky' | 'emerald' | 'amber' | 'slate' | 'rose';
 
@@ -141,6 +142,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   children,
   className = '',
 }) => {
+  const { tr } = useI18n();
   const palette = UI_TONE_STYLES[tone];
   return (
     <section
@@ -161,8 +163,8 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                 </div>
               )}
           <div className="min-w-0">
-            <h2 className="text-base font-semibold tracking-tight text-slate-900">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+            <h2 className="text-base font-semibold tracking-tight text-slate-900">{tr(title)}</h2>
+            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{tr(subtitle)}</p>}
           </div>
         </div>
         {(badge || action) && (
@@ -198,6 +200,7 @@ export function SegmentedTabs<T extends string>({
   onChange,
   className = '',
 }: SegmentedTabsProps<T>) {
+  const { tr } = useI18n();
   return (
     <div
       role="tablist"
@@ -222,14 +225,14 @@ export function SegmentedTabs<T extends string>({
             {item.icon && (
               <span className={active ? 'text-white' : palette.iconText}>{item.icon}</span>
             )}
-            <span>{item.label}</span>
+            <span>{tr(item.label)}</span>
             {item.badge !== undefined && (
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-bold ${
                   active ? 'bg-white/20 text-white' : palette.tabBadge
                 }`}
               >
-                {item.badge}
+                {typeof item.badge === 'string' ? tr(item.badge) : item.badge}
               </span>
             )}
           </button>
@@ -260,6 +263,7 @@ export const ToggleOptionCard: React.FC<ToggleOptionCardProps> = ({
   badge,
   className = '',
 }) => {
+  const { tr } = useI18n();
   const palette = UI_TONE_STYLES[tone];
   return (
     <label
@@ -280,10 +284,12 @@ export const ToggleOptionCard: React.FC<ToggleOptionCardProps> = ({
       />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <strong className="text-slate-900">{title}</strong>
+          <strong className="text-slate-900">{typeof title === 'string' ? tr(title) : title}</strong>
           {badge}
         </div>
-        <div className="leading-relaxed text-slate-600">{description}</div>
+        <div className="leading-relaxed text-slate-600">
+          {typeof description === 'string' ? tr(description) : description}
+        </div>
       </div>
       <span
         aria-hidden="true"
@@ -312,7 +318,9 @@ export interface SummaryMetricItem {
 export const SummaryStrip: React.FC<{
   items: SummaryMetricItem[];
   className?: string;
-}> = ({ items, className = '' }) => (
+}> = ({ items, className = '' }) => {
+  const { tr } = useI18n();
+  return (
   <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${className}`}>
     {items.map((item, idx) => {
       const palette = UI_TONE_STYLES[item.tone ?? 'teal'];
@@ -329,17 +337,20 @@ export const SummaryStrip: React.FC<{
             </div>
           )}
           <div className="min-w-0">
-            <div className="truncate text-[11px] font-medium text-slate-500">{item.label}</div>
-            <div className="truncate text-sm font-bold text-slate-900">{item.value}</div>
+            <div className="truncate text-[11px] font-medium text-slate-500">{tr(item.label)}</div>
+            <div className="truncate text-sm font-bold text-slate-900">
+              {typeof item.value === 'string' ? tr(item.value) : item.value}
+            </div>
             {item.hint && (
-              <div className="truncate text-[10.5px] text-slate-500">{item.hint}</div>
+              <div className="truncate text-[10.5px] text-slate-500">{tr(item.hint)}</div>
             )}
           </div>
         </div>
       );
     })}
   </div>
-);
+  );
+};
 
 export const MiniProgressBar: React.FC<{
   label: string;
@@ -347,12 +358,13 @@ export const MiniProgressBar: React.FC<{
   target: number;
   tone?: UiTone;
 }> = ({ label, current, target, tone = 'emerald' }) => {
+  const { tr } = useI18n();
   const palette = UI_TONE_STYLES[tone];
   const pct = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
   return (
     <div className="min-w-[92px] flex-1 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5">
       <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-semibold">
-        <span className="text-slate-700">{label}</span>
+        <span className="text-slate-700">{tr(label)}</span>
         <span className="font-mono text-slate-900">
           {current}/{target}
         </span>

@@ -18,6 +18,7 @@ import type { VehicleLiveLocationDto } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { SectionCard } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { useI18n } from '../../store/I18nContext';
 
 interface VehicleLiveLocationsPanelProps {
   mode?: 'panel' | 'modal';
@@ -41,6 +42,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
   initialDate,
   initialTime,
 }) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const [date, setDate] = useState<string>(() => initialDate || todayIso());
   const [atTime, setAtTime] = useState<string>(() => initialTime || currentLocalHm());
@@ -95,8 +97,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
         <div className="flex flex-wrap items-end gap-2.5">
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-              Datum
-            </label>
+              {tr('Datum')}</label>
             <input
               type="date"
               value={date}
@@ -106,8 +107,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-              Zeitpunkt (Uhrzeit)
-            </label>
+              {tr('Zeitpunkt (Uhrzeit)')}</label>
             <input
               type="time"
               value={atTime}
@@ -125,8 +125,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
             }}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
           >
-            Jetzt
-          </button>
+            {tr('Jetzt')}</button>
           <button
             type="button"
             disabled={loading}
@@ -134,25 +133,25 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
             className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
+            <span>{tr('Aktualisieren')}</span>
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">
-            In Fahrt: {inRideCount}
+            {tr('In Fahrt:')}{' '}{inRideCount}
           </span>
           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-900">
-            Geparkt/Frei: {parkedCount}
+            {tr('Geparkt/Frei:')}{' '}{parkedCount}
           </span>
           {blockedCount > 0 && (
             <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-900">
-              Blockiert: {blockedCount}
+              {tr('Blockiert:')}{' '}{blockedCount}
             </span>
           )}
           {lastUpdatedLabel && (
             <span className="ml-1 text-[10.5px] font-normal text-slate-500">
-              Stand: {lastUpdatedLabel}
+              {tr('Stand:')}{' '}{lastUpdatedLabel}
             </span>
           )}
         </div>
@@ -161,12 +160,11 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
       {loading && vehicles.length === 0 ? (
         <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-          <span>Ermittle aktuelle Fahrzeugstandorte…</span>
+          <span>{tr('Ermittle aktuelle Fahrzeugstandorte…')}</span>
         </div>
       ) : vehicles.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
-          Keine aktiven Fahrzeuge im Fuhrpark vorhanden.
-        </div>
+          {tr('Keine aktiven Fahrzeuge im Fuhrpark vorhanden.')}</div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {vehicles.map((v) => {
@@ -215,8 +213,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                   <div className="mt-2 inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
                     <Link2 className="h-3 w-3" />
                     <span>
-                      Kopplung aktiv
-                      {v.pairedVehicleCode ? `: ${v.pairedVehicleCode}` : ''}
+                      {tr('Kopplung aktiv')}{' '}{v.pairedVehicleCode ? `: ${v.pairedVehicleCode}` : ''}
                     </span>
                   </div>
                 )}
@@ -226,9 +223,9 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                     <div className="flex items-center gap-1.5">
                       <UserCheck className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                       <span>
-                        <strong>Fahrer:</strong> {v.currentInstructorName}
-                        {v.currentStudentName ? ` (mit ${v.currentStudentName})` : ''}
-                        {v.isSecondaryRole ? ' · als Begleit-/Zweitfahrzeug' : ''}
+                        <strong>{tr('Fahrer:')}</strong> {v.currentInstructorName}
+                        {v.currentStudentName ? tr('(mit {{v0}})', { v0: v.currentStudentName }) : ''}
+                        {v.isSecondaryRole ? tr('· als Begleit-/Zweitfahrzeug') : ''}
                       </span>
                     </div>
                   )}
@@ -237,8 +234,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                     <div className="flex items-center gap-1.5">
                       <Clock3 className="h-3.5 w-3.5 shrink-0 text-amber-700" />
                       <span>
-                        <strong>Frei ab:</strong> {v.freeAt} Uhr
-                        {v.currentRideStartTime && v.currentRideEndTime
+                        <strong>{tr('Frei ab:')}</strong> {v.freeAt} {tr('Uhr')}{' '}{v.currentRideStartTime && v.currentRideEndTime
                           ? ` (${v.currentRideStartTime}–${v.currentRideEndTime})`
                           : ''}
                       </span>
@@ -249,7 +245,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                     <div className="min-w-0">
                       <div className="text-[10.5px] font-semibold text-slate-500 uppercase">
                         {v.status === 'in_ride'
-                          ? 'Zielort nach Fahrt'
+                          ? tr('Zielort nach Fahrt')
                           : v.status === 'parked' && v.parkingReason === 'shift_end'
                             ? 'Standort nach Schichtende'
                             : v.status === 'parked' && v.parkingReason === 'handover'
@@ -274,9 +270,9 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
-                        title="Standort in Google Maps öffnen"
+                        title={tr('Standort in Google Maps öffnen')}
                       >
-                        <span>Maps</span>
+                        <span>{tr('Maps')}</span>
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
@@ -284,8 +280,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
 
                   {v.nextRideStartTime && (
                     <div className="text-[11px] text-slate-600">
-                      <strong>Nächster Einsatz:</strong> ab {v.nextRideStartTime} Uhr
-                      {v.nextInstructorName ? ` · ${v.nextInstructorName}` : ''}
+                      <strong>{tr('Nächster Einsatz:')}</strong> ab {v.nextRideStartTime} {tr('Uhr')}{' '}{v.nextInstructorName ? ` · ${v.nextInstructorName}` : ''}
                       {v.nextPickupLabel ? ` (${v.nextPickupLabel})` : ''}
                     </div>
                   )}
@@ -295,13 +290,13 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                       className="truncate"
                       title={v.endOfDayLocation.address || v.endOfDayLocation.label}
                     >
-                      <strong>Tagesende:</strong> {v.endOfDayLocation.label}
+                      <strong>{tr('Tagesende:')}</strong> {v.endOfDayLocation.label}
                       {v.endOfDayLocation.address &&
                       v.endOfDayLocation.address !== v.endOfDayLocation.label
                         ? ` (${v.endOfDayLocation.address})`
                         : ''}
                       {v.endOfDayLocation.expectedAt
-                        ? ` · ab ${v.endOfDayLocation.expectedAt} Uhr`
+                        ? tr('· ab {{v0}} Uhr', { v0: v.endOfDayLocation.expectedAt })
                         : ''}
                     </span>
                     {v.endOfDayLocation.navigationUrl && (
@@ -311,7 +306,7 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
                         rel="noopener noreferrer"
                         className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-teal-700 hover:underline"
                       >
-                        <span>Karte</span>
+                        <span>{tr('Karte')}</span>
                         <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     )}
@@ -330,8 +325,8 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
       <Modal
         isOpen={isOpen}
         onClose={onClose ?? (() => undefined)}
-        title="Live-Fahrzeugstandort („Wo steht das Auto gerade?“)"
-        subtitle="Zeigt je Fahrzeug Status, aktuellen Fahrer, Verfügbarkeit („Frei ab“) sowie aktuellen und voraussichtlichen Tagesend-Standort."
+        title={tr('Live-Fahrzeugstandort („Wo steht das Auto gerade?“)')}
+        subtitle={tr('Zeigt je Fahrzeug Status, aktuellen Fahrer, Verfügbarkeit („Frei ab“) sowie aktuellen und voraussichtlichen Tagesend-Standort.')}
         maxWidthClass="max-w-4xl"
       >
         {content}
@@ -343,8 +338,8 @@ export const VehicleLiveLocationsPanel: React.FC<VehicleLiveLocationsPanelProps>
     <SectionCard
       tone="sky"
       icon={<CarFront className="h-4.5 w-4.5" />}
-      title="Live-Fahrzeugstandort („Wo steht das Auto gerade?“)"
-      subtitle="Echtzeit-Überblick über Fahrzeuge im Einsatz, Frei-ab-Zeiten, Standort-Navigation und Tagesend-Stellplätze."
+      title={tr('Live-Fahrzeugstandort („Wo steht das Auto gerade?“)')}
+      subtitle={tr('Echtzeit-Überblick über Fahrzeuge im Einsatz, Frei-ab-Zeiten, Standort-Navigation und Tagesend-Stellplätze.')}
     >
       {content}
     </SectionCard>

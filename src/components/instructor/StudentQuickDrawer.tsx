@@ -23,6 +23,7 @@ import {
   NUM_TO_WEEKDAY,
 } from '../../domain/dateUtils';
 import { isRideActiveStatus, RIDE_CATEGORY_SHORT_LABELS } from '../../domain/trainingRules';
+import { useI18n } from '../../store/I18nContext';
 import type { DrivingSchoolDto, PlannedRideDto, StudentDto } from '../../types/api';
 
 type DrawerTabId = 'overview' | 'lessons' | 'availability' | 'actions';
@@ -54,6 +55,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
   onOpenHistory,
   onOpenProof,
 }) => {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<DrawerTabId>('overview');
 
   useEffect(() => {
@@ -123,7 +125,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                 {student.fullName}
               </h2>
               <span className="rounded-md bg-teal-50 px-2 py-0.5 text-xs font-bold text-teal-800 ring-1 ring-teal-200">
-                Klasse {student.licenseClass}
+                {tr('Klasse')}{' '}{student.licenseClass}
               </span>
             </div>
             <p className="mt-0.5 truncate text-xs text-slate-500">
@@ -134,7 +136,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Schließen"
+            aria-label={tr('Schließen')}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
           >
             <X className="h-4 w-4" />
@@ -170,37 +172,35 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
             <>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                  <div className="text-[11px] font-medium text-slate-500">Übungsstunden</div>
+                  <div className="text-[11px] font-medium text-slate-500">{tr('Übungsstunden')}</div>
                   <div className="mt-0.5 text-base font-bold text-slate-900">
-                    {student.completedRegularUnits} Einh.
-                  </div>
+                    {student.completedRegularUnits} {tr('Einh.')}</div>
                   {(student.estimatedRemainingRegularUnits ?? 0) > 0 && (
                     <div className="text-[11px] text-slate-500">
-                      noch ca. {student.estimatedRemainingRegularUnits} geschätzt
-                    </div>
+                      {tr('noch ca.')}{' '}{student.estimatedRemainingRegularUnits} {tr('geschätzt')}</div>
                   )}
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                  <div className="text-[11px] font-medium text-slate-500">Prüfungsreife</div>
+                  <div className="text-[11px] font-medium text-slate-500">{tr('Prüfungsreife')}</div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-xs font-bold">
                     {student.examReadinessApproved ? (
-                      <span className="text-emerald-700">✓ Freigegeben</span>
+                      <span className="text-emerald-700">{tr('✓ Freigegeben')}</span>
                     ) : (
-                      <span className="text-slate-700">In Ausbildung</span>
+                      <span className="text-slate-700">{tr('In Ausbildung')}</span>
                     )}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500">
-                    Theorie: {student.theoryExamPassed ? '✓ Bestanden' : 'Noch offen'}
+                    {tr('Theorie:')}{' '}{student.theoryExamPassed ? tr('✓ Bestanden') : tr('Noch offen')}
                   </div>
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                  <span>Sonderfahrten &amp; Fortschritt</span>
+                  <span>{tr('Sonderfahrten & Fortschritt')}</span>
                   {student.practicalExamDate && (
                     <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200">
-                      Prüfung: {formatDateDe(student.practicalExamDate)}
+                      {tr('Prüfung:')}{' '}{formatDateDe(student.practicalExamDate)}
                     </span>
                   )}
                 </div>
@@ -246,19 +246,18 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
 
                 {student.b197Progress?.applicable && (
                   <div className="mt-2 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-950">
-                    <strong>B197 Schaltwagen:</strong> {student.b197Progress.completedManualUnits}/
-                    {student.b197Progress.requiredUnits} Std. · Testfahrt{' '}
-                    {student.b197Progress.testDriveStatus === 'passed' ? 'bestanden ✓' : 'offen'}
+                    <strong>{tr('B197 Schaltwagen:')}</strong> {student.b197Progress.completedManualUnits}/
+                    {student.b197Progress.requiredUnits} {tr('Std. · Testfahrt')}{' '}
+                    {student.b197Progress.testDriveStatus === 'passed' ? tr('bestanden ✓') : 'offen'}
                   </div>
                 )}
               </div>
 
               <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                  <span>Kompetenz-Ampel</span>
+                  <span>{tr('Kompetenz-Ampel')}</span>
                   <span className="text-[11px] font-semibold text-emerald-700">
-                    {compSummary.greenCount} / {areas.length} Grün
-                  </span>
+                    {compSummary.greenCount} / {areas.length} {tr('Grün')}</span>
                 </div>
                 <div className="space-y-1.5">
                   {areas.map((area) => {
@@ -271,12 +270,12 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                         key={area.key}
                         className="flex items-center justify-between gap-2 text-xs"
                       >
-                        <span className="truncate text-slate-700">{area.label}</span>
+                        <span className="truncate text-slate-700">{tr(area.label)}</span>
                         <span
                           className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
                         >
                           <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
-                          {meta.shortLabel}
+                          {tr(meta.shortLabel)}
                         </span>
                       </div>
                     );
@@ -290,12 +289,11 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
             <div className="space-y-4">
               <div>
                 <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Kommende Termine ({upcomingRides.length})
+                  {tr('Kommende Termine (')}{upcomingRides.length})
                 </h3>
                 {upcomingRides.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                    Aktuell keine zukünftigen Fahrstunden eingetragen.
-                  </p>
+                    {tr('Aktuell keine zukünftigen Fahrstunden eingetragen.')}</p>
                 ) : (
                   <div className="space-y-2">
                     {upcomingRides.map((r) => (
@@ -308,7 +306,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                             {formatDateDe(r.date)} · {r.startTime}–{r.endTime}
                           </span>
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                            {RIDE_CATEGORY_SHORT_LABELS[r.category] ?? r.category}
+                            {tr(RIDE_CATEGORY_SHORT_LABELS[r.category] ?? r.category)}
                           </span>
                         </div>
                         <div className="mt-1 flex items-center gap-1 text-slate-600">
@@ -324,8 +322,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
               {recentRides.length > 0 && (
                 <div>
                   <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Letzte Fahrten
-                  </h3>
+                    {tr('Letzte Fahrten')}</h3>
                   <div className="space-y-1.5">
                     {recentRides.map((r) => (
                       <div
@@ -350,12 +347,10 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
             <div className="space-y-4">
               <div>
                 <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Verfügbare Zeitfenster
-                </h3>
+                  {tr('Verfügbare Zeitfenster')}</h3>
                 {activeAvailabilities.length === 0 ? (
                   <p className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-                    Noch keine Zeitfenster eingetragen. Über „Bearbeiten → Zeitfenster“ ergänzen oder den Schüler per E-Mail erinnern.
-                  </p>
+                    {tr('Noch keine Zeitfenster eingetragen. Über „Bearbeiten → Zeitfenster“ ergänzen oder den Schüler per E-Mail erinnern.')}</p>
                 ) : (
                   <div className="space-y-1.5">
                     {activeAvailabilities.map((slot) => (
@@ -381,11 +376,10 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
 
               <div>
                 <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Hinterlegte Orte
-                </h3>
+                  {tr('Hinterlegte Orte')}</h3>
                 <div className="space-y-1.5 text-xs">
                   <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
-                    <div className="font-semibold text-slate-800">Wohnort (Standard)</div>
+                    <div className="font-semibold text-slate-800">{tr('Wohnort (Standard)')}</div>
                     <div className="text-slate-600">
                       {student.homeStreet}, {student.homePostalCode} {student.homeCity}
                     </div>
@@ -419,10 +413,9 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                 >
                   <CalendarClock className="h-5 w-5 shrink-0" />
                   <div>
-                    <div>Freien Termin suchen (Terminfinder)</div>
+                    <div>{tr('Freien Termin suchen (Terminfinder)')}</div>
                     <div className="text-[11px] font-normal text-emerald-100">
-                      Findet beste Slots passend zu Fahrzeug &amp; Route
-                    </div>
+                      {tr('Findet beste Slots passend zu Fahrzeug & Route')}</div>
                   </div>
                 </button>
               )}
@@ -438,10 +431,9 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                 >
                   <Plus className="h-5 w-5 shrink-0" />
                   <div>
-                    <div>Neue Fahrstunde anlegen</div>
+                    <div>{tr('Neue Fahrstunde anlegen')}</div>
                     <div className="text-[11px] font-normal text-teal-100">
-                      Termin-Dialog vorausgefüllt mit {student.fullName} öffnen
-                    </div>
+                      {tr('Termin-Dialog vorausgefüllt mit')}{' '}{student.fullName} {tr('öffnen')}</div>
                   </div>
                 </button>
               )}
@@ -452,7 +444,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                   className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
                 >
                   <Phone className="h-4 w-4 text-slate-600" />
-                  <span>Anrufen ({student.phone})</span>
+                  <span>{tr('Anrufen (')}{student.phone})</span>
                 </a>
               )}
 
@@ -465,7 +457,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                 className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <Pencil className="h-4 w-4 text-slate-600" />
-                <span>Vollständige Schülerkartei bearbeiten</span>
+                <span>{tr('Vollständige Schülerkartei bearbeiten')}</span>
               </button>
 
               <button
@@ -477,7 +469,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                 className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <History className="h-4 w-4 text-teal-700" />
-                <span>Ausbildungshistorie anzeigen</span>
+                <span>{tr('Ausbildungshistorie anzeigen')}</span>
               </button>
 
               <button
@@ -489,7 +481,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
                 className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <Printer className="h-4 w-4 text-indigo-700" />
-                <span>Ausbildungsnachweis (A4 / PDF)</span>
+                <span>{tr('Ausbildungsnachweis (A4 / PDF)')}</span>
               </button>
             </div>
           )}
@@ -506,13 +498,12 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white hover:bg-teal-800"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Fahrt anlegen</span>
+              <span>{tr('Fahrt anlegen')}</span>
             </button>
           ) : (
             <span className="inline-flex items-center gap-1 text-slate-500">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              {student.desiredLessonsPerWeek} Std./Woche Ziel
-            </span>
+              {student.desiredLessonsPerWeek} {tr('Std./Woche Ziel')}</span>
           )}
           <button
             type="button"
@@ -523,7 +514,7 @@ export const StudentQuickDrawer: React.FC<StudentQuickDrawerProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-100"
           >
             <BookOpen className="h-3.5 w-3.5" />
-            <span>Kartei öffnen</span>
+            <span>{tr('Kartei öffnen')}</span>
           </button>
         </div>
       </div>

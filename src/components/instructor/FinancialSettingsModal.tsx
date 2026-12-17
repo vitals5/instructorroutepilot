@@ -11,6 +11,7 @@ import type {
   VehicleCostProfileDto,
 } from '../../types/api';
 import { Modal } from '../common/Modal';
+import { useI18n } from '../../store/I18nContext';
 
 interface FinancialSettingsModalProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const [tab, setTab] = useState<'tariffs' | 'vehicles' | 'instructors'>('tariffs');
   const [loading, setLoading] = useState(false);
@@ -130,8 +132,8 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       maxWidthClass="max-w-5xl"
-      title="Kosten- &amp; Erlösparameter (Deckungsbeitragsrechnung)"
-      subtitle="Kalkulatorische Sätze je Fahrklasse, Fahrzeugkosten (€/km + Fixkosten) und Personalkosten (Unterricht vs. Leer-/Wartezeit). Ausschließlich für die Fahrschulleitung sichtbar."
+      title={tr('Kosten- & Erlösparameter (Deckungsbeitragsrechnung)')}
+      subtitle={tr('Kalkulatorische Sätze je Fahrklasse, Fahrzeugkosten (€/km + Fixkosten) und Personalkosten (Unterricht vs. Leer-/Wartezeit). Ausschließlich für die Fahrschulleitung sichtbar.')}
       footer={
         <div className="flex items-center justify-end gap-2">
           <button
@@ -139,8 +141,7 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
             onClick={onClose}
             className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Abbrechen
-          </button>
+            {tr('Abbrechen')}</button>
           <button
             type="button"
             disabled={loading || saving}
@@ -152,7 +153,7 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
             ) : (
               <Save className="h-3.5 w-3.5" />
             )}
-            <span>Controlling-Sätze speichern</span>
+            <span>{tr('Controlling-Sätze speichern')}</span>
           </button>
         </div>
       }
@@ -169,7 +170,7 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
             }`}
           >
             <Coins className="h-3.5 w-3.5" />
-            <span>Erlössätze (Klassen &amp; Gebühren)</span>
+            <span>{tr('Erlössätze (Klassen & Gebühren)')}</span>
           </button>
           <button
             type="button"
@@ -181,7 +182,7 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
             }`}
           >
             <CarFront className="h-3.5 w-3.5" />
-            <span>Fahrzeugkosten ({vehicleProfiles.length})</span>
+            <span>{tr('Fahrzeugkosten (')}{vehicleProfiles.length})</span>
           </button>
           <button
             type="button"
@@ -193,14 +194,14 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
             }`}
           >
             <Users className="h-3.5 w-3.5" />
-            <span>Personalkosten ({instructorProfiles.length})</span>
+            <span>{tr('Personalkosten (')}{instructorProfiles.length})</span>
           </button>
         </div>
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-500">
             <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-            <span>Lade Parameter…</span>
+            <span>{tr('Lade Parameter…')}</span>
           </div>
         ) : (
           <>
@@ -209,21 +210,21 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
                 <table className="min-w-full divide-y divide-slate-200 text-left text-[11px]">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="px-2.5 py-2 font-semibold">Klasse</th>
-                      <th className="px-2.5 py-2 font-semibold">Übungsstd. (€)</th>
-                      <th className="px-2.5 py-2 font-semibold">Überland (€)</th>
-                      <th className="px-2.5 py-2 font-semibold">Autobahn (€)</th>
-                      <th className="px-2.5 py-2 font-semibold">Nacht (€)</th>
-                      <th className="px-2.5 py-2 font-semibold">Klassen-SF (€)</th>
-                      <th className="px-2.5 py-2 font-semibold">Prüfung (€)</th>
-                      <th className="px-2.5 py-2 font-semibold">Ausfall/45m (€)</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Klasse')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Übungsstd. (€)')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Überland (€)')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Autobahn (€)')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Nacht (€)')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Klassen-SF (€)')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Prüfung (€)')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{tr('Ausfall/45m (€)')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {tariffRates.map((tr, idx) => (
-                      <tr key={tr.licenseClass}>
+                    {tariffRates.map((rate, idx) => (
+                      <tr key={rate.licenseClass}>
                         <td className="px-2.5 py-1.5 font-bold text-slate-800">
-                          {tr.licenseClass === 'DEFAULT' ? 'Standard' : tr.licenseClass}
+                          {rate.licenseClass === 'DEFAULT' ? tr('Standard') : rate.licenseClass}
                         </td>
                         {(
                           [
@@ -241,7 +242,7 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
                               type="number"
                               min={0}
                               step="0.5"
-                              value={tr[field]}
+                              value={rate[field]}
                               onChange={(e) => updateTariffField(idx, field, e.target.value)}
                               className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-right text-xs"
                             />
@@ -259,10 +260,10 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
                 <table className="min-w-full divide-y divide-slate-200 text-left text-[11px]">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="px-3 py-2 font-semibold">Fahrzeug</th>
-                      <th className="px-3 py-2 font-semibold">Vollkostensatz (€/km)</th>
-                      <th className="px-3 py-2 font-semibold">Monatl. Fixkosten (€/Monat)</th>
-                      <th className="px-3 py-2 font-semibold">Ø Ausbildungs-km / 45 Min.</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Fahrzeug')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Vollkostensatz (€/km)')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Monatl. Fixkosten (€/Monat)')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Ø Ausbildungs-km / 45 Min.')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
@@ -318,10 +319,10 @@ export const FinancialSettingsModal: React.FC<FinancialSettingsModalProps> = ({
                 <table className="min-w-full divide-y divide-slate-200 text-left text-[11px]">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="px-3 py-2 font-semibold">Fahrlehrer</th>
-                      <th className="px-3 py-2 font-semibold">Unterrichtszeit (€/Std.)</th>
-                      <th className="px-3 py-2 font-semibold">Leer-/Wartezeit (€/Std.)</th>
-                      <th className="px-3 py-2 font-semibold">Fixanteil / Overhead (€/Monat)</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Fahrlehrer')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Unterrichtszeit (€/Std.)')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Leer-/Wartezeit (€/Std.)')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Fixanteil / Overhead (€/Monat)')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">

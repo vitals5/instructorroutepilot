@@ -16,6 +16,7 @@ import { formatExamCountdownLabel } from '../../domain/examCountdown';
 import { getRequiredSpecialUnits } from '../../domain/trainingRules';
 import type { ExamReadinessStatus, StudentDto } from '../../types/api';
 import { MiniProgressBar } from '../common/UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 interface ExamCountdownWidgetProps {
   students: StudentDto[];
@@ -42,6 +43,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
   onRequestAvailability,
   requestingStudentId = null,
 }) => {
+  const { tr } = useI18n();
   const [expanded, setExpanded] = useState(!compact);
 
   const candidates = useMemo(() => {
@@ -89,8 +91,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <GraduationCap className="h-4.5 w-4.5 text-teal-700" />
           <h3 className="text-sm font-bold text-slate-900">
-            Anstehende Prüfungen (nächste 6 Wochen)
-          </h3>
+            {tr('Anstehende Prüfungen (nächste 6 Wochen)')}</h3>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
             {candidates.length}
           </span>
@@ -99,18 +100,15 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
           {redCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-800">
-              <span className="h-2 w-2 rounded-full bg-rose-600" /> {redCount} Engpass
-            </span>
+              <span className="h-2 w-2 rounded-full bg-rose-600" /> {redCount} {tr('Engpass')}</span>
           )}
           {yellowCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-900">
-              <span className="h-2 w-2 rounded-full bg-amber-500" /> {yellowCount} Erhöhter Takt
-            </span>
+              <span className="h-2 w-2 rounded-full bg-amber-500" /> {yellowCount} {tr('Erhöhter Takt')}</span>
           )}
           {greenCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-800">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" /> {greenCount} Im Plan
-            </span>
+              <span className="h-2 w-2 rounded-full bg-emerald-500" /> {greenCount} {tr('Im Plan')}</span>
           )}
           {onOpenExamSessionWizard && (
             <button
@@ -119,7 +117,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
               className="ml-1 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-100"
             >
               <GraduationCap className="h-3.5 w-3.5" />
-              <span>Prüfungstag bündeln</span>
+              <span>{tr('Prüfungstag bündeln')}</span>
             </button>
           )}
           {(compact || candidates.length > 6) && (
@@ -130,12 +128,12 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
             >
               {expanded ? (
                 <>
-                  <span>Einklappen</span>
+                  <span>{tr('Einklappen')}</span>
                   <ChevronUp className="h-3.5 w-3.5" />
                 </>
               ) : (
                 <>
-                  <span>Alle ({candidates.length})</span>
+                  <span>{tr('Alle (')}{candidates.length})</span>
                   <ChevronDown className="h-3.5 w-3.5" />
                 </>
               )}
@@ -191,7 +189,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                   </span>
                   <span className="text-sm font-bold text-slate-900">{stu.fullName}</span>
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                    Klasse {stu.licenseClass}
+                    {tr('Klasse')}{' '}{stu.licenseClass}
                   </span>
                   {cd.examDateIso && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
@@ -208,16 +206,15 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     }`}
                   >
                     <Clock className="h-3 w-3" />
-                    Soll: {cd.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Wo. (Rest:{' '}
-                    {cd.totalRemainingUnits} Std.)
-                  </span>
+                    {tr('Soll:')}{' '}{cd.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} {tr('Std./Wo. (Rest:')}{' '}
+                    {cd.totalRemainingUnits} {tr('Std.)')}</span>
                 </div>
 
                 {(req.overland > 0 || req.highway > 0 || req.night > 0) && (
                   <div className="flex flex-wrap items-center gap-2">
                     {req.overland > 0 && (
                       <MiniProgressBar
-                        label="ÜL"
+                        label={tr('ÜL')}
                         current={stu.completedOverlandUnits ?? 0}
                         target={req.overland}
                         tone="emerald"
@@ -225,7 +222,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     )}
                     {req.highway > 0 && (
                       <MiniProgressBar
-                        label="AB"
+                        label={tr('AB')}
                         current={stu.completedHighwayUnits ?? 0}
                         target={req.highway}
                         tone="sky"
@@ -233,7 +230,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     )}
                     {req.night > 0 && (
                       <MiniProgressBar
-                        label="Nacht"
+                        label={tr('Nacht')}
                         current={stu.completedNightUnits ?? 0}
                         target={req.night}
                         tone="indigo"
@@ -279,7 +276,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     <Mail className="h-3.5 w-3.5" />
                     <span>
                       {isSending
-                        ? 'Sende…'
+                        ? tr('Sende…')
                         : stu.email?.trim()
                           ? 'Zeitfenster anfragen'
                           : 'Hinweistext kopieren'}
@@ -292,8 +289,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     onClick={() => onJumpToDate(cd.examDateIso!)}
                     className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    Kalender
-                  </button>
+                    {tr('Kalender')}</button>
                 )}
                 {onOpenExamSessionWizard && cd.examStatus === 'scheduled' && (
                   <button
@@ -307,7 +303,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
                   >
                     <GraduationCap className="h-3.5 w-3.5" />
-                    <span>Prüfungsblock</span>
+                    <span>{tr('Prüfungsblock')}</span>
                   </button>
                 )}
                 {onEditStudent && (
@@ -317,7 +313,7 @@ export const ExamCountdownWidget: React.FC<ExamCountdownWidgetProps> = ({
                     className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <Pencil className="h-3 w-3" />
-                    <span>Prüfungsdaten</span>
+                    <span>{tr('Prüfungsdaten')}</span>
                   </button>
                 )}
               </div>

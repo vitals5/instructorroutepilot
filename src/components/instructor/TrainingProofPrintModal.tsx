@@ -30,7 +30,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
   onClose,
 }) => {
   const { pushToast } = useToast();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const { issueB197Certificate } = useInstructor();
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
@@ -126,7 +126,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
           },
         };
         setProof(proofToPrint);
-        pushToast('success', `B197-Bescheinigung (${res.certificateNumber}) ausgestellt.`);
+        pushToast('success', tr('B197-Bescheinigung ({{v0}}) ausgestellt.', { v0: res.certificateNumber }));
       } catch (err) {
         pushToast(
           'error',
@@ -147,15 +147,15 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
   return (
     <Modal
       isOpen={isOpen}
-      title={`Ausbildungsnachweis (A4 / PDF): ${student.fullName}`}
-      subtitle={`Klasse ${student.licenseClass} · Unterschriftsreifer Sammel-Nachweis für Prüfungsakte & Verwaltung`}
+      title={tr('Ausbildungsnachweis (A4 / PDF): {{v0}}', { v0: student.fullName })}
+      subtitle={tr('Klasse {{v0}} · Unterschriftsreifer Sammel-Nachweis für Prüfungsakte & Verwaltung', { v0: student.licenseClass })}
       onClose={onClose}
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Zeitraum von</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Zeitraum von')}</label>
             <input
               type="date"
               value={startDate}
@@ -164,7 +164,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Zeitraum bis</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Zeitraum bis')}</label>
             <input
               type="date"
               value={endDate}
@@ -179,7 +179,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
               onChange={(e) => setOnlySpecialRides(e.target.checked)}
               className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
             />
-            <span>Nur Pflicht-Sonderfahrten anzeigen (Überland, Autobahn, Nacht, Klassen-SF)</span>
+            <span>{tr('Nur Pflicht-Sonderfahrten anzeigen (Überland, Autobahn, Nacht, Klassen-SF)')}</span>
           </label>
           {studentPreferredLang && (
             <label className="sm:col-span-2 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-teal-900">
@@ -201,7 +201,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
             <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-            <span>Berechne Sammel-Ausbildungsnachweis…</span>
+            <span>{tr('Berechne Sammel-Ausbildungsnachweis…')}</span>
           </div>
         ) : error ? (
           <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
@@ -212,32 +212,27 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl border border-slate-200 bg-white p-2.5">
                 <div className="text-[10.5px] font-semibold uppercase text-slate-500">
-                  Absolviert
-                </div>
+                  {tr('Absolviert')}</div>
                 <div className="mt-0.5 text-base font-extrabold text-slate-900">
-                  {proof.summary.totalUnits} Einh.
-                </div>
+                  {proof.summary.totalUnits} {tr('Einh.')}</div>
                 <div className="text-[11px] text-slate-500">
-                  {proof.summary.totalRides} Fahrten ({proof.summary.totalMinutes} Min.)
-                </div>
+                  {proof.summary.totalRides} {tr('Fahrten (')}{proof.summary.totalMinutes} {tr('Min.)')}</div>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
                 <div className="text-[10.5px] font-semibold uppercase text-emerald-800">
-                  Digital quittiert
-                </div>
+                  {tr('Digital quittiert')}</div>
                 <div className="mt-0.5 text-base font-extrabold text-emerald-900">
                   {proof.summary.signedRidesCount}
                 </div>
-                <div className="text-[11px] text-emerald-700">inkl. Unterschrift/Portal</div>
+                <div className="text-[11px] text-emerald-700">{tr('inkl. Unterschrift/Portal')}</div>
               </div>
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
                 <div className="text-[10.5px] font-semibold uppercase text-amber-800">
-                  Noch offen
-                </div>
+                  {tr('Noch offen')}</div>
                 <div className="mt-0.5 text-base font-extrabold text-amber-900">
                   {proof.summary.unsignedRidesCount}
                 </div>
-                <div className="text-[11px] text-amber-700">ohne Quittung</div>
+                <div className="text-[11px] text-amber-700">{tr('ohne Quittung')}</div>
               </div>
             </div>
 
@@ -253,16 +248,14 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
                   <div className="flex items-center gap-2">
                     <FileCheck2 className="h-4 w-4 shrink-0" />
                     <span>
-                      <strong>B197-Schaltwagen-Zähler (§ 17a FeV):</strong>{' '}
+                      <strong>{tr('B197-Schaltwagen-Zähler (§ 17a FeV):')}</strong>{' '}
                       {proof.b197ManualProof.completedManualUnits} /{' '}
-                      {proof.b197ManualProof.requiredUnits} Einheiten (
-                      {proof.b197ManualProof.completedManualMinutes ??
+                      {proof.b197ManualProof.requiredUnits} {tr('Einheiten (')}{' '}{proof.b197ManualProof.completedManualMinutes ??
                         Math.round(proof.b197ManualProof.completedManualUnits * 45)}{' '}
                       /{' '}
                       {proof.b197ManualProof.requiredMinutes ??
                         proof.b197ManualProof.requiredUnits * 45}{' '}
-                      Min., davon {proof.b197ManualProof.signedManualUnits} Einh. quittiert)
-                    </span>
+                      {tr('Min., davon')}{' '}{proof.b197ManualProof.signedManualUnits} {tr('Einh. quittiert)')}</span>
                   </div>
                   {proof.b197ManualProof.readyForPracticalExam && (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
@@ -270,25 +263,21 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-current/15 pt-2 text-[11px]">
                   <span>
-                    15-Min.-Testfahrt:{' '}
+                    {tr('15-Min.-Testfahrt:')}{' '}
                     <strong>
                       {proof.b197ManualProof.testDriveStatus === 'passed'
-                        ? `Bestanden${
-                            proof.b197ManualProof.testDrivePassedAt
+                        ? tr('Bestanden{{v0}}', { v0: proof.b197ManualProof.testDrivePassedAt
                               ? ` am ${formatDateDe(proof.b197ManualProof.testDrivePassedAt.slice(0, 10))}`
-                              : ''
-                          }`
-                        : 'Noch offen'}
+                              : '' })
+                        : tr('Noch offen')}
                     </strong>
                     {' · '}
-                    Anlage 7 FeV:{' '}
+                    {tr('Anlage 7 FeV:')}{' '}
                     <strong>
                       {proof.b197ManualProof.certificateStatus === 'issued'
-                        ? `Ausgestellt${
-                            proof.b197ManualProof.certificateNumber
+                        ? tr('Ausgestellt{{v0}}', { v0: proof.b197ManualProof.certificateNumber
                               ? ` (${proof.b197ManualProof.certificateNumber})`
-                              : ''
-                          }`
+                              : '' })
                         : proof.b197ManualProof.readyForPracticalExam
                           ? 'Bereit zum Druck'
                           : 'Offen'}
@@ -306,7 +295,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
                       ) : (
                         <Award className="h-3.5 w-3.5" />
                       )}
-                      <span>Anlage 7 FeV ausstellen / drucken</span>
+                      <span>{tr('Anlage 7 FeV ausstellen / drucken')}</span>
                     </button>
                   )}
                 </div>
@@ -314,23 +303,23 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             )}
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-[11px] text-slate-600">
-              Sonderfahrten Ist / Soll: ÜL{' '}
+              {tr('Sonderfahrten Ist / Soll: ÜL')}{' '}
               <strong>
                 {proof.summary.categories.overland.completedUnits}/
                 {proof.summary.categories.overland.requiredUnits ?? '—'}
               </strong>{' '}
-              · AB{' '}
+              {tr('· AB')}{' '}
               <strong>
                 {proof.summary.categories.highway.completedUnits}/
                 {proof.summary.categories.highway.requiredUnits ?? '—'}
               </strong>{' '}
-              · NF{' '}
+              {tr('· NF')}{' '}
               <strong>
                 {proof.summary.categories.night.completedUnits}/
                 {proof.summary.categories.night.requiredUnits ?? '—'}
               </strong>
               {startDate || endDate
-                ? ` · Zeitraum ${startDate ? formatDateDe(startDate) : 'Beginn'} – ${endDate ? formatDateDe(endDate) : 'Heute'}`
+                ? tr('· Zeitraum {{v0}} – {{v1}}', { v0: startDate ? formatDateDe(startDate) : 'Beginn', v1: endDate ? formatDateDe(endDate) : 'Heute' })
                 : ''}
             </div>
           </div>
@@ -342,8 +331,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             onClick={onClose}
             className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
           >
-            Schließen
-          </button>
+            {tr('Schließen')}</button>
           <button
             type="button"
             disabled={loading || !proof}
@@ -351,7 +339,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
-            <span>HTML speichern</span>
+            <span>{tr('HTML speichern')}</span>
           </button>
           <button
             type="button"
@@ -360,7 +348,7 @@ export const TrainingProofPrintModal: React.FC<TrainingProofPrintModalProps> = (
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             <Printer className="h-4 w-4" />
-            <span>Ausbildungsnachweis drucken / als PDF speichern</span>
+            <span>{tr('Ausbildungsnachweis drucken / als PDF speichern')}</span>
           </button>
         </div>
       </div>

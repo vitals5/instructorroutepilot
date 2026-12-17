@@ -49,6 +49,7 @@ import type {
   SlotSwapOfferDto,
 } from '../../types/api';
 import { VehicleBadge } from '../common/VehicleBadge';
+import { useI18n } from '../../store/I18nContext';
 
 interface GapFillerDrawerProps {
   isOpen: boolean;
@@ -63,6 +64,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
   onClose,
   onBookedSuccess,
 }) => {
+  const { tr } = useI18n();
   const {
     workspace,
     searchGapFillers,
@@ -268,7 +270,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
       setEmailedStudentIds(nextEmailed);
       pushToast(
         'success',
-        `Einmal-Buchungslink gleichzeitig an ${res.dispatchedCount} von ${res.totalRequested} Nachrücker(n) gesendet (First-Come, First-Served).`,
+        tr('Einmal-Buchungslink gleichzeitig an {{v0}} von {{v1}} Nachrücker(n) gesendet (First-Come, First-Served).', { v0: res.dispatchedCount, v1: res.totalRequested }),
       );
     } catch (err) {
       pushToast(
@@ -285,7 +287,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
   const handleCopyMessenger = async (c: GapFillerCandidateDto) => {
     try {
       await navigator.clipboard?.writeText(c.messengerText);
-      pushToast('success', `Nachricht für ${c.fullName} in die Zwischenablage kopiert.`);
+      pushToast('success', tr('Nachricht für {{v0}} in die Zwischenablage kopiert.', { v0: c.fullName }));
     } catch {
       pushToast('warning', 'Zwischenablage nicht verfügbar.');
     }
@@ -314,7 +316,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
         filledCancelledRideId: result.slot.cancelledRideId,
       });
       setEmailedStudentIds((prev) => new Set(prev).add(c.studentId));
-      pushToast('success', `Spontan-Anfrage per E-Mail an ${res.sentTo} gesendet.`);
+      pushToast('success', tr('Spontan-Anfrage per E-Mail an {{v0}} gesendet.', { v0: res.sentTo }));
     } catch (err) {
       pushToast(
         'error',
@@ -405,7 +407,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
     setEndTime(nextEnd);
     pushToast(
       'info',
-      `Slot-Ende auf ${nextEnd} Uhr verkürzt (${avail} Min. innerhalb FahrlG-Limit).`,
+      tr('Slot-Ende auf {{v0}} Uhr verkürzt ({{v1}} Min. innerhalb FahrlG-Limit).', { v0: nextEnd, v1: avail }),
     );
   };
 
@@ -449,41 +451,36 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               )}
               <span className="text-sm font-bold text-slate-900">{c.fullName}</span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                Klasse {c.licenseClass}
+                {tr('Klasse')}{' '}{c.licenseClass}
               </span>
               {c.isFavorite ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
                   <Star className="h-3 w-3 fill-amber-500 text-amber-600" />
-                  Favorit
-                </span>
+                  {tr('Favorit')}</span>
               ) : c.isPrimaryInstructor ? (
                 <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-800">
-                  Stammschüler
-                </span>
+                  {tr('Stammschüler')}</span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-800">
                   <Users className="h-3 w-3" />
-                  Vertretung ({c.primaryInstructorName || 'Kollege'})
+                  {tr('Vertretung (')}{c.primaryInstructorName || 'Kollege'})
                 </span>
               )}
               {c.availabilityMatch === 'no_slot_fallback' && (
                 <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
-                  Ohne Zeitfenster (Rücksprache)
-                </span>
+                  {tr('Ohne Zeitfenster (Rücksprache)')}</span>
               )}
               {!c.openForShortNotice && (
                 <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
-                  Opt-Out
-                </span>
+                  {tr('Opt-Out')}</span>
               )}
               {c.isIntensiveActive && (
                 <span
-                  title={`Intensiv-/Ferien-Zeitraum${c.intensivePeriodTitle ? `: ${c.intensivePeriodTitle}` : ''}${c.intensiveUnitsPerWeek ? ` (${c.intensiveUnitsPerWeek} Std./Wo.)` : ''}`}
+                  title={tr('Intensiv-/Ferien-Zeitraum{{v0}}{{v1}}', { v0: c.intensivePeriodTitle ? `: ${c.intensivePeriodTitle}` : '', v1: c.intensiveUnitsPerWeek ? ` (${c.intensiveUnitsPerWeek} Std./Wo.)` : '' })}
                   className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 ring-1 ring-amber-300"
                 >
                   <Flame className="h-3 w-3 text-amber-600" />
-                  Intensiv / Ferien
-                </span>
+                  {tr('Intensiv / Ferien')}</span>
               )}
             </div>
 
@@ -494,13 +491,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               </span>
               {(c.trafficDelayBeforeMin ?? 0) + (c.trafficDelayAfterMin ?? 0) > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                  +{(c.trafficDelayBeforeMin ?? 0) + (c.trafficDelayAfterMin ?? 0)} Min. Stau (
-                  {c.trafficWindowLabel || 'Stoßzeit'})
+                  +{(c.trafficDelayBeforeMin ?? 0) + (c.trafficDelayAfterMin ?? 0)} {tr('Min. Stau (')}{' '}{c.trafficWindowLabel || 'Stoßzeit'})
                 </span>
               )}
               <span className="text-slate-400">·</span>
               <span>
-                Abholung: <strong className="text-slate-700">{c.pickupAddress || c.pickupLabel}</strong>
+                {tr('Abholung:')}{' '}<strong className="text-slate-700">{c.pickupAddress || c.pickupLabel}</strong>
               </span>
             </div>
           </div>
@@ -510,7 +506,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               title={`Prüfung: +${c.scoreBreakdown.examBoost}, Favorit/Stamm: +${c.scoreBreakdown.favoriteOrOwnBoost}, Nähe: +${c.scoreBreakdown.proximityBoost}, Wochen-Soll: +${c.scoreBreakdown.weeklyDeficitBoost}, Nacht: +${c.scoreBreakdown.nightDarknessBoost}, Abzug: -${c.scoreBreakdown.penalties}`}
               className="rounded-full bg-slate-900 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white"
             >
-              Score {c.score}
+              {tr('Score')}{' '}{c.score}
             </span>
             <VehicleBadge
               code={c.vehicleMatch.vehicleCode}
@@ -535,24 +531,20 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               }`}
             >
               <GraduationCap className="h-3 w-3" />
-              Prüfung {formatExamCountdownLabel(c.examCountdown.daysUntilExam)} · Soll:{' '}
-              {c.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Wo.
-            </span>
+              {tr('Prüfung')}{' '}{formatExamCountdownLabel(c.examCountdown.daysUntilExam)} {tr('· Soll:')}{' '}
+              {c.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} {tr('Std./Wo.')}</span>
           )}
           <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-            Woche: {c.plannedUnitsThisWeek}/{c.desiredLessonsPerWeek} Std.
-            {c.weeklyDeficitUnits > 0 ? ` (Defizit ${c.weeklyDeficitUnits})` : ''}
+            {tr('Woche:')}{' '}{c.plannedUnitsThisWeek}/{c.desiredLessonsPerWeek} {tr('Std.')}{' '}{c.weeklyDeficitUnits > 0 ? tr('(Defizit {{v0}})', { v0: c.weeklyDeficitUnits }) : ''}
           </span>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-            Offen: ÜL {c.remainingUnitsSummary.openOverland} · AB{' '}
-            {c.remainingUnitsSummary.openHighway} · N {c.remainingUnitsSummary.openNight} ·
-            Übung {c.remainingUnitsSummary.estimatedRemainingRegular}
+            {tr('Offen: ÜL')}{' '}{c.remainingUnitsSummary.openOverland} {tr('· AB')}{' '}
+            {c.remainingUnitsSummary.openHighway} · N {c.remainingUnitsSummary.openNight} {tr('· Übung')}{' '}{c.remainingUnitsSummary.estimatedRemainingRegular}
           </span>
           {c.scoreBreakdown.nightDarknessBoost > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-900">
               <Moon className="h-3 w-3" />
-              Nachtfahrt möglich
-            </span>
+              {tr('Nachtfahrt möglich')}</span>
           )}
           {c.vehicleMatch.requiresVehicleSwitch && (
             <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900">
@@ -564,8 +556,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-100 bg-slate-50/90 p-2.5 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[10.5px] font-semibold text-slate-500">
-              Kategorie für Einbuchung
-            </label>
+              {tr('Kategorie für Einbuchung')}</label>
             <select
               value={chosenCat}
               onChange={(e) => {
@@ -576,15 +567,14 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             >
               {ALL_RIDE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {RIDE_CATEGORY_LABELS[cat]}
+                  {tr(RIDE_CATEGORY_LABELS[cat])}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="mb-1 block text-[10.5px] font-semibold text-slate-500">
-              Thema der Fahrstunde (optional)
-            </label>
+              {tr('Thema der Fahrstunde (optional)')}</label>
             <input
               type="text"
               maxLength={250}
@@ -592,7 +582,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               onChange={(e) =>
                 setTopicOverrides((p) => ({ ...p, [c.studentId]: e.target.value }))
               }
-              placeholder="z. B. Überlandfahrt oder Grundfahraufgaben"
+              placeholder={tr('z. B. Überlandfahrt oder Grundfahraufgaben')}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
             />
           </div>
@@ -607,7 +597,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              <span>WhatsApp öffnen</span>
+              <span>{tr('WhatsApp öffnen')}</span>
             </a>
           )}
           <button
@@ -616,14 +606,14 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Copy className="h-3.5 w-3.5" />
-            <span>Messenger-Text kopieren</span>
+            <span>{tr('Messenger-Text kopieren')}</span>
           </button>
           <button
             type="button"
             disabled={!canSendMail || isSendingMail || slotHardBlocked || fahrlgHardBlocked}
             title={
               timeBlockConflict
-                ? `Blockiert durch Zeitblock „${timeBlockConflict.title}“ (${timeBlockConflict.effectiveStartTime}–${timeBlockConflict.effectiveEndTime})`
+                ? tr('Blockiert durch Zeitblock „{{v0}}“ ({{v1}}–{{v2}})', { v0: timeBlockConflict.title, v1: timeBlockConflict.effectiveStartTime, v2: timeBlockConflict.effectiveEndTime })
                 : fahrlgHardBlocked
                   ? 'Tageslimit (§ 28 FahrlG) erreicht – bitte zuerst Slot verkürzen oder strict_block prüfen'
                   : !c.email?.trim()
@@ -642,7 +632,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             ) : (
               <Mail className="h-3.5 w-3.5" />
             )}
-            <span>{emailAlreadySent ? 'Angefragt ✓' : 'Per E-Mail anfragen'}</span>
+            <span>{emailAlreadySent ? tr('Angefragt ✓') : tr('Per E-Mail anfragen')}</span>
           </button>
           {broadcastItem && broadcastItem.deliveredChannels.length > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-900">
@@ -655,7 +645,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             disabled={isBooking || slotHardBlocked || fahrlgHardBlocked}
             title={
               timeBlockConflict
-                ? `Blockiert durch Zeitblock „${timeBlockConflict.title}“ (${timeBlockConflict.effectiveStartTime}–${timeBlockConflict.effectiveEndTime})`
+                ? tr('Blockiert durch Zeitblock „{{v0}}“ ({{v1}}–{{v2}})', { v0: timeBlockConflict.title, v1: timeBlockConflict.effectiveStartTime, v2: timeBlockConflict.effectiveEndTime })
                 : fahrlgHardBlocked
                   ? 'Tageslimit (§ 28 FahrlG) erreicht – Einbuchung gesperrt'
                   : undefined
@@ -668,7 +658,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             ) : (
               <UserPlus className="h-3.5 w-3.5" />
             )}
-            <span>Direkt einbuchen</span>
+            <span>{tr('Direkt einbuchen')}</span>
           </button>
         </div>
       </div>
@@ -687,8 +677,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900">
-                  Lückenfüller- &amp; Spontan-Nachrücker-Radar
-                </h2>
+                  {tr('Lückenfüller- & Spontan-Nachrücker-Radar')}</h2>
                 {result && (
                   <span className="rounded-full bg-teal-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-teal-800">
                     {result.computedInMs} ms
@@ -697,9 +686,8 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               </div>
               <p className="text-xs text-slate-600">
                 {date ? `${formatWeekdayShortDe(date)}, ${formatDateDe(date)}` : ''} · {startTime}–
-                {endTime} Uhr
-                {result?.slot.cancelledStudentName
-                  ? ` (Absage: ${result.slot.cancelledStudentName})`
+                {endTime} {tr('Uhr')}{' '}{result?.slot.cancelledStudentName
+                  ? tr('(Absage: {{v0}})', { v0: result.slot.cancelledStudentName })
                   : ''}
               </p>
             </div>
@@ -708,7 +696,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             type="button"
             onClick={onClose}
             className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Radar schließen"
+            aria-label={tr('Radar schließen')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -721,8 +709,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <div className="col-span-2 sm:col-span-1">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Datum
-                </label>
+                  {tr('Datum')}</label>
                 <input
                   type="date"
                   value={date}
@@ -732,8 +719,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Von
-                </label>
+                  {tr('Von')}</label>
                 <input
                   type="time"
                   value={startTime}
@@ -743,8 +729,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Bis
-                </label>
+                  {tr('Bis')}</label>
                 <input
                   type="time"
                   value={endTime}
@@ -754,8 +739,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Fahrzeug im Slot
-                </label>
+                  {tr('Fahrzeug im Slot')}</label>
                 <select
                   value={vehicleId}
                   onChange={(e) => {
@@ -764,7 +748,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   }}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value="">Fuhrpark flexibel</option>
+                  <option value="">{tr('Fuhrpark flexibel')}</option>
                   {workspace.vehicles
                     .filter((v) => v.isActive)
                     .map((v) => (
@@ -776,18 +760,17 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Max. Umweg
-                </label>
+                  {tr('Max. Umweg')}</label>
                 <select
                   value={maxDetourMinutes}
                   onChange={(e) => setMaxDetourMinutes(Number(e.target.value))}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value={10}>bis 10 Min.</option>
-                  <option value={15}>bis 15 Min. (Standard)</option>
-                  <option value={20}>bis 20 Min.</option>
-                  <option value={30}>bis 30 Min.</option>
-                  <option value={45}>bis 45 Min.</option>
+                  <option value={10}>{tr('bis 10 Min.')}</option>
+                  <option value={15}>{tr('bis 15 Min. (Standard)')}</option>
+                  <option value={20}>{tr('bis 20 Min.')}</option>
+                  <option value={30}>{tr('bis 30 Min.')}</option>
+                  <option value={45}>{tr('bis 45 Min.')}</option>
                 </select>
               </div>
             </div>
@@ -801,8 +784,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
                 <span>
-                  Auch Schüler ohne hinterlegtes Zeitfenster anzeigen (nur nach Rücksprache)
-                </span>
+                  {tr('Auch Schüler ohne hinterlegtes Zeitfenster anzeigen (nur nach Rücksprache)')}</span>
               </label>
               <label className="flex items-center gap-2">
                 <input
@@ -811,7 +793,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   onChange={(e) => setAllowVehicleSwitch(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
-                <span>Fahrzeugwechsel über Filiale erlauben</span>
+                <span>{tr('Fahrzeugwechsel über Filiale erlauben')}</span>
               </label>
               <label className="flex items-center gap-2">
                 <input
@@ -820,7 +802,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   onChange={(e) => setIncludeOptedOut(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
-                <span>Auch Opt-Out-Schüler</span>
+                <span>{tr('Auch Opt-Out-Schüler')}</span>
               </label>
               <label className="flex items-center gap-2">
                 <input
@@ -831,8 +813,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                 />
                 <span className="inline-flex items-center gap-1 font-medium text-amber-900">
                   <Flame className="h-3.5 w-3.5 text-amber-600" />
-                  Nur Intensiv-/Ferienschüler
-                </span>
+                  {tr('Nur Intensiv-/Ferienschüler')}</span>
               </label>
             </div>
           </div>
@@ -843,16 +824,16 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-3 text-slate-700">
                   <span>
-                    <strong>Vorher:</strong> {result.slot.anchorBefore.label}
+                    <strong>{tr('Vorher:')}</strong> {result.slot.anchorBefore.label}
                     {result.slot.availableMinutesBefore !== null
-                      ? ` (${result.slot.availableMinutesBefore} Min. Pause)`
+                      ? tr('({{v0}} Min. Pause)', { v0: result.slot.availableMinutesBefore })
                       : ''}
                   </span>
                   <span className="text-slate-300">→</span>
                   <span>
-                    <strong>Nachher:</strong> {result.slot.anchorAfter.label}
+                    <strong>{tr('Nachher:')}</strong> {result.slot.anchorAfter.label}
                     {result.slot.availableMinutesAfter !== null
-                      ? ` (${result.slot.availableMinutesAfter} Min. Pause)`
+                      ? tr('({{v0}} Min. Pause)', { v0: result.slot.availableMinutesAfter })
                       : ''}
                   </span>
                 </div>
@@ -877,15 +858,14 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                   <div>
                     <span className="font-semibold">
                       {fahrlgStatus.exceedsDailyLimit
-                        ? 'Tageslimit erreicht (§ 28 FahrlG): '
-                        : '§ 28 FahrlG Tagesbilanz: '}
+                        ? tr('Tageslimit erreicht (§ 28 FahrlG):')
+                        : tr('§ 28 FahrlG Tagesbilanz:')}
                     </span>
                     <span>
-                      {fahrlgStatus.label} (Aktuell {fahrlgStatus.currentPracticalMinutes} Min. →{' '}
+                      {fahrlgStatus.label} {tr('(Aktuell')}{' '}{fahrlgStatus.currentPracticalMinutes} {tr('Min. →')}{' '}
                       <strong>
                         {fahrlgStatus.projectedPracticalMinutes} /{' '}
-                        {fahrlgStatus.maxDailyPracticalMinutes} Min.
-                      </strong>
+                        {fahrlgStatus.maxDailyPracticalMinutes} {tr('Min.')}</strong>
                       )
                     </span>
                     {fahrlgStatus.breakWarning && (
@@ -900,8 +880,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                       onClick={handleShortenSlotToFahrlgLimit}
                       className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
                     >
-                      Auf verbleibende {fahrlgStatus.remainingMinutesBeforeSlot} Min. verkürzen
-                    </button>
+                      {tr('Auf verbleibende')}{' '}{fahrlgStatus.remainingMinutesBeforeSlot} {tr('Min. verkürzen')}</button>
                   )}
                 </div>
               )}
@@ -910,14 +889,12 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                 <div className="flex items-start gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-950">
                   <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" />
                   <span>
-                    Zeitblock-Sperre („{timeBlockConflict.title}“,{' '}
-                    {timeBlockConflict.startTime}–{timeBlockConflict.endTime} Uhr
-                    {timeBlockConflict.effectiveStartTime !== timeBlockConflict.startTime ||
+                    {tr('Zeitblock-Sperre („')}{timeBlockConflict.title}“,{' '}
+                    {timeBlockConflict.startTime}–{timeBlockConflict.endTime} {tr('Uhr')}{' '}{timeBlockConflict.effectiveStartTime !== timeBlockConflict.startTime ||
                     timeBlockConflict.effectiveEndTime !== timeBlockConflict.endTime
-                      ? `, inkl. Puffer ${timeBlockConflict.effectiveStartTime}–${timeBlockConflict.effectiveEndTime}`
+                      ? tr(', inkl. Puffer {{v0}}–{{v1}}', { v0: timeBlockConflict.effectiveStartTime, v1: timeBlockConflict.effectiveEndTime })
                       : ''}
-                    ): Direktbuchung und Nachrücker-E-Mail sind gesperrt.
-                  </span>
+                    {tr('): Direktbuchung und Nachrücker-E-Mail sind gesperrt.')}</span>
                 </div>
               )}
 
@@ -930,19 +907,15 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                       <RefreshCw className="h-3.5 w-3.5 text-emerald-700" />
                       {acceptedOffer ? (
                         <span>
-                          Auto-Slot-Tausch erfolgreich: Übernommen von{' '}
+                          {tr('Auto-Slot-Tausch erfolgreich: Übernommen von')}{' '}
                           <strong>{acceptedOffer.candidateStudentName || 'Nachrücker'}</strong>
                         </span>
                       ) : pendingCount > 0 ? (
                         <span>
-                          Auto-Slot-Tausch aktiv: {pendingCount} automatische Nachrücker-Anfrage(n)
-                          offen (First-Come, First-Served)
-                        </span>
+                          {tr('Auto-Slot-Tausch aktiv:')}{' '}{pendingCount} {tr('automatische Nachrücker-Anfrage(n) offen (First-Come, First-Served)')}</span>
                       ) : (
                         <span>
-                          Auto-Slot-Tausch: {autoSwapOffers.length} Angebot(e) abgelaufen/abgelehnt
-                          – reguläre Nachrücker-Liste verfügbar
-                        </span>
+                          {tr('Auto-Slot-Tausch:')}{' '}{autoSwapOffers.length} {tr('Angebot(e) abgelaufen/abgelehnt – reguläre Nachrücker-Liste verfügbar')}</span>
                       )}
                     </div>
                   </div>
@@ -953,9 +926,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                 <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <span>
-                    Achtung: In diesem Zeitraum ist bereits ein aktiver Termin eingetragen.
-                    Direktbuchung und E-Mail-Versand sind gesperrt.
-                  </span>
+                    {tr('Achtung: In diesem Zeitraum ist bereits ein aktiver Termin eingetragen. Direktbuchung und E-Mail-Versand sind gesperrt.')}</span>
                 </div>
               )}
             </div>
@@ -964,7 +935,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
           {loading && (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-8 text-xs font-medium text-slate-600">
               <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-              <span>Prüfe Zeitfenster, B197-/Fuhrpark-Regeln &amp; Anfahrtsradien…</span>
+              <span>{tr('Prüfe Zeitfenster, B197-/Fuhrpark-Regeln & Anfahrtsradien…')}</span>
             </div>
           )}
 
@@ -986,12 +957,11 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-700 uppercase">
                   <Clock className="h-4 w-4 text-teal-700" />
-                  <span>Passende Nachrücker ({visibleCandidates.length})</span>
+                  <span>{tr('Passende Nachrücker (')}{visibleCandidates.length})</span>
                 </div>
                 {visibleCandidates.length > 0 && (
                   <span className="text-[11px] text-slate-500">
-                    Sortiert nach Prüfungs-Dringlichkeit, Favoriten, Nähe &amp; Wochen-Soll
-                  </span>
+                    {tr('Sortiert nach Prüfungs-Dringlichkeit, Favoriten, Nähe & Wochen-Soll')}</span>
                 )}
               </div>
 
@@ -1006,11 +976,10 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs">
                       <div className="space-y-0.5 text-teal-950">
                         <div className="font-bold">
-                          Multi-Channel-Blitzanfrage ({selectedVisibleCount}/5 ausgewählt · First-Come, First-Served)
+                          {tr('Multi-Channel-Blitzanfrage (')}{selectedVisibleCount}/5 ausgewählt · First-Come, First-Served)
                         </div>
                         <div className="text-[11px] text-teal-800">
-                          Versendet den Einmal-Buchungslink gleichzeitig per WhatsApp, SMS &amp; Web-Push. Der erste Klick bucht den Termin fest ein (HTTP 409 für alle anderen).
-                        </div>
+                          {tr('Versendet den Einmal-Buchungslink gleichzeitig per WhatsApp, SMS & Web-Push. Der erste Klick bucht den Termin fest ein (HTTP 409 für alle anderen).')}</div>
                         <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-900">
                           <input
                             type="checkbox"
@@ -1018,7 +987,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                             onChange={(e) => setBroadcastSendEmailFallback(e.target.checked)}
                             className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
                           />
-                          <span>Zusätzlich E-Mail-Fallback einreihen</span>
+                          <span>{tr('Zusätzlich E-Mail-Fallback einreihen')}</span>
                         </label>
                       </div>
                       <button
@@ -1033,8 +1002,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                           <Send className="h-3.5 w-3.5" />
                         )}
                         <span>
-                          An {selectedVisibleCount} Nachrücker senden (WhatsApp / SMS / Push)
-                        </span>
+                          {tr('An')}{' '}{selectedVisibleCount} {tr('Nachrücker senden (WhatsApp / SMS / Push)')}</span>
                       </button>
                     </div>
                   );
@@ -1043,15 +1011,14 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
               {visibleCandidates.length === 0 ? (
                 <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
                   <p className="font-semibold text-slate-800">
-                    Keine direkten Nachrücker im aktuellen Filter gefunden.
-                  </p>
+                    {tr('Keine direkten Nachrücker im aktuellen Filter gefunden.')}</p>
                   <div className="flex flex-wrap gap-2 text-[11px] text-slate-500">
-                    <span>Ausgeschlossen — Zeitfenster/Ausschluss: {result.excludedCountByReason.availabilityOrExclusion}</span>
-                    <span>· Fahrzeug/B197: {result.excludedCountByReason.vehicleOrB197Incompatible}</span>
-                    <span>· Puffer/Slot: {result.excludedCountByReason.bufferOrSlotOverflow}</span>
-                    <span>· Zu weit entfernt: {result.excludedCountByReason.detourTooFar}</span>
-                    <span>· Paralleltermin: {result.excludedCountByReason.studentBusyConflict}</span>
-                    <span>· Opt-Out: {result.excludedCountByReason.optedOut}</span>
+                    <span>{tr('Ausgeschlossen — Zeitfenster/Ausschluss:')}{' '}{result.excludedCountByReason.availabilityOrExclusion}</span>
+                    <span>{tr('· Fahrzeug/B197:')}{' '}{result.excludedCountByReason.vehicleOrB197Incompatible}</span>
+                    <span>{tr('· Puffer/Slot:')}{' '}{result.excludedCountByReason.bufferOrSlotOverflow}</span>
+                    <span>{tr('· Zu weit entfernt:')}{' '}{result.excludedCountByReason.detourTooFar}</span>
+                    <span>{tr('· Paralleltermin:')}{' '}{result.excludedCountByReason.studentBusyConflict}</span>
+                    <span>{tr('· Opt-Out:')}{' '}{result.excludedCountByReason.optedOut}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {onlyIntensiveFilter && (
@@ -1060,7 +1027,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                         onClick={() => setOnlyIntensiveFilter(false)}
                         className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                       >
-                        <span>Intensiv-Filter zurücksetzen</span>
+                        <span>{tr('Intensiv-Filter zurücksetzen')}</span>
                       </button>
                     )}
                     {!includeWithoutAvailability && (
@@ -1070,7 +1037,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                         className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
-                        <span>Ohne Zeitfenster einbeziehen</span>
+                        <span>{tr('Ohne Zeitfenster einbeziehen')}</span>
                       </button>
                     )}
                     {maxDetourMinutes < 30 && (
@@ -1080,7 +1047,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                         className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         <CarFront className="h-3.5 w-3.5" />
-                        <span>Max. Umweg auf 30 Min. erweitern</span>
+                        <span>{tr('Max. Umweg auf 30 Min. erweitern')}</span>
                       </button>
                     )}
                     {!allowVehicleSwitch && (
@@ -1089,7 +1056,7 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                         onClick={() => setAllowVehicleSwitch(true)}
                         className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        <span>Fahrzeugwechsel erlauben</span>
+                        <span>{tr('Fahrzeugwechsel erlauben')}</span>
                       </button>
                     )}
                   </div>
@@ -1108,11 +1075,10 @@ export const GapFillerDrawer: React.FC<GapFillerDrawerProps> = ({
                     className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <span>
-                      Weiter entfernt (&gt; {result.slot.maxDetourMinutes} Min. Umweg):{' '}
-                      {visibleFarther.length} Kandidaten
-                    </span>
+                      {tr('Weiter entfernt (>')}{' '}{result.slot.maxDetourMinutes} {tr('Min. Umweg):')}{' '}
+                      {visibleFarther.length} {tr('Kandidaten')}</span>
                     <span className="text-teal-700">
-                      {showFarther ? 'Ausblenden' : 'Anzeigen'}
+                      {showFarther ? tr('Ausblenden') : tr('Anzeigen')}
                     </span>
                   </button>
                   {showFarther && (

@@ -21,6 +21,7 @@ import type {
   StudentIntensivePeriodDto,
   StudentSavedLocationDto,
 } from '../../types/api';
+import { useI18n } from '../../store/I18nContext';
 
 const WEEKDAY_CHIPS: ReadonlyArray<{ num: number; short: string; label: string }> = [
   { num: 1, short: 'Mo', label: 'Montag' },
@@ -60,6 +61,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
   externalOpenCreateSignal = 0,
   compact = false,
 }) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const today = todayIso();
@@ -163,7 +165,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
         const cur = weekdaySchedules[String(wd)];
         if (cur && cur.startTime && cur.endTime) {
           if (cur.endTime <= cur.startTime) {
-            pushToast('warning', `Abweichende Zeit am Wochentag ${wd}: Endzeit muss größer als Startzeit sein.`);
+            pushToast('warning', tr('Abweichende Zeit am Wochentag {{v0}}: Endzeit muss größer als Startzeit sein.', { v0: wd }));
             return;
           }
           cleanSchedules[String(wd)] = { startTime: cur.startTime, endTime: cur.endTime };
@@ -219,7 +221,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
         setFormOpen(false);
         resetForm();
       }
-      pushToast('success', `Intensiv-Zeitraum „${p.title}“ gelöscht.`);
+      pushToast('success', tr('Intensiv-Zeitraum „{{v0}}“ gelöscht.', { v0: p.title }));
     } catch (err) {
       pushToast(
         'error',
@@ -243,12 +245,12 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
             <Flame className="h-4 w-4 text-amber-600" />
-            <span>Ferien- &amp; Intensivkurs-Zeiträume</span>
+            <span>{tr('Ferien- & Intensivkurs-Zeiträume')}</span>
           </div>
           <p className="mt-0.5 text-[11px] text-amber-900/80">
             {mode === 'student'
-              ? 'Trage Schulferien oder Urlaub ein, wenn du ganztägig flexibel bist und kompakt mehr Einheiten pro Woche fahren möchtest. Danach gilt automatisch wieder dein Normalmodus.'
-              : 'Definiert befristete ganztägige Ferien-/Urlaubs-Zeitfenster mit erhöhtem Wochenziel. Nach Ablauf des Enddatums kehrt der Schüler automatisch in den Normalmodus zurück.'}
+              ? tr('Trage Schulferien oder Urlaub ein, wenn du ganztägig flexibel bist und kompakt mehr Einheiten pro Woche fahren möchtest. Danach gilt automatisch wieder dein Normalmodus.')
+              : tr('Definiert befristete ganztägige Ferien-/Urlaubs-Zeitfenster mit erhöhtem Wochenziel. Nach Ablauf des Enddatums kehrt der Schüler automatisch in den Normalmodus zurück.')}
           </p>
         </div>
         {!formOpen && (
@@ -261,15 +263,14 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
             className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-2xs hover:bg-amber-100/70"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Intensiv-Zeitraum anlegen</span>
+            <span>{tr('Intensiv-Zeitraum anlegen')}</span>
           </button>
         )}
       </div>
 
       {periods.length === 0 && !formOpen && (
         <p className="rounded-xl border border-amber-200/60 bg-white/80 px-3 py-2.5 text-xs text-slate-600">
-          Aktuell kein Ferien- oder Intensiv-Zeitraum hinterlegt.
-        </p>
+          {tr('Aktuell kein Ferien- oder Intensiv-Zeitraum hinterlegt.')}</p>
       )}
 
       {periods.length > 0 && (
@@ -295,38 +296,33 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                     <span className="text-xs font-bold text-slate-900">{p.title}</span>
                     {status === 'active' ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-900">
-                        <CheckCircle2 className="h-3 w-3" /> Aktiv
-                      </span>
+                        <CheckCircle2 className="h-3 w-3" /> {tr('Aktiv')}</span>
                     ) : status === 'upcoming' ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10.5px] font-semibold text-sky-900">
-                        <CalendarClock className="h-3 w-3" /> Geplant
-                      </span>
+                        <CalendarClock className="h-3 w-3" /> {tr('Geplant')}</span>
                     ) : (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
-                        Abgelaufen · Normalmodus aktiv
-                      </span>
+                        {tr('Abgelaufen · Normalmodus aktiv')}</span>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
                     <span>
-                      <strong>Zeitraum:</strong> {formatDateDe(p.startDate)} –{' '}
+                      <strong>{tr('Zeitraum:')}</strong> {formatDateDe(p.startDate)} –{' '}
                       {formatDateDe(p.endDate)}
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3 text-slate-400" />
-                      {p.dailyStartTime}–{p.dailyEndTime} Uhr (
-                      {p.activeWeekdays
+                      {p.dailyStartTime}–{p.dailyEndTime} {tr('Uhr (')}{' '}{p.activeWeekdays
                         .map((d) => WEEKDAY_CHIPS.find((c) => c.num === d)?.short ?? d)
                         .join(', ')}
                       )
                     </span>
                     <span>
-                      <strong>Ziel:</strong> {p.intensiveUnitsPerWeek} Std./Woche (max.{' '}
-                      {p.intensiveMaxBlockUnits}er-Block)
-                    </span>
-                    {pickupLoc && <span>Abholung: {pickupLoc.label}</span>}
+                      <strong>{tr('Ziel:')}</strong> {p.intensiveUnitsPerWeek} {tr('Std./Woche (max.')}{' '}
+                      {p.intensiveMaxBlockUnits}{tr('er-Block)')}</span>
+                    {pickupLoc && <span>{tr('Abholung:')}{' '}{pickupLoc.label}</span>}
                     {p.focusGoal && (
-                      <span className="text-amber-900">Fokus: {p.focusGoal}</span>
+                      <span className="text-amber-900">{tr('Fokus:')}{' '}{p.focusGoal}</span>
                     )}
                   </div>
                 </div>
@@ -335,7 +331,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                     type="button"
                     onClick={() => openEdit(p)}
                     className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                    title="Bearbeiten"
+                    title={tr('Bearbeiten')}
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -344,7 +340,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                     disabled={deletingId === p.id}
                     onClick={() => void handleDelete(p)}
                     className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
-                    title="Löschen"
+                    title={tr('Löschen')}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -361,7 +357,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
               <CalendarPlus className="h-4 w-4 text-amber-600" />
               <span>
-                {editingId ? 'Intensiv-Zeitraum bearbeiten' : 'Neuer Ferien- / Intensiv-Zeitraum'}
+                {editingId ? tr('Intensiv-Zeitraum bearbeiten') : tr('Neuer Ferien- / Intensiv-Zeitraum')}
               </span>
             </div>
             <button
@@ -377,13 +373,13 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-semibold text-slate-700">Bezeichnung</label>
+            <label className="block text-[11px] font-semibold text-slate-700">{tr('Bezeichnung')}</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={80}
-              placeholder="z. B. Sommerferien, Urlaubswoche"
+              placeholder={tr('z. B. Sommerferien, Urlaubswoche')}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
             />
             <div className="flex flex-wrap gap-1">
@@ -391,10 +387,10 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => setTitle(preset)}
+                  onClick={() => setTitle(tr(preset))}
                   className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-amber-50"
                 >
-                  {preset}
+                  {tr(preset)}
                 </button>
               ))}
             </div>
@@ -402,7 +398,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-700">Von</label>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Von')}</label>
               <input
                 type="date"
                 value={startDate}
@@ -411,7 +407,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-700">Bis</label>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">{tr('Bis')}</label>
               <input
                 type="date"
                 value={endDate}
@@ -421,8 +417,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Tagesfenster ab
-              </label>
+                {tr('Tagesfenster ab')}</label>
               <input
                 type="time"
                 value={dailyStartTime}
@@ -432,8 +427,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Tagesfenster bis
-              </label>
+                {tr('Tagesfenster bis')}</label>
               <input
                 type="time"
                 value={dailyEndTime}
@@ -445,15 +439,15 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
 
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-700">Aktive Wochentage</span>
+              <span className="text-[11px] font-semibold text-slate-700">{tr('Aktive Wochentage')}</span>
               <button
                 type="button"
                 onClick={() => setShowCustomWeekdays((v) => !v)}
                 className="text-[11px] font-semibold text-amber-800 hover:underline"
               >
                 {showCustomWeekdays
-                  ? 'Individuelle Wochentag-Zeiten ausblenden'
-                  : 'Abweichende Zeiten je Wochentag festlegen'}
+                  ? tr('Individuelle Wochentag-Zeiten ausblenden')
+                  : tr('Abweichende Zeiten je Wochentag festlegen')}
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -521,8 +515,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Intensiv-Wochenziel (Einheiten/Woche)
-              </label>
+                {tr('Intensiv-Wochenziel (Einheiten/Woche)')}</label>
               <input
                 type="number"
                 min={1}
@@ -534,17 +527,16 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Erlaubte Tages-Blockgröße im Intensivmodus
-              </label>
+                {tr('Erlaubte Tages-Blockgröße im Intensivmodus')}</label>
               <select
                 value={intensiveMaxBlockUnits}
                 onChange={(e) => setIntensiveMaxBlockUnits(Number(e.target.value) as MaxBlockUnits)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value={1}>1 Einheit (45 Min.)</option>
-                <option value={2}>2 Einheiten (90 Min. / Doppelstunde)</option>
-                <option value={3}>3 Einheiten (135 Min. · Empfohlen für Überland)</option>
-                <option value={4}>4 Einheiten (180 Min. · Kompakter Sonderfahrten-Block)</option>
+                <option value={1}>{tr('1 Einheit (45 Min.)')}</option>
+                <option value={2}>{tr('2 Einheiten (90 Min. / Doppelstunde)')}</option>
+                <option value={3}>{tr('3 Einheiten (135 Min. · Empfohlen für Überland)')}</option>
+                <option value={4}>{tr('4 Einheiten (180 Min. · Kompakter Sonderfahrten-Block)')}</option>
               </select>
             </div>
           </div>
@@ -552,14 +544,13 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Standard-Abholort im Zeitraum
-              </label>
+                {tr('Standard-Abholort im Zeitraum')}</label>
               <select
                 value={defaultPickupLocationId}
                 onChange={(e) => setDefaultPickupLocationId(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="">Wohnort (Standard)</option>
+                <option value="">{tr('Wohnort (Standard)')}</option>
                 {nonHomeLocations.map((loc) => (
                   <option key={loc.id} value={loc.id}>
                     {loc.label} ({loc.street}, {loc.city})
@@ -569,8 +560,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Standard-Zielort
-              </label>
+                {tr('Standard-Zielort')}</label>
               <select
                 value={defaultDropoffLocationType}
                 onChange={(e) =>
@@ -578,10 +568,10 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                 }
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="same_as_pickup">Wie Abholort</option>
-                <option value="flexible">Flexibel (KI-Anschlusskette optimieren)</option>
+                <option value="same_as_pickup">{tr('Wie Abholort')}</option>
+                <option value="flexible">{tr('Flexibel (KI-Anschlusskette optimieren)')}</option>
                 {nonHomeLocations.length > 0 && (
-                  <option value="student_location">Anderer gespeicherter Ort</option>
+                  <option value="student_location">{tr('Anderer gespeicherter Ort')}</option>
                 )}
               </select>
             </div>
@@ -590,14 +580,13 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
           {defaultDropoffLocationType === 'student_location' && (
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Gespeicherter Zielort
-              </label>
+                {tr('Gespeicherter Zielort')}</label>
               <select
                 value={defaultDropoffLocationId}
                 onChange={(e) => setDefaultDropoffLocationId(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="">Wohnort</option>
+                <option value="">{tr('Wohnort')}</option>
                 {nonHomeLocations.map((loc) => (
                   <option key={loc.id} value={loc.id}>
                     {loc.label} ({loc.street}, {loc.city})
@@ -609,14 +598,13 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
 
           <div className="space-y-1.5">
             <label className="block text-[11px] font-semibold text-slate-700">
-              Optionales Fokus-Ziel
-            </label>
+              {tr('Optionales Fokus-Ziel')}</label>
             <input
               type="text"
               value={focusGoal}
               onChange={(e) => setFocusGoal(e.target.value)}
               maxLength={160}
-              placeholder="z. B. Sonderfahrten-Block abschließen"
+              placeholder={tr('z. B. Sonderfahrten-Block abschließen')}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
             />
             <div className="flex flex-wrap gap-1">
@@ -624,10 +612,10 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => setFocusGoal(preset)}
+                  onClick={() => setFocusGoal(tr(preset))}
                   className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-amber-50"
                 >
-                  {preset}
+                  {tr(preset)}
                 </button>
               ))}
             </div>
@@ -635,8 +623,7 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
             <span className="text-[11px] text-slate-500">
-              Nach Ablauf des Enddatums gilt automatisch wieder der Normalmodus.
-            </span>
+              {tr('Nach Ablauf des Enddatums gilt automatisch wieder der Normalmodus.')}</span>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -646,15 +633,14 @@ export const IntensivePeriodsManager: React.FC<IntensivePeriodsManagerProps> = (
                 }}
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
               >
-                Abbrechen
-              </button>
+                {tr('Abbrechen')}</button>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSave()}
                 className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
               >
-                {saving ? 'Speichere…' : editingId ? 'Änderungen speichern' : 'Intensiv-Zeitraum speichern'}
+                {saving ? tr('Speichere…') : editingId ? 'Änderungen speichern' : 'Intensiv-Zeitraum speichern'}
               </button>
             </div>
           </div>

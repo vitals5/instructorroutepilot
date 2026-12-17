@@ -53,6 +53,7 @@ import { AvailabilityReminderSettingsCard } from './AvailabilityReminderSettings
 import { MessagingIntegrationsCard } from './MessagingIntegrationsCard';
 import { PushNotificationsCard } from './PushNotificationsCard';
 import { WeeklyBriefingSettingsCard } from './WeeklyBriefingSettingsCard';
+import { useI18n } from '../../store/I18nContext';
 
 export type SettingsEmbeddedMode = 'full' | 'messaging_only' | 'export_gdpr_only';
 
@@ -67,6 +68,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   embeddedMode = 'full',
   onOpenOnboarding,
 }) => {
+  const { tr } = useI18n();
   const {
     workspace,
     canManageSchool,
@@ -279,11 +281,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex items-center gap-2.5 text-teal-950">
                 <CalendarSync className="h-4.5 w-4.5 shrink-0 text-teal-700" />
                 <div>
-                  <div className="font-semibold">Live-Kalender-Abo (iCal / WebCal)</div>
+                  <div className="font-semibold">{tr('Live-Kalender-Abo (iCal / WebCal)')}</div>
                   <div className="text-[11px] text-teal-800">
-                    Synchronisiert Termine &amp; Theorieblöcke automatisch mit Apple Kalender, Google
-                    Calendar &amp; Outlook (inkl. Anonymisierungs- &amp; Büro-Feed-Schalter).
-                  </div>
+                    {tr('Synchronisiert Termine & Theorieblöcke automatisch mit Apple Kalender, Google Calendar & Outlook (inkl. Anonymisierungs- & Büro-Feed-Schalter).')}</div>
                 </div>
               </div>
               <button
@@ -292,7 +292,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
               >
                 <CalendarSync className="h-3.5 w-3.5" />
-                <span>Kalender-Abo einrichten</span>
+                <span>{tr('Kalender-Abo einrichten')}</span>
               </button>
             </div>
           )}
@@ -313,8 +313,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <SectionCard
             tone="sky"
             icon={<BellRing className="h-4.5 w-4.5" />}
-            title="Terminerinnerungen (24 Std. &amp; 2 Std.), Bestätigungen &amp; Absagen"
-            subtitle="Automatische Erinnerungen vor Fahrstunden (E-Mail inkl. .ics &amp; Google-Maps-Treffpunktlink + Web-Push), Sofort-Bestätigungen beim Anlegen und Absage-Alarme."
+            title={tr('Terminerinnerungen (24 Std. & 2 Std.), Bestätigungen & Absagen')}
+            subtitle={tr('Automatische Erinnerungen vor Fahrstunden (E-Mail inkl. .ics & Google-Maps-Treffpunktlink + Web-Push), Sofort-Bestätigungen beim Anlegen und Absage-Alarme.')}
             action={<ContextHelpLink category="students" />}
           >
             <div className="space-y-5">
@@ -324,19 +324,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   tone="sky"
                   checked={remindersMasterDraft}
                   onChange={setRemindersMasterDraft}
-                  title="Automatische Terminerinnerungen aktivieren (für meine Fahrstunden)"
-                  description="Versendet vor bestätigten Fahrstunden Erinnerungen per E-Mail (inkl. .ics-Kalenderdatei, Google-Maps-Link zum Abholort &amp; 1-Klick-Abmeldelink) sowie optionalem Smartphone-Web-Push."
+                  title={tr('Automatische Terminerinnerungen aktivieren (für meine Fahrstunden)')}
+                  description={tr('Versendet vor bestätigten Fahrstunden Erinnerungen per E-Mail (inkl. .ics-Kalenderdatei, Google-Maps-Link zum Abholort & 1-Klick-Abmeldelink) sowie optionalem Smartphone-Web-Push.')}
                 />
 
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-semibold text-slate-800">
-                        Erinnerungszeitpunkte (schulweiter Standard für neue Fahrschüler)
-                      </div>
+                        {tr('Erinnerungszeitpunkte (schulweiter Standard für neue Fahrschüler)')}</div>
                       <p className="text-[11px] text-slate-500">
-                        Jede aktive Stufe nutzt denselben E-Mail- (.ics + Google Maps) und optionalen Web-Push-Kanal.
-                      </p>
+                        {tr('Jede aktive Stufe nutzt denselben E-Mail- (.ics + Google Maps) und optionalen Web-Push-Kanal.')}</p>
                     </div>
                   </div>
 
@@ -346,29 +344,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       checked={rem24hDefaultDraft}
                       disabled={!canManageSchool}
                       onChange={setRem24hDefaultDraft}
-                      title="24-Stunden-Erinnerung (Standard: EIN)"
-                      description="Sendet am Vortag automatisch eine Erinnerung per E-Mail und Web-Push."
+                      title={tr('24-Stunden-Erinnerung (Standard: EIN)')}
+                      description={tr('Sendet am Vortag automatisch eine Erinnerung per E-Mail und Web-Push.')}
                     />
                     <ToggleOptionCard
                       tone="sky"
                       checked={rem2hDefaultDraft}
                       disabled={!canManageSchool}
                       onChange={setRem2hDefaultDraft}
-                      title="2-Stunden-Kurz-Erinnerung (Standard: AUS)"
-                      description="Sendet 2 Stunden vor Fahrbeginn einen kompakten Treffpunkt-Ping."
+                      title={tr('2-Stunden-Kurz-Erinnerung (Standard: AUS)')}
+                      description={tr('Sendet 2 Stunden vor Fahrbeginn einen kompakten Treffpunkt-Ping.')}
                     />
                   </div>
 
                   {!remindersMasterDraft && (
                     <p className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600">
-                      Hinweis: Für deine eigenen Fahrstunden sind automatische Erinnerungen aktuell pausiert – schulweite Standards bleiben unverändert.
-                    </p>
+                      {tr('Hinweis: Für deine eigenen Fahrstunden sind automatische Erinnerungen aktuell pausiert – schulweite Standards bleiben unverändert.')}</p>
                   )}
 
                   {remindersMasterDraft && !rem24hDefaultDraft && !rem2hDefaultDraft && (
                     <p className="rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-900">
-                      Aktuell ist keine Erinnerungsstufe als Schul-Standard aktiv; Fahrschüler können 24 Std. / 2 Std. aber weiterhin selbst im Portal aktivieren.
-                    </p>
+                      {tr('Aktuell ist keine Erinnerungsstufe als Schul-Standard aktiv; Fahrschüler können 24 Std. / 2 Std. aber weiterhin selbst im Portal aktivieren.')}</p>
                   )}
 
                   {canManageSchool ? (
@@ -380,16 +376,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         className="rounded border-slate-300 text-teal-700"
                       />
                       <span>
-                        24h-/2h-Standards beim Speichern auch auf alle bestehenden aktiven Fahrschüler anwenden &amp; Erinnerungen neu planen{' '}
+                        {tr('24h-/2h-Standards beim Speichern auch auf alle bestehenden aktiven Fahrschüler anwenden & Erinnerungen neu planen')}{' '}
                         <span className="font-normal text-slate-500">
-                          (ohne Häkchen gelten Änderungen für neu angelegte Schüler)
-                        </span>
+                          {tr('(ohne Häkchen gelten Änderungen für neu angelegte Schüler)')}</span>
                       </span>
                     </label>
                   ) : (
                     <p className="text-[11px] text-slate-500">
-                      Schulweite 24h-/2h-Standards werden von der Fahrschulleitung verwaltet. Fahrschüler können ihre persönlichen Stufen zusätzlich im Schüler-Portal anpassen.
-                    </p>
+                      {tr('Schulweite 24h-/2h-Standards werden von der Fahrschulleitung verwaltet. Fahrschüler können ihre persönlichen Stufen zusätzlich im Schüler-Portal anpassen.')}</p>
                   )}
                 </div>
               </div>
@@ -400,8 +394,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   tone="sky"
                   checked={notifyOnLessonCreatedDraft}
                   onChange={setNotifyOnLessonCreatedDraft}
-                  title="Sofortige Termin-E-Mail beim Anlegen neuer Fahrstunden (inkl. .ics-Kalenderdatei)"
-                  description="Standardvorgabe für manuell angelegte Termine und verbindliche Übernahmen aus dem KI-Planer (direkt im jeweiligen Dialog an- oder abwählbar). Sendet sofort eine Bestätigungs-E-Mail samt passender .ics-Kalenderdatei an aktivierte Fahrschüler."
+                  title={tr('Sofortige Termin-E-Mail beim Anlegen neuer Fahrstunden (inkl. .ics-Kalenderdatei)')}
+                  description={tr('Standardvorgabe für manuell angelegte Termine und verbindliche Übernahmen aus dem KI-Planer (direkt im jeweiligen Dialog an- oder abwählbar). Sendet sofort eine Bestätigungs-E-Mail samt passender .ics-Kalenderdatei an aktivierte Fahrschüler.')}
                 />
               </div>
 
@@ -411,34 +405,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   tone="teal"
                   checked={notifyOnCancelDraft}
                   onChange={setNotifyOnCancelDraft}
-                  title="E-Mail-Alarm bei Schüler-Absagen"
+                  title={tr('E-Mail-Alarm bei Schüler-Absagen')}
                   description={
                     <>
-                      Benachrichtigt dich sofort an{' '}
-                      <strong>{workspace.instructorProfile.email || 'deine Kontoadresse'}</strong>,
-                      wenn ein Schüler eine Fahrstunde im Portal absagt.
-                    </>
+                      {tr('Benachrichtigt dich sofort an')}{' '}
+                      <strong>{workspace.instructorProfile.email || 'deine Kontoadresse'}</strong>{tr(', wenn ein Schüler eine Fahrstunde im Portal absagt.')}</>
                   }
                 />
 
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Hinweisfrist für kurzfristige Absagen (Schüler-Portal)
-                  </label>
+                    {tr('Hinweisfrist für kurzfristige Absagen (Schüler-Portal)')}</label>
                   <select
                     value={minCancelNoticeDraft}
                     onChange={(e) => setMinCancelNoticeDraft(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value={0}>Kein Kurzfristig-Hinweis (0 Std.)</option>
-                    <option value={12}>12 Stunden vor Fahrbeginn</option>
-                    <option value={24}>24 Stunden vor Fahrbeginn (Standard)</option>
-                    <option value={48}>48 Stunden vor Fahrbeginn</option>
+                    <option value={0}>{tr('Kein Kurzfristig-Hinweis (0 Std.)')}</option>
+                    <option value={12}>{tr('12 Stunden vor Fahrbeginn')}</option>
+                    <option value={24}>{tr('24 Stunden vor Fahrbeginn (Standard)')}</option>
+                    <option value={48}>{tr('48 Stunden vor Fahrbeginn')}</option>
                   </select>
                   <p className="mt-1.5 text-[11px] text-slate-500">
-                    Zeigt dem Fahrschüler vor der Absage einen deutlichen Hinweis und markiert
-                    entsprechende Absagen in deiner E-Mail-Benachrichtigung.
-                  </p>
+                    {tr('Zeigt dem Fahrschüler vor der Absage einen deutlichen Hinweis und markiert entsprechende Absagen in deiner E-Mail-Benachrichtigung.')}</p>
                 </div>
               </div>
 
@@ -450,7 +439,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>{savingNotifications ? 'Speichere…' : 'Einstellungen speichern'}</span>
+                  <span>{savingNotifications ? tr('Speichere…') : tr('Einstellungen speichern')}</span>
                 </button>
               </div>
             </div>
@@ -470,8 +459,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <SectionCard
             tone="teal"
             icon={<MapIcon className="h-4.5 w-4.5" />}
-            title="Karten & Straßenrouting (OpenStreetMap / OSRM)"
-            subtitle="An OSRM werden ausschließlich anonyme Koordinaten (Lat/Lng) übertragen."
+            title={tr('Karten & Straßenrouting (OpenStreetMap / OSRM)')}
+            subtitle={tr('An OSRM werden ausschließlich anonyme Koordinaten (Lat/Lng) übertragen.')}
           >
             <div className="space-y-4">
               <ToggleOptionCard
@@ -487,14 +476,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     },
                   });
                 }}
-                title="Echte Straßenrouten über OSRM in Karte & KI-Planung nutzen"
-                description="Berechnet realistische Fahrzeiten und Anfahrtskilometer zwischen Abholorten und Filialen statt reiner Luftlinien-Schätzung."
+                title={tr('Echte Straßenrouten über OSRM in Karte & KI-Planung nutzen')}
+                description={tr('Berechnet realistische Fahrzeiten und Anfahrtskilometer zwischen Abholorten und Filialen statt reiner Luftlinien-Schätzung.')}
               />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Geocoding-Datenschutzmodus
-                  </label>
+                    {tr('Geocoding-Datenschutzmodus')}</label>
                   <select
                     value={workspace.workRules.routingSettings.geocodingMode}
                     onChange={(e) => {
@@ -509,8 +497,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="address">Adresse ohne Namen (genauer Abholpunkt)</option>
-                    <option value="postal_only">Nur PLZ &amp; Ort (strenger Datenschutz)</option>
+                    <option value="address">{tr('Adresse ohne Namen (genauer Abholpunkt)')}</option>
+                    <option value="postal_only">{tr('Nur PLZ & Ort (strenger Datenschutz)')}</option>
                   </select>
                 </div>
               </div>
@@ -520,12 +508,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <SectionCard
             tone="indigo"
             icon={<Smartphone className="h-4.5 w-4.5" />}
-            title="App-Installation (Progressive Web App)"
-            subtitle="Als eigenständige App auf Smartphone, Tablet oder Desktop nutzen."
+            title={tr('App-Installation (Progressive Web App)')}
+            subtitle={tr('Als eigenständige App auf Smartphone, Tablet oder Desktop nutzen.')}
             badge={
               <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800">
                 {isElectron
-                  ? 'Electron Desktop-App'
+                  ? tr('Electron Desktop-App')
                   : pwa.isStandalone || pwa.isInstalled
                     ? 'Installierte App (PWA)'
                     : pwa.canPromptInstall
@@ -536,9 +524,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs leading-relaxed text-slate-600">
-                Im Browser installierte PWAs starten ohne Adresszeile im Vollbild und halten
-                statische Oberflächenteile offlinebereit.
-              </p>
+                {tr('Im Browser installierte PWAs starten ohne Adresszeile im Vollbild und halten statische Oberflächenteile offlinebereit.')}</p>
               <div className="flex flex-wrap gap-2">
                 {pwa.hasUpdate && (
                   <button
@@ -547,7 +533,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
                   >
                     <RefreshCw className="h-4 w-4" />
-                    <span>Update verfügbar · Neu laden</span>
+                    <span>{tr('Update verfügbar · Neu laden')}</span>
                   </button>
                 )}
                 {!isElectron && !pwa.isStandalone && !pwa.isInstalled && pwa.canPromptInstall && (
@@ -557,7 +543,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
                   >
                     <Download className="h-4 w-4" />
-                    <span>App jetzt installieren</span>
+                    <span>{tr('App jetzt installieren')}</span>
                   </button>
                 )}
               </div>
@@ -572,18 +558,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/65 px-4 py-3 text-xs">
               <div>
                 <div className="font-bold text-teal-950">
-                  Start-Einrichtung (Onboarding-Assistent)
-                </div>
+                  {tr('Start-Einrichtung (Onboarding-Assistent)')}</div>
                 <div className="text-[11px] text-teal-800">
-                  Alle wichtigen Basis-Einstellungen Schritt für Schritt überprüfen oder nachtragen.
-                </div>
+                  {tr('Alle wichtigen Basis-Einstellungen Schritt für Schritt überprüfen oder nachtragen.')}</div>
               </div>
               <button
                 type="button"
                 onClick={onOpenOnboarding}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
-                <span>Start-Einrichtung erneut öffnen</span>
+                <span>{tr('Start-Einrichtung erneut öffnen')}</span>
               </button>
             </div>
           )}
@@ -592,8 +576,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <SectionCard
             tone="emerald"
             icon={<ShieldCheck className="h-4.5 w-4.5" />}
-            title="Datenschutz, AVV (Art. 28 DSGVO) & Kontorechte"
-            subtitle="Personalisierter Auftragsverarbeitungsvertrag, Art.-20-Datenexport, Löschfristen und Kontolöschung."
+            title={tr('Datenschutz, AVV (Art. 28 DSGVO) & Kontorechte')}
+            subtitle={tr('Personalisierter Auftragsverarbeitungsvertrag, Art.-20-Datenexport, Löschfristen und Kontolöschung.')}
             action={<ContextHelpLink category="security-backup" entryId="legal-privacy-gdpr" />}
           >
             <div className="space-y-4">
@@ -603,23 +587,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                       <FileCheck2 className="h-4 w-4 text-emerald-700" />
-                      <span>Mein AVV (Art. 28 DSGVO)</span>
+                      <span>{tr('Mein AVV (Art. 28 DSGVO)')}</span>
                     </div>
                     {dpaConsent ? (
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        Bestätigt (v{dpaConsent.documentVersion})
+                        {tr('Bestätigt (v')}{dpaConsent.documentVersion})
                       </span>
                     ) : (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                        Ausstehend
-                      </span>
+                        {tr('Ausstehend')}</span>
                     )}
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                    Personalisierte Ausfertigung mit Ihren Kontodaten, Zeitstempel der Bestätigung,
-                    TOMs und allen Unterauftragsverarbeitern — jederzeit druck- oder als PDF
-                    speicherbar.
-                  </p>
+                    {tr('Personalisierte Ausfertigung mit Ihren Kontodaten, Zeitstempel der Bestätigung, TOMs und allen Unterauftragsverarbeitern — jederzeit druck- oder als PDF speicherbar.')}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -627,29 +607,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
                     >
                       <Printer className="h-3.5 w-3.5" />
-                      AVV öffnen / als PDF drucken
-                    </button>
+                      {tr('AVV öffnen / als PDF drucken')}</button>
                     <button
                       type="button"
                       onClick={openConsentSettings}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                     >
                       <Cookie className="h-3.5 w-3.5" />
-                      Cookie-Einstellungen
-                    </button>
+                      {tr('Cookie-Einstellungen')}</button>
                   </div>
                 </div>
 
                 <div className="rounded-xl border border-sky-200/80 bg-sky-50/35 p-4">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                     <Download className="h-4 w-4 text-sky-700" />
-                    <span>DSGVO-Datenexport (Art. 20)</span>
+                    <span>{tr('DSGVO-Datenexport (Art. 20)')}</span>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                    Laden Sie alle zu Ihrem Fahrlehrer-Konto gespeicherten Daten inkl. Profildaten,
-                    Einwilligungsprotokollen, Filialen, Fahrzeugen, Fahrschülern und Fahrten als
-                    JSON-Datei herunter.
-                  </p>
+                    {tr('Laden Sie alle zu Ihrem Fahrlehrer-Konto gespeicherten Daten inkl. Profildaten, Einwilligungsprotokollen, Filialen, Fahrzeugen, Fahrschülern und Fahrten als JSON-Datei herunter.')}</p>
                   <button
                     type="button"
                     disabled={exportingGdpr}
@@ -675,7 +650,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-sky-700 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    {exportingGdpr ? 'Exportiere…' : 'Alle Kontodaten exportieren (JSON)'}
+                    {exportingGdpr ? tr('Exportiere…') : tr('Alle Kontodaten exportieren (JSON)')}
                   </button>
                 </div>
               </div>
@@ -686,38 +661,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div>
                     <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                       <UserX className="h-4 w-4 text-amber-700" />
-                      Aufbewahrungsfrist &amp; Löschung inaktiver Fahrschüler
-                    </h4>
+                      {tr('Aufbewahrungsfrist & Löschung inaktiver Fahrschüler')}</h4>
                     <p className="mt-1 text-xs text-slate-500">
-                      Konfigurieren Sie, nach wie vielen Monaten ohne Änderung Schüler mit Status
-                      „Abgeschlossen“ oder „Pausiert“ bereinigt werden dürfen (Speicherbegrenzung,
-                      Art. 5 Abs. 1 lit. e DSGVO).
-                    </p>
+                      {tr('Konfigurieren Sie, nach wie vielen Monaten ohne Änderung Schüler mit Status „Abgeschlossen“ oder „Pausiert“ bereinigt werden dürfen (Speicherbegrenzung, Art. 5 Abs. 1 lit. e DSGVO).')}</p>
                   </div>
                   {retentionOverview && (
                     <span className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900">
-                      {retentionOverview.inactiveStudents.length} inaktive ·{' '}
+                      {retentionOverview.inactiveStudents.length} {tr('inaktive ·')}{' '}
                       {retentionOverview.inactiveStudents.filter((s) => s.eligibleForDeletion).length}{' '}
-                      überfällig
-                    </span>
+                      {tr('überfällig')}</span>
                   )}
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-end gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Aufbewahrungsfrist
-                    </label>
+                      {tr('Aufbewahrungsfrist')}</label>
                     <select
                       value={retentionMonthsDraft}
                       onChange={(e) => setRetentionMonthsDraft(e.target.value)}
                       className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
                     >
-                      <option value="">Keine automatische Frist (manuell verwalten)</option>
-                      <option value="6">Nach 6 Monaten</option>
-                      <option value="12">Nach 12 Monaten</option>
-                      <option value="24">Nach 24 Monaten</option>
-                      <option value="36">Nach 36 Monaten</option>
+                      <option value="">{tr('Keine automatische Frist (manuell verwalten)')}</option>
+                      <option value="6">{tr('Nach 6 Monaten')}</option>
+                      <option value="12">{tr('Nach 12 Monaten')}</option>
+                      <option value="24">{tr('Nach 24 Monaten')}</option>
+                      <option value="36">{tr('Nach 36 Monaten')}</option>
                     </select>
                   </div>
 
@@ -729,7 +698,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onChange={(e) => setAutoDeleteDraft(e.target.checked)}
                       className="h-4 w-4 rounded border-slate-300 text-teal-600 disabled:opacity-40"
                     />
-                    <span>Automatisch durch täglichen Bereinigungsdienst löschen</span>
+                    <span>{tr('Automatisch durch täglichen Bereinigungsdienst löschen')}</span>
                   </label>
 
                   <button
@@ -760,7 +729,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className="rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                   >
-                    {savingRetention ? 'Speichere…' : 'Frist speichern'}
+                    {savingRetention ? tr('Speichere…') : tr('Frist speichern')}
                   </button>
 
                   <button
@@ -769,8 +738,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => setCleanupConfirmOpen(true)}
                     className="rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-50 disabled:opacity-50"
                   >
-                    Überfällige Schüler jetzt bereinigen
-                  </button>
+                    {tr('Überfällige Schüler jetzt bereinigen')}</button>
                 </div>
               </div>
 
@@ -780,12 +748,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div>
                     <h4 className="flex items-center gap-1.5 text-sm font-bold text-rose-900">
                       <ShieldAlert className="h-4 w-4 text-rose-700" />
-                      Fahrlehrer-Konto unwiderruflich löschen (Art. 17 DSGVO)
-                    </h4>
+                      {tr('Fahrlehrer-Konto unwiderruflich löschen (Art. 17 DSGVO)')}</h4>
                     <p className="mt-1 text-xs text-rose-800">
-                      Löscht Ihr Konto inklusive aller Filialen, Fahrzeuge, Fahrschüler und Fahrten
-                      vollständig und kaskadierend aus der Datenbank.
-                    </p>
+                      {tr('Löscht Ihr Konto inklusive aller Filialen, Fahrzeuge, Fahrschüler und Fahrten vollständig und kaskadierend aus der Datenbank.')}</p>
                   </div>
                   <button
                     type="button"
@@ -797,8 +762,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Konto endgültig löschen…
-                  </button>
+                    {tr('Konto endgültig löschen…')}</button>
                 </div>
               </div>
             </div>
@@ -808,13 +772,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <ConfirmDialog
         isOpen={cleanupConfirmOpen}
-        title="Überfällige inaktive Fahrschüler löschen?"
+        title={tr('Überfällige inaktive Fahrschüler löschen?')}
         message={`Es werden alle Fahrschüler mit Status „Abgeschlossen“ oder „Pausiert“ gelöscht, deren letzte Änderung länger als ${
           workspace.workRules.inactiveStudentRetentionMonths ?? 0
         } Monate zurückliegt (${
           retentionOverview?.inactiveStudents.filter((s) => s.eligibleForDeletion).length ?? 0
         } aktuell betroffen).`}
-        confirmLabel="Jetzt bereinigen"
+        confirmLabel={tr('Jetzt bereinigen')}
         destructive
         onConfirm={async () => {
           setRunningCleanup(true);
@@ -825,7 +789,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             await loadRetentionOverview();
             pushToast(
               'info',
-              `${res.deletedCount} abgelaufene(r) Fahrschüler-Datensatz/-sätze gelöscht.`,
+              tr('{{v0}} abgelaufene(r) Fahrschüler-Datensatz/-sätze gelöscht.', { v0: res.deletedCount }),
             );
           } catch (err) {
             pushToast(
@@ -841,8 +805,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <Modal
         isOpen={deleteAccountModalOpen}
-        title="Fahrlehrer-Konto unwiderruflich löschen"
-        subtitle="Diese Aktion kann nicht rückgängig gemacht werden."
+        title={tr('Fahrlehrer-Konto unwiderruflich löschen')}
+        subtitle={tr('Diese Aktion kann nicht rückgängig gemacht werden.')}
         onClose={() => setDeleteAccountModalOpen(false)}
         maxWidthClass="max-w-md"
       >
@@ -871,15 +835,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="space-y-4"
         >
           <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
-            Alle Ihre Filialen, Fahrzeuge, gesperrte Tage, Fahrschüler-Zugänge und geplanten
-            Fahrstunden werden endgültig gelöscht. Erstellen Sie bei Bedarf vorher oben einen
-            DSGVO-JSON-Export.
-          </p>
+            {tr('Alle Ihre Filialen, Fahrzeuge, gesperrte Tage, Fahrschüler-Zugänge und geplanten Fahrstunden werden endgültig gelöscht. Erstellen Sie bei Bedarf vorher oben einen DSGVO-JSON-Export.')}</p>
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Aktuelles Passwort *
-            </label>
+              {tr('Aktuelles Passwort *')}</label>
             <input
               type="password"
               required
@@ -892,7 +852,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Zur Bestätigung eingeben: <code>KONTO LÖSCHEN</code> *
+              {tr('Zur Bestätigung eingeben:')}{' '}<code>KONTO LÖSCHEN</code> *
             </label>
             <input
               type="text"
@@ -910,14 +870,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={() => setDeleteAccountModalOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={deletingAccount}
               className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
             >
-              {deletingAccount ? 'Lösche Konto…' : 'Endgültig löschen'}
+              {deletingAccount ? tr('Lösche Konto…') : tr('Endgültig löschen')}
             </button>
           </div>
         </form>

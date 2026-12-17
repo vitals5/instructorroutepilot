@@ -13,6 +13,7 @@ import {
   type SettingsSearchItem,
   type UnifiedSettingsSectionId,
 } from '../../domain/uiNavigation';
+import { useI18n } from '../../store/I18nContext';
 import { useInstructor } from '../../store/InstructorContext';
 import { AutoSlotSwapSettingsCard } from './AutoSlotSwapSettingsCard';
 import { CancellationPolicySettingsCard } from './CancellationPolicySettingsCard';
@@ -77,6 +78,7 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
   onOpenOnboarding,
 }) => {
   const { workspace, canManageSchool } = useInstructor();
+  const { tr } = useI18n();
   const [activeSection, setActiveSection] = useState<UnifiedSettingsSectionId>(initialSection);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -112,14 +114,14 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Einstellung suchen (z. B. Stornofrist, 495, B197, Push, Feierabend, iCal, DSGVO)…"
+            placeholder={tr('Einstellung suchen (z. B. Stornofrist, 495, B197, Push, Feierabend, iCal, DSGVO)…')}
             className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 ps-9 pe-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              aria-label="Suche leeren"
+              aria-label={tr('Suche leeren')}
               className="absolute top-2 end-2 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             >
               <X className="h-3.5 w-3.5" />
@@ -131,8 +133,7 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
           <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
             {searchMatches.length === 0 ? (
               <div className="col-span-full px-2 py-2 text-xs text-slate-500">
-                Keine passende Einstellung für „{searchQuery.trim()}“ gefunden.
-              </div>
+                {tr('Keine passende Einstellung für „')}{searchQuery.trim()}{tr('“ gefunden.')}</div>
             ) : (
               searchMatches.map((match) => (
                 <button
@@ -144,9 +145,9 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
                   }}
                   className="flex flex-col items-start rounded-xl border border-teal-200 bg-teal-50/50 px-3 py-2 text-start transition-colors hover:bg-teal-100/70"
                 >
-                  <span className="text-xs font-bold text-teal-950">{match.label}</span>
+                  <span className="text-xs font-bold text-teal-950">{tr(match.label)}</span>
                   <span className="mt-0.5 line-clamp-1 text-[11px] text-teal-800">
-                    {match.description}
+                    {tr(match.description)}
                   </span>
                 </button>
               ))
@@ -174,13 +175,13 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
                   {cat.icon}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold">{cat.label}</div>
+                  <div className="text-xs font-bold">{tr(cat.label)}</div>
                   <div
                     className={`mt-0.5 line-clamp-2 text-[10px] leading-snug ${
                       isActive ? 'text-teal-100' : 'text-slate-500'
                     }`}
                   >
-                    {cat.subtitle}
+                    {tr(cat.subtitle)}
                   </div>
                 </div>
               </button>

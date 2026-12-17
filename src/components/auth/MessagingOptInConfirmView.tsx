@@ -13,7 +13,7 @@ export { extractMessagingOptInTokenFromUrl };
 const confirmedOptInTokens = new Set<string>();
 
 export const MessagingOptInConfirmView: React.FC = () => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [token] = useState<string>(() => extractMessagingOptInTokenFromUrl() ?? '');
   const [loading, setLoading] = useState(true);
   const [channel, setChannel] = useState<ExternalMessagingChannel | null>(null);
@@ -109,7 +109,7 @@ export const MessagingOptInConfirmView: React.FC = () => {
               <p>{t('messaging.optInConfirmSuccess')}</p>
               <div className="flex items-center gap-1.5 text-[11px] text-emerald-800">
                 <MessageSquareCheck className="h-3.5 w-3.5 shrink-0" />
-                <span>STOP / {t('messaging.optOutStopBtn')}</span>
+                <span>{tr('STOP /')}{' '}{t('messaging.optOutStopBtn')}</span>
               </div>
             </div>
           )}

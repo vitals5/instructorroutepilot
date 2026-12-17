@@ -19,6 +19,7 @@ import {
   type UnifiedSettingsSectionId,
 } from '../../domain/uiNavigation';
 import { MANUAL_ENTRIES } from '../../help/manualEntries';
+import { useI18n } from '../../store/I18nContext';
 import type { InstructorWorkspaceDto } from '../../types/api';
 
 interface CommandPaletteModalProps {
@@ -66,6 +67,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onSelectSettingsSection,
   onSelectManualEntry,
 }) => {
+  const { tr } = useI18n();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -158,7 +160,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Globale Schnellsuche & Befehle"
+      aria-label={tr('Globale Schnellsuche & Befehle')}
     >
       <div
         className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
@@ -192,7 +194,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Suche nach Schüler, Aktion, Fahrzeug, Einstellung oder Hilfe…"
+            placeholder={tr('Suche nach Schüler, Aktion, Fahrzeug, Einstellung oder Hilfe…')}
             className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
           />
           {query && (
@@ -204,13 +206,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               }}
               className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             >
-              Leeren
-            </button>
+              {tr('Leeren')}</button>
           )}
           <button
             type="button"
             onClick={onClose}
-            aria-label="Schnellsuche schließen"
+            aria-label={tr('Schnellsuche schließen')}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-4 w-4" />
@@ -220,10 +221,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         <div ref={listRef} className="max-h-[60vh] overflow-y-auto divide-y divide-slate-100 p-1.5">
           {results.length === 0 ? (
             <div className="px-4 py-8 text-center">
-              <p className="text-sm font-semibold text-slate-700">Keine Treffer gefunden</p>
+              <p className="text-sm font-semibold text-slate-700">{tr('Keine Treffer gefunden')}</p>
               <p className="mt-1 text-xs text-slate-500">
-                Versuche z. B. „Max“, „B197“, „Storno“, „Kalender-Abo“ oder „Nachtfahrt“.
-              </p>
+                {tr('Versuche z. B. „Max“, „B197“, „Storno“, „Kalender-Abo“ oder „Nachtfahrt“.')}</p>
             </div>
           ) : (
             results.map((item, idx) => {
@@ -245,17 +245,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="truncate text-sm font-semibold text-slate-900">
-                          {item.title}
+                          {item.category === 'student' || item.category === 'vehicle'
+                            ? item.title
+                            : tr(item.title)}
                         </span>
                         {item.badge && (
                           <span
                             className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${CATEGORY_BADGE_CLASS[item.category]}`}
                           >
-                            {item.badge}
+                            {tr(item.badge)}
                           </span>
                         )}
                       </div>
-                      <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
+                      <p className="truncate text-xs text-slate-500">{tr(item.subtitle)}</p>
                     </div>
                   </div>
 
@@ -268,11 +270,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                           onClose();
                           onSelectStudent(item.studentId!, true);
                         }}
-                        title="Sofort freien Slot für diesen Schüler suchen"
+                        title={tr('Sofort freien Slot für diesen Schüler suchen')}
                         className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
                       >
                         <CalendarClock className="h-3 w-3" />
-                        <span className="hidden sm:inline">Terminfinder</span>
+                        <span className="hidden sm:inline">{tr('Terminfinder')}</span>
                       </button>
                     )}
                     {isSelected && (
@@ -291,22 +293,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               <kbd className="rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px]">
                 ↑↓
               </kbd>{' '}
-              Auswählen
-            </span>
+              {tr('Auswählen')}</span>
             <span>
               <kbd className="rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px]">
                 Enter
               </kbd>{' '}
-              Öffnen
-            </span>
+              {tr('Öffnen')}</span>
             <span>
               <kbd className="rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px]">
                 Esc
               </kbd>{' '}
-              Schließen
-            </span>
+              {tr('Schließen')}</span>
           </div>
-          <span>Fahrschulen RoutePilot · Schnellnavigation</span>
+          <span>{tr('Fahrschulen RoutePilot · Schnellnavigation')}</span>
         </div>
       </div>
     </div>

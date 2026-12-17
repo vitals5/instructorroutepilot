@@ -12,6 +12,7 @@ import {
   Compass,
 } from 'lucide-react';
 import type { InboxActionItem } from '../../domain/uiNavigation';
+import { useI18n } from '../../store/I18nContext';
 
 interface ActionInboxPopoverProps {
   items: InboxActionItem[];
@@ -61,6 +62,7 @@ export const ActionInboxPopover: React.FC<ActionInboxPopoverProps> = ({
   items,
   onSelectItem,
 }) => {
+  const { tr } = useI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -95,13 +97,13 @@ export const ActionInboxPopover: React.FC<ActionInboxPopoverProps> = ({
         aria-expanded={open}
         aria-label={
           totalCount > 0
-            ? `Offene Aufgaben & Hinweise (${totalCount})`
-            : 'Aufgaben-Posteingang (alles erledigt)'
+            ? tr('Offene Aufgaben & Hinweise ({{v0}})', { v0: totalCount })
+            : tr('Aufgaben-Posteingang (alles erledigt)')
         }
         title={
           totalCount > 0
-            ? `${totalCount} offene Aufgabe${totalCount === 1 ? '' : 'n'}`
-            : 'Aufgaben-Posteingang'
+            ? tr('{{v0}} offene Aufgabe{{v1}}', { v0: totalCount, v1: totalCount === 1 ? '' : 'n' })
+            : tr('Aufgaben-Posteingang')
         }
         className={`relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
           totalCount > 0
@@ -130,13 +132,12 @@ export const ActionInboxPopover: React.FC<ActionInboxPopoverProps> = ({
       {open && (
         <div
           role="dialog"
-          aria-label="Offene Aufgaben & Hinweise"
+          aria-label={tr('Offene Aufgaben & Hinweise')}
           className="absolute end-0 top-full z-[1050] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
         >
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
-              Aufgaben & Hinweise
-            </span>
+              {tr('Aufgaben & Hinweise')}</span>
             {totalCount > 0 && (
               <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                 {totalCount} offen
@@ -149,10 +150,9 @@ export const ActionInboxPopover: React.FC<ActionInboxPopoverProps> = ({
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
                 <CheckCircle2 className="h-5 w-5" />
               </div>
-              <p className="text-xs font-semibold text-slate-800">Alles erledigt</p>
+              <p className="text-xs font-semibold text-slate-800">{tr('Alles erledigt')}</p>
               <p className="text-[11px] text-slate-500">
-                Aktuell gibt es keine offenen Terminwünsche, Entwürfe oder Nachrücker-Lücken.
-              </p>
+                {tr('Aktuell gibt es keine offenen Terminwünsche, Entwürfe oder Nachrücker-Lücken.')}</p>
             </div>
           ) : (
             <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
@@ -174,7 +174,9 @@ export const ActionInboxPopover: React.FC<ActionInboxPopoverProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-xs font-semibold text-slate-900">
-                        {item.title}
+                        {item.titleTemplate
+                          ? tr(item.titleTemplate, item.titleParams)
+                          : tr(item.title)}
                       </span>
                       <span
                         className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${TONE_BADGE_CLASS[item.tone]}`}
@@ -183,7 +185,7 @@ export const ActionInboxPopover: React.FC<ActionInboxPopoverProps> = ({
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
-                      {item.subtitle}
+                      {tr(item.subtitle)}
                     </p>
                   </div>
                   <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-slate-400" />

@@ -21,7 +21,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
   saving = false,
   onUpdate,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const summary = computeStudentTrainingProgress(student);
   const resolvedTitle = title ?? t('progress.title');
 
@@ -39,7 +39,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
               : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
           }`}
         >
-          {summary.examReadinessApproved ? 'Prüfungsreif' : 'In Vorbereitung'}
+          {summary.examReadinessApproved ? tr('Prüfungsreif') : tr('In Vorbereitung')}
         </span>
       </div>
 
@@ -53,7 +53,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
               }`}
             />
             <div>
-              <div className="font-semibold text-slate-800">Theorieprüfung</div>
+              <div className="font-semibold text-slate-800">{tr('Theorieprüfung')}</div>
               <div className="text-[11px] text-slate-600">{summary.theoryRowText}</div>
             </div>
           </div>
@@ -83,7 +83,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
                   }
                   className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
-                <span>Bestanden</span>
+                <span>{tr('Bestanden')}</span>
               </label>
             </div>
           )}
@@ -135,7 +135,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
                 onChange={(e) => onUpdate({ basicTrainingCompleted: e.target.checked })}
                 className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
               />
-              <span>Abgeschlossen</span>
+              <span>{tr('Abgeschlossen')}</span>
             </label>
           )}
         </div>
@@ -149,14 +149,14 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
               }`}
             />
             <div>
-              <div className="font-semibold text-slate-800">Prüfungsreife & Rest-Übungsstunden</div>
+              <div className="font-semibold text-slate-800">{tr('Prüfungsreife & Rest-Übungsstunden')}</div>
               <div className="text-[11px] text-slate-600">{summary.readinessRowText}</div>
             </div>
           </div>
           {editable && onUpdate && (
             <div className="flex items-center gap-2">
               <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
-                <span>Rest:</span>
+                <span>{tr('Rest:')}</span>
                 <input
                   type="number"
                   min={0}
@@ -179,7 +179,7 @@ export const TrainingProgressCard: React.FC<TrainingProgressCardProps> = ({
                   onChange={(e) => onUpdate({ examReadinessApproved: e.target.checked })}
                   className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
-                <span>Freigegeben</span>
+                <span>{tr('Freigegeben')}</span>
               </label>
             </div>
           )}

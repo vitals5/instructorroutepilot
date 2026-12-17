@@ -31,6 +31,7 @@ import type {
   SchoolIntegrationSummaryDto,
 } from '../../types/api';
 import { SectionCard, ToggleOptionCard } from '../common/UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 const STATUS_BADGE_MAP: Record<NotificationLogStatus, { label: string; cls: string }> = {
   queued: { label: 'Warteschlange', cls: 'bg-slate-100 text-slate-700' },
@@ -43,6 +44,7 @@ const STATUS_BADGE_MAP: Record<NotificationLogStatus, { label: string; cls: stri
 };
 
 export const MessagingIntegrationsCard: React.FC = () => {
+  const { tr } = useI18n();
   const { workspace, canManageSchool } = useInstructor();
   const { pushToast } = useToast();
 
@@ -282,9 +284,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
       });
       pushToast(
         'success',
-        `Testnachricht über ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} versendet${
-          res.providerMessageId ? ` (ID: ${res.providerMessageId})` : ''
-        }.`,
+        tr('Testnachricht über {{v0}} versendet{{v1}}.', { v0: channel === 'whatsapp' ? 'WhatsApp' : 'SMS', v1: res.providerMessageId ? ` (ID: ${res.providerMessageId})` : '' }),
       );
       await refreshLogsOnly();
     } catch (err) {
@@ -317,8 +317,8 @@ export const MessagingIntegrationsCard: React.FC = () => {
     <SectionCard
       tone="teal"
       icon={<MessageCircle className="h-4.5 w-4.5" />}
-      title="WhatsApp Business Cloud API, EU-SMS-Gateway &amp; Kostenkontrolle"
-      subtitle="Multi-Channel-Versand für Terminerinnerungen (Prioritäts-Kaskade), spontane Nachrücker-Links und +10-Min.-Verspätungspings. Zugangsdaten werden AES-256-GCM verschlüsselt gespeichert."
+      title={tr('WhatsApp Business Cloud API, EU-SMS-Gateway & Kostenkontrolle')}
+      subtitle={tr('Multi-Channel-Versand für Terminerinnerungen (Prioritäts-Kaskade), spontane Nachrücker-Links und +10-Min.-Verspätungspings. Zugangsdaten werden AES-256-GCM verschlüsselt gespeichert.')}
       action={
         <button
           type="button"
@@ -327,7 +327,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Aktualisieren</span>
+          <span>{tr('Aktualisieren')}</span>
         </button>
       }
     >
@@ -335,38 +335,38 @@ export const MessagingIntegrationsCard: React.FC = () => {
         {/* Monthly Summary KPIs */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-xs">
-            <div className="text-[11px] font-medium text-slate-500">Gesendet (Monat)</div>
+            <div className="text-[11px] font-medium text-slate-500">{tr('Gesendet (Monat)')}</div>
             <div className="mt-0.5 text-base font-bold text-slate-900">
               {monthlySummary.totalSent}
             </div>
             <div className="text-[10.5px] text-slate-500">
-              WA {monthlySummary.whatsappCount} · SMS {monthlySummary.smsCount} · Push{' '}
+              {tr('WA')}{' '}{monthlySummary.whatsappCount} {tr('· SMS')}{' '}{monthlySummary.smsCount} {tr('· Push')}{' '}
               {monthlySummary.webPushCount}
             </div>
           </div>
           <div className="rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 text-xs">
-            <div className="text-[11px] font-medium text-teal-800">Zugestellt / Gelesen</div>
+            <div className="text-[11px] font-medium text-teal-800">{tr('Zugestellt / Gelesen')}</div>
             <div className="mt-0.5 text-base font-bold text-teal-950">
               {monthlySummary.totalDelivered} / {monthlySummary.totalRead}
             </div>
-            <div className="text-[10.5px] text-teal-700">Webhook-Status</div>
+            <div className="text-[10.5px] text-teal-700">{tr('Webhook-Status')}</div>
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs">
             <div className="flex items-center gap-1 text-[11px] font-medium text-amber-900">
               <Euro className="h-3 w-3" />
-              <span>Geschätzte Kosten</span>
+              <span>{tr('Geschätzte Kosten')}</span>
             </div>
             <div className="mt-0.5 text-base font-bold text-amber-950">
               {monthlySummary.estimatedCostEur.toFixed(2)} €
             </div>
-            <div className="text-[10.5px] text-amber-800">Laufender Kalendermonat</div>
+            <div className="text-[10.5px] text-amber-800">{tr('Laufender Kalendermonat')}</div>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-            <div className="text-[11px] font-medium text-slate-500">Fehler / Blockiert</div>
+            <div className="text-[11px] font-medium text-slate-500">{tr('Fehler / Blockiert')}</div>
             <div className="mt-0.5 text-base font-bold text-slate-900">
               {monthlySummary.totalFailed}
             </div>
-            <div className="text-[10.5px] text-slate-500">Fehlversuche im Monat</div>
+            <div className="text-[10.5px] text-slate-500">{tr('Fehlversuche im Monat')}</div>
           </div>
         </div>
 
@@ -382,11 +382,10 @@ export const MessagingIntegrationsCard: React.FC = () => {
             }`}
           >
             <MessageCircle className="h-3.5 w-3.5" />
-            <span>WhatsApp Cloud API</span>
+            <span>{tr('WhatsApp Cloud API')}</span>
             {waSummary?.isEnabled && waSummary?.configured && (
               <span className="rounded-full bg-emerald-200/90 px-1.5 py-0.5 text-[10px] font-bold text-emerald-950">
-                Aktiv
-              </span>
+                {tr('Aktiv')}</span>
             )}
           </button>
           <button
@@ -399,11 +398,10 @@ export const MessagingIntegrationsCard: React.FC = () => {
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" />
-            <span>EU SMS-Gateway</span>
+            <span>{tr('EU SMS-Gateway')}</span>
             {smsSummary?.isEnabled && smsSummary?.configured && (
               <span className="rounded-full bg-sky-200/90 px-1.5 py-0.5 text-[10px] font-bold text-sky-950">
-                Aktiv
-              </span>
+                {tr('Aktiv')}</span>
             )}
           </button>
           <button
@@ -416,14 +414,13 @@ export const MessagingIntegrationsCard: React.FC = () => {
             }`}
           >
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Versandprotokoll ({logs.length})</span>
+            <span>{tr('Versandprotokoll (')}{logs.length})</span>
           </button>
         </div>
 
         {!canManageSchool && activePanel !== 'logs' && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Hinweis: Nur die Fahrschulleitung (Admin) darf API-Schlüssel und Monatslimits ändern.
-          </div>
+            {tr('Hinweis: Nur die Fahrschulleitung (Admin) darf API-Schlüssel und Monatslimits ändern.')}</div>
         )}
 
         {/* WhatsApp Panel */}
@@ -434,15 +431,14 @@ export const MessagingIntegrationsCard: React.FC = () => {
               checked={waEnabled}
               disabled={!canManageSchool}
               onChange={setWaEnabled}
-              title="WhatsApp Business Cloud API (Meta) für diese Fahrschule aktivieren"
-              description="Nutzt genehmigte Meta Message Templates in der bevorzugten Sprache jedes Schülers (Double-Opt-In erforderlich)."
+              title={tr('WhatsApp Business Cloud API (Meta) für diese Fahrschule aktivieren')}
+              description={tr('Nutzt genehmigte Meta Message Templates in der bevorzugten Sprache jedes Schülers (Double-Opt-In erforderlich).')}
             />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Phone Number ID *
-                </label>
+                  {tr('Phone Number ID *')}</label>
                 <input
                   type="text"
                   disabled={!canManageSchool}
@@ -456,21 +452,19 @@ export const MessagingIntegrationsCard: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  WABA ID (optional)
-                </label>
+                  {tr('WABA ID (optional)')}</label>
                 <input
                   type="text"
                   disabled={!canManageSchool}
                   value={waConfig.wabaId ?? ''}
                   onChange={(e) => setWaConfig((p) => ({ ...p, wabaId: e.target.value }))}
-                  placeholder="WhatsApp Business Account ID"
+                  placeholder={tr('WhatsApp Business Account ID')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Graph API Version
-                </label>
+                  {tr('Graph API Version')}</label>
                 <input
                   type="text"
                   disabled={!canManageSchool}
@@ -486,8 +480,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Permanent Access Token *
-                </label>
+                  {tr('Permanent Access Token *')}</label>
                 <input
                   type="password"
                   disabled={!canManageSchool}
@@ -495,16 +488,15 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   onChange={(e) => setWaAccessToken(e.target.value)}
                   placeholder={
                     waSummary?.credentialsMasked?.accessToken
-                      ? `Gespeichert (${waSummary.credentialsMasked.accessToken})`
-                      : 'Meta Cloud API Token'
+                      ? tr('Gespeichert ({{v0}})', { v0: waSummary.credentialsMasked.accessToken })
+                      : tr('Meta Cloud API Token')
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  App Secret (Signaturprüfung)
-                </label>
+                  {tr('App Secret (Signaturprüfung)')}</label>
                 <input
                   type="password"
                   disabled={!canManageSchool}
@@ -512,16 +504,15 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   onChange={(e) => setWaAppSecret(e.target.value)}
                   placeholder={
                     waSummary?.credentialsMasked?.appSecret
-                      ? `Gespeichert (${waSummary.credentialsMasked.appSecret})`
-                      : 'Optional'
+                      ? tr('Gespeichert ({{v0}})', { v0: waSummary.credentialsMasked.appSecret })
+                      : tr('Optional')
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Webhook Verify Token
-                </label>
+                  {tr('Webhook Verify Token')}</label>
                 <input
                   type="password"
                   disabled={!canManageSchool}
@@ -529,8 +520,8 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   onChange={(e) => setWaVerifyToken(e.target.value)}
                   placeholder={
                     waSummary?.credentialsMasked?.webhookVerifyToken
-                      ? `Gespeichert (${waSummary.credentialsMasked.webhookVerifyToken})`
-                      : 'Für Webhook-Challenge'
+                      ? tr('Gespeichert ({{v0}})', { v0: waSummary.credentialsMasked.webhookVerifyToken })
+                      : tr('Für Webhook-Challenge')
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
@@ -540,8 +531,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Monatslimit (Nachrichten)
-                </label>
+                  {tr('Monatslimit (Nachrichten)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -554,8 +544,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Monatslimit (EUR)
-                </label>
+                  {tr('Monatslimit (EUR)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -568,8 +557,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Kalk. Kosten / Nachricht (€)
-                </label>
+                  {tr('Kalk. Kosten / Nachricht (€)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -585,7 +573,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <strong>Meta Webhook-URL (Status &amp; STOP-Antworten):</strong>{' '}
+                  <strong>{tr('Meta Webhook-URL (Status & STOP-Antworten):')}</strong>{' '}
                   <code className="break-all font-mono text-slate-900">
                     {`${API_BASE_URL}/api/webhooks/messaging/${schoolId}/whatsapp`}
                   </code>
@@ -596,7 +584,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   <Copy className="h-3 w-3" />
-                  <span>Kopieren</span>
+                  <span>{tr('Kopieren')}</span>
                 </button>
               </div>
             </div>
@@ -615,7 +603,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     ) : (
                       <Save className="h-3.5 w-3.5" />
                     )}
-                    <span>WhatsApp speichern</span>
+                    <span>{tr('WhatsApp speichern')}</span>
                   </button>
                   {waSummary?.configured && (
                     <button
@@ -625,7 +613,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>Token löschen</span>
+                      <span>{tr('Token löschen')}</span>
                     </button>
                   )}
                 </div>
@@ -635,7 +623,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     type="tel"
                     value={waTestPhone}
                     onChange={(e) => setWaTestPhone(e.target.value)}
-                    placeholder="Test-Nr. (+49170…)"
+                    placeholder={tr('Test-Nr. (+49170…)')}
                     className="w-40 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                   <button
@@ -649,7 +637,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     ) : (
                       <Send className="h-3.5 w-3.5" />
                     )}
-                    <span>Test senden</span>
+                    <span>{tr('Test senden')}</span>
                   </button>
                 </div>
               </div>
@@ -665,15 +653,14 @@ export const MessagingIntegrationsCard: React.FC = () => {
               checked={smsEnabled}
               disabled={!canManageSchool}
               onChange={setSmsEnabled}
-              title="DSGVO-konformes EU-SMS-Gateway aktivieren (seven.io / Twilio EU / Sipgate)"
-              description="Dient als direkter Fallback-Kanal oder für spontane Nachrücker-Anfragen ohne WhatsApp."
+              title={tr('DSGVO-konformes EU-SMS-Gateway aktivieren (seven.io / Twilio EU / Sipgate)')}
+              description={tr('Dient als direkter Fallback-Kanal oder für spontane Nachrücker-Anfragen ohne WhatsApp.')}
             />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  EU-Provider
-                </label>
+                  {tr('EU-Provider')}</label>
                 <select
                   disabled={!canManageSchool}
                   value={smsProvider === 'meta_whatsapp_cloud' ? 'seven_io' : smsProvider}
@@ -682,15 +669,14 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value="seven_io">seven.io (Deutschland / DSGVO)</option>
-                  <option value="twilio_eu">Twilio EU (Dublin / Frankfurt)</option>
-                  <option value="sipgate">sipgate (Deutschland)</option>
+                  <option value="seven_io">{tr('seven.io (Deutschland / DSGVO)')}</option>
+                  <option value="twilio_eu">{tr('Twilio EU (Dublin / Frankfurt)')}</option>
+                  <option value="sipgate">{tr('sipgate (Deutschland)')}</option>
                 </select>
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Absenderkennung (Sender ID)
-                </label>
+                  {tr('Absenderkennung (Sender ID)')}</label>
                 <input
                   type="text"
                   maxLength={11}
@@ -699,15 +685,14 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   onChange={(e) =>
                     setSmsConfig((p) => ({ ...p, senderId: e.target.value }))
                   }
-                  placeholder="max. 11 Zeichen"
+                  placeholder={tr('max. 11 Zeichen')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
               {smsProvider === 'twilio_eu' && (
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Twilio Edge / Region
-                  </label>
+                    {tr('Twilio Edge / Region')}</label>
                   <input
                     type="text"
                     disabled={!canManageSchool}
@@ -724,8 +709,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
             {smsProvider === 'seven_io' && (
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  seven.io API-Key *
-                </label>
+                  {tr('seven.io API-Key *')}</label>
                 <input
                   type="password"
                   disabled={!canManageSchool}
@@ -733,8 +717,8 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   onChange={(e) => setSmsApiKey(e.target.value)}
                   placeholder={
                     smsSummary?.credentialsMasked?.apiKey
-                      ? `Gespeichert (${smsSummary.credentialsMasked.apiKey})`
-                      : 'X-Api-Key von seven.io'
+                      ? tr('Gespeichert ({{v0}})', { v0: smsSummary.credentialsMasked.apiKey })
+                      : tr('X-Api-Key von seven.io')
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
@@ -745,8 +729,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Account SID *
-                  </label>
+                    {tr('Account SID *')}</label>
                   <input
                     type="text"
                     disabled={!canManageSchool}
@@ -754,16 +737,15 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     onChange={(e) => setSmsAccountSid(e.target.value)}
                     placeholder={
                       smsSummary?.credentialsMasked?.accountSid
-                        ? `Gespeichert (${smsSummary.credentialsMasked.accountSid})`
-                        : 'AC...'
+                        ? tr('Gespeichert ({{v0}})', { v0: smsSummary.credentialsMasked.accountSid })
+                        : tr('AC...')
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Auth Token *
-                  </label>
+                    {tr('Auth Token *')}</label>
                   <input
                     type="password"
                     disabled={!canManageSchool}
@@ -771,8 +753,8 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     onChange={(e) => setSmsAuthToken(e.target.value)}
                     placeholder={
                       smsSummary?.credentialsMasked?.authToken
-                        ? `Gespeichert (${smsSummary.credentialsMasked.authToken})`
-                        : 'Auth Token'
+                        ? tr('Gespeichert ({{v0}})', { v0: smsSummary.credentialsMasked.authToken })
+                        : tr('Auth Token')
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
@@ -784,8 +766,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Personal Access Token ID *
-                  </label>
+                    {tr('Personal Access Token ID *')}</label>
                   <input
                     type="text"
                     disabled={!canManageSchool}
@@ -793,7 +774,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     onChange={(e) => setSmsTokenId(e.target.value)}
                     placeholder={
                       smsSummary?.credentialsMasked?.tokenId
-                        ? `Gespeichert (${smsSummary.credentialsMasked.tokenId})`
+                        ? tr('Gespeichert ({{v0}})', { v0: smsSummary.credentialsMasked.tokenId })
                         : 'token-...'
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
@@ -801,8 +782,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Token Secret *
-                  </label>
+                    {tr('Token Secret *')}</label>
                   <input
                     type="password"
                     disabled={!canManageSchool}
@@ -810,16 +790,15 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     onChange={(e) => setSmsTokenSecret(e.target.value)}
                     placeholder={
                       smsSummary?.credentialsMasked?.tokenSecret
-                        ? `Gespeichert (${smsSummary.credentialsMasked.tokenSecret})`
-                        : 'Token Secret'
+                        ? tr('Gespeichert ({{v0}})', { v0: smsSummary.credentialsMasked.tokenSecret })
+                        : tr('Token Secret')
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Sipgate SMS-ID (z. B. s0)
-                  </label>
+                    {tr('Sipgate SMS-ID (z. B. s0)')}</label>
                   <input
                     type="text"
                     disabled={!canManageSchool}
@@ -836,8 +815,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Monatslimit (SMS)
-                </label>
+                  {tr('Monatslimit (SMS)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -850,8 +828,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Monatslimit (EUR)
-                </label>
+                  {tr('Monatslimit (EUR)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -864,8 +841,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Kalk. Kosten / SMS (€)
-                </label>
+                  {tr('Kalk. Kosten / SMS (€)')}</label>
                 <input
                   type="number"
                   min={0}
@@ -881,7 +857,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <strong>SMS-Status- &amp; STOP-Webhook:</strong>{' '}
+                  <strong>{tr('SMS-Status- & STOP-Webhook:')}</strong>{' '}
                   <code className="break-all font-mono text-slate-900">
                     {`${API_BASE_URL}/api/webhooks/messaging/${schoolId}/sms`}
                   </code>
@@ -892,7 +868,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   <Copy className="h-3 w-3" />
-                  <span>Kopieren</span>
+                  <span>{tr('Kopieren')}</span>
                 </button>
               </div>
             </div>
@@ -911,7 +887,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     ) : (
                       <Save className="h-3.5 w-3.5" />
                     )}
-                    <span>SMS-Gateway speichern</span>
+                    <span>{tr('SMS-Gateway speichern')}</span>
                   </button>
                   {smsSummary?.configured && (
                     <button
@@ -921,7 +897,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>Keys löschen</span>
+                      <span>{tr('Keys löschen')}</span>
                     </button>
                   )}
                 </div>
@@ -931,7 +907,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     type="tel"
                     value={smsTestPhone}
                     onChange={(e) => setSmsTestPhone(e.target.value)}
-                    placeholder="Test-Nr. (+49170…)"
+                    placeholder={tr('Test-Nr. (+49170…)')}
                     className="w-40 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                   <button
@@ -945,7 +921,7 @@ export const MessagingIntegrationsCard: React.FC = () => {
                     ) : (
                       <Send className="h-3.5 w-3.5" />
                     )}
-                    <span>Test-SMS senden</span>
+                    <span>{tr('Test-SMS senden')}</span>
                   </button>
                 </div>
               </div>
@@ -966,11 +942,11 @@ export const MessagingIntegrationsCard: React.FC = () => {
                 }}
                 className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="">Alle Kanäle</option>
+                <option value="">{tr('Alle Kanäle')}</option>
                 <option value="whatsapp">WhatsApp</option>
                 <option value="sms">SMS</option>
-                <option value="web_push">Web-Push</option>
-                <option value="email">E-Mail</option>
+                <option value="web_push">{tr('Web-Push')}</option>
+                <option value="email">{tr('E-Mail')}</option>
               </select>
               <select
                 value={logStatusFilter}
@@ -981,13 +957,13 @@ export const MessagingIntegrationsCard: React.FC = () => {
                 }}
                 className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                <option value="">Alle Status</option>
-                <option value="sent">Gesendet</option>
-                <option value="delivered">Zugestellt</option>
-                <option value="read">Gelesen</option>
-                <option value="failed">Fehlgeschlagen</option>
-                <option value="skipped_budget">Monatslimit</option>
-                <option value="skipped_opt_out">Opt-Out / STOP</option>
+                <option value="">{tr('Alle Status')}</option>
+                <option value="sent">{tr('Gesendet')}</option>
+                <option value="delivered">{tr('Zugestellt')}</option>
+                <option value="read">{tr('Gelesen')}</option>
+                <option value="failed">{tr('Fehlgeschlagen')}</option>
+                <option value="skipped_budget">{tr('Monatslimit')}</option>
+                <option value="skipped_opt_out">{tr('Opt-Out / STOP')}</option>
               </select>
               <button
                 type="button"
@@ -996,25 +972,24 @@ export const MessagingIntegrationsCard: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />
-                <span>Filter laden</span>
+                <span>{tr('Filter laden')}</span>
               </button>
             </div>
 
             {logs.length === 0 ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                Noch keine protokollierten Multi-Channel-Nachrichten für diesen Filter.
-              </div>
+                {tr('Noch keine protokollierten Multi-Channel-Nachrichten für diesen Filter.')}</div>
             ) : (
               <div className="max-h-80 overflow-x-auto overflow-y-auto rounded-xl border border-slate-200 bg-white">
                 <table className="min-w-full divide-y divide-slate-200 text-left text-[11px]">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="px-3 py-2 font-semibold">Zeit</th>
-                      <th className="px-3 py-2 font-semibold">Kanal / Provider</th>
-                      <th className="px-3 py-2 font-semibold">Anlass</th>
-                      <th className="px-3 py-2 font-semibold">Empfänger (Hash)</th>
-                      <th className="px-3 py-2 font-semibold">Status</th>
-                      <th className="px-3 py-2 font-semibold">Kosten</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Zeit')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Kanal / Provider')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Anlass')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Empfänger (Hash)')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Status')}</th>
+                      <th className="px-3 py-2 font-semibold">{tr('Kosten')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">

@@ -32,10 +32,12 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { Modal } from '../common/Modal';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { useI18n } from '../../store/I18nContext';
 
 const COLOR_PRESETS = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
 
 export const BranchesView: React.FC = () => {
+  const { tr } = useI18n();
   const {
     workspace,
     canManageSchool,
@@ -156,7 +158,7 @@ export const BranchesView: React.FC = () => {
     if (!deleteTarget) return;
     try {
       await deleteBranch(deleteTarget.id);
-      pushToast('info', `Filiale „${deleteTarget.name}“ gelöscht.`);
+      pushToast('info', tr('Filiale „{{v0}}“ gelöscht.', { v0: deleteTarget.name }));
       setDeleteTarget(null);
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
@@ -225,7 +227,7 @@ export const BranchesView: React.FC = () => {
     if (!deleteSpecialTarget) return;
     try {
       await deleteSpecialLocation(deleteSpecialTarget.id);
-      pushToast('info', `Sonder-Treffpunkt „${deleteSpecialTarget.label}“ gelöscht.`);
+      pushToast('info', tr('Sonder-Treffpunkt „{{v0}}“ gelöscht.', { v0: deleteSpecialTarget.label }));
       setDeleteSpecialTarget(null);
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
@@ -238,8 +240,7 @@ export const BranchesView: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
-          Verwalten Sie alle Fahrschul-Filialen als Start-/Endpunkte und Sammelorte.
-        </p>
+          {tr('Verwalten Sie alle Fahrschul-Filialen als Start-/Endpunkte und Sammelorte.')}</p>
         <div className="flex flex-wrap items-center gap-2">
           <ContextHelpLink category="locations-map" />
           {canManageSchool && (
@@ -249,7 +250,7 @@ export const BranchesView: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
             >
               <Plus className="h-4 w-4" />
-              <span>Neue Filiale</span>
+              <span>{tr('Neue Filiale')}</span>
             </button>
           )}
         </div>
@@ -259,17 +260,15 @@ export const BranchesView: React.FC = () => {
         <div className="flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
           <Lock className="h-4 w-4 shrink-0 text-sky-700" />
           <span>
-            Leseansicht: Filialen gehören zur gesamten Fahrschule und werden zentral durch die
-            Fahrschulleitung angelegt oder bearbeitet.
-          </span>
+            {tr('Leseansicht: Filialen gehören zur gesamten Fahrschule und werden zentral durch die Fahrschulleitung angelegt oder bearbeitet.')}</span>
         </div>
       )}
 
       {workspace.branches.length === 0 ? (
         <EmptyState
           icon={<Building2 className="h-6 w-6" />}
-          title="Noch keine Filiale angelegt"
-          description="Legen Sie mindestens eine Filiale (z. B. Hauptstelle oder Filiale Nord) als Bezugspunkt für Routenketten an."
+          title={tr('Noch keine Filiale angelegt')}
+          description={tr('Legen Sie mindestens eine Filiale (z. B. Hauptstelle oder Filiale Nord) als Bezugspunkt für Routenketten an.')}
           action={
             canManageSchool ? (
               <button
@@ -277,8 +276,7 @@ export const BranchesView: React.FC = () => {
                 onClick={openCreate}
                 className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
               >
-                Erste Filiale anlegen
-              </button>
+                {tr('Erste Filiale anlegen')}</button>
             ) : undefined
           }
         />
@@ -301,13 +299,11 @@ export const BranchesView: React.FC = () => {
                   <div className="flex gap-1">
                     {branch.isDefaultStart && (
                       <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
-                        Standard
-                      </span>
+                        {tr('Standard')}</span>
                     )}
                     {!branch.isActive && (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                        Inaktiv
-                      </span>
+                        {tr('Inaktiv')}</span>
                     )}
                   </div>
                 </div>
@@ -324,12 +320,10 @@ export const BranchesView: React.FC = () => {
                 <div className="mt-2">
                   {branch.lat !== null && branch.lng !== null ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                      GPS aktiv
-                    </span>
+                      {tr('GPS aktiv')}</span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                      Noch ohne GPS-Koordinaten
-                    </span>
+                      {tr('Noch ohne GPS-Koordinaten')}</span>
                   )}
                 </div>
               </div>
@@ -342,7 +336,7 @@ export const BranchesView: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    <span>Bearbeiten</span>
+                    <span>{tr('Bearbeiten')}</span>
                   </button>
                   <button
                     type="button"
@@ -350,7 +344,7 @@ export const BranchesView: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>Löschen</span>
+                    <span>{tr('Löschen')}</span>
                   </button>
                 </div>
               )}
@@ -361,39 +355,37 @@ export const BranchesView: React.FC = () => {
 
       <Modal
         isOpen={modalOpen}
-        title={editing ? 'Filiale bearbeiten' : 'Neue Filiale anlegen'}
+        title={editing ? tr('Filiale bearbeiten') : tr('Neue Filiale anlegen')}
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Bezeichnung *
-              </label>
+                {tr('Bezeichnung *')}</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="z. B. Filiale Zentrum"
+                placeholder={tr('z. B. Filiale Zentrum')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Adresse *
-              </label>
+                {tr('Adresse *')}</label>
               <input
                 type="text"
                 required
-                placeholder="Straße Hausnummer, PLZ Ort (z. B. Theresienplatz 1, 94315 Straubing)"
+                placeholder={tr('Straße Hausnummer, PLZ Ort (z. B. Theresienplatz 1, 94315 Straubing)')}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
               <div className="mt-1.5 font-mono text-[11px] text-slate-500">
                 {!address.trim()
-                  ? 'GPS-Koordinaten werden beim Speichern automatisch ermittelt.'
+                  ? tr('GPS-Koordinaten werden beim Speichern automatisch ermittelt.')
                   : editing && address.trim() !== initialAddress.trim()
                     ? 'Adresse geändert — GPS-Koordinaten werden beim Speichern automatisch neu bestimmt.'
                     : editing && editing.lat !== null && editing.lng !== null
@@ -405,7 +397,7 @@ export const BranchesView: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-700">Farbe:</span>
+              <span className="text-xs font-semibold text-slate-700">{tr('Farbe:')}</span>
               {COLOR_PRESETS.map((c) => (
                 <button
                   key={c}
@@ -425,16 +417,14 @@ export const BranchesView: React.FC = () => {
                   checked={isDefaultStart}
                   onChange={(e) => setIsDefaultStart(e.target.checked)}
                 />
-                Standard-Startpunkt
-              </label>
+                {tr('Standard-Startpunkt')}</label>
               <label className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={isActive}
                   onChange={(e) => setIsActive(e.target.checked)}
                 />
-                Aktiv
-              </label>
+                {tr('Aktiv')}</label>
             </div>
           </div>
 
@@ -444,14 +434,13 @@ export const BranchesView: React.FC = () => {
               onClick={() => setModalOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={saving}
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {saving ? 'Speichere…' : 'Speichern'}
+              {saving ? tr('Speichere…') : tr('Speichern')}
             </button>
           </div>
         </form>
@@ -459,9 +448,9 @@ export const BranchesView: React.FC = () => {
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        title="Filiale löschen?"
+        title={tr('Filiale löschen?')}
         message={`Möchten Sie die Filiale „${deleteTarget?.name ?? ''}“ wirklich löschen?`}
-        confirmLabel="Löschen"
+        confirmLabel={tr('Löschen')}
         destructive
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
@@ -473,12 +462,10 @@ export const BranchesView: React.FC = () => {
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
               <Compass className="h-4.5 w-4.5 text-teal-700" />
-              <span>Sonder-Treffpunkte der Fahrschule</span>
+              <span>{tr('Sonder-Treffpunkte der Fahrschule')}</span>
             </h2>
             <p className="text-xs text-slate-600">
-              Gemeinsame Treffpunkte (z. B. Pendlerparkplatz, TÜV/Prüfstelle, Bahnhof oder
-              Übungsplatz) für Schüler-Zeitfenster und KI-Anschlussketten (X1, X2, …).
-            </p>
+              {tr('Gemeinsame Treffpunkte (z. B. Pendlerparkplatz, TÜV/Prüfstelle, Bahnhof oder Übungsplatz) für Schüler-Zeitfenster und KI-Anschlussketten (X1, X2, …).')}</p>
           </div>
           <button
             type="button"
@@ -486,7 +473,7 @@ export const BranchesView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
           >
             <Plus className="h-4 w-4" />
-            <span>Neuer Sonder-Treffpunkt</span>
+            <span>{tr('Neuer Sonder-Treffpunkt')}</span>
           </button>
         </div>
 
@@ -498,7 +485,7 @@ export const BranchesView: React.FC = () => {
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
-                <p className="font-semibold">Adresse auf Karte nicht eindeutig verortet</p>
+                <p className="font-semibold">{tr('Adresse auf Karte nicht eindeutig verortet')}</p>
                 <p>{specialGeocodingWarning}</p>
               </div>
             </div>
@@ -515,16 +502,15 @@ export const BranchesView: React.FC = () => {
         {specialLocations.length === 0 ? (
           <EmptyState
             icon={<Compass className="h-6 w-6" />}
-            title="Noch kein Sonder-Treffpunkt angelegt"
-            description="Hinterlegen Sie wiederkehrende Treffpunkte wie Bahnhöfe, Pendlerparkplätze oder Prüfstellen, damit Schüler sie direkt im Zeitfenster wählen können."
+            title={tr('Noch kein Sonder-Treffpunkt angelegt')}
+            description={tr('Hinterlegen Sie wiederkehrende Treffpunkte wie Bahnhöfe, Pendlerparkplätze oder Prüfstellen, damit Schüler sie direkt im Zeitfenster wählen können.')}
             action={
               <button
                 type="button"
                 onClick={openCreateSpecial}
                 className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
               >
-                Ersten Sonder-Treffpunkt anlegen
-              </button>
+                {tr('Ersten Sonder-Treffpunkt anlegen')}</button>
             }
           />
         ) : (
@@ -546,7 +532,7 @@ export const BranchesView: React.FC = () => {
                           <h3 className="font-semibold text-slate-900">{sl.label}</h3>
                         </div>
                         <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                          {SPECIAL_LOCATION_CATEGORY_LABELS[sl.locationCategory]}
+                          {tr(SPECIAL_LOCATION_CATEGORY_LABELS[sl.locationCategory])}
                         </span>
                       </div>
                       <span
@@ -556,7 +542,7 @@ export const BranchesView: React.FC = () => {
                             : 'bg-slate-100 text-slate-500'
                         }`}
                       >
-                        {sl.isActive ? 'Aktiv' : 'Inaktiv'}
+                        {sl.isActive ? tr('Aktiv') : tr('Inaktiv')}
                       </span>
                     </div>
 
@@ -578,12 +564,12 @@ export const BranchesView: React.FC = () => {
                         {hasGps ? (
                           <>
                             <CheckCircle2 className="h-3 w-3" />
-                            <span>GPS aktiv</span>
+                            <span>{tr('GPS aktiv')}</span>
                           </>
                         ) : (
                           <>
                             <AlertTriangle className="h-3 w-3" />
-                            <span>Ohne GPS</span>
+                            <span>{tr('Ohne GPS')}</span>
                           </>
                         )}
                       </span>
@@ -597,7 +583,7 @@ export const BranchesView: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      <span>Bearbeiten</span>
+                      <span>{tr('Bearbeiten')}</span>
                     </button>
                     <button
                       type="button"
@@ -605,7 +591,7 @@ export const BranchesView: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>Löschen</span>
+                      <span>{tr('Löschen')}</span>
                     </button>
                   </div>
                 </div>
@@ -618,7 +604,7 @@ export const BranchesView: React.FC = () => {
       <Modal
         isOpen={specialModalOpen}
         title={
-          editingSpecial ? 'Sonder-Treffpunkt bearbeiten' : 'Neuen Sonder-Treffpunkt anlegen'
+          editingSpecial ? tr('Sonder-Treffpunkt bearbeiten') : tr('Neuen Sonder-Treffpunkt anlegen')
         }
         onClose={() => setSpecialModalOpen(false)}
       >
@@ -626,21 +612,19 @@ export const BranchesView: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Bezeichnung *
-              </label>
+                {tr('Bezeichnung *')}</label>
               <input
                 type="text"
                 required
                 value={specialLabel}
                 onChange={(e) => setSpecialLabel(e.target.value)}
-                placeholder="z. B. P+R Autobahn-Pendlerparkplatz"
+                placeholder={tr('z. B. P+R Autobahn-Pendlerparkplatz')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Kategorie
-              </label>
+                {tr('Kategorie')}</label>
               <select
                 value={specialCategory}
                 onChange={(e) => setSpecialCategory(e.target.value as SpecialLocationCategory)}
@@ -650,15 +634,14 @@ export const BranchesView: React.FC = () => {
                   Object.keys(SPECIAL_LOCATION_CATEGORY_LABELS) as SpecialLocationCategory[]
                 ).map((cat) => (
                   <option key={cat} value={cat}>
-                    {SPECIAL_LOCATION_CATEGORY_LABELS[cat]}
+                    {tr(SPECIAL_LOCATION_CATEGORY_LABELS[cat])}
                   </option>
                 ))}
               </select>
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Adresse *
-              </label>
+                {tr('Adresse *')}</label>
               <input
                 type="text"
                 required
@@ -670,13 +653,12 @@ export const BranchesView: React.FC = () => {
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Hinweis (optional)
-              </label>
+                {tr('Hinweis (optional)')}</label>
               <input
                 type="text"
                 value={specialNotes}
                 onChange={(e) => setSpecialNotes(e.target.value)}
-                placeholder="z. B. Treffpunkt am Nordeingang neben der Bäckerei"
+                placeholder={tr('z. B. Treffpunkt am Nordeingang neben der Bäckerei')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -688,8 +670,7 @@ export const BranchesView: React.FC = () => {
               checked={specialIsActive}
               onChange={(e) => setSpecialIsActive(e.target.checked)}
             />
-            Aktiv (im Schüler-Portal &amp; Zeitfenstern auswählbar)
-          </label>
+            {tr('Aktiv (im Schüler-Portal & Zeitfenstern auswählbar)')}</label>
 
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
             <button
@@ -697,14 +678,13 @@ export const BranchesView: React.FC = () => {
               onClick={() => setSpecialModalOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={savingSpecial}
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {savingSpecial ? 'Speichere…' : 'Speichern'}
+              {savingSpecial ? tr('Speichere…') : tr('Speichern')}
             </button>
           </div>
         </form>
@@ -712,9 +692,9 @@ export const BranchesView: React.FC = () => {
 
       <ConfirmDialog
         isOpen={Boolean(deleteSpecialTarget)}
-        title="Sonder-Treffpunkt löschen?"
+        title={tr('Sonder-Treffpunkt löschen?')}
         message={`Möchten Sie den Sonder-Treffpunkt „${deleteSpecialTarget?.label ?? ''}“ wirklich löschen? Betroffene Zeitfenster fallen automatisch auf Standard-Orte zurück.`}
-        confirmLabel="Löschen"
+        confirmLabel={tr('Löschen')}
         destructive
         onConfirm={() => void handleConfirmDeleteSpecial()}
         onCancel={() => setDeleteSpecialTarget(null)}

@@ -38,6 +38,7 @@ import type {
 } from '../../types/api';
 import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
+import { useI18n } from '../../store/I18nContext';
 
 interface QuickSlotFinderDrawerProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
   initialDate,
   onBooked,
 }) => {
+  const { tr } = useI18n();
   const { workspace, canSwitchInstructor, targetInstructorId, findBestSlots, createLesson } =
     useInstructor();
   const { pushToast } = useToast();
@@ -323,8 +325,8 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Büro-Telefon-Assistent: Sofort-Terminfinder"
-      subtitle="Findet freie, routenoptimale Zeitfenster über alle kompatiblen Fahrzeuge & Fahrlehrer und bucht mit 1 Klick."
+      title={tr('Büro-Telefon-Assistent: Sofort-Terminfinder')}
+      subtitle={tr('Findet freie, routenoptimale Zeitfenster über alle kompatiblen Fahrzeuge & Fahrlehrer und bucht mit 1 Klick.')}
       maxWidthClass="max-w-4xl"
     >
       <div className="space-y-4">
@@ -337,7 +339,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
             <div>
               <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <PhoneCall className="h-3.5 w-3.5 text-teal-700" />
-                <span>Fahrschüler am Telefon *</span>
+                <span>{tr('Fahrschüler am Telefon *')}</span>
               </label>
               <div className="relative mb-1.5">
                 <Search className="absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
@@ -345,7 +347,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                   type="text"
                   value={studentQuery}
                   onChange={(e) => setStudentQuery(e.target.value)}
-                  placeholder="Schüler suchen (Name, Kürzel, Telefon)…"
+                  placeholder={tr('Schüler suchen (Name, Kürzel, Telefon)…')}
                   className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs"
                 />
               </div>
@@ -361,12 +363,12 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900"
               >
                 {filteredStudents.length === 0 ? (
-                  <option value="">Kein aktiver Schüler gefunden</option>
+                  <option value="">{tr('Kein aktiver Schüler gefunden')}</option>
                 ) : (
                   filteredStudents.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.fullName} · Klasse {s.licenseClass}
-                      {(s.availabilities ?? []).length === 0 ? ' (ohne Zeitfenster)' : ''}
+                      {s.fullName} {tr('· Klasse')}{' '}{s.licenseClass}
+                      {(s.availabilities ?? []).length === 0 ? tr('(ohne Zeitfenster)') : ''}
                     </option>
                   ))
                 )}
@@ -377,8 +379,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Von
-                  </label>
+                    {tr('Von')}</label>
                   <input
                     type="date"
                     value={dateFrom}
@@ -388,8 +389,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Bis
-                  </label>
+                    {tr('Bis')}</label>
                   <input
                     type="date"
                     value={dateTo}
@@ -420,8 +420,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Wochentage
-              </label>
+                {tr('Wochentage')}</label>
               <div className="flex flex-wrap gap-1">
                 {WEEKDAYS.slice(0, 6).map((wd) => {
                   const num = WEEKDAY_TO_NUM[wd];
@@ -437,7 +436,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      {WEEKDAY_LABELS_SHORT[wd]}
+                      {tr(WEEKDAY_LABELS_SHORT[wd])}
                     </button>
                   );
                 })}
@@ -446,8 +445,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Dauer
-              </label>
+                {tr('Dauer')}</label>
               <div className="flex gap-1.5">
                 {([45, 90, 135] as const).map((dur) => (
                   <button
@@ -460,16 +458,14 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    {dur} Min.
-                  </button>
+                    {dur} {tr('Min.')}</button>
                 ))}
               </div>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Ausbildungsart
-              </label>
+                {tr('Ausbildungsart')}</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as PlannableRideCategory)}
@@ -477,7 +473,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
               >
                 {ALL_RIDE_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {RIDE_CATEGORY_LABELS[cat]}
+                    {tr(RIDE_CATEGORY_LABELS[cat])}
                   </option>
                 ))}
               </select>
@@ -488,14 +484,13 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
             {canSwitchInstructor && (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Fahrlehrer-Filter
-                </label>
+                  {tr('Fahrlehrer-Filter')}</label>
                 <select
                   value={instructorFilterId}
                   onChange={(e) => setInstructorFilterId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
                 >
-                  <option value="">Alle passenden Fahrlehrer</option>
+                  <option value="">{tr('Alle passenden Fahrlehrer')}</option>
                   {schoolInstructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.fullName}
@@ -507,21 +502,20 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
 
             <div className={canSwitchInstructor ? 'md:col-span-2' : 'md:col-span-3'}>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Abholort für die Suche
-              </label>
+                {tr('Abholort für die Suche')}</label>
               <div className="flex flex-wrap gap-2">
                 <select
                   value={pickupMode}
                   onChange={(e) => setPickupMode(e.target.value as PickupMode)}
                   className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
                 >
-                  <option value="student_default">Standard (Wohnort / Schüler-Zeitfenster)</option>
-                  {workspace.branches.length > 0 && <option value="branch">Filiale</option>}
-                  {specialLocations.length > 0 && <option value="special">Sonder-Treffpunkt</option>}
+                  <option value="student_default">{tr('Standard (Wohnort / Schüler-Zeitfenster)')}</option>
+                  {workspace.branches.length > 0 && <option value="branch">{tr('Filiale')}</option>}
+                  {specialLocations.length > 0 && <option value="special">{tr('Sonder-Treffpunkt')}</option>}
                   {savedLocations.length > 0 && (
-                    <option value="saved_location">Gespeicherter Schüler-Ort</option>
+                    <option value="saved_location">{tr('Gespeicherter Schüler-Ort')}</option>
                   )}
-                  <option value="custom">Abweichende Adresse eingeben</option>
+                  <option value="custom">{tr('Abweichende Adresse eingeben')}</option>
                 </select>
 
                 {pickupMode === 'branch' && (
@@ -530,7 +524,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                     onChange={(e) => setPickupBranchId(e.target.value)}
                     className="flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Filiale wählen…</option>
+                    <option value="">{tr('Filiale wählen…')}</option>
                     {workspace.branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -545,7 +539,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                     onChange={(e) => setPickupSpecialId(e.target.value)}
                     className="flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Treffpunkt wählen…</option>
+                    <option value="">{tr('Treffpunkt wählen…')}</option>
                     {specialLocations.map((sp) => (
                       <option key={sp.id} value={sp.id}>
                         {sp.label} ({sp.city})
@@ -560,7 +554,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                     onChange={(e) => setPickupSavedLocId(e.target.value)}
                     className="flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Ort wählen…</option>
+                    <option value="">{tr('Ort wählen…')}</option>
                     {savedLocations.map((sl) => (
                       <option key={sl.id} value={sl.id}>
                         {sl.label} ({sl.city})
@@ -574,7 +568,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                     type="text"
                     value={pickupCustomAddress}
                     onChange={(e) => setPickupCustomAddress(e.target.value)}
-                    placeholder="Straße, PLZ Ort"
+                    placeholder={tr('Straße, PLZ Ort')}
                     className="flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                 )}
@@ -592,13 +586,11 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                   className="rounded border-slate-300 text-teal-700"
                 />
                 <span>
-                  Auch freie Slots außerhalb hinterlegter Schüler-Zeitfenster berücksichtigen (z. B. nach mündlicher Absprache am Telefon)
-                </span>
+                  {tr('Auch freie Slots außerhalb hinterlegter Schüler-Zeitfenster berücksichtigen (z. B. nach mündlicher Absprache am Telefon)')}</span>
               </label>
               {selectedStudent && shouldAutoIncludeWithoutAvailability(selectedStudent) && (
                 <p className="pl-6 text-[11px] text-teal-800">
-                  Für diesen Schüler sind noch keine Wunsch-Zeitfenster hinterlegt – die Suche prüft automatisch alle freien Arbeitszeiten.
-                </p>
+                  {tr('Für diesen Schüler sind noch keine Wunsch-Zeitfenster hinterlegt – die Suche prüft automatisch alle freien Arbeitszeiten.')}</p>
               )}
             </div>
 
@@ -617,8 +609,8 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                 >
                   <span>
                     {result.candidates.length > 0
-                      ? `${result.candidates.length} Vorschläge gefunden`
-                      : '0 passende Slots — Hinweise unten'}
+                      ? tr('{{v0}} Vorschläge gefunden', { v0: result.candidates.length })
+                      : tr('0 passende Slots — Hinweise unten')}
                   </span>
                   <ArrowDown className="h-3 w-3" />
                   {lastSearchedAt && (
@@ -639,7 +631,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                 ) : (
                   <Search className="h-3.5 w-3.5" />
                 )}
-                <span>{searching ? 'Suche beste Termine…' : 'Beste Termine finden'}</span>
+                <span>{searching ? tr('Suche beste Termine…') : tr('Beste Termine finden')}</span>
               </button>
             </div>
           </div>
@@ -661,58 +653,56 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="font-semibold text-slate-800">
                 {result.candidates.length > 0
-                  ? `${result.candidates.length} Top-Terminvorschläge für ${result.studentName}:`
-                  : `Keine passenden freien Termine für ${result.studentName} gefunden`}
+                  ? tr('{{v0}} Top-Terminvorschläge für {{v1}}:', { v0: result.candidates.length, v1: result.studentName })
+                  : tr('Keine passenden freien Termine für {{v0}} gefunden', { v0: result.studentName })}
               </div>
               <div className="text-[11px] text-slate-500">
-                Geprüft: {result.excludedSummary.daysChecked} Tage ·{' '}
-                {result.excludedSummary.instructorsChecked} Fahrlehrer
-              </div>
+                {tr('Geprüft:')}{' '}{result.excludedSummary.daysChecked} {tr('Tage ·')}{' '}
+                {result.excludedSummary.instructorsChecked} {tr('Fahrlehrer')}</div>
             </div>
 
             {result.candidates.length === 0 ? (
               <div className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="h-4 w-4 text-amber-700" />
-                  <span>Filterhinweise aus der Slot-Prüfung</span>
+                  <span>{tr('Filterhinweise aus der Slot-Prüfung')}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 text-[11px]">
                   {result.excludedSummary.noAvailabilityCount > 0 && (
                     <span className="rounded-full bg-white px-2.5 py-0.5 ring-1 ring-amber-200">
-                      Außerhalb Schüler-Zeitfenster: {result.excludedSummary.noAvailabilityCount}
+                      {tr('Außerhalb Schüler-Zeitfenster:')}{' '}{result.excludedSummary.noAvailabilityCount}
                     </span>
                   )}
                   {result.excludedSummary.timeBlockConflicts > 0 && (
                     <span className="rounded-full bg-white px-2.5 py-0.5 ring-1 ring-amber-200">
-                      Zeitblock-/Theorie-/Abwesenheitskonflikte: {result.excludedSummary.timeBlockConflicts}
+                      {tr('Zeitblock-/Theorie-/Abwesenheitskonflikte:')}{' '}{result.excludedSummary.timeBlockConflicts}
                     </span>
                   )}
                   {result.excludedSummary.vehicleUnavailableCount > 0 && (
                     <span className="rounded-full bg-white px-2.5 py-0.5 ring-1 ring-amber-200">
-                      Fahrzeug nicht verfügbar: {result.excludedSummary.vehicleUnavailableCount}
+                      {tr('Fahrzeug nicht verfügbar:')}{' '}{result.excludedSummary.vehicleUnavailableCount}
                     </span>
                   )}
                   {result.excludedSummary.pairedVehicleConflicts > 0 && (
                     <span className="rounded-full bg-white px-2.5 py-0.5 ring-1 ring-amber-200">
-                      Begleit-/Zugfahrzeug belegt: {result.excludedSummary.pairedVehicleConflicts}
+                      {tr('Begleit-/Zugfahrzeug belegt:')}{' '}{result.excludedSummary.pairedVehicleConflicts}
                     </span>
                   )}
                   {result.excludedSummary.darknessConflicts > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 ring-1 ring-amber-200">
                       <Moon className="h-3 w-3" />
-                      Noch nicht dunkel genug: {result.excludedSummary.darknessConflicts}
+                      {tr('Noch nicht dunkel genug:')}{' '}{result.excludedSummary.darknessConflicts}
                     </span>
                   )}
                   {result.excludedSummary.fahrlgLimitConflicts > 0 && (
                     <span className="rounded-full bg-white px-2.5 py-0.5 ring-1 ring-amber-200">
-                      § 28 FahrlG 495-Min.-Limit: {result.excludedSummary.fahrlgLimitConflicts}
+                      {tr('§ 28 FahrlG 495-Min.-Limit:')}{' '}{result.excludedSummary.fahrlgLimitConflicts}
                     </span>
                   )}
                 </div>
                 {result.excludedSummary.vehicleUnavailableCount > 0 && (
                   <p className="text-[11px] text-amber-900">
-                    Tipp: Prüfe im Fuhrpark die Fahrzeug-Verfügbarkeitsregeln oder die Getriebe-Zuweisung (Schalt-/Automatikwagen) für diese Führerscheinklasse.
-                  </p>
+                    {tr('Tipp: Prüfe im Fuhrpark die Fahrzeug-Verfügbarkeitsregeln oder die Getriebe-Zuweisung (Schalt-/Automatikwagen) für diese Führerscheinklasse.')}</p>
                 )}
                 {!includeWithoutAvailability && result.excludedSummary.noAvailabilityCount > 0 && (
                   <div className="pt-1">
@@ -726,7 +716,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-amber-800 disabled:opacity-50"
                     >
                       <Search className="h-3.5 w-3.5" />
-                      <span>Jetzt auch außerhalb Schüler-Zeitfenster suchen</span>
+                      <span>{tr('Jetzt auch außerhalb Schüler-Zeitfenster suchen')}</span>
                     </button>
                   </div>
                 )}
@@ -746,16 +736,14 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                       <div className="flex flex-wrap items-center gap-1.5">
                         {idx === 0 && (
                           <span className="rounded-full bg-teal-700 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
-                            Top-Empfehlung
-                          </span>
+                            {tr('Top-Empfehlung')}</span>
                         )}
                         <span className="rounded-lg bg-slate-900 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
                           {c.weekdayLabel.slice(0, 2)} {formatDateDe(c.date)} · {c.startTime}–
                           {c.endTime}
                         </span>
                         <span className="text-xs font-semibold text-slate-700">
-                          ({c.durationMin} Min.)
-                        </span>
+                          ({c.durationMin} {tr('Min.)')}</span>
                         <CategoryBadge category={c.category} compact showRegular />
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
@@ -766,9 +754,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                                 : 'bg-amber-100 text-amber-900'
                           }`}
                         >
-                          <Route className="mr-0.5 inline h-3 w-3" />+{c.detourMinutes} Min. Umweg (
-                          {c.detourKm} km)
-                        </span>
+                          <Route className="mr-0.5 inline h-3 w-3" />+{c.detourMinutes} {tr('Min. Umweg (')}{' '}{c.detourKm} {tr('km)')}</span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
@@ -795,19 +781,19 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                           }`}
                         >
                           {c.availabilityMatch === 'exact_slot'
-                            ? 'Im Schüler-Zeitfenster'
-                            : 'Freier Slot außerhalb'}
+                            ? tr('Im Schüler-Zeitfenster')
+                            : tr('Freier Slot außerhalb')}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3 w-3 text-slate-400" />
-                          Abholung: <strong>{c.pickupLabel || 'Wohnort'}</strong>
+                          {tr('Abholung:')}{' '}<strong>{c.pickupLabel || 'Wohnort'}</strong>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Clock3 className="h-3 w-3 text-slate-400" />
-                          FahrlG Rest: <strong>{c.fahrlgRemainingMinutesAfter} Min.</strong>
+                          {tr('FahrlG Rest:')}{' '}<strong>{c.fahrlgRemainingMinutesAfter} {tr('Min.')}</strong>
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">{c.reason}</p>
@@ -825,7 +811,7 @@ export const QuickSlotFinderDrawer: React.FC<QuickSlotFinderDrawerProps> = ({
                         <CalendarPlus className="h-3.5 w-3.5" />
                       )}
                       <span>
-                        {bookingSlotKey === c.slotKey ? 'Buche…' : 'Diesen Slot jetzt buchen'}
+                        {bookingSlotKey === c.slotKey ? tr('Buche…') : tr('Diesen Slot jetzt buchen')}
                       </span>
                     </button>
                   </div>

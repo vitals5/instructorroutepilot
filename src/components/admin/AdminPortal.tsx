@@ -45,6 +45,7 @@ import {
 import { useAuth } from '../../store/AuthContext';
 import { HelpProvider, useHelp } from '../../store/HelpContext';
 import { useToast } from '../../store/ToastContext';
+import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import type {
   AdminSettingsDto,
   AdminStatsDto,
@@ -89,6 +90,7 @@ import { AdminLegalTab } from './AdminLegalTab';
 import { AdminOnboardingWizard } from './AdminOnboardingWizard';
 import { AdminSmtpTab } from './AdminSmtpTab';
 import { AdminSystemPromptTab } from './AdminSystemPromptTab';
+import { useI18n } from '../../store/I18nContext';
 
 type AdminPortalTab =
   | 'ai'
@@ -126,6 +128,7 @@ interface AdminPortalInnerProps {
 }
 
 const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
+  const { tr } = useI18n();
   const { user, logout, refreshMe } = useAuth();
   const { openQuickHelp } = useHelp();
   const { pushToast } = useToast();
@@ -239,7 +242,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
     try {
       const res = await apiGetAdminOpenRouterModels();
       setModels(res.models);
-      pushToast('success', `${res.models.length} OpenRouter-Modelle geladen.`);
+      pushToast('success', tr('{{v0}} OpenRouter-Modelle geladen.', { v0: res.models.length }));
     } catch (err) {
       pushToast(
         'error',
@@ -365,7 +368,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
       await apiAdminPatchUser(target.id, { isActive: !target.isActive });
       pushToast(
         'success',
-        `${target.fullName} wurde ${target.isActive ? 'deaktiviert' : 'aktiviert'}.`,
+        tr('{{v0}} wurde {{v1}}.', { v0: target.fullName, v1: target.isActive ? 'deaktiviert' : 'aktiviert' }),
       );
       await loadAll();
     } catch (err) {
@@ -379,7 +382,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const handleApproveUser = async (target: AdminUserRow) => {
     try {
       await apiAdminPatchUser(target.id, { adminApproved: true });
-      pushToast('success', `${target.fullName} wurde für den Betrieb freigegeben.`);
+      pushToast('success', tr('{{v0}} wurde für den Betrieb freigegeben.', { v0: target.fullName }));
       await loadAll();
     } catch (err) {
       pushToast(
@@ -392,7 +395,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
   const handleVerifyUserEmail = async (target: AdminUserRow) => {
     try {
       await apiAdminPatchUser(target.id, { emailVerified: true });
-      pushToast('success', `E-Mail für ${target.fullName} manuell bestätigt.`);
+      pushToast('success', tr('E-Mail für {{v0}} manuell bestätigt.', { v0: target.fullName }));
       await loadAll();
     } catch (err) {
       pushToast(
@@ -407,7 +410,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
     if (!resetTarget) return;
     try {
       await apiAdminPatchUser(resetTarget.id, { password: resetPasswordDraft });
-      pushToast('success', `Neues Passwort für ${resetTarget.fullName} gesetzt.`);
+      pushToast('success', tr('Neues Passwort für {{v0}} gesetzt.', { v0: resetTarget.fullName }));
       setResetTarget(null);
       setResetPasswordDraft('');
     } catch (err) {
@@ -463,12 +466,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         const count = res.upcomingRidesCount ?? 0;
         pushToast(
           'warning',
-          `${trimmedName} ist jetzt Zuteiler / Büro. Im Kalender liegen noch ${count} offene künftige Fahrstunde${count === 1 ? '' : 'n'}.`,
+          tr('{{v0}} ist jetzt Zuteiler / Büro. Im Kalender liegen noch {{v1}} offene künftige Fahrstunde{{v2}}.', { v0: trimmedName, v1: count, v2: count === 1 ? '' : 'n' }),
         );
       } else {
         pushToast(
           'success',
-          `${trimmedName} wurde aktualisiert${payload.role ? ` (Rolle: ${getRoleLabelDe(payload.role)})` : ''}.`,
+          tr('{{v0}} wurde aktualisiert{{v1}}.', { v0: trimmedName, v1: payload.role ? ` (Rolle: ${getRoleLabelDe(payload.role)})` : '' }),
         );
       }
       setEditTarget(null);
@@ -486,7 +489,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
     if (!deleteTarget) return;
     try {
       await apiAdminDeleteUser(deleteTarget.id);
-      pushToast('success', `${deleteTarget.fullName} wurde gelöscht.`);
+      pushToast('success', tr('{{v0}} wurde gelöscht.', { v0: deleteTarget.fullName }));
       setDeleteTarget(null);
       await loadAll();
     } catch (err) {
@@ -529,21 +532,21 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold text-slate-900">Fahrschulen RoutePilot</h1>
                 <span className="rounded-full border border-[#072f53]/20 bg-[#072f53]/10 px-2 py-0.5 text-[11px] font-semibold text-[#072f53]">
-                  Admin-Zentrale
-                </span>
+                  {tr('Admin-Zentrale')}</span>
               </div>
               <p className="text-xs text-slate-500">
-                Angemeldet als {user?.email} ·{' '}
+                {tr('Angemeldet als')}{' '}{user?.email} ·{' '}
                 <span className="font-mono">{APP_VERSION_INFO.label}</span>
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <LanguageSwitcher compact />
             <button
               type="button"
               onClick={() => setOnboardingOpen(true)}
-              title="Schritt-für-Schritt Admin-Start-Einrichtung öffnen"
+              title={tr('Schritt-für-Schritt Admin-Start-Einrichtung öffnen')}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 user?.onboardingCompletedAt === null
                   ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
@@ -551,16 +554,16 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               }`}
             >
               <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-              <span>Start-Einrichtung</span>
+              <span>{tr('Start-Einrichtung')}</span>
             </button>
             <button
               type="button"
               onClick={() => openQuickHelp()}
-              title="Handbuch & Schnellsuche öffnen (Strg+K)"
+              title={tr('Handbuch & Schnellsuche öffnen (Strg+K)')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <HelpCircle className="h-3.5 w-3.5 text-teal-700" />
-              <span>Handbuch</span>
+              <span>{tr('Handbuch')}</span>
               <kbd className="hidden rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] font-medium text-slate-500 sm:inline">
                 Strg+K
               </kbd>
@@ -571,7 +574,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Aktualisieren</span>
+              <span>{tr('Aktualisieren')}</span>
             </button>
             <button
               type="button"
@@ -579,7 +582,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Abmelden</span>
+              <span>{tr('Abmelden')}</span>
             </button>
           </div>
         </div>
@@ -653,8 +656,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
           <SectionCard
             tone="indigo"
             icon={<Cpu className="h-4.5 w-4.5" />}
-            title="Zentrale OpenRouter-Konfiguration"
-            subtitle="Der API-Key wird verschlüsselt in PostgreSQL auf dem EU-Server gespeichert und niemals an Browser-Clients übertragen."
+            title={tr('Zentrale OpenRouter-Konfiguration')}
+            subtitle={tr('Der API-Key wird verschlüsselt in PostgreSQL auf dem EU-Server gespeichert und niemals an Browser-Clients übertragen.')}
             action={
               <>
                 <ContextHelpLink
@@ -669,8 +672,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   }`}
                 >
                   {settings?.hasApiKey
-                    ? `Key hinterlegt (${settings.apiKeyMasked})`
-                    : 'Kein API-Key gesetzt'}
+                    ? tr('Key hinterlegt ({{v0}})', { v0: settings.apiKeyMasked })
+                    : tr('Kein API-Key gesetzt')}
                 </span>
               </>
             }
@@ -678,8 +681,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             <form onSubmit={(e) => void handleSaveAiSettings(e)} className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  OpenRouter API-Key ersetzen (leer lassen, um aktuellen Key zu behalten)
-                </label>
+                  {tr('OpenRouter API-Key ersetzen (leer lassen, um aktuellen Key zu behalten)')}</label>
                 <div className="relative">
                   <input
                     type={showKey ? 'text' : 'password'}
@@ -687,7 +689,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     onChange={(e) => setApiKeyDraft(e.target.value)}
                     placeholder={
                       settings?.hasApiKey
-                        ? `Aktuell: ${settings.apiKeyMasked}`
+                        ? tr('Aktuell: {{v0}}', { v0: settings.apiKeyMasked })
                         : 'sk-or-v1-...'
                     }
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 pr-10 font-mono text-sm focus:border-teal-600 focus:outline-none"
@@ -696,7 +698,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     type="button"
                     onClick={() => setShowKey((p) => !p)}
                     className="absolute inset-y-0 right-2 flex items-center text-slate-400 hover:text-slate-700"
-                    aria-label="Key anzeigen"
+                    aria-label={tr('Key anzeigen')}
                   >
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -706,8 +708,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               <div>
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-slate-700">
-                    Standard-Modell (OpenRouter Model-ID)
-                  </label>
+                    {tr('Standard-Modell (OpenRouter Model-ID)')}</label>
                   <button
                     type="button"
                     onClick={() => void handleLoadModels()}
@@ -715,8 +716,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     className="text-xs font-semibold text-teal-700 hover:underline disabled:opacity-50"
                   >
                     {loadingModels
-                      ? 'Lade Modellliste…'
-                      : 'Live-Modelle von OpenRouter laden'}
+                      ? tr('Lade Modellliste…')
+                      : tr('Live-Modelle von OpenRouter laden')}
                   </button>
                 </div>
                 <input
@@ -724,7 +725,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   required
                   value={modelDraft}
                   onChange={(e) => setModelDraft(e.target.value)}
-                  placeholder="~deepseek/deepseek-flash-latest"
+                  placeholder={tr('~deepseek/deepseek-flash-latest')}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm focus:border-teal-600 focus:outline-none"
                 />
 
@@ -736,7 +737,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         type="text"
                         value={modelSearch}
                         onChange={(e) => setModelSearch(e.target.value)}
-                        placeholder="Modell suchen (z. B. deepseek, gemini, claude, gpt)…"
+                        placeholder={tr('Modell suchen (z. B. deepseek, gemini, claude, gpt)…')}
                         className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs focus:border-teal-600 focus:outline-none"
                       />
                     </div>
@@ -764,8 +765,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       htmlFor="openrouter-temperature-input"
                       className="text-xs font-semibold text-slate-700"
                     >
-                      KI-Temperatur (0,00 – 2,00)
-                    </label>
+                      {tr('KI-Temperatur (0,00 – 2,00)')}</label>
                     <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-xs font-semibold text-teal-800">
                       {temperatureDraft.toFixed(2)}
                     </span>
@@ -779,7 +779,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       step={0.05}
                       value={temperatureDraft}
                       onChange={(e) => applyTemperatureValue(Number(e.target.value))}
-                      aria-label="KI-Temperatur Regler"
+                      aria-label={tr('KI-Temperatur Regler')}
                       className="h-2 w-full cursor-pointer accent-teal-700"
                     />
                     <input
@@ -800,7 +800,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         }
                       }}
                       onBlur={() => setTemperatureText(temperatureDraft.toFixed(2))}
-                      aria-label="KI-Temperatur Wert"
+                      aria-label={tr('KI-Temperatur Wert')}
                       className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
                     />
                   </div>
@@ -824,8 +824,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     })}
                   </div>
                   <p className="mt-1.5 text-[11px] text-slate-500">
-                    Niedrige Werte (0,0–0,3) liefern reproduzierbare, regelstrenge Fahrtenpläne; höhere Werte variieren stärker.
-                  </p>
+                    {tr('Niedrige Werte (0,0–0,3) liefern reproduzierbare, regelstrenge Fahrtenpläne; höhere Werte variieren stärker.')}</p>
                 </div>
 
                 <div>
@@ -833,8 +832,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     htmlFor="openrouter-reasoning-select"
                     className="mb-1.5 block text-xs font-semibold text-slate-700"
                   >
-                    Reasoning / Denk-Tiefe (OpenRouter)
-                  </label>
+                    {tr('Reasoning / Denk-Tiefe (OpenRouter)')}</label>
                   <select
                     id="openrouter-reasoning-select"
                     value={reasoningEffortDraft}
@@ -850,8 +848,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                     ))}
                   </select>
                   <p className="mt-2 text-[11px] text-slate-500">
-                    Bei „Modell-Standard“ wird kein Reasoning-Parameter gesendet. Bei Modellen mit Reasoning empfiehlt sich ein höheres Timeout (z. B. 300 s).
-                  </p>
+                    {tr('Bei „Modell-Standard“ wird kein Reasoning-Parameter gesendet. Bei Modellen mit Reasoning empfiehlt sich ein höheres Timeout (z. B. 300 s).')}</p>
 
                   <div className="mt-3 border-t border-slate-200/80 pt-3">
                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -859,8 +856,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         htmlFor="openrouter-timeout-input"
                         className="text-xs font-semibold text-slate-700"
                       >
-                        KI-Antwort-Timeout (60 – 900 Sekunden)
-                      </label>
+                        {tr('KI-Antwort-Timeout (60 – 900 Sekunden)')}</label>
                       <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-800">
                         {timeoutSecondsDraft} s
                       </span>
@@ -904,8 +900,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       </div>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft jeder Durchlauf (inkl. jedem Korrekturlauf wieder ab 0) bis zu diesem Zeitlimit weiter (bei 24 Schülern + hohem Reasoning werden ca. 450–900 s empfohlen).
-                    </p>
+                      {tr('Asynchroner Stream mit 75 s Inaktivitäts-Schutz: solange OpenRouter Reasoning oder JSON liefert, läuft jeder Durchlauf (inkl. jedem Korrekturlauf wieder ab 0) bis zu diesem Zeitlimit weiter (bei 24 Schülern + hohem Reasoning werden ca. 450–900 s empfohlen).')}</p>
                   </div>
                 </div>
               </div>
@@ -914,15 +909,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-                      KI-Planungs-Limits &amp; Kostenschutz
-                    </h4>
+                      {tr('KI-Planungs-Limits & Kostenschutz')}</h4>
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      Begrenzt die Komplexität pro KI-Planungslauf (schützt vor Timeouts &amp; überhöhtem Tokenverbrauch) – Schülerkontingente in der Fahrschule bleiben davon unberührt.
-                    </p>
+                      {tr('Begrenzt die Komplexität pro KI-Planungslauf (schützt vor Timeouts & überhöhtem Tokenverbrauch) – Schülerkontingente in der Fahrschule bleiben davon unberührt.')}</p>
                   </div>
                   <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200">
-                    Kostenkontrolle aktiv
-                  </span>
+                    {tr('Kostenkontrolle aktiv')}</span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -931,8 +923,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       htmlFor="ai-max-students-input"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      Max. Schüler pro KI-Planung (1–100)
-                    </label>
+                      {tr('Max. Schüler pro KI-Planung (1–100)')}</label>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         id="ai-max-students-input"
@@ -976,8 +967,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       htmlFor="ai-max-days-input"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      Max. Planungstage pro Lauf (1–31)
-                    </label>
+                      {tr('Max. Planungstage pro Lauf (1–31)')}</label>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         id="ai-max-days-input"
@@ -1021,8 +1011,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       htmlFor="ai-max-runs-day-input"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      Max. Läufe/Tag &amp; Fahrlehrer (0 = unbegrenzt)
-                    </label>
+                      {tr('Max. Läufe/Tag & Fahrlehrer (0 = unbegrenzt)')}</label>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         id="ai-max-runs-day-input"
@@ -1044,7 +1033,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       />
                       <span className="text-[11px] text-slate-500">
                         {maxRunsPerInstructorPerDayDraft === 0
-                          ? 'Kein Tageslimit'
+                          ? tr('Kein Tageslimit')
                           : `${maxRunsPerInstructorPerDayDraft}/Tag`}
                       </span>
                     </div>
@@ -1055,8 +1044,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       htmlFor="ai-monthly-budget-input"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      Monats-Tokenlimit je Fahrschule (0 = unbegrenzt)
-                    </label>
+                      {tr('Monats-Tokenlimit je Fahrschule (0 = unbegrenzt)')}</label>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         id="ai-monthly-budget-input"
@@ -1078,8 +1066,8 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       />
                       <span className="text-[11px] text-slate-500">
                         {monthlyTokenBudgetPerSchoolDraft <= 0
-                          ? 'Unbegrenzt'
-                          : `${(monthlyTokenBudgetPerSchoolDraft / 1_000_000).toFixed(2)} Mio.`}
+                          ? tr('Unbegrenzt')
+                          : tr('{{v0}} Mio.', { v0: (monthlyTokenBudgetPerSchoolDraft / 1_000_000).toFixed(2) })}
                       </span>
                     </div>
                   </div>
@@ -1089,8 +1077,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       htmlFor="ai-usd-eur-rate-input"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      Wechselkurs USD → EUR (Kostenanzeige)
-                    </label>
+                      {tr('Wechselkurs USD → EUR (Kostenanzeige)')}</label>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         id="ai-usd-eur-rate-input"
@@ -1110,7 +1097,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                         }
                         className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs focus:border-teal-600 focus:outline-none"
                       />
-                      <span className="text-[11px] text-slate-500">EUR / 1 USD</span>
+                      <span className="text-[11px] text-slate-500">{tr('EUR / 1 USD')}</span>
                     </div>
                   </div>
 
@@ -1124,11 +1111,9 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       />
                       <span>
                         <span className="block font-semibold text-slate-800">
-                          Auto-Reparatur bei ungültigem KI-JSON
-                        </span>
+                          {tr('Auto-Reparatur bei ungültigem KI-JSON')}</span>
                         <span className="block text-[11px] text-slate-500">
-                          Bis zu 5 automatische Korrekturläufe bei Regelkonflikten oder ungültigem JSON; jeder Korrekturlauf startet wieder mit voller Timeout-Laufzeit ab 0. Deaktivieren spart Token bei sehr großen Läufen.
-                        </span>
+                          {tr('Bis zu 5 automatische Korrekturläufe bei Regelkonflikten oder ungültigem JSON; jeder Korrekturlauf startet wieder mit voller Timeout-Laufzeit ab 0. Deaktivieren spart Token bei sehr großen Läufen.')}</span>
                       </span>
                     </label>
                   </div>
@@ -1140,8 +1125,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   <div className="flex flex-wrap items-center gap-2">
                     <Sparkles className="h-4 w-4 text-indigo-700" />
                     <span className="text-xs font-semibold text-slate-900">
-                      KI-System-Prompt, Meta-Prompting &amp; Versionierung
-                    </span>
+                      {tr('KI-System-Prompt, Meta-Prompting & Versionierung')}</span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         settings?.isCustomSystemPrompt
@@ -1150,13 +1134,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                       }`}
                     >
                       {settings?.isCustomSystemPrompt
-                        ? 'Angepasster Prompt aktiv'
-                        : 'Standard-Prompt aktiv'}
+                        ? tr('Angepasster Prompt aktiv')
+                        : tr('Standard-Prompt aktiv')}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600">
-                    System-Prompts werden mit Platzhalter-Guardrails, Diff-Vorschau, Sandbox-Testlauf und Ein-Klick-Rollback versioniert verwaltet.
-                  </p>
+                    {tr('System-Prompts werden mit Platzhalter-Guardrails, Diff-Vorschau, Sandbox-Testlauf und Ein-Klick-Rollback versioniert verwaltet.')}</p>
                 </div>
                 <button
                   type="button"
@@ -1164,7 +1147,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-800"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>System-Prompt-Editor öffnen</span>
+                  <span>{tr('System-Prompt-Editor öffnen')}</span>
                 </button>
               </div>
 
@@ -1186,7 +1169,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   disabled={savingAi}
                   className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
-                  {savingAi ? 'Speichere…' : 'Einstellungen speichern'}
+                  {savingAi ? tr('Speichere…') : tr('Einstellungen speichern')}
                 </button>
                 <button
                   type="button"
@@ -1194,7 +1177,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   disabled={testingAi}
                   className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
-                  {testingAi ? 'Teste Verbindung…' : 'Verbindung zu OpenRouter testen'}
+                  {testingAi ? tr('Teste Verbindung…') : tr('Verbindung zu OpenRouter testen')}
                 </button>
               </div>
             </form>
@@ -1206,12 +1189,9 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  Benutzerverwaltung (Fahrlehrer &amp; Fahrschüler)
-                </h2>
+                  {tr('Benutzerverwaltung (Fahrlehrer & Fahrschüler)')}</h2>
                 <p className="text-xs text-slate-500">
-                  Fahrlehrer anlegen, aktivieren/deaktivieren, Passwörter zurücksetzen oder
-                  Konten vollständig löschen.
-                </p>
+                  {tr('Fahrlehrer anlegen, aktivieren/deaktivieren, Passwörter zurücksetzen oder Konten vollständig löschen.')}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <ContextHelpLink
@@ -1224,7 +1204,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Neuen Fahrlehrer / Admin anlegen</span>
+                  <span>{tr('Neuen Fahrlehrer / Admin anlegen')}</span>
                 </button>
               </div>
             </div>
@@ -1236,7 +1216,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   type="text"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Name, E-Mail oder Fahrlehrer suchen…"
+                  placeholder={tr('Name, E-Mail oder Fahrlehrer suchen…')}
                   className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -1245,13 +1225,13 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                 onChange={(e) => setRoleFilter(e.target.value as 'all' | UserRole)}
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="all">Alle Rollen ({users.length})</option>
-                <option value="school_admin">Fahrschul-Admins</option>
-                <option value="instructor">Fahrlehrer</option>
-                <option value="dispatcher">Zuteiler / Bürokraft</option>
-                <option value="student">Fahrschüler</option>
-                <option value="admin">Admins</option>
-                <option value="platform_admin">Plattform-Admins</option>
+                <option value="all">{tr('Alle Rollen (')}{users.length})</option>
+                <option value="school_admin">{tr('Fahrschul-Admins')}</option>
+                <option value="instructor">{tr('Fahrlehrer')}</option>
+                <option value="dispatcher">{tr('Zuteiler / Bürokraft')}</option>
+                <option value="student">{tr('Fahrschüler')}</option>
+                <option value="admin">{tr('Admins')}</option>
+                <option value="platform_admin">{tr('Plattform-Admins')}</option>
               </select>
             </div>
 
@@ -1259,12 +1239,12 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2.5 pr-3 font-semibold">Name</th>
-                    <th className="py-2.5 pr-3 font-semibold">E-Mail</th>
-                    <th className="py-2.5 pr-3 font-semibold">Rolle</th>
-                    <th className="py-2.5 pr-3 font-semibold">Details</th>
-                    <th className="py-2.5 pr-3 font-semibold">Status</th>
-                    <th className="py-2.5 text-right font-semibold">Aktionen</th>
+                    <th className="py-2.5 pr-3 font-semibold">{tr('Name')}</th>
+                    <th className="py-2.5 pr-3 font-semibold">{tr('E-Mail')}</th>
+                    <th className="py-2.5 pr-3 font-semibold">{tr('Rolle')}</th>
+                    <th className="py-2.5 pr-3 font-semibold">{tr('Details')}</th>
+                    <th className="py-2.5 pr-3 font-semibold">{tr('Status')}</th>
+                    <th className="py-2.5 text-right font-semibold">{tr('Aktionen')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1276,8 +1256,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                           {u.fullName}
                           {isSelf && (
                             <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] text-slate-700">
-                              Sie
-                            </span>
+                              {tr('Sie')}</span>
                           )}
                         </td>
                         <td className="py-3 pr-3 font-mono text-slate-600">
@@ -1287,7 +1266,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                           <span
                             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(u.role)}`}
                           >
-                            {getRoleLabelDe(u.role)}
+                            {tr(getRoleLabelDe(u.role))}
                           </span>
                         </td>
                         <td className="py-3 pr-3 text-slate-600">
@@ -1308,17 +1287,15 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                                   : 'bg-rose-50 text-rose-700'
                               }`}
                             >
-                              {u.isActive ? 'Aktiv' : 'Deaktiviert'}
+                              {u.isActive ? tr('Aktiv') : tr('Deaktiviert')}
                             </span>
                             {isSchoolStaffRole(u.role) && u.emailVerified === false && (
                               <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                                E-Mail offen
-                              </span>
+                                {tr('E-Mail offen')}</span>
                             )}
                             {isSchoolStaffRole(u.role) && u.adminApproved === false && (
                               <span className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-semibold text-purple-800">
-                                Freigabe offen
-                              </span>
+                                {tr('Freigabe offen')}</span>
                             )}
                           </div>
                         </td>
@@ -1327,7 +1304,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                             {isSchoolStaffRole(u.role) && u.emailVerified === false && (
                               <button
                                 type="button"
-                                title="E-Mail manuell bestätigen"
+                                title={tr('E-Mail manuell bestätigen')}
                                 onClick={() => void handleVerifyUserEmail(u)}
                                 className="rounded-lg border border-amber-200 bg-amber-50 p-1.5 text-amber-800 hover:bg-amber-100"
                               >
@@ -1337,7 +1314,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                             {isSchoolStaffRole(u.role) && u.adminApproved === false && (
                               <button
                                 type="button"
-                                title="Mitarbeiter / Fahrlehrer freigeben"
+                                title={tr('Mitarbeiter / Fahrlehrer freigeben')}
                                 onClick={() => void handleApproveUser(u)}
                                 className="rounded-lg border border-teal-200 bg-teal-50 p-1.5 text-teal-800 hover:bg-teal-100"
                               >
@@ -1346,7 +1323,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                             )}
                             <button
                               type="button"
-                              title="Name / Rolle bearbeiten"
+                              title={tr('Name / Rolle bearbeiten')}
                               onClick={() => openEditModal(u)}
                               className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
                             >
@@ -1355,7 +1332,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                             {u.hasLogin && (
                               <button
                                 type="button"
-                                title="Passwort zurücksetzen"
+                                title={tr('Passwort zurücksetzen')}
                                 onClick={() => {
                                   setResetTarget(u);
                                   setResetPasswordDraft('');
@@ -1369,7 +1346,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                               <>
                                 <button
                                   type="button"
-                                  title={u.isActive ? 'Deaktivieren' : 'Aktivieren'}
+                                  title={u.isActive ? tr('Deaktivieren') : tr('Aktivieren')}
                                   onClick={() => void handleToggleActive(u)}
                                   className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
                                 >
@@ -1381,7 +1358,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                                 </button>
                                 <button
                                   type="button"
-                                  title="Benutzer löschen"
+                                  title={tr('Benutzer löschen')}
                                   onClick={() => setDeleteTarget(u)}
                                   className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
                                 >
@@ -1458,13 +1435,13 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
 
       <Modal
         isOpen={createModalOpen}
-        title="Neuen Fahrlehrer oder Admin anlegen"
+        title={tr('Neuen Fahrlehrer oder Admin anlegen')}
         onClose={() => setCreateModalOpen(false)}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Rolle</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Rolle')}</label>
             <select
               value={newUserRole}
               onChange={(e) =>
@@ -1474,28 +1451,27 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="school_admin">Fahrschul-Admin (eigene Fahrschule)</option>
-              <option value="instructor">Fahrlehrer (eigene Fahrschule)</option>
-              <option value="dispatcher">Zuteiler / Bürokraft (eigene Fahrschule)</option>
-              <option value="admin">System-Administrator</option>
+              <option value="school_admin">{tr('Fahrschul-Admin (eigene Fahrschule)')}</option>
+              <option value="instructor">{tr('Fahrlehrer (eigene Fahrschule)')}</option>
+              <option value="dispatcher">{tr('Zuteiler / Bürokraft (eigene Fahrschule)')}</option>
+              <option value="admin">{tr('System-Administrator')}</option>
             </select>
           </div>
           {newUserRole !== 'admin' && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Name der Fahrschule (optional)
-              </label>
+                {tr('Name der Fahrschule (optional)')}</label>
               <input
                 type="text"
                 value={newUserSchoolName}
                 onChange={(e) => setNewUserSchoolName(e.target.value)}
-                placeholder="z. B. Fahrschule Musterstadt"
+                placeholder={tr('z. B. Fahrschule Musterstadt')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
           )}
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Name')}</label>
             <input
               type="text"
               required
@@ -1506,7 +1482,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">E-Mail</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('E-Mail')}</label>
             <input
               type="email"
               required
@@ -1517,8 +1493,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Start-Passwort (min. 10 Zeichen)
-            </label>
+              {tr('Start-Passwort (min. 10 Zeichen)')}</label>
             <input
               type="password"
               required
@@ -1534,15 +1509,14 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               onClick={() => setCreateModalOpen(false)}
               className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={creatingUser}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
-              <span>{creatingUser ? 'Lege an…' : 'Benutzer anlegen'}</span>
+              <span>{creatingUser ? tr('Lege an…') : tr('Benutzer anlegen')}</span>
             </button>
           </div>
         </form>
@@ -1550,14 +1524,14 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
 
       <Modal
         isOpen={Boolean(editTarget)}
-        title="Benutzer bearbeiten"
+        title={tr('Benutzer bearbeiten')}
         subtitle={editTarget?.email || 'Kein Portal-Login'}
         onClose={() => !savingEdit && setEditTarget(null)}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={(e) => void handleSaveEditUser(e)} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Name')}</label>
             <input
               type="text"
               required
@@ -1572,7 +1546,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
             <>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Rolle{editTarget.schoolName ? ` (${editTarget.schoolName})` : ''}
+                  {tr('Rolle')}{editTarget.schoolName ? ` (${editTarget.schoolName})` : ''}
                 </label>
                 <select
                   value={editRole}
@@ -1581,32 +1555,29 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                 >
-                  <option value="school_admin">Fahrschulleitung</option>
-                  <option value="instructor">Fahrlehrer</option>
-                  <option value="dispatcher">Zuteiler / Büro</option>
+                  <option value="school_admin">{tr('Fahrschulleitung')}</option>
+                  <option value="instructor">{tr('Fahrlehrer')}</option>
+                  <option value="dispatcher">{tr('Zuteiler / Büro')}</option>
                 </select>
               </div>
               {editTarget.role !== 'dispatcher' && editRole === 'dispatcher' && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                  Hinweis: Bestehende Fahrten bleiben im Kalender erhalten. Aktive Sitzungen des
-                  Benutzers werden beim Rollenwechsel zurückgesetzt.
-                </div>
+                  {tr('Hinweis: Bestehende Fahrten bleiben im Kalender erhalten. Aktive Sitzungen des Benutzers werden beim Rollenwechsel zurückgesetzt.')}</div>
               )}
             </>
           ) : (
             editTarget && (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
                 <div className="mb-1.5 flex items-center gap-2">
-                  <span className="font-semibold text-slate-700">Aktuelle Rolle:</span>
+                  <span className="font-semibold text-slate-700">{tr('Aktuelle Rolle:')}</span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(editTarget.role)}`}
                   >
-                    {getRoleLabelDe(editTarget.role)}
+                    {tr(getRoleLabelDe(editTarget.role))}
                   </span>
                 </div>
                 <p>
-                  Rollenwechsel ist nur zwischen Fahrschulleitung, Fahrlehrer und Zuteiler möglich.
-                </p>
+                  {tr('Rollenwechsel ist nur zwischen Fahrschulleitung, Fahrlehrer und Zuteiler möglich.')}</p>
               </div>
             )
           )}
@@ -1617,14 +1588,13 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               onClick={() => setEditTarget(null)}
               className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={savingEdit}
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {savingEdit ? 'Speichere…' : 'Speichern'}
+              {savingEdit ? tr('Speichere…') : tr('Speichern')}
             </button>
           </div>
         </form>
@@ -1632,7 +1602,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
 
       <Modal
         isOpen={Boolean(resetTarget)}
-        title="Passwort zurücksetzen"
+        title={tr('Passwort zurücksetzen')}
         subtitle={resetTarget?.fullName}
         onClose={() => setResetTarget(null)}
         maxWidthClass="max-w-sm"
@@ -1640,8 +1610,7 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
         <form onSubmit={(e) => void handleResetPassword(e)} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Neues Passwort (min. 10 Zeichen)
-            </label>
+              {tr('Neues Passwort (min. 10 Zeichen)')}</label>
             <input
               type="password"
               required
@@ -1657,27 +1626,25 @@ const AdminPortalInner: React.FC<AdminPortalInnerProps> = ({ tab, setTab }) => {
               onClick={() => setResetTarget(null)}
               className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
             >
-              Speichern
-            </button>
+              {tr('Speichern')}</button>
           </div>
         </form>
       </Modal>
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        title="Benutzer endgültig löschen?"
+        title={tr('Benutzer endgültig löschen?')}
         message={
           deleteTarget && isSchoolStaffRole(deleteTarget.role)
-            ? `Möchten Sie „${deleteTarget.fullName}“ (${getRoleLabelDe(deleteTarget.role)}) inklusive zugehöriger Fahrten (${deleteTarget.ridesCount}) unwiderruflich löschen?`
-            : `Möchten Sie „${deleteTarget?.fullName ?? ''}“ inklusive aller zugehörigen Termine unwiderruflich löschen?`
+            ? tr('Möchten Sie „{{v0}}“ ({{v1}}) inklusive zugehöriger Fahrten ({{v2}}) unwiderruflich löschen?', { v0: deleteTarget.fullName, v1: getRoleLabelDe(deleteTarget.role), v2: deleteTarget.ridesCount })
+            : tr('Möchten Sie „{{v0}}“ inklusive aller zugehörigen Termine unwiderruflich löschen?', { v0: deleteTarget?.fullName ?? '' })
         }
-        confirmLabel="Endgültig löschen"
+        confirmLabel={tr('Endgültig löschen')}
         destructive
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}

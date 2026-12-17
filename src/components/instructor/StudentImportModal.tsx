@@ -54,6 +54,7 @@ import type {
 } from '../../types/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
+import { useI18n } from '../../store/I18nContext';
 
 interface StudentImportModalProps {
   isOpen: boolean;
@@ -94,6 +95,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const { tr } = useI18n();
   const { workspace, reloadWorkspace } = useInstructor();
   const { pushToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -242,7 +244,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
       }
       pushToast(
         'success',
-        `${uploaded.dataRowCount} Schülerzeilen in „${uploaded.fileName}“ erkannt.`,
+        tr('{{v0}} Schülerzeilen in „{{v1}}“ erkannt.', { v0: uploaded.dataRowCount, v1: uploaded.fileName }),
       );
     } catch (err) {
       pushToast(
@@ -417,7 +419,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
           : '';
       pushToast(
         'success',
-        `Import abgeschlossen: ${res.summary.createdCount} angelegt, ${res.summary.updatedCount} aktualisiert${archInfo}.`,
+        tr('Import abgeschlossen: {{v0}} angelegt, {{v1}} aktualisiert{{v2}}.', { v0: res.summary.createdCount, v1: res.summary.updatedCount, v2: archInfo }),
       );
     } catch (err) {
       pushToast(
@@ -439,7 +441,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
       await reloadWorkspace();
       pushToast(
         'info',
-        `Rollback erfolgreich: ${res.deletedCount} importierte Schüler entfernt.`,
+        tr('Rollback erfolgreich: {{v0}} importierte Schüler entfernt.', { v0: res.deletedCount }),
       );
     } catch (err) {
       pushToast(
@@ -479,7 +481,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
     <>
       <Modal
         isOpen={isOpen}
-        title="DSGVO-konformer CSV-/Excel-Schülerimport"
+        title={tr('DSGVO-konformer CSV-/Excel-Schülerimport')}
         onClose={handleClose}
         maxWidthClass="max-w-5xl"
       >
@@ -514,11 +516,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                   <div>
-                    <strong>DSGVO by Design:</strong> Echte CSV-/Excel-Daten bleiben
-                    ausschließlich im Arbeitsspeicher unseres EU-Servers und werden nach Abschluss
-                    oder Abbruch sofort gelöscht. An den KI-Spaltenassistenten gehen niemals
-                    Klarnamen, E-Mails, Telefonnummern oder Adressen – sondern ausschließlich
-                    Spaltenüberschriften und synthetische Typ-Muster (z. B.{' '}
+                    <strong>{tr('DSGVO by Design:')}</strong> {tr('Echte CSV-/Excel-Daten bleiben ausschließlich im Arbeitsspeicher unseres EU-Servers und werden nach Abschluss oder Abbruch sofort gelöscht. An den KI-Spaltenassistenten gehen niemals Klarnamen, E-Mails, Telefonnummern oder Adressen – sondern ausschließlich Spaltenüberschriften und synthetische Typ-Muster (z. B.')}{' '}
                     <code>[TEXT_NAME]</code>, <code>[PLZ_5]</code>, <code>[EMAIL]</code>).
                   </div>
                 </div>
@@ -528,7 +526,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-100"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>Beispiel-CSV herunterladen</span>
+                  <span>{tr('Beispiel-CSV herunterladen')}</span>
                 </button>
               </div>
 
@@ -564,18 +562,15 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 {uploading ? (
                   <div className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800">
                     <Loader2 className="h-5 w-5 animate-spin" />
-                    <span>Datei wird sicher auf dem EU-Server eingelesen…</span>
+                    <span>{tr('Datei wird sicher auf dem EU-Server eingelesen…')}</span>
                   </div>
                 ) : (
                   <div className="space-y-1.5">
                     <Upload className="mx-auto h-8 w-8 text-teal-700" />
                     <div className="text-sm font-semibold text-slate-900">
-                      CSV- oder Excel-Datei (.csv / .xlsx) hierher ziehen oder auswählen
-                    </div>
+                      {tr('CSV- oder Excel-Datei (.csv / .xlsx) hierher ziehen oder auswählen')}</div>
                     <p className="text-xs text-slate-500">
-                      Automatische Erkennung von UTF-8 / Windows-1252 (Umlaute), Semikolon / Komma /
-                      Tabulator und Tabellenblatt · Max. 5 MB / 1.000 Schüler
-                    </p>
+                      {tr('Automatische Erkennung von UTF-8 / Windows-1252 (Umlaute), Semikolon / Komma / Tabulator und Tabellenblatt · Max. 5 MB / 1.000 Schüler')}</p>
                   </div>
                 )}
               </div>
@@ -587,12 +582,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                       <FileSpreadsheet className="h-4 w-4 text-teal-700" />
                       <strong className="text-sm text-slate-900">{session.fileName}</strong>
                       <span className="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-800">
-                        {session.dataRowCount} Schüler · {session.headers.length} Spalten
-                      </span>
+                        {session.dataRowCount} {tr('Schüler ·')}{' '}{session.headers.length} {tr('Spalten')}</span>
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
                         {session.detectedEncoding}
                         {session.detectedDelimiter
-                          ? ` · Trenner „${session.detectedDelimiter === '\t' ? 'TAB' : session.detectedDelimiter}“`
+                          ? tr('· Trenner „{{v0}}“', { v0: session.detectedDelimiter === '\t' ? 'TAB' : session.detectedDelimiter })
                           : ''}
                       </span>
                     </div>
@@ -608,9 +602,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                           }
                           className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
                         >
-                          <option value=";">Trenner: Semikolon (;)</option>
-                          <option value=",">Trenner: Komma (,)</option>
-                          <option value={'\t'}>Trenner: Tabulator</option>
+                          <option value=";">{tr('Trenner: Semikolon (;)')}</option>
+                          <option value=",">{tr('Trenner: Komma (,)')}</option>
+                          <option value={'\t'}>{tr('Trenner: Tabulator')}</option>
                         </select>
                       )}
                       {session.fileFormat === 'xlsx' && session.sheetNames.length > 1 && (
@@ -623,13 +617,13 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                         >
                           {session.sheetNames.map((sName) => (
                             <option key={sName} value={sName}>
-                              Blatt: {sName}
+                              {tr('Blatt:')}{' '}{sName}
                             </option>
                           ))}
                         </select>
                       )}
                       <label className="inline-flex items-center gap-1 text-slate-600">
-                        <span>Kopfzeile:</span>
+                        <span>{tr('Kopfzeile:')}</span>
                         <select
                           value={session.detectedHeaderRowIndex}
                           onChange={(e) =>
@@ -643,7 +637,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                             { length: Math.min(8, session.rawRowCount) },
                             (_, idx) => (
                               <option key={idx} value={idx}>
-                                Zeile {idx + 1}
+                                {tr('Zeile')}{' '}{idx + 1}
                               </option>
                             ),
                           )}
@@ -667,12 +661,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                       }`}
                     >
                       <div className="font-semibold text-slate-900">
-                        Teil-Export / Neue Schüler ergänzen (Sicherer Standard)
-                      </div>
+                        {tr('Teil-Export / Neue Schüler ergänzen (Sicherer Standard)')}</div>
                       <p className="mt-0.5 text-[11px] text-slate-600">
-                        Ergänzt neue Schüler und gleicht Duplikate ab – schlägt keine fehlenden
-                        Bestands-Schüler automatisch zum Archivieren vor.
-                      </p>
+                        {tr('Ergänzt neue Schüler und gleicht Duplikate ab – schlägt keine fehlenden Bestands-Schüler automatisch zum Archivieren vor.')}</p>
                     </button>
 
                     <button
@@ -688,12 +679,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                       }`}
                     >
                       <div className="font-semibold text-slate-900">
-                        Vollständiger Schüler-Abgleich (Delta-Sync)
-                      </div>
+                        {tr('Vollständiger Schüler-Abgleich (Delta-Sync)')}</div>
                       <p className="mt-0.5 text-[11px] text-slate-600">
-                        Erkennt bestandene/abgemeldete oder nicht mehr im Export enthaltene
-                        Schüler und schlägt sie in Schritt 3 kontrolliert zur Archivierung vor.
-                      </p>
+                        {tr('Erkennt bestandene/abgemeldete oder nicht mehr im Export enthaltene Schüler und schlägt sie in Schritt 3 kontrolliert zur Archivierung vor.')}</p>
                     </button>
                   </div>
 
@@ -710,11 +698,10 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     >
                       <div className="flex items-center gap-1.5 font-semibold text-slate-900">
                         <Sparkles className="h-4 w-4 text-teal-700" />
-                        <span>KI-Spaltenassistent (Empfohlen)</span>
+                        <span>{tr('KI-Spaltenassistent (Empfohlen)')}</span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-600">
-                        Ordnet fremde Exporte automatisch zu (nur Header &amp; synthetische Muster).
-                      </p>
+                        {tr('Ordnet fremde Exporte automatisch zu (nur Header & synthetische Muster).')}</p>
                     </button>
 
                     <button
@@ -729,11 +716,10 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     >
                       <div className="flex items-center gap-1.5 font-semibold text-slate-900">
                         <FileSpreadsheet className="h-4 w-4 text-sky-700" />
-                        <span>Gespeicherte Vorlage ({templates.length})</span>
+                        <span>{tr('Gespeicherte Vorlage (')}{templates.length})</span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-600">
-                        Bewährte Schul-Zuordnung lokal ohne KI-Aufruf direkt wiederverwenden.
-                      </p>
+                        {tr('Bewährte Schul-Zuordnung lokal ohne KI-Aufruf direkt wiederverwenden.')}</p>
                     </button>
 
                     <button
@@ -747,17 +733,16 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     >
                       <div className="flex items-center gap-1.5 font-semibold text-slate-900">
                         <ShieldCheck className="h-4 w-4 text-slate-700" />
-                        <span>Manuell / Lokal zuordnen</span>
+                        <span>{tr('Manuell / Lokal zuordnen')}</span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-600">
-                        Ohne externen KI-Aufruf anhand lokaler Regeln &amp; manueller Auswahl.
-                      </p>
+                        {tr('Ohne externen KI-Aufruf anhand lokaler Regeln & manueller Auswahl.')}</p>
                     </button>
                   </div>
 
                   {mappingMode === 'template' && templates.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/60 p-2.5">
-                      <span className="font-semibold text-sky-900">Vorlage wählen:</span>
+                      <span className="font-semibold text-sky-900">{tr('Vorlage wählen:')}</span>
                       <select
                         value={selectedTemplateId}
                         onChange={(e) => setSelectedTemplateId(e.target.value)}
@@ -765,19 +750,18 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                       >
                         {templates.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.name} ({t.mappingConfig.rules.filter((r) => r.targetField !== 'ignore').length} Spalten)
-                          </option>
+                            {t.name} ({t.mappingConfig.rules.filter((r) => r.targetField !== 'ignore').length} {tr('Spalten)')}</option>
                         ))}
                       </select>
                       {selectedTemplateId && (
                         <button
                           type="button"
                           onClick={() => void handleDeleteTemplate(selectedTemplateId)}
-                          title="Ausgewählte Vorlage löschen"
+                          title={tr('Ausgewählte Vorlage löschen')}
                           className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-rose-700 hover:bg-rose-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          <span>Vorlage löschen</span>
+                          <span>{tr('Vorlage löschen')}</span>
                         </button>
                       )}
                     </div>
@@ -795,10 +779,10 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <History className="h-4 w-4 text-teal-700" />
-                      <span>Letzte Importläufe, Geocoding &amp; Rollback ({batches.length})</span>
+                      <span>{tr('Letzte Importläufe, Geocoding & Rollback (')}{batches.length})</span>
                     </span>
                     <span className="text-slate-500">
-                      {showBatchesPanel ? 'Einklappen' : 'Anzeigen'}
+                      {showBatchesPanel ? tr('Einklappen') : tr('Anzeigen')}
                     </span>
                   </button>
                   {showBatchesPanel && (
@@ -810,12 +794,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                         >
                           <div>
                             <div className="font-semibold text-slate-800">
-                              {formatDateDe(b.createdAt.slice(0, 10))} · {b.studentCount} Schüler
-                            </div>
+                              {formatDateDe(b.createdAt.slice(0, 10))} · {b.studentCount} {tr('Schüler')}</div>
                             <div className="text-[11px] text-slate-500">
-                              GPS: {b.geocodingResolved} ermittelt · {b.geocodingPending} ausstehend ·{' '}
+                              {tr('GPS:')}{' '}{b.geocodingResolved} {tr('ermittelt ·')}{' '}{b.geocodingPending} {tr('ausstehend ·')}{' '}
                               {b.geocodingFailed} offen/unbekannt
-                              {b.hasPlannedRides ? ' · Bereits Fahrten vorhanden' : ''}
+                              {b.hasPlannedRides ? tr('· Bereits Fahrten vorhanden') : ''}
                             </div>
                           </div>
                           <button
@@ -824,13 +807,13 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                             onClick={() => setRollbackTargetBatch(b.importBatchId)}
                             title={
                               b.hasPlannedRides
-                                ? 'Rollback gesperrt, da bereits Termine zu diesem Importlauf existieren'
-                                : 'Alle Schüler dieses Importlaufs rückgängig machen'
+                                ? tr('Rollback gesperrt, da bereits Termine zu diesem Importlauf existieren')
+                                : tr('Alle Schüler dieses Importlaufs rückgängig machen')
                             }
                             className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-45"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            <span>Rollback</span>
+                            <span>{tr('Rollback')}</span>
                           </button>
                         </div>
                       ))}
@@ -845,8 +828,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   onClick={handleClose}
                   className="rounded-xl border border-slate-300 px-4 py-2 text-sm text-slate-700"
                 >
-                  Abbrechen
-                </button>
+                  {tr('Abbrechen')}</button>
                 <button
                   type="button"
                   disabled={!session || mappingLoading}
@@ -854,7 +836,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   {mappingLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>Weiter zur Spalten-Zuordnung</span>
+                  <span>{tr('Weiter zur Spalten-Zuordnung')}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -870,7 +852,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     <div className="flex items-center gap-2 font-semibold text-slate-800">
                       <ShieldCheck className="h-4 w-4 text-emerald-700" />
                       <span>
-                        Zuordnung über {privacyPreview.model}{' '}
+                        {tr('Zuordnung über')}{' '}{privacyPreview.model}{' '}
                         {privacyPreview.guaranteedNoPii && '· 0 echte Schülerdaten übertragen'}
                       </span>
                     </div>
@@ -879,7 +861,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                       onClick={() => setShowPrivacyLog((v) => !v)}
                       className="text-teal-700 underline"
                     >
-                      {showPrivacyLog ? 'DSGVO-Nachweis ausblenden' : 'DSGVO-Nachweis prüfen'}
+                      {showPrivacyLog ? tr('DSGVO-Nachweis ausblenden') : tr('DSGVO-Nachweis prüfen')}
                     </button>
                   </div>
                   {privacyPreview.fallbackReason && (
@@ -899,8 +881,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    Stundenwerte in Datei sind:
-                  </label>
+                    {tr('Stundenwerte in Datei sind:')}</label>
                   <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                     <button
                       type="button"
@@ -913,8 +894,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                           : 'text-slate-600'
                       }`}
                     >
-                      Einheiten (45 Min.)
-                    </button>
+                      {tr('Einheiten (45 Min.)')}</button>
                     <button
                       type="button"
                       onClick={() =>
@@ -926,15 +906,13 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                           : 'text-slate-600'
                       }`}
                     >
-                      Minuten
-                    </button>
+                      {tr('Minuten')}</button>
                   </div>
                 </div>
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    Fallback-Klasse (falls leer)
-                  </label>
+                    {tr('Fallback-Klasse (falls leer)')}</label>
                   <select
                     value={mappingConfig.defaultLicenseClass}
                     onChange={(e) =>
@@ -947,7 +925,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   >
                     {ALL_LICENSE_CLASSES.map((cls) => (
                       <option key={cls} value={cls}>
-                        {LICENSE_CLASS_LABELS[cls]}
+                        {tr(LICENSE_CLASS_LABELS[cls])}
                       </option>
                     ))}
                   </select>
@@ -955,8 +933,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    Standard-Filiale (falls leer)
-                  </label>
+                    {tr('Standard-Filiale (falls leer)')}</label>
                   <select
                     value={mappingConfig.defaultBranchId ?? ''}
                     onChange={(e) =>
@@ -967,7 +944,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Keine feste Filiale</option>
+                    <option value="">{tr('Keine feste Filiale')}</option>
                     {(workspace?.branches ?? []).map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -978,8 +955,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    Standard Max.-Blockgröße
-                  </label>
+                    {tr('Standard Max.-Blockgröße')}</label>
                   <select
                     value={String(mappingConfig.defaultMaxBlockUnits ?? 2)}
                     onChange={(e) =>
@@ -990,10 +966,10 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="1">Max. 1 Std. (45 Min.)</option>
-                    <option value="2">Max. 2 Std. (90 Min.)</option>
-                    <option value="3">Max. 3 Std. (135 Min.)</option>
-                    <option value="4">Max. 4 Std. (180 Min.)</option>
+                    <option value="1">{tr('Max. 1 Std. (45 Min.)')}</option>
+                    <option value="2">{tr('Max. 2 Std. (90 Min.)')}</option>
+                    <option value="3">{tr('Max. 3 Std. (135 Min.)')}</option>
+                    <option value="4">{tr('Max. 4 Std. (180 Min.)')}</option>
                   </select>
                 </div>
               </div>
@@ -1003,10 +979,10 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 <table className="w-full border-collapse text-left text-xs">
                   <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="p-2.5 font-semibold">Quellspalte aus Datei</th>
-                      <th className="p-2.5 font-semibold">Beispielwert (nur lokal sichtbar)</th>
-                      <th className="p-2.5 font-semibold">Synthetisches Muster</th>
-                      <th className="p-2.5 font-semibold">Zielfeld in Fahrschulen RoutePilot</th>
+                      <th className="p-2.5 font-semibold">{tr('Quellspalte aus Datei')}</th>
+                      <th className="p-2.5 font-semibold">{tr('Beispielwert (nur lokal sichtbar)')}</th>
+                      <th className="p-2.5 font-semibold">{tr('Synthetisches Muster')}</th>
+                      <th className="p-2.5 font-semibold">{tr('Zielfeld in Fahrschulen RoutePilot')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1070,7 +1046,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     onChange={(e) => setSaveAsTemplate(e.target.checked)}
                     className="h-4 w-4 rounded border-slate-300 text-teal-600"
                   />
-                  <span>Dieses Mapping als Vorlage für künftige Importe speichern</span>
+                  <span>{tr('Dieses Mapping als Vorlage für künftige Importe speichern')}</span>
                 </label>
                 {saveAsTemplate && (
                   <input
@@ -1078,7 +1054,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     maxLength={120}
                     value={templateName}
                     onChange={(e) => setTemplateName(e.target.value)}
-                    placeholder="Vorlagenname (z. B. Verwaltungs-Export Standard)"
+                    placeholder={tr('Vorlagenname (z. B. Verwaltungs-Export Standard)')}
                     className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                   />
                 )}
@@ -1091,7 +1067,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-sm text-slate-700"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  <span>Zurück</span>
+                  <span>{tr('Zurück')}</span>
                 </button>
                 <button
                   type="button"
@@ -1100,7 +1076,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   {previewLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>Vorschau &amp; Validierung prüfen</span>
+                  <span>{tr('Vorschau & Validierung prüfen')}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -1137,7 +1113,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-800">
-                    Verhalten bei erkannten Duplikaten ({preview.summary.duplicateCount})
+                    {tr('Verhalten bei erkannten Duplikaten (')}{preview.summary.duplicateCount})
                   </label>
                   <select
                     value={duplicateStrategy}
@@ -1147,14 +1123,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
                   >
                     <option value="skip">
-                      Überspringen (Standard — bestehende Schüler unverändert)
-                    </option>
+                      {tr('Überspringen (Standard — bestehende Schüler unverändert)')}</option>
                     <option value="update_existing">
-                      Stundenstände &amp; fehlende Felder aktualisieren
-                    </option>
+                      {tr('Stundenstände & fehlende Felder aktualisieren')}</option>
                     <option value="create_new">
-                      Trotzdem neu anlegen (nur bei Namensgleichheit ohne E-Mail)
-                    </option>
+                      {tr('Trotzdem neu anlegen (nur bei Namensgleichheit ohne E-Mail)')}</option>
                   </select>
                 </div>
 
@@ -1168,12 +1141,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     />
                     <span>
                       <strong>
-                        Einladungs-E-Mails an neu importierte Schüler mit E-Mail-Adresse versenden
-                      </strong>
+                        {tr('Einladungs-E-Mails an neu importierte Schüler mit E-Mail-Adresse versenden')}</strong>
                       <span className="block text-[11px] text-slate-500">
-                        Standardmäßig deaktiviert, damit beim Erstimport keine ungewollten Massen-Mails
-                        versendet werden.
-                      </span>
+                        {tr('Standardmäßig deaktiviert, damit beim Erstimport keine ungewollten Massen-Mails versendet werden.')}</span>
                     </span>
                   </label>
 
@@ -1184,7 +1154,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                       onChange={(e) => setAddToFavorites(e.target.checked)}
                       className="h-4 w-4 rounded border-slate-300 text-teal-600"
                     />
-                    <span>Importierte Schüler direkt zu meinen Favoriten hinzufügen</span>
+                    <span>{tr('Importierte Schüler direkt zu meinen Favoriten hinzufügen')}</span>
                   </label>
                 </div>
               </div>
@@ -1193,12 +1163,12 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 <table className="w-full border-collapse text-left text-xs">
                   <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="p-2 font-semibold">Zeile</th>
-                      <th className="p-2 font-semibold">Status</th>
-                      <th className="p-2 font-semibold">Schüler &amp; Klasse</th>
-                      <th className="p-2 font-semibold">Adresse / Kontakt</th>
-                      <th className="p-2 font-semibold">Stunden (EH à 45&apos;)</th>
-                      <th className="p-2 font-semibold">Fahrzeugregel</th>
+                      <th className="p-2 font-semibold">{tr('Zeile')}</th>
+                      <th className="p-2 font-semibold">{tr('Status')}</th>
+                      <th className="p-2 font-semibold">{tr('Schüler & Klasse')}</th>
+                      <th className="p-2 font-semibold">{tr('Adresse / Kontakt')}</th>
+                      <th className="p-2 font-semibold">{tr('Stunden (EH à 45\')')}</th>
+                      <th className="p-2 font-semibold">{tr('Fahrzeugregel')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1217,18 +1187,15 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                         <td className="p-2">
                           {row.status === 'ready' && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-900">
-                              <CheckCircle2 className="h-3 w-3" /> Bereit
-                            </span>
+                              <CheckCircle2 className="h-3 w-3" /> {tr('Bereit')}</span>
                           )}
                           {row.status === 'duplicate' && (
                             <div>
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
-                                <AlertTriangle className="h-3 w-3" /> Duplikat
-                              </span>
+                                <AlertTriangle className="h-3 w-3" /> {tr('Duplikat')}</span>
                               {row.matchedViaQuickAdd && (
                                 <span className="mt-0.5 inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-900">
-                                  Schnell-Schüler verknüpft
-                                </span>
+                                  {tr('Schnell-Schüler verknüpft')}</span>
                               )}
                               {row.duplicateReason && (
                                 <div className="mt-0.5 text-[10.5px] text-amber-900">
@@ -1240,8 +1207,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                           {row.status === 'error' && (
                             <div>
                               <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10.5px] font-semibold text-rose-900">
-                                <XCircle className="h-3 w-3" /> Fehler
-                              </span>
+                                <XCircle className="h-3 w-3" /> {tr('Fehler')}</span>
                               <div className="mt-0.5 text-[10.5px] text-rose-800">
                                 {row.errors.join(' · ')}
                               </div>
@@ -1259,12 +1225,12 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                             {row.normalized?.trainingStatus &&
                               row.normalized.trainingStatus !== 'active' && (
                                 <span className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-800">
-                                  Status: {row.normalized.trainingStatus}
+                                  {tr('Status:')}{' '}{row.normalized.trainingStatus}
                                 </span>
                               )}
                             {row.normalized?.practicalExamDate && (
                               <span className="ml-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
-                                Prüfung: {formatDateDe(row.normalized.practicalExamDate)}
+                                {tr('Prüfung:')}{' '}{formatDateDe(row.normalized.practicalExamDate)}
                               </span>
                             )}
                           </div>
@@ -1303,8 +1269,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                               </span>
                               {row.normalized.b197ManualActive && (
                                 <span className="mt-0.5 block w-fit rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-900">
-                                  B197 → Schalter aktiv
-                                </span>
+                                  {tr('B197 → Schalter aktiv')}</span>
                               )}
                             </div>
                           )}
@@ -1320,14 +1285,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <strong className="text-sm text-amber-950">
-                        Abgeschlossene / weggefallene Schüler (Vorschlag zur Archivierung:{' '}
+                        {tr('Abgeschlossene / weggefallene Schüler (Vorschlag zur Archivierung:')}{' '}
                         {preview.archiveCandidates?.length ?? 0})
                       </strong>
                       <p className="text-[11px] text-amber-900">
-                        Archivierte Schüler werden für KI-Planer, Erinnerungen &amp; Nachrücker
-                        ausgeblendet. Unterschriften, Quittungen &amp; Historie bleiben vollständig
-                        erhalten.
-                      </p>
+                        {tr('Archivierte Schüler werden für KI-Planer, Erinnerungen & Nachrücker ausgeblendet. Unterschriften, Quittungen & Historie bleiben vollständig erhalten.')}</p>
                     </div>
                     {importMode === 'full_sync' && (
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
@@ -1338,7 +1300,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                           onChange={(e) => handleToggleSuggestMissing(e.target.checked)}
                           className="rounded border-amber-400 text-amber-700"
                         />
-                        <span>Fehlende Schüler vorschlagen</span>
+                        <span>{tr('Fehlende Schüler vorschlagen')}</span>
                       </label>
                     )}
                   </div>
@@ -1370,12 +1332,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                                   className="rounded border-amber-400 text-amber-700"
                                 />
                                 <span>
-                                  {cand.fullName} (Klasse {cand.licenseClass})
+                                  {cand.fullName} {tr('(Klasse')}{' '}{cand.licenseClass})
                                 </span>
                                 {cand.createdViaQuickAdd && (
                                   <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] text-indigo-800">
-                                    Schnell-Anlage
-                                  </span>
+                                    {tr('Schnell-Anlage')}</span>
                                 )}
                               </label>
                               <div className="flex items-center gap-2">
@@ -1396,8 +1357,8 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                                   }
                                   className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px]"
                                 >
-                                  <option value="archived">Archivieren</option>
-                                  <option value="passed">Prüfung bestanden</option>
+                                  <option value="archived">{tr('Archivieren')}</option>
+                                  <option value="passed">{tr('Prüfung bestanden')}</option>
                                 </select>
                               </div>
                             </div>
@@ -1405,8 +1366,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                             {cand.futureRidesCount > 0 && (
                               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-900">
                                 <span className="font-semibold">
-                                  Achtung: {cand.futureRidesCount} geplante Zukunftsfahrt(en) ab
-                                  heute ({cand.futureRideDates.slice(0, 3).map(formatDateDe).join(', ')}
+                                  {tr('Achtung:')}{' '}{cand.futureRidesCount} {tr('geplante Zukunftsfahrt(en) ab heute (')}{cand.futureRideDates.slice(0, 3).map(formatDateDe).join(', ')}
                                   {cand.futureRideDates.length > 3 ? '…' : ''})
                                 </span>
                                 <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
@@ -1425,7 +1385,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                                     }
                                     className="rounded border-rose-400 text-rose-700"
                                   />
-                                  <span>Zukünftige Fahrten automatisch stornieren &amp; Slots freigeben</span>
+                                  <span>{tr('Zukünftige Fahrten automatisch stornieren & Slots freigeben')}</span>
                                 </label>
                               </div>
                             )}
@@ -1444,7 +1404,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-sm text-slate-700"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  <span>Zurück zum Mapping</span>
+                  <span>{tr('Zurück zum Mapping')}</span>
                 </button>
                 <button
                   type="button"
@@ -1453,7 +1413,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   {executing && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>Import jetzt durchführen</span>
+                  <span>{tr('Import jetzt durchführen')}</span>
                 </button>
               </div>
             </div>
@@ -1464,31 +1424,31 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                  <div className="text-slate-600">Neu angelegt</div>
+                  <div className="text-slate-600">{tr('Neu angelegt')}</div>
                   <div className="text-xl font-bold text-emerald-800">
                     {executeResult.summary.createdCount}
                   </div>
                 </div>
                 <div className="rounded-xl border border-sky-200 bg-sky-50 p-3">
-                  <div className="text-slate-600">Aktualisiert</div>
+                  <div className="text-slate-600">{tr('Aktualisiert')}</div>
                   <div className="text-xl font-bold text-sky-800">
                     {executeResult.summary.updatedCount}
                   </div>
                 </div>
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                  <div className="text-slate-600">Übersprungen</div>
+                  <div className="text-slate-600">{tr('Übersprungen')}</div>
                   <div className="text-xl font-bold text-amber-800">
                     {executeResult.summary.skippedCount}
                   </div>
                 </div>
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
-                  <div className="text-slate-600">Fehlerhafte Zeilen</div>
+                  <div className="text-slate-600">{tr('Fehlerhafte Zeilen')}</div>
                   <div className="text-xl font-bold text-rose-800">
                     {executeResult.summary.errorCount}
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-slate-600">Einladungs-Mails</div>
+                  <div className="text-slate-600">{tr('Einladungs-Mails')}</div>
                   <div className="text-xl font-bold text-slate-800">
                     {executeResult.summary.invitesQueuedOrSent}
                   </div>
@@ -1497,10 +1457,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   (executeResult.summary.cancelledFutureRidesCount ?? 0) > 0) && (
                   <div className="col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 sm:col-span-5">
                     <div className="text-amber-900">
-                      <strong>Delta-Abgleich:</strong>{' '}
-                      {executeResult.summary.archivedCount ?? 0} Schüler archiviert/bestanden
-                      {(executeResult.summary.cancelledFutureRidesCount ?? 0) > 0
-                        ? ` · ${executeResult.summary.cancelledFutureRidesCount} zukünftige Fahrten storniert & Zeitslots freigegeben`
+                      <strong>{tr('Delta-Abgleich:')}</strong>{' '}
+                      {executeResult.summary.archivedCount ?? 0} {tr('Schüler archiviert/bestanden')}{' '}{(executeResult.summary.cancelledFutureRidesCount ?? 0) > 0
+                        ? tr('· {{v0}} zukünftige Fahrten storniert & Zeitslots freigegeben', { v0: executeResult.summary.cancelledFutureRidesCount })
                         : ''}
                     </div>
                   </div>
@@ -1509,17 +1468,13 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
               {executeResult.templateSaved && (
                 <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
-                  Vorlage „{executeResult.templateSaved.name}“ gespeichert und ab sofort für künftige
-                  Importe verfügbar.
-                </div>
+                  {tr('Vorlage „')}{executeResult.templateSaved.name}{tr('“ gespeichert und ab sofort für künftige Importe verfügbar.')}</div>
               )}
 
               {executeResult.errorCsv && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
                   <span>
-                    Es gab <strong>{executeResult.summary.errorCount}</strong> fehlerhafte Zeilen, die
-                    nicht importiert wurden (valide Zeilen wurden sauber übernommen).
-                  </span>
+                    {tr('Es gab')}{' '}<strong>{executeResult.summary.errorCount}</strong> {tr('fehlerhafte Zeilen, die nicht importiert wurden (valide Zeilen wurden sauber übernommen).')}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -1532,7 +1487,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-800 hover:bg-rose-100"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>Fehler-CSV herunterladen</span>
+                    <span>{tr('Fehler-CSV herunterladen')}</span>
                   </button>
                 </div>
               )}
@@ -1542,10 +1497,10 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 <div className="flex items-center gap-2 text-slate-700">
                   <MapPin className="h-4 w-4 text-teal-700" />
                   <span>
-                    <strong>Hintergrund-Geocoding:</strong>{' '}
+                    <strong>{tr('Hintergrund-Geocoding:')}</strong>{' '}
                     {geoStatus
-                      ? `${geoStatus.pendingCount} ausstehend · ${geoStatus.resolvedCount} aufgelöst · ${geoStatus.failedCount} offen`
-                      : `${executeResult.summary.geocodingQueuedCount} Adressen in Warteschlange`}
+                      ? tr('{{v0}} ausstehend · {{v1}} aufgelöst · {{v2}} offen', { v0: geoStatus.pendingCount, v1: geoStatus.resolvedCount, v2: geoStatus.failedCount })
+                      : tr('{{v0}} Adressen in Warteschlange', { v0: executeResult.summary.geocodingQueuedCount })}
                   </span>
                 </div>
                 <button
@@ -1560,7 +1515,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Status aktualisieren</span>
+                  <span>{tr('Status aktualisieren')}</span>
                 </button>
               </div>
 
@@ -1572,7 +1527,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Diesen Importlauf rückgängig machen (Rollback)</span>
+                  <span>{tr('Diesen Importlauf rückgängig machen (Rollback)')}</span>
                 </button>
 
                 <button
@@ -1580,8 +1535,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   onClick={handleClose}
                   className="rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800"
                 >
-                  Fertig &amp; Schließen
-                </button>
+                  {tr('Fertig & Schließen')}</button>
               </div>
             </div>
           )}
@@ -1590,9 +1544,9 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
       <ConfirmDialog
         isOpen={Boolean(rollbackTargetBatch)}
-        title="Importlauf vollständig rückgängig machen?"
+        title={tr('Importlauf vollständig rückgängig machen?')}
         message="Alle neu angelegten Fahrschüler dieses Importlaufs werden unwiderruflich aus der Datenbank entfernt (nur möglich, solange noch keine Termine für sie geplant wurden)."
-        confirmLabel={rollingBack ? 'Rollback läuft…' : 'Importlauf entfernen'}
+        confirmLabel={rollingBack ? tr('Rollback läuft…') : tr('Importlauf entfernen')}
         destructive
         onConfirm={() => void handleRollbackBatch()}
         onCancel={() => setRollbackTargetBatch(null)}

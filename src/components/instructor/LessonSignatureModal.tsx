@@ -26,6 +26,7 @@ import { Modal } from '../common/Modal';
 import { SignaturePadCanvas } from '../common/SignaturePadCanvas';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { LessonTopicPicker } from './LessonTopicPicker';
+import { useI18n } from '../../store/I18nContext';
 
 interface LessonSignatureModalProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
   lesson,
   onClose,
 }) => {
+  const { tr } = useI18n();
   const {
     workspace,
     signLessonInCar,
@@ -225,8 +227,8 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      title="Fahrstunde quittieren & unterschreiben"
-      subtitle={`Bestätigung für ${student?.fullName ?? 'Fahrschüler'}`}
+      title={tr('Fahrstunde quittieren & unterschreiben')}
+      subtitle={tr('Bestätigung für {{v0}}', { v0: student?.fullName ?? 'Fahrschüler' })}
       onClose={onClose}
       maxWidthClass="max-w-xl"
     >
@@ -239,16 +241,14 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                 {student?.fullName ?? 'Fahrschüler'}
               </div>
               <div className="text-xs text-slate-600">
-                {formatDateDe(lesson.date)} · {lesson.startTime}–{lesson.endTime} Uhr
-              </div>
+                {formatDateDe(lesson.date)} · {lesson.startTime}–{lesson.endTime} {tr('Uhr')}</div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
-                {unitsCount} × {unitMinutes} Min. ({lesson.durationMin} Min.)
-              </span>
+                {unitsCount} × {unitMinutes} {tr('Min. (')}{lesson.durationMin} {tr('Min.)')}</span>
               {student && (
                 <span className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700">
-                  Kl. {student.licenseClass}
+                  {tr('Kl.')}{' '}{student.licenseClass}
                 </span>
               )}
             </div>
@@ -258,7 +258,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={lesson.category ?? 'regular'} />
               <span className="text-xs text-slate-600">
-                {RIDE_CATEGORY_LABELS[lesson.category ?? 'regular']}
+                {tr(RIDE_CATEGORY_LABELS[lesson.category ?? 'regular'])}
               </span>
             </div>
             <VehicleBadge
@@ -272,12 +272,11 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
 
           {student?.licenseClass === 'B197' && lesson.transmission === 'manual' && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11.5px] font-medium text-indigo-900">
-              Wichtiger B197-Nachweis: Diese Einheit wird als{' '}
-              <strong>Schaltwagen-Ausbildungsstunde</strong> dokumentiert.
+              {tr('Wichtiger B197-Nachweis: Diese Einheit wird als')}{' '}
+              <strong>{tr('Schaltwagen-Ausbildungsstunde')}</strong> dokumentiert.
               {lesson.isB197TestDrive && lesson.b197TestDrivePassed && (
                 <span className="ml-1 font-bold text-emerald-800">
-                  · Als 15-Min.-Testfahrt (§ 17a FeV) bestätigt
-                </span>
+                  {tr('· Als 15-Min.-Testfahrt (§ 17a FeV) bestätigt')}</span>
               )}
             </div>
           )}
@@ -289,19 +288,15 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
             <div>
               {offlineQueuedItem ? (
                 <>
-                  <strong>Offline gepuffert:</strong> Diese Unterschrift wurde am{' '}
+                  <strong>{tr('Offline gepuffert:')}</strong> {tr('Diese Unterschrift wurde am')}{' '}
                   {new Date(offlineQueuedItem.signedAt).toLocaleString('de-DE', {
                     dateStyle: 'short',
                     timeStyle: 'short',
                   })}{' '}
-                  erfasst und wartet auf automatische Übertragung bei Empfang.
-                </>
+                  {tr('erfasst und wartet auf automatische Übertragung bei Empfang.')}</>
               ) : (
                 <>
-                  <strong>Funkloch / Offline-Modus:</strong> Sie können die Stunde trotzdem jetzt
-                  unterschreiben lassen. Die Signatur wird sicher zwischengespeichert und
-                  automatisch synchronisiert.
-                </>
+                  <strong>{tr('Funkloch / Offline-Modus:')}</strong> {tr('Sie können die Stunde trotzdem jetzt unterschreiben lassen. Die Signatur wird sicher zwischengespeichert und automatisch synchronisiert.')}</>
               )}
             </div>
           </div>
@@ -312,13 +307,13 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
             <div className="rounded-2xl border border-emerald-300 bg-emerald-50/80 p-4 text-xs text-emerald-950 space-y-1.5">
               <div className="flex items-center gap-2 font-bold text-emerald-900">
                 <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                <span>{formatSignatureStatusLabel(lesson.signatureStatus)}</span>
+                <span>{tr(formatSignatureStatusLabel(lesson.signatureStatus))}</span>
               </div>
               {lesson.signedAt && (
                 <div className="flex items-center gap-1.5 text-emerald-800">
                   <Clock3 className="h-3.5 w-3.5" />
                   <span>
-                    Zeitstempel:{' '}
+                    {tr('Zeitstempel:')}{' '}
                     {new Date(lesson.signedAt).toLocaleString('de-DE', {
                       dateStyle: 'medium',
                       timeStyle: 'short',
@@ -329,9 +324,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
               <div className="flex items-start gap-1.5 pt-1 text-emerald-900">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Änderungsschutz aktiv: Datum, Dauer, Kategorie, Getriebe und Thema (
-                  <strong>{lesson.lessonTopic || '—'}</strong>) sind revisionssicher gesperrt.
-                </span>
+                  {tr('Änderungsschutz aktiv: Datum, Dauer, Kategorie, Getriebe und Thema (')}{' '}<strong>{lesson.lessonTopic || '—'}</strong>{tr(') sind revisionssicher gesperrt.')}</span>
               </div>
             </div>
 
@@ -343,15 +336,14 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Unterschrift für Korrektur zurücksetzen…</span>
+                  <span>{tr('Unterschrift für Korrektur zurücksetzen…')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
                 >
-                  Schließen
-                </button>
+                  {tr('Schließen')}</button>
               </div>
             ) : (
               <form
@@ -361,14 +353,11 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                 <div className="flex items-start gap-2 text-xs text-amber-950">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                   <span>
-                    Das Zurücksetzen entfernt die gespeicherte Schüler-Unterschrift und wird mit
-                    Grund im Audit-Log protokolliert. Danach muss die Stunde neu bestätigt werden.
-                  </span>
+                    {tr('Das Zurücksetzen entfernt die gespeicherte Schüler-Unterschrift und wird mit Grund im Audit-Log protokolliert. Danach muss die Stunde neu bestätigt werden.')}</span>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-800">
-                    Korrekturgrund *
-                  </label>
+                    {tr('Korrekturgrund *')}</label>
                   <input
                     type="text"
                     required
@@ -376,7 +365,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                     maxLength={300}
                     value={resetReason}
                     onChange={(e) => setResetReason(e.target.value)}
-                    placeholder="z. B. Falscher Schüler gewählt / Fahrzeug-Nachtrag erforderlich"
+                    placeholder={tr('z. B. Falscher Schüler gewählt / Fahrzeug-Nachtrag erforderlich')}
                     className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs"
                   />
                 </div>
@@ -387,15 +376,14 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                     onClick={() => setResetOpen(false)}
                     className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
                   >
-                    Abbrechen
-                  </button>
+                    {tr('Abbrechen')}</button>
                   <button
                     type="submit"
                     disabled={resetting}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                   >
                     {resetting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>Unterschrift zurücksetzen</span>
+                    <span>{tr('Unterschrift zurücksetzen')}</span>
                   </button>
                 </div>
               </form>
@@ -422,18 +410,15 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-indigo-950">
-                    B197-Schaltkompetenz &amp; Testfahrt (§ 17a FeV)
-                  </span>
+                    {tr('B197-Schaltkompetenz & Testfahrt (§ 17a FeV)')}</span>
                   <span className="text-[11px] font-semibold text-indigo-800">
-                    Stand nach Stunde: {existingPriorManualMin + currentRideManualMin} /{' '}
-                    {requiredB197Min} Min.
-                  </span>
+                    {tr('Stand nach Stunde:')}{' '}{existingPriorManualMin + currentRideManualMin} /{' '}
+                    {requiredB197Min} {tr('Min.')}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Genutztes Getriebe
-                    </label>
+                      {tr('Genutztes Getriebe')}</label>
                     <select
                       value={transmissionUsed}
                       disabled={submitting}
@@ -447,14 +432,13 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                       }}
                       className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs"
                     >
-                      <option value="manual">Schaltgetriebe (zählt für B197)</option>
-                      <option value="automatic">Automatikgetriebe</option>
+                      <option value="manual">{tr('Schaltgetriebe (zählt für B197)')}</option>
+                      <option value="automatic">{tr('Automatikgetriebe')}</option>
                     </select>
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Netto-Schaltminuten dieser Fahrt
-                    </label>
+                      {tr('Netto-Schaltminuten dieser Fahrt')}</label>
                     <input
                       type="number"
                       min={0}
@@ -480,7 +464,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                       onChange={(e) => setIsB197TestDrive(e.target.checked)}
                       className="h-4 w-4 rounded border-indigo-300 text-indigo-700 focus:ring-indigo-600"
                     />
-                    <span>Als 15-Min.-Testfahrt nach § 17a FeV abschließen</span>
+                    <span>{tr('Als 15-Min.-Testfahrt nach § 17a FeV abschließen')}</span>
                   </label>
                 )}
 
@@ -489,8 +473,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Dauer der Testfahrt (Min., mind. 15)
-                        </label>
+                          {tr('Dauer der Testfahrt (Min., mind. 15)')}</label>
                         <input
                           type="number"
                           min={15}
@@ -509,7 +492,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                           onChange={(e) => setUrbanRuralConfirmed(e.target.checked)}
                           className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                         />
-                        <span>Innerorts &amp; außerorts auf Schaltwagen gefahren bestätigt *</span>
+                        <span>{tr('Innerorts & außerorts auf Schaltwagen gefahren bestätigt *')}</span>
                       </label>
                     </div>
                     {!b197TestDriveValidation.ok && (
@@ -531,10 +514,9 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
             {student && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
-                  <span>Schnell-Check Prüfungsreife (optional, unter 5 Sek.)</span>
+                  <span>{tr('Schnell-Check Prüfungsreife (optional, unter 5 Sek.)')}</span>
                   <span className="text-[11px] font-normal text-slate-500">
-                    1–2 Bereiche antippen
-                  </span>
+                    {tr('1–2 Bereiche antippen')}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {(workspace.school?.competencyAreas?.length
@@ -588,10 +570,8 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
             )}
 
             <p className="text-[11px] leading-snug text-slate-500">
-              Mit der Unterschrift bestätigt der Fahrschüler Datum, Dauer ({lesson.durationMin}{' '}
-              Min.), Kategorie und Thema dieser Ausbildungsfahrt. Nach dem Speichern sind diese
-              Angaben gegen versehentliches Überschreiben gesperrt.
-            </p>
+              {tr('Mit der Unterschrift bestätigt der Fahrschüler Datum, Dauer (')}{lesson.durationMin}{' '}
+              {tr('Min.), Kategorie und Thema dieser Ausbildungsfahrt. Nach dem Speichern sind diese Angaben gegen versehentliches Überschreiben gesperrt.')}</p>
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
               <button
@@ -600,8 +580,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                 onClick={onClose}
                 className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                Abbrechen
-              </button>
+                {tr('Abbrechen')}</button>
               <button
                 type="submit"
                 disabled={
@@ -616,7 +595,7 @@ export const LessonSignatureModal: React.FC<LessonSignatureModalProps> = ({
                 ) : (
                   <CheckCircle2 className="h-4 w-4" />
                 )}
-                <span>Bestätigen &amp; speichern</span>
+                <span>{tr('Bestätigen & speichern')}</span>
               </button>
             </div>
           </form>

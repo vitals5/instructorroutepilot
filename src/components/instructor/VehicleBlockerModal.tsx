@@ -22,6 +22,7 @@ import type {
   VehicleBlockType,
 } from '../../types/api';
 import { Modal } from '../common/Modal';
+import { useI18n } from '../../store/I18nContext';
 
 interface VehicleBlockerModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
   prefillBlockType,
   onClose,
 }) => {
+  const { tr } = useI18n();
   const {
     workspace,
     checkVehicleBlockerConflicts,
@@ -225,9 +227,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
       if (res.resolvedCount > 0) {
         pushToast(
           'success',
-          `Fahrzeug-Blocker gespeichert (${res.resolvedCount} betroffene Termin${
-            res.resolvedCount === 1 ? '' : 'e'
-          } angepasst).`,
+          tr('Fahrzeug-Blocker gespeichert ({{v0}} betroffene Termin{{v1}} angepasst).', { v0: res.resolvedCount, v1: res.resolvedCount === 1 ? '' : 'e' }),
         );
       } else {
         pushToast(
@@ -248,12 +248,12 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
       isOpen={isOpen}
       title={
         initialBlocker
-          ? 'Fahrzeug-Blocker bearbeiten'
+          ? tr('Fahrzeug-Blocker bearbeiten')
           : blockType === 'charging'
             ? 'E-Auto Ladefenster / Fahrzeug-Blocker anlegen'
             : 'Werkstatt-, HU- oder Lade-Blocker anlegen'
       }
-      subtitle="Sperrt das ausgewählte Fahrzeug zentral über alle Fahrlehrer der Fahrschule."
+      subtitle={tr('Sperrt das ausgewählte Fahrzeug zentral über alle Fahrlehrer der Fahrschule.')}
       onClose={onClose}
       maxWidthClass="max-w-xl"
     >
@@ -261,8 +261,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Betroffenes Fahrzeug *
-            </label>
+              {tr('Betroffenes Fahrzeug *')}</label>
             <select
               required
               value={vehicleId}
@@ -272,7 +271,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
               {workspace.vehicles.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.code} · {v.label}
-                  {v.isElectric ? ' (E-Auto)' : ''}
+                  {v.isElectric ? tr('(E-Auto)') : ''}
                 </option>
               ))}
             </select>
@@ -280,8 +279,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Kategorie / Grund *
-            </label>
+              {tr('Kategorie / Grund *')}</label>
             <select
               value={blockType}
               onChange={(e) => {
@@ -300,7 +298,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
             >
               {ALL_VEHICLE_BLOCK_TYPES.map((bt) => (
                 <option key={bt} value={bt}>
-                  {VEHICLE_BLOCK_TYPE_LABELS[bt]}
+                  {tr(VEHICLE_BLOCK_TYPE_LABELS[bt])}
                 </option>
               ))}
             </select>
@@ -309,7 +307,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Startdatum *</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Startdatum *')}</label>
             <input
               type="date"
               required
@@ -322,7 +320,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Startzeit *</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Startzeit *')}</label>
             <input
               type="time"
               required
@@ -332,7 +330,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Enddatum *</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Enddatum *')}</label>
             <input
               type="date"
               required
@@ -343,7 +341,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Endzeit *</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Endzeit *')}</label>
             <input
               type="time"
               required
@@ -357,26 +355,25 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Übergabe-Filiale nach Ende (für KI & Anschlussplanung)
-            </label>
+              {tr('Übergabe-Filiale nach Ende (für KI & Anschlussplanung)')}</label>
             <select
               value={locationBranchId}
               onChange={(e) => setLocationBranchId(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="">Kein fester Filialbezug / Siehe Adresse</option>
+              <option value="">{tr('Kein fester Filialbezug / Siehe Adresse')}</option>
               {workspace.branches
                 .filter((b) => b.isActive)
                 .map((b) => (
                   <option key={b.id} value={b.id}>
-                    Filiale {b.name}
+                    {tr('Filiale')}{' '}{b.name}
                   </option>
                 ))}
             </select>
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {blockType === 'charging' ? 'Ladeort / Wallbox' : 'Werkstatt- / Übergabeort'}
+              {blockType === 'charging' ? tr('Ladeort / Wallbox') : tr('Werkstatt- / Übergabeort')}
             </label>
             <input
               type="text"
@@ -384,8 +381,8 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
               onChange={(e) => setLocationLabel(e.target.value)}
               placeholder={
                 blockType === 'charging'
-                  ? 'z. B. Schnellladepark Nord / Wallbox Filiale'
-                  : 'z. B. Autohaus Müller, Industriestr. 4'
+                  ? tr('z. B. Schnellladepark Nord / Wallbox Filiale')
+                  : tr('z. B. Autohaus Müller, Industriestr. 4')
               }
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
@@ -394,13 +391,12 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
 
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">
-            Notiz / Erinnerungsvermerk (optional)
-          </label>
+            {tr('Notiz / Erinnerungsvermerk (optional)')}</label>
           <input
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="z. B. Inspektion 60.000 km oder nächste HU am 01.06.2027"
+            placeholder={tr('z. B. Inspektion 60.000 km oder nächste HU am 01.06.2027')}
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
           />
         </div>
@@ -408,7 +404,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
         {checkingConflicts && (
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-700" />
-            <span>Prüfe bestehende Fahrstunden in der Fahrschule auf Terminkonflikte…</span>
+            <span>{tr('Prüfe bestehende Fahrstunden in der Fahrschule auf Terminkonflikte…')}</span>
           </div>
         )}
 
@@ -418,13 +414,9 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <div className="font-bold">
-                  {conflicts.length} bestehende Fahrstunde{conflicts.length === 1 ? '' : 'n'} im
-                  Sperrzeitraum gefunden!
-                </div>
+                  {conflicts.length} {tr('bestehende Fahrstunde')}{conflicts.length === 1 ? '' : 'n'} {tr('im Sperrzeitraum gefunden!')}</div>
                 <p className="mt-0.5 text-amber-900">
-                  Wählen Sie, ob ein freies Ersatzfahrzeug zugewiesen oder die betroffenen Termine
-                  zur Umplanung als Entwurf markiert werden sollen.
-                </p>
+                  {tr('Wählen Sie, ob ein freies Ersatzfahrzeug zugewiesen oder die betroffenen Termine zur Umplanung als Entwurf markiert werden sollen.')}</p>
               </div>
             </div>
 
@@ -438,8 +430,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
                     : 'border-amber-300 bg-white text-slate-700 hover:bg-amber-100'
                 }`}
               >
-                Kompatibles Ersatzfahrzeug zuweisen
-              </button>
+                {tr('Kompatibles Ersatzfahrzeug zuweisen')}</button>
               <button
                 type="button"
                 onClick={() => setConflictAction('mark_reschedule')}
@@ -449,8 +440,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
                     : 'border-amber-300 bg-white text-slate-700 hover:bg-amber-100'
                 }`}
               >
-                Zur Umplanung markieren (Entwurf)
-              </button>
+                {tr('Zur Umplanung markieren (Entwurf)')}</button>
             </div>
 
             <div className="space-y-2">
@@ -461,12 +451,12 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
                 >
                   <div>
                     <div className="font-semibold text-slate-900">
-                      {formatDateDe(c.date)} · {c.startTime}–{c.endTime} Uhr · {c.studentName} (Kl.{' '}
+                      {formatDateDe(c.date)} · {c.startTime}–{c.endTime} {tr('Uhr ·')}{' '}{c.studentName} {tr('(Kl.')}{' '}
                       {c.licenseClass})
                     </div>
                     <div className="text-[11px] text-slate-600">
-                      Fahrlehrer: {c.instructorName}
-                      {c.isSecondaryVehicleBlocked ? ' · Gesperrt als Zweitfahrzeug/Anhänger' : ''}
+                      {tr('Fahrlehrer:')}{' '}{c.instructorName}
+                      {c.isSecondaryVehicleBlocked ? tr('· Gesperrt als Zweitfahrzeug/Anhänger') : ''}
                     </div>
                   </div>
                   {conflictAction === 'reassign_vehicle' && (
@@ -482,7 +472,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
                           }
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         >
-                          <option value="">Ersatzfahrzeug wählen…</option>
+                          <option value="">{tr('Ersatzfahrzeug wählen…')}</option>
                           {c.compatibleReplacementVehicles.map((rv) => (
                             <option key={rv.id} value={rv.id}>
                               {rv.code} · {rv.label}
@@ -491,8 +481,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
                         </select>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700">
-                          Kein freies Ersatzfahrzeug – bitte „Zur Umplanung markieren“ nutzen
-                        </span>
+                          {tr('Kein freies Ersatzfahrzeug – bitte „Zur Umplanung markieren“ nutzen')}</span>
                       )}
                     </div>
                   )}
@@ -514,8 +503,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
             onClick={onClose}
             className="rounded-xl border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
           >
-            Abbrechen
-          </button>
+            {tr('Abbrechen')}</button>
           <button
             type="submit"
             disabled={saving}
@@ -534,7 +522,7 @@ export const VehicleBlockerModal: React.FC<VehicleBlockerModalProps> = ({
             )}
             <span>
               {saving
-                ? 'Speichere…'
+                ? tr('Speichere…')
                 : initialBlocker
                   ? 'Änderungen speichern'
                   : 'Fahrzeug-Blocker speichern'}

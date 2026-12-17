@@ -38,10 +38,12 @@ import { EmptyState } from '../common/EmptyState';
 import { SectionCard, SummaryStrip } from '../common/UiChrome';
 import { VehicleBadge } from '../common/VehicleBadge';
 import { TrainingProofPrintModal } from './TrainingProofPrintModal';
+import { useI18n } from '../../store/I18nContext';
 
 type FilterStatus = 'open' | 'pending' | 'exported' | 'synced' | 'ignored' | 'all';
 
 export const BillingSyncView: React.FC = () => {
+  const { tr } = useI18n();
   const { workspace, setOpenBillingSyncCount, reloadWorkspace } = useInstructor();
   const { pushToast } = useToast();
 
@@ -276,8 +278,8 @@ export const BillingSyncView: React.FC = () => {
       <SectionCard
         tone="teal"
         icon={<Filter className="h-4.5 w-4.5" />}
-        title="Übergabe-Filter & Export (Brücke zu fahren-lernen, Click & Learn & Co.)"
-        subtitle="Prüfen Sie absolvierte Fahrstunden und kostenpflichtige Ausfallstunden nach Schüler, exportieren Sie die Liste oder haken Sie übertragene Positionen revisionssicher ab."
+        title={tr('Übergabe-Filter & Export (Brücke zu fahren-lernen, Click & Learn & Co.)')}
+        subtitle={tr('Prüfen Sie absolvierte Fahrstunden und kostenpflichtige Ausfallstunden nach Schüler, exportieren Sie die Liste oder haken Sie übertragene Positionen revisionssicher ab.')}
         action={
           <button
             type="button"
@@ -286,14 +288,14 @@ export const BillingSyncView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
+            <span>{tr('Aktualisieren')}</span>
           </button>
         }
       >
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Von Datum</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Von Datum')}</label>
               <input
                 type="date"
                 value={startDate}
@@ -302,7 +304,7 @@ export const BillingSyncView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Bis Datum</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Bis Datum')}</label>
               <input
                 type="date"
                 value={endDate}
@@ -313,14 +315,13 @@ export const BillingSyncView: React.FC = () => {
             {canFilterByInstructor && (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Fahrlehrer
-                </label>
+                  {tr('Fahrlehrer')}</label>
                 <select
                   value={instructorId}
                   onChange={(e) => setInstructorId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 >
-                  <option value="">Alle Fahrlehrer</option>
+                  <option value="">{tr('Alle Fahrlehrer')}</option>
                   {(data?.availableInstructors ?? []).map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.fullName}
@@ -330,13 +331,13 @@ export const BillingSyncView: React.FC = () => {
               </div>
             )}
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Filiale</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Filiale')}</label>
               <select
                 value={branchId}
                 onChange={(e) => setBranchId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
               >
-                <option value="">Alle Filialen</option>
+                <option value="">{tr('Alle Filialen')}</option>
                 {(data?.availableBranches ?? []).map((br) => (
                   <option key={br.id} value={br.id}>
                     {br.name}
@@ -345,13 +346,13 @@ export const BillingSyncView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Fahrschüler</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Fahrschüler')}</label>
               <select
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
               >
-                <option value="">Alle Fahrschüler</option>
+                <option value="">{tr('Alle Fahrschüler')}</option>
                 {(data?.availableStudents ?? []).map((st) => (
                   <option key={st.id} value={st.id}>
                     {st.fullName} ({st.licenseClass})
@@ -361,26 +362,25 @@ export const BillingSyncView: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Abgleich-Status
-              </label>
+                {tr('Abgleich-Status')}</label>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as FilterStatus)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
               >
-                <option value="open">Nur offene (Offen + Exportiert)</option>
-                <option value="pending">Nur Offen</option>
-                <option value="exported">Exportiert (wartet auf Quittung)</option>
-                <option value="synced">Bereits übertragen</option>
-                <option value="ignored">Ignoriert / Kulanz</option>
-                <option value="all">Alle Status</option>
+                <option value="open">{tr('Nur offene (Offen + Exportiert)')}</option>
+                <option value="pending">{tr('Nur Offen')}</option>
+                <option value="exported">{tr('Exportiert (wartet auf Quittung)')}</option>
+                <option value="synced">{tr('Bereits übertragen')}</option>
+                <option value="ignored">{tr('Ignoriert / Kulanz')}</option>
+                <option value="all">{tr('Alle Status')}</option>
               </select>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-semibold text-slate-500">Zeitraum-Schnellwahl:</span>
+              <span className="font-semibold text-slate-500">{tr('Zeitraum-Schnellwahl:')}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -389,8 +389,7 @@ export const BillingSyncView: React.FC = () => {
                 }}
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
               >
-                Letzte 30 Tage
-              </button>
+                {tr('Letzte 30 Tage')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -400,8 +399,7 @@ export const BillingSyncView: React.FC = () => {
                 }}
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
               >
-                Aktueller Monat
-              </button>
+                {tr('Aktueller Monat')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -410,8 +408,7 @@ export const BillingSyncView: React.FC = () => {
                 }}
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
               >
-                Alle Zeiträume
-              </button>
+                {tr('Alle Zeiträume')}</button>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -421,7 +418,7 @@ export const BillingSyncView: React.FC = () => {
                   checked={markExportedOnCsv}
                   onChange={(e) => setMarkExportedOnCsv(e.target.checked)}
                 />
-                <span>CSV-Export auf „Exportiert“ umstellen</span>
+                <span>{tr('CSV-Export auf „Exportiert“ umstellen')}</span>
               </label>
 
               <button
@@ -431,7 +428,7 @@ export const BillingSyncView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
               >
                 <FileSpreadsheet className="h-4 w-4" />
-                <span>Excel-CSV exportieren</span>
+                <span>{tr('Excel-CSV exportieren')}</span>
               </button>
 
               {(summary?.openRidesCount ?? 0) > 0 && (
@@ -446,7 +443,7 @@ export const BillingSyncView: React.FC = () => {
                   ) : (
                     <CheckCheck className="h-4 w-4" />
                   )}
-                  <span>Alle {summary?.openRidesCount} offenen als übertragen markieren</span>
+                  <span>{tr('Alle')}{' '}{summary?.openRidesCount} {tr('offenen als übertragen markieren')}</span>
                 </button>
               )}
             </div>
@@ -457,13 +454,13 @@ export const BillingSyncView: React.FC = () => {
       {loading && !data ? (
         <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
           <Loader2 className="mr-2 h-4 w-4 animate-spin text-teal-700" />
-          <span>Lade Abrechnungs-Abgleichliste…</span>
+          <span>{tr('Lade Abrechnungs-Abgleichliste…')}</span>
         </div>
       ) : groups.length === 0 ? (
         <EmptyState
           icon={<ClipboardCheck className="h-6 w-6" />}
-          title="Keine Positionen im gewählten Filter"
-          description="Sobald Fahrstunden auf „Absolviert“ oder „Kostenpflichtig abgesagt“ gesetzt werden, erscheinen sie hier automatisch für die Übergabe an fahren-lernen & Co."
+          title={tr('Keine Positionen im gewählten Filter')}
+          description={tr('Sobald Fahrstunden auf „Absolviert“ oder „Kostenpflichtig abgesagt“ gesetzt werden, erscheinen sie hier automatisch für die Übergabe an fahren-lernen & Co.')}
         />
       ) : (
         <div className="space-y-3">
@@ -499,7 +496,7 @@ export const BillingSyncView: React.FC = () => {
                           {group.studentName}
                         </span>
                         <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                          Klasse {group.licenseClass}
+                          {tr('Klasse')}{' '}{group.licenseClass}
                         </span>
                         {group.studentShortCode && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600">
@@ -513,12 +510,11 @@ export const BillingSyncView: React.FC = () => {
                         )}
                         {group.openUnitsCount > 0 ? (
                           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                            {group.openUnitsCount} Einh. offen ({group.openRidesCount})
+                            {group.openUnitsCount} {tr('Einh. offen (')}{group.openRidesCount})
                           </span>
                         ) : (
                           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            Alles quittiert ({group.totalUnits} Einh.)
-                          </span>
+                            {tr('Alles quittiert (')}{group.totalUnits} {tr('Einh.)')}</span>
                         )}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
@@ -529,38 +525,38 @@ export const BillingSyncView: React.FC = () => {
                         )}
                         {b.overland.units > 0 && (
                           <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                            ÜL: {b.overland.units}
+                            {tr('ÜL:')}{' '}{b.overland.units}
                           </span>
                         )}
                         {b.highway.units > 0 && (
                           <span className="rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-800 ring-1 ring-sky-200">
-                            AB: {b.highway.units}
+                            {tr('AB:')}{' '}{b.highway.units}
                           </span>
                         )}
                         {b.night.units > 0 && (
                           <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800 ring-1 ring-indigo-200">
-                            NF: {b.night.units}
+                            {tr('NF:')}{' '}{b.night.units}
                           </span>
                         )}
                         {b.specialClass.units > 0 && (
                           <span className="rounded-md bg-purple-50 px-2 py-0.5 font-semibold text-purple-800 ring-1 ring-purple-200">
-                            SF: {b.specialClass.units}
+                            {tr('SF:')}{' '}{b.specialClass.units}
                           </span>
                         )}
                         {b.practicalExam.count > 0 && (
                           <span className="rounded-md bg-teal-50 px-2 py-0.5 font-semibold text-teal-800 ring-1 ring-teal-200">
-                            PR: {b.practicalExam.count}
+                            {tr('PR:')}{' '}{b.practicalExam.count}
                           </span>
                         )}
                         {b.cancelledBillable.units > 0 && (
                           <span className="rounded-md bg-rose-50 px-2 py-0.5 font-semibold text-rose-800 ring-1 ring-rose-200">
-                            Ausfall (kostenpfl.): {b.cancelledBillable.units}
+                            {tr('Ausfall (kostenpfl.):')}{' '}{b.cancelledBillable.units}
                           </span>
                         )}
                         {(group.signedRidesCount ?? 0) > 0 && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
                             <CheckCircle2 className="h-3 w-3" />
-                            Quittiert: {group.signedRidesCount}
+                            {tr('Quittiert:')}{' '}{group.signedRidesCount}
                           </span>
                         )}
                       </div>
@@ -572,16 +568,16 @@ export const BillingSyncView: React.FC = () => {
                       type="button"
                       onClick={() => handlePrintStudentProof(group)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                      title="Unterschriftsreifen A4-Ausbildungsnachweis drucken oder als PDF speichern"
+                      title={tr('Unterschriftsreifen A4-Ausbildungsnachweis drucken oder als PDF speichern')}
                     >
                       <Printer className="h-3.5 w-3.5" />
-                      <span>A4-Nachweis</span>
+                      <span>{tr('A4-Nachweis')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => downloadBillingSyncCsv([group], `abgleich-${group.studentName.replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`)}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                      title="Nur diesen Schüler als Excel-CSV exportieren"
+                      title={tr('Nur diesen Schüler als Excel-CSV exportieren')}
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>CSV</span>
@@ -598,7 +594,7 @@ export const BillingSyncView: React.FC = () => {
                         ) : (
                           <Check className="h-3.5 w-3.5" />
                         )}
-                        <span>Alle offenen als übertragen markieren</span>
+                        <span>{tr('Alle offenen als übertragen markieren')}</span>
                       </button>
                     )}
                   </div>
@@ -633,8 +629,7 @@ export const BillingSyncView: React.FC = () => {
                                 {formatDateDe(r.date)} · {r.startTime}–{r.endTime}
                               </span>
                               <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800">
-                                {r.unitsCount} Einh. ({r.durationMin} Min.)
-                              </span>
+                                {r.unitsCount} {tr('Einh. (')}{r.durationMin} {tr('Min.)')}</span>
                                 <span
                                 className={`rounded px-2 py-0.5 text-[11px] font-bold ${
                                   isBillableCancel
@@ -648,48 +643,43 @@ export const BillingSyncView: React.FC = () => {
                               </span>
                               {r.isWarmUp && (
                                 <span className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-900">
-                                  Aufwärmfahrt
-                                </span>
+                                  {tr('Aufwärmfahrt')}</span>
                               )}
                               {r.category === 'practical_exam' && r.billableExamFee && (
                                 <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
-                                  Prüfungsgebühr
-                                </span>
+                                  {tr('Prüfungsgebühr')}</span>
                               )}
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${syncBadgeClass}`}
                               >
-                                {BILLING_SYNC_STATUS_LABELS[r.billingSyncStatus]}
+                                {tr(BILLING_SYNC_STATUS_LABELS[r.billingSyncStatus])}
                               </span>
                               {r.status === 'completed' && (
                                 r.signatureStatus === 'signed_in_car' ? (
                                   <span
-                                    title="Direkt im Fahrzeug vom Schüler unterschrieben"
+                                    title={tr('Direkt im Fahrzeug vom Schüler unterschrieben')}
                                     className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
-                                    Unterschrieben
-                                  </span>
+                                    {tr('Unterschrieben')}</span>
                                 ) : r.signatureStatus === 'confirmed_via_portal' ? (
                                   <span
-                                    title="Vom Fahrschüler über Portal bestätigt"
+                                    title={tr('Vom Fahrschüler über Portal bestätigt')}
                                     className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 ring-1 ring-sky-200"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
-                                    Portal-Quittung
-                                  </span>
+                                    {tr('Portal-Quittung')}</span>
                                 ) : (
                                   <span
-                                    title="Noch keine Schüler-Quittung vorhanden"
+                                    title={tr('Noch keine Schüler-Quittung vorhanden')}
                                     className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-200"
                                   >
                                     <Clock3 className="h-3 w-3" />
-                                    Quittung offen
-                                  </span>
+                                    {tr('Quittung offen')}</span>
                                 )
                               )}
                               <span className="text-xs text-slate-600">
-                                Fahrlehrer: <strong>{r.instructorName}</strong>
+                                {tr('Fahrlehrer:')}{' '}<strong>{r.instructorName}</strong>
                               </span>
                               <VehicleBadge
                                 code={r.vehicleCode}
@@ -713,17 +703,17 @@ export const BillingSyncView: React.FC = () => {
                               {r.lessonTopic && (
                                 <span className="inline-flex items-center gap-1 font-medium text-teal-900">
                                   <BookOpen className="h-3.5 w-3.5 text-teal-700" />
-                                  <span>Thema: {r.lessonTopic}</span>
+                                  <span>{tr('Thema:')}{' '}{r.lessonTopic}</span>
                                 </span>
                               )}
                               {isBillableCancel && r.cancellationReason && (
                                 <span className="text-rose-800">
-                                  Absagegrund: {r.cancellationReason}
+                                  {tr('Absagegrund:')}{' '}{r.cancellationReason}
                                 </span>
                               )}
                               {r.billingSyncedAt && (
                                 <span className="text-[11px] text-slate-500">
-                                  Quittiert am{' '}
+                                  {tr('Quittiert am')}{' '}
                                   {new Date(r.billingSyncedAt).toLocaleString('de-DE', {
                                     dateStyle: 'short',
                                     timeStyle: 'short',
@@ -747,7 +737,7 @@ export const BillingSyncView: React.FC = () => {
                                 ) : (
                                   <Check className="h-3.5 w-3.5" />
                                 )}
-                                <span>Übertragen</span>
+                                <span>{tr('Übertragen')}</span>
                               </button>
                             )}
                             {r.billingSyncStatus !== 'ignored' &&
@@ -758,8 +748,7 @@ export const BillingSyncView: React.FC = () => {
                                   onClick={() => void handleMarkRide(r.id, 'ignored')}
                                   className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                                 >
-                                  Ignorieren
-                                </button>
+                                  {tr('Ignorieren')}</button>
                               )}
                             {r.billingSyncStatus !== 'pending' && (
                               <button
@@ -769,7 +758,7 @@ export const BillingSyncView: React.FC = () => {
                                 className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                               >
                                 <RotateCcw className="h-3 w-3" />
-                                <span>Auf offen</span>
+                                <span>{tr('Auf offen')}</span>
                               </button>
                             )}
                           </div>

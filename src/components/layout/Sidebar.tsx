@@ -44,7 +44,7 @@ interface NavGroupItem {
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user, logout } = useAuth();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const {
     workspace,
     activeTab,
@@ -183,7 +183,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   user?.role,
                 )}`}
               >
-                {getRoleLabelDe(user?.role)}
+                {tr(getRoleLabelDe(user?.role))}
               </span>
             </div>
           </div>
@@ -192,7 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           type="button"
           onClick={onCloseMobile}
           className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 lg:hidden"
-          aria-label="Menü schließen"
+          aria-label={tr('Menü schließen')}
         >
           <X className="h-5 w-5" />
         </button>
@@ -202,7 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         {navGroups.map((group) => (
           <div key={group.groupLabel}>
             <div className="mb-1.5 px-3 text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
-              {group.groupLabel}
+              {tr(group.groupLabel)}
             </div>
             <div className="space-y-1">
               {group.items.map((item) => {
@@ -240,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                       >
                         {item.icon}
                       </span>
-                      <span>{item.label}</span>
+                      <span>{tr(item.label)}</span>
                     </span>
                     {item.badge !== undefined && (
                       <span
@@ -250,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                             : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {item.badge}
+                        {typeof item.badge === 'string' ? tr(item.badge) : item.badge}
                       </span>
                     )}
                   </button>
@@ -269,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             ) : (
               <Globe className="h-3.5 w-3.5 text-teal-700" />
             )}
-            <span>{getPlatformLabel()}</span>
+            <span>{tr(getPlatformLabel())}</span>
           </span>
         </div>
 
@@ -314,13 +314,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   onClick={() => setShowIosHint((prev) => !prev)}
                   className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-100"
                 >
-                  <span>Auf Home-Bildschirm</span>
+                  <span>{tr('Auf Home-Bildschirm')}</span>
                   <Download className="h-3.5 w-3.5 shrink-0 text-teal-700" />
                 </button>
                 {showIosHint && (
                   <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] leading-relaxed text-slate-600">
-                    Tippen Sie auf <strong>Teilen</strong> und wählen Sie{' '}
-                    <strong>„Zum Home-Bildschirm“</strong>.
+                    {tr('Tippen Sie auf')}{' '}<strong>{tr('Teilen')}</strong> {tr('und wählen Sie')}{' '}
+                    <strong>{tr('„Zum Home-Bildschirm“')}</strong>.
                   </div>
                 )}
               </div>
@@ -332,7 +332,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           className="flex items-center justify-between px-1 pt-0.5 text-[11px] text-slate-400"
           title={APP_VERSION_INFO.tooltip}
         >
-          <span>Version</span>
+          <span>{tr('Version')}</span>
           <span className="select-all font-mono text-[10.5px] text-slate-500">
             {APP_VERSION_INFO.label}
           </span>

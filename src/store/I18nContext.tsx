@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { getCachedLocaleBundle, interpolate, loadLocaleBundle } from '../i18n/loader';
+import {
+  getCachedLocaleBundle,
+  getCachedUiPhrases,
+  interpolate,
+  loadLocaleBundle,
+  loadUiPhrases,
+  translateUiPhrase,
+} from '../i18n/loader';
 import deMessages from '../i18n/locales/de';
 import {
   isRtlLanguage,
@@ -11,6 +18,7 @@ import {
   type TranslationDictionary,
   type TranslationKey,
 } from '../i18n/types';
+import type { UiPhraseMap } from '../i18n/uiPhrases/types';
 import { apiUpdateUserLanguage } from '../services/apiClient';
 import { useAuth } from './AuthContext';
 
@@ -66,7 +74,8 @@ export interface I18nContextValue {
   languageMeta: SupportedLanguageMeta;
   isRtl: boolean;
   isLoadingLocale: boolean;
-  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
+  t: (key: TranslationKey, params?: Record<string, string | number | null | undefined>) => string;
+  tr: (deText: string, params?: Record<string, string | number | null | undefined>) => string;
   setLanguage: (
     nextLang: SupportedLanguage,
     options?: { persistToServer?: boolean },
@@ -85,6 +94,9 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [bundle, setBundle] = useState<TranslationDictionary>(() =>
     getCachedLocaleBundle(urlOverrideLang ?? readLanguageFromStorage() ?? 'de'),
+  );
+  const [phrases, setPhrases] = useState<UiPhraseMap>(() =>
+    getCachedUiPhrases(urlOverrideLang ?? readLanguageFromStorage() ?? 'de'),
   );
   const [isLoadingLocale, setIsLoadingLocale] = useState(false);
 
@@ -118,18 +130,23 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (language === 'de') {
       setBundle(deMessages);
+      setPhrases({});
       setIsLoadingLocale(false);
       return;
     }
 
     setBundle(getCachedLocaleBundle(language));
+    setPhrases(getCachedUiPhrases(language));
     setIsLoadingLocale(true);
-    void loadLocaleBundle(language).then((loaded) => {
-      if (!cancelled) {
-        setBundle(loaded);
-        setIsLoadingLocale(false);
-      }
-    });
+    void Promise.all([loadLocaleBundle(language), loadUiPhrases(language)]).then(
+      ([loaded, loadedUiPhrases]) => {
+        if (!cancelled) {
+          setBundle(loaded);
+          setPhrases(loadedUiPhrases);
+          setIsLoadingLocale(false);
+        }
+      },
+    );
 
     return () => {
       cancelled = true;
@@ -141,8 +158,12 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const normalized = normalizeSupportedLanguage(nextLang);
       writeLanguageToStorage(normalized);
       setLanguageState(normalized);
-      const loaded = await loadLocaleBundle(normalized);
+      const [loaded, loadedUiPhrases] = await Promise.all([
+        loadLocaleBundle(normalized),
+        loadUiPhrases(normalized),
+      ]);
       setBundle(loaded);
+      setPhrases(loadedUiPhrases);
       if (user && options?.persistToServer !== false) {
         updatePreferredLanguage(normalized);
         try {
@@ -156,11 +177,17 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const t = useCallback(
-    (key: TranslationKey, params?: Record<string, string | number>): string => {
+    (key: TranslationKey, params?: Record<string, string | number | null | undefined>): string => {
       const template = bundle[key] ?? deMessages[key] ?? key;
       return interpolate(template, params);
     },
     [bundle],
+  );
+
+  const tr = useCallback(
+    (deText: string, params?: Record<string, string | number | null | undefined>): string =>
+      translateUiPhrase(phrases, language, deText, params),
+    [phrases, language],
   );
 
   const languageMeta = SUPPORTED_LANGUAGE_META[language] ?? SUPPORTED_LANGUAGE_META.de;
@@ -212,6 +239,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isRtl,
         isLoadingLocale,
         t,
+        tr,
         setLanguage,
         formatDateLocalized,
         formatWeekdayShortLocalized,
@@ -231,6 +259,7 @@ export function useI18n(): I18nContextValue {
     isRtl: false,
     isLoadingLocale: false,
     t: (key, params) => interpolate(deMessages[key] ?? key, params),
+    tr: (deText, params) => interpolate(deText, params),
     setLanguage: async () => undefined,
     formatDateLocalized: (iso) => iso ?? '—',
     formatWeekdayShortLocalized: () => '',

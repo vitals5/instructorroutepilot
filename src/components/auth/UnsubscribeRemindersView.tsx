@@ -4,12 +4,14 @@ import { extractUnsubscribeTokenFromUrl } from '../../domain/authRoute';
 import { apiUnsubscribeReminders } from '../../services/apiClient';
 import { BrandLogo } from '../common/BrandLogo';
 import { LegalFooter } from '../legal/LegalFooter';
+import { useI18n } from '../../store/I18nContext';
 
 export { extractUnsubscribeTokenFromUrl };
 
 const processedUnsubscribeTokens = new Set<string>();
 
 export const UnsubscribeRemindersView: React.FC = () => {
+  const { tr } = useI18n();
   const [token] = useState<string>(() => extractUnsubscribeTokenFromUrl() ?? '');
   const [loading, setLoading] = useState(true);
   const [studentName, setStudentName] = useState<string>('');
@@ -93,7 +95,7 @@ export const UnsubscribeRemindersView: React.FC = () => {
             <h1 className="text-lg font-bold tracking-tight text-slate-900">
               Fahrschulen RoutePilot
             </h1>
-            <p className="text-xs text-slate-500">E-Mail-Terminerinnerungen</p>
+            <p className="text-xs text-slate-500">{tr('E-Mail-Terminerinnerungen')}</p>
           </div>
         </div>
 
@@ -101,13 +103,13 @@ export const UnsubscribeRemindersView: React.FC = () => {
           {loading ? (
             <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs font-medium text-slate-600">
               <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-              <span>Abmeldeanfrage wird verarbeitet…</span>
+              <span>{tr('Abmeldeanfrage wird verarbeitet…')}</span>
             </div>
           ) : error ? (
             <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
               <div className="flex items-center gap-2 font-bold">
                 <ShieldAlert className="h-4 w-4 text-rose-700" />
-                <span>Abmeldelink ungültig</span>
+                <span>{tr('Abmeldelink ungültig')}</span>
               </div>
               <p>{error}</p>
             </div>
@@ -128,18 +130,17 @@ export const UnsubscribeRemindersView: React.FC = () => {
                   )}
                   <span>
                     {enabled
-                      ? 'Terminerinnerungen aktiviert'
-                      : 'Terminerinnerungen abbestellt'}
+                      ? tr('Terminerinnerungen aktiviert')
+                      : tr('Terminerinnerungen abbestellt')}
                   </span>
                 </div>
                 {studentName && (
-                  <p className="mb-1 font-medium">Konto: {studentName}</p>
+                  <p className="mb-1 font-medium">{tr('Konto:')}{' '}{studentName}</p>
                 )}
                 <p>{message}</p>
                 <p className="mt-2 flex items-center gap-1 text-[11px] opacity-80">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  Du kannst diese Einstellung jederzeit auch direkt im Schüler-Portal unter „Profil“ ändern.
-                </p>
+                  {tr('Du kannst diese Einstellung jederzeit auch direkt im Schüler-Portal unter „Profil“ ändern.')}</p>
               </div>
 
               <button
@@ -157,8 +158,8 @@ export const UnsubscribeRemindersView: React.FC = () => {
                 )}
                 <span>
                   {enabled
-                    ? 'Erinnerungs-E-Mails wieder abbestellen'
-                    : 'Erinnerungs-E-Mails wieder aktivieren'}
+                    ? tr('Erinnerungs-E-Mails wieder abbestellen')
+                    : tr('Erinnerungs-E-Mails wieder aktivieren')}
                 </span>
               </button>
             </div>
@@ -169,8 +170,7 @@ export const UnsubscribeRemindersView: React.FC = () => {
             onClick={handleBackToApp}
             className="mt-4 w-full rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800"
           >
-            Zur Anmeldung / Anwendung
-          </button>
+            {tr('Zur Anmeldung / Anwendung')}</button>
         </div>
       </div>
 

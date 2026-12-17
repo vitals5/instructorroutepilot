@@ -21,10 +21,12 @@ import { useAuth } from '../../store/AuthContext';
 import { useToast } from '../../store/ToastContext';
 import type { AdminSmtpSettingsDto, SmtpSecureMode } from '../../types/api';
 import { ContextHelpLink } from '../help/ContextHelpLink';
+import { useI18n } from '../../store/I18nContext';
 
 export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void }> = ({
   onDataChanged,
 }) => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const { pushToast } = useToast();
 
@@ -198,18 +200,15 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
             <Mail className="h-5 w-5 text-teal-700" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                SMTP-Konfiguration für Bestätigungs-E-Mails
-              </h2>
+                {tr('SMTP-Konfiguration für Bestätigungs-E-Mails')}</h2>
               <p className="text-xs text-slate-500">
-                Das SMTP-Passwort wird mit AES-256-GCM verschlüsselt gespeichert und niemals
-                im Klartext an Browser zurückgesendet.
-              </p>
+                {tr('Das SMTP-Passwort wird mit AES-256-GCM verschlüsselt gespeichert und niemals im Klartext an Browser zurückgesendet.')}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ContextHelpLink category="admin-portal" entryId="admin-smtp-config" />
             <span className={`rounded-full px-3 py-1 text-xs font-semibold ${sourceBadge.cls}`}>
-              {loading ? 'Lade…' : sourceBadge.label}
+              {loading ? tr('Lade…') : sourceBadge.label}
             </span>
           </div>
         </div>
@@ -218,21 +217,19 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                SMTP-Host
-              </label>
+                {tr('SMTP-Host')}</label>
               <input
                 type="text"
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
-                placeholder="z. B. smtp.strato.de oder smtp.ionos.de"
+                placeholder={tr('z. B. smtp.strato.de oder smtp.ionos.de')}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-teal-600 focus:outline-none"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                SMTP-Port
-              </label>
+                {tr('SMTP-Port')}</label>
               <input
                 type="number"
                 min={1}
@@ -247,8 +244,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Sicherheitsmodus / TLS
-              </label>
+                {tr('Sicherheitsmodus / TLS')}</label>
               <select
                 value={secure}
                 onChange={(e) => {
@@ -259,16 +255,15 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                 }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
               >
-                <option value="starttls">STARTTLS (empfohlen, Port 587)</option>
-                <option value="tls">SSL / TLS (Port 465)</option>
-                <option value="none">Unverschlüsselt (None — nicht empfohlen)</option>
+                <option value="starttls">{tr('STARTTLS (empfohlen, Port 587)')}</option>
+                <option value="tls">{tr('SSL / TLS (Port 465)')}</option>
+                <option value="none">{tr('Unverschlüsselt (None — nicht empfohlen)')}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                SMTP-Benutzername
-              </label>
+                {tr('SMTP-Benutzername')}</label>
               <input
                 type="text"
                 value={smtpUser}
@@ -280,9 +275,9 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                SMTP-Passwort{' '}
+                {tr('SMTP-Passwort')}{' '}
                 {settings?.hasPassword && !clearPassword && (
-                  <span className="font-normal text-emerald-700">(hinterlegt)</span>
+                  <span className="font-normal text-emerald-700">{tr('(hinterlegt)')}</span>
                 )}
               </label>
               <div className="relative">
@@ -295,15 +290,15 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                   }}
                   placeholder={
                     settings?.hasPassword && !clearPassword
-                      ? '•••••••• (leer lassen zum Behalten)'
-                      : 'SMTP-Passwort eingeben'
+                      ? tr('•••••••• (leer lassen zum Behalten)')
+                      : tr('SMTP-Passwort eingeben')
                   }
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 pr-9 text-sm focus:border-teal-600 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((p) => !p)}
-                  aria-label="Passwort anzeigen"
+                  aria-label={tr('Passwort anzeigen')}
                   className="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-slate-700"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -319,7 +314,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                       if (e.target.checked) setPasswordDraft('');
                     }}
                   />
-                  <span>Gespeichertes Passwort beim Speichern löschen</span>
+                  <span>{tr('Gespeichertes Passwort beim Speichern löschen')}</span>
                 </label>
               )}
             </div>
@@ -329,10 +324,8 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
             <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <span>
-                <strong>Sicherheitshinweis:</strong> Bei „None“ werden Zugangsdaten und
-                Bestätigungslinks unverschlüsselt übertragen. Nutzen Sie produktiv nach
-                Möglichkeit <strong>STARTTLS (Port 587)</strong> oder{' '}
-                <strong>SSL/TLS (Port 465)</strong>.
+                <strong>{tr('Sicherheitshinweis:')}</strong> {tr('Bei „None“ werden Zugangsdaten und Bestätigungslinks unverschlüsselt übertragen. Nutzen Sie produktiv nach Möglichkeit')}{' '}<strong>{tr('STARTTLS (Port 587)')}</strong> oder{' '}
+                <strong>{tr('SSL/TLS (Port 465)')}</strong>.
               </span>
             </div>
           )}
@@ -340,8 +333,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Absendername
-              </label>
+                {tr('Absendername')}</label>
               <input
                 type="text"
                 value={fromName}
@@ -353,8 +345,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Absender-E-Mail-Adresse
-              </label>
+                {tr('Absender-E-Mail-Adresse')}</label>
               <input
                 type="email"
                 value={fromEmail}
@@ -369,14 +360,13 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
             <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-700 uppercase">
               <ShieldCheck className="h-4 w-4 text-teal-700" />
-              <span>Registrierungs-Härtung &amp; Verifizierungs-Regeln</span>
+              <span>{tr('Registrierungs-Härtung & Verifizierungs-Regeln')}</span>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Gültigkeit von Link &amp; 6-stelligem Code (Minuten)
-                </label>
+                  {tr('Gültigkeit von Link & 6-stelligem Code (Minuten)')}</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="number"
@@ -391,27 +381,24 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                     onClick={() => setTtlMinutes(60)}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    60 Min.
-                  </button>
+                    {tr('60 Min.')}</button>
                   <button
                     type="button"
                     onClick={() => setTtlMinutes(1440)}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    24 Std.
-                  </button>
+                    {tr('24 Std.')}</button>
                 </div>
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Optionale Domain-Whitelist (komma- oder zeilengetrennt)
-                </label>
+                  {tr('Optionale Domain-Whitelist (komma- oder zeilengetrennt)')}</label>
                 <input
                   type="text"
                   value={allowedDomains}
                   onChange={(e) => setAllowedDomains(e.target.value)}
-                  placeholder="Leer = alle gültigen Domains (z. B. fahrschule-mustermann.de)"
+                  placeholder={tr('Leer = alle gültigen Domains (z. B. fahrschule-mustermann.de)')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -427,12 +414,9 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                 />
                 <span>
                   <strong className="block text-slate-900">
-                    Wegwerf-E-Mail-Domains blockieren
-                  </strong>
+                    {tr('Wegwerf-E-Mail-Domains blockieren')}</strong>
                   <span className="text-slate-500">
-                    Lehnt bekannte Trash-/Temporary-Mail-Anbieter (z. B. mailinator.com,
-                    trashmail.de) bereits bei der Registrierung ab.
-                  </span>
+                    {tr('Lehnt bekannte Trash-/Temporary-Mail-Anbieter (z. B. mailinator.com, trashmail.de) bereits bei der Registrierung ab.')}</span>
                 </span>
               </label>
 
@@ -445,12 +429,9 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
                 />
                 <span>
                   <strong className="block text-slate-900">
-                    Zusätzliche manuelle Admin-Freigabe (Beta-Modus)
-                  </strong>
+                    {tr('Zusätzliche manuelle Admin-Freigabe (Beta-Modus)')}</strong>
                   <span className="text-slate-500">
-                    Neue Fahrlehrer müssen erst nach E-Mail-Bestätigung zusätzlich im Tab
-                    „Fahrlehrer &amp; Schüler“ freigeschaltet werden.
-                  </span>
+                    {tr('Neue Fahrlehrer müssen erst nach E-Mail-Bestätigung zusätzlich im Tab „Fahrlehrer & Schüler“ freigeschaltet werden.')}</span>
                 </span>
               </label>
             </div>
@@ -467,7 +448,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
               ) : (
                 <Save className="h-4 w-4" />
               )}
-              <span>{saving ? 'Speichere…' : 'SMTP & Regeln speichern'}</span>
+              <span>{saving ? tr('Speichere…') : tr('SMTP & Regeln speichern')}</span>
             </button>
 
             <button
@@ -481,7 +462,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
               ) : (
                 <Trash2 className="h-3.5 w-3.5" />
               )}
-              <span>Unbestätigte Konten (&gt;48h) jetzt bereinigen</span>
+              <span>{tr('Unbestätigte Konten (>48h) jetzt bereinigen')}</span>
             </button>
           </div>
         </form>
@@ -493,20 +474,16 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
           <Send className="h-4 w-4 text-teal-700" />
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              Test-E-Mail senden (SMTP-Diagnose)
-            </h3>
+              {tr('Test-E-Mail senden (SMTP-Diagnose)')}</h3>
             <p className="text-xs text-slate-500">
-              Prüft die Verbindung mit den aktuellen Formular- oder gespeicherten Werten und
-              liefert verständliche SMTP-Fehlermeldungen.
-            </p>
+              {tr('Prüft die Verbindung mit den aktuellen Formular- oder gespeicherten Werten und liefert verständliche SMTP-Fehlermeldungen.')}</p>
           </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="min-w-[240px] flex-1">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Ziel-E-Mail-Adresse für den Test
-            </label>
+              {tr('Ziel-E-Mail-Adresse für den Test')}</label>
             <input
               type="email"
               value={testEmailTo}
@@ -527,7 +504,7 @@ export const AdminSmtpTab: React.FC<{ onDataChanged?: () => Promise<void> | void
             ) : (
               <Send className="h-4 w-4" />
             )}
-            <span>{testing ? 'Sende Test-E-Mail…' : 'Test-E-Mail senden'}</span>
+            <span>{testing ? tr('Sende Test-E-Mail…') : tr('Test-E-Mail senden')}</span>
           </button>
         </div>
 

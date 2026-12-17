@@ -18,6 +18,7 @@ import { MobileBottomNav } from '../layout/MobileBottomNav';
 import { Sidebar } from '../layout/Sidebar';
 import { LegalFooter } from '../legal/LegalFooter';
 import type { CalendarExternalModalKey } from './CalendarView';
+import { useI18n } from '../../store/I18nContext';
 
 function lazyComponent<TProps>(
   loader: () => Promise<React.ComponentType<TProps>>,
@@ -159,11 +160,15 @@ const CommandPaletteBridge: React.FC<CommandPaletteBridgeProps> = ({
   );
 };
 
-const TabLoadingFallback: React.FC = () => (
-  <div className="py-12 text-center text-sm font-medium text-slate-500">Ansicht wird geladen…</div>
+const TabLoadingFallback: React.FC = () => {
+  const { tr } = useI18n();
+  return (
+  <div className="py-12 text-center text-sm font-medium text-slate-500">{tr('Ansicht wird geladen…')}</div>
 );
+};
 
 const InstructorShell: React.FC = () => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const {
     workspace,
@@ -254,8 +259,7 @@ const InstructorShell: React.FC = () => {
   if (isLoading && !workspace) {
     return (
       <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
-        Lade Cloud-Arbeitsbereich…
-      </div>
+        {tr('Lade Cloud-Arbeitsbereich…')}</div>
     );
   }
 
@@ -269,7 +273,7 @@ const InstructorShell: React.FC = () => {
           className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
         >
           <RefreshCw className="h-4 w-4" />
-          <span>Erneut versuchen</span>
+          <span>{tr('Erneut versuchen')}</span>
         </button>
       </div>
     );
@@ -374,11 +378,9 @@ const InstructorShell: React.FC = () => {
                     <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />
                     <span>
                       <strong>
-                        {pendingOfflineSignatures.length} digital quittierte Fahrstunde
-                        {pendingOfflineSignatures.length === 1 ? '' : 'n'}
+                        {pendingOfflineSignatures.length} {tr('digital quittierte Fahrstunde')}{' '}{pendingOfflineSignatures.length === 1 ? '' : 'n'}
                       </strong>{' '}
-                      offline im Browser gepuffert und wartet auf Synchronisation.
-                    </span>
+                      {tr('offline im Browser gepuffert und wartet auf Synchronisation.')}</span>
                   </div>
                   <button
                     type="button"
@@ -390,7 +392,7 @@ const InstructorShell: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
-                    <span>Jetzt synchronisieren</span>
+                    <span>{tr('Jetzt synchronisieren')}</span>
                   </button>
                 </div>
               )}
@@ -399,7 +401,7 @@ const InstructorShell: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 shrink-0 animate-pulse text-indigo-700" />
                     <span>
-                      <strong>KI-Planung läuft im Hintergrund:</strong> {aiJobState.phaseLabel}
+                      <strong>{tr('KI-Planung läuft im Hintergrund:')}</strong> {aiJobState.phaseLabel}
                       {aiJobState.phaseDetail ? ` (${aiJobState.phaseDetail})` : ''}
                     </span>
                   </div>
@@ -408,7 +410,7 @@ const InstructorShell: React.FC = () => {
                     onClick={() => setActiveTab('planner')}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
                   >
-                    <span>Zum KI-Planer</span>
+                    <span>{tr('Zum KI-Planer')}</span>
                   </button>
                 </div>
               )}
@@ -419,8 +421,8 @@ const InstructorShell: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                       <span>
-                        <strong>KI-Planung fertig:</strong> {stagedProposal.lessons.length}{' '}
-                        Fahrstunde{stagedProposal.lessons.length === 1 ? '' : 'n'} vorgeschlagen.
+                        <strong>{tr('KI-Planung fertig:')}</strong> {stagedProposal.lessons.length}{' '}
+                        {tr('Fahrstunde')}{stagedProposal.lessons.length === 1 ? '' : 'n'} vorgeschlagen.
                       </span>
                     </div>
                     <button
@@ -428,7 +430,7 @@ const InstructorShell: React.FC = () => {
                       onClick={() => setActiveTab('planner')}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
                     >
-                      <span>Vorschlag prüfen</span>
+                      <span>{tr('Vorschlag prüfen')}</span>
                     </button>
                   </div>
                 )}
@@ -437,7 +439,7 @@ const InstructorShell: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-rose-700" />
                     <span>
-                      <strong>KI-Planung im Hintergrund fehlgeschlagen:</strong>{' '}
+                      <strong>{tr('KI-Planung im Hintergrund fehlgeschlagen:')}</strong>{' '}
                       {aiJobState.error || aiJobState.phaseLabel}
                     </span>
                   </div>
@@ -446,7 +448,7 @@ const InstructorShell: React.FC = () => {
                     onClick={() => setActiveTab('planner')}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
                   >
-                    <span>Details ansehen</span>
+                    <span>{tr('Details ansehen')}</span>
                   </button>
                 </div>
               )}

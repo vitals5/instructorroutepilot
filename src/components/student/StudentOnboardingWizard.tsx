@@ -32,6 +32,7 @@ import type {
 } from '../../types/api';
 import { CalendarSubscribeActions } from '../common/CalendarFeedCard';
 import { Modal } from '../common/Modal';
+import { useI18n } from '../../store/I18nContext';
 
 interface StudentOnboardingWizardProps {
   isOpen: boolean;
@@ -59,6 +60,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
   onClose,
   onRefreshAll,
 }) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -289,8 +291,8 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Start-Einrichtung für dein Schüler-Portal"
-      subtitle="In unter 2 Minuten alle wichtigen Angaben für deine Fahrstunden-Planung hinterlegen."
+      title={tr('Start-Einrichtung für dein Schüler-Portal')}
+      subtitle={tr('In unter 2 Minuten alle wichtigen Angaben für deine Fahrstunden-Planung hinterlegen.')}
       maxWidthClass="max-w-2xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -299,8 +301,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
             onClick={onClose}
             className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
-            Später erledigen
-          </button>
+            {tr('Später erledigen')}</button>
           <div className="flex items-center gap-2">
             {step > 1 && (
               <button
@@ -308,8 +309,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                 onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
                 className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Zurück
-              </button>
+                {tr('Zurück')}</button>
             )}
             {step === 1 && (
               <button
@@ -317,8 +317,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                 onClick={() => setStep(2)}
                 className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
-                Weiter zu Schritt 2
-              </button>
+                {tr('Weiter zu Schritt 2')}</button>
             )}
             {step === 2 && (
               <button
@@ -328,7 +327,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {savingAvail && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Zeitfenster speichern & weiter</span>
+                <span>{tr('Zeitfenster speichern & weiter')}</span>
               </button>
             )}
             {step === 3 && (
@@ -343,7 +342,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                 ) : (
                   <CheckCircle2 className="h-3.5 w-3.5" />
                 )}
-                <span>Einrichtung abschließen</span>
+                <span>{tr('Einrichtung abschließen')}</span>
               </button>
             )}
           </div>
@@ -382,17 +381,15 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <Home className="h-4 w-4 text-teal-700" />
-                  <span>Wohnadresse (H1) prüfen</span>
+                  <span>{tr('Wohnadresse (H1) prüfen')}</span>
                 </div>
                 {homeGeoOk === true && (
                   <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    Geokoordinaten vorhanden ✓
-                  </span>
+                    {tr('Geokoordinaten vorhanden ✓')}</span>
                 )}
                 {homeGeoOk === false && (
                   <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                    Bitte Adresse prüfen
-                  </span>
+                    {tr('Bitte Adresse prüfen')}</span>
                 )}
               </div>
 
@@ -401,21 +398,21 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   type="text"
                   value={street}
                   onChange={(e) => setStreet(e.target.value)}
-                  placeholder="Straße Hausnr."
+                  placeholder={tr('Straße Hausnr.')}
                   className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
                   value={postalCode}
                   onChange={(e) => setPostalCode(e.target.value)}
-                  placeholder="PLZ"
+                  placeholder={tr('PLZ')}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Ort"
+                  placeholder={tr('Ort')}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
               </div>
@@ -435,7 +432,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
                   {savingHome && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Wohnadresse bestätigen & prüfen</span>
+                  <span>{tr('Wohnadresse bestätigen & prüfen')}</span>
                 </button>
               </div>
             </div>
@@ -443,7 +440,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                 <MapPin className="h-4 w-4 text-teal-700" />
-                <span>Weitere typische Abhol- & Zielorte hinzufügen (optional)</span>
+                <span>{tr('Weitere typische Abhol- & Zielorte hinzufügen (optional)')}</span>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -471,14 +468,14 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   type="text"
                   value={extraLabel}
                   onChange={(e) => setExtraLabel(e.target.value)}
-                  placeholder="Bezeichnung (z. B. Berufsschule)"
+                  placeholder={tr('Bezeichnung (z. B. Berufsschule)')}
                   className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
                   value={extraAddress}
                   onChange={(e) => setExtraAddress(e.target.value)}
-                  placeholder="Straße Hausnr., PLZ Ort"
+                  placeholder={tr('Straße Hausnr., PLZ Ort')}
                   className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -495,7 +492,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   ) : (
                     <Plus className="h-3.5 w-3.5" />
                   )}
-                  <span>Ort hinzufügen</span>
+                  <span>{tr('Ort hinzufügen')}</span>
                 </button>
               </div>
 
@@ -518,7 +515,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                           type="button"
                           onClick={() => void handleDeleteLocation(loc.id)}
                           className="text-rose-600 hover:text-rose-800"
-                          title="Ort entfernen"
+                          title={tr('Ort entfernen')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -536,30 +533,26 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800">
-                  Regelmäßige Wochen-Zeitfenster
-                </span>
+                  {tr('Regelmäßige Wochen-Zeitfenster')}</span>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     onClick={() => addQuickAvailabilityPreset('mon_thu')}
                     className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-50"
                   >
-                    + Mo–Do 16:00–19:30
-                  </button>
+                    {tr('+ Mo–Do 16:00–19:30')}</button>
                   <button
                     type="button"
                     onClick={() => addQuickAvailabilityPreset('fri')}
                     className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-50"
                   >
-                    + Fr 13:30–18:00
-                  </button>
+                    {tr('+ Fr 13:30–18:00')}</button>
                   <button
                     type="button"
                     onClick={() => addQuickAvailabilityPreset('sat')}
                     className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                   >
-                    + Sa 09:00–14:00
-                  </button>
+                    {tr('+ Sa 09:00–14:00')}</button>
                 </div>
               </div>
 
@@ -571,7 +564,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                 >
                   {WEEKDAYS.map((wk) => (
                     <option key={wk} value={WEEKDAY_TO_NUM[wk]}>
-                      {WEEKDAY_LABELS_LONG[wk]}
+                      {tr(WEEKDAY_LABELS_LONG[wk])}
                     </option>
                   ))}
                 </select>
@@ -592,12 +585,12 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   onChange={(e) => setNewPickupLocId(e.target.value)}
                   className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
                 >
-                  <option value="home">Abholung: Wohnort</option>
+                  <option value="home">{tr('Abholung: Wohnort')}</option>
                   {savedLocations
                     .filter((l) => !l.isDefaultHome)
                     .map((l) => (
                       <option key={l.id} value={l.id}>
-                        Abholung: {l.label}
+                        {tr('Abholung:')}{' '}{l.label}
                       </option>
                     ))}
                 </select>
@@ -607,14 +600,13 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Hinzufügen</span>
+                  <span>{tr('Hinzufügen')}</span>
                 </button>
               </div>
 
               {draftSlots.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  Noch keine Zeitfenster eingetragen — wähle oben eine Vorlage oder lege eigene Zeiten an.
-                </p>
+                  {tr('Noch keine Zeitfenster eingetragen — wähle oben eine Vorlage oder lege eigene Zeiten an.')}</p>
               ) : (
                 <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                   {draftSlots.map((slot) => {
@@ -636,9 +628,8 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                         <div>
                           <span className="font-semibold text-slate-900">{dayLabel}</span>
                           <span className="ml-2 font-mono text-slate-700">
-                            {slot.startTime}–{slot.endTime} Uhr
-                          </span>
-                          <span className="ml-2 text-slate-500">· Start: {startLoc}</span>
+                            {slot.startTime}–{slot.endTime} {tr('Uhr')}</span>
+                          <span className="ml-2 text-slate-500">{tr('· Start:')}{' '}{startLoc}</span>
                         </div>
                         <button
                           type="button"
@@ -659,10 +650,10 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
             <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 flex items-start gap-2">
               <Sparkles className="h-4 w-4 shrink-0 mt-0.5 text-sky-700" />
               <div>
-                <span className="font-semibold">Tipp für Ferien & Urlaub:</span>{' '}
-                Unter dem Tab <strong>„Verfügbarkeit“</strong> kannst du jederzeit Schulferien als{' '}
-                <strong>Intensiv-Zeitraum</strong> (mehr Fahrstunden pro Woche) oder Urlaub als{' '}
-                <strong>Sperrzeit</strong> eintragen.
+                <span className="font-semibold">{tr('Tipp für Ferien & Urlaub:')}</span>{' '}
+                {tr('Unter dem Tab')}{' '}<strong>{tr('„Verfügbarkeit“')}</strong> {tr('kannst du jederzeit Schulferien als')}{' '}
+                <strong>{tr('Intensiv-Zeitraum')}</strong> {tr('(mehr Fahrstunden pro Woche) oder Urlaub als')}{' '}
+                <strong>{tr('Sperrzeit')}</strong> eintragen.
               </div>
             </div>
           </div>
@@ -675,14 +666,13 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-teal-950">
                   <CalendarSync className="h-4 w-4 text-teal-700" />
-                  <span>Live-Kalender-Abo (iCal / WebCal)</span>
+                  <span>{tr('Live-Kalender-Abo (iCal / WebCal)')}</span>
                 </div>
                 {loadingFeed ? (
                   <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
                 ) : feedSettings?.enabled && feedSettings.webcalUrl ? (
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    Aktiv ✓
-                  </span>
+                    {tr('Aktiv ✓')}</span>
                 ) : (
                   <button
                     type="button"
@@ -691,14 +681,13 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                   >
                     {enablingFeed && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>Live-Kalender-Abo jetzt aktivieren</span>
+                    <span>{tr('Live-Kalender-Abo jetzt aktivieren')}</span>
                   </button>
                 )}
               </div>
 
               <p className="text-xs text-slate-600">
-                Abonniere deinen persönlichen Kalender einmalig auf dem Smartphone — neue oder verschobene Fahrstunden aktualisieren sich automatisch.
-              </p>
+                {tr('Abonniere deinen persönlichen Kalender einmalig auf dem Smartphone — neue oder verschobene Fahrstunden aktualisieren sich automatisch.')}</p>
 
               {feedSettings?.enabled && feedSettings.httpsUrl && (
                 <CalendarSubscribeActions
@@ -712,7 +701,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 mb-1">
                 <Bell className="h-4 w-4 text-teal-700" />
-                <span>Benachrichtigungen & Fahrgemeinschaften</span>
+                <span>{tr('Benachrichtigungen & Fahrgemeinschaften')}</span>
               </div>
 
               <label className="flex items-start gap-2.5 text-xs text-slate-700">
@@ -723,10 +712,9 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   className="mt-0.5 rounded border-slate-300 text-teal-700"
                 />
                 <span>
-                  <strong>Terminbestätigungen & Erinnerungen per E-Mail erhalten</strong>
+                  <strong>{tr('Terminbestätigungen & Erinnerungen per E-Mail erhalten')}</strong>
                   <span className="block text-[11px] text-slate-500">
-                    Informiert dich automatisch bei neuen Wochenplänen und vor Fahrstunden.
-                  </span>
+                    {tr('Informiert dich automatisch bei neuen Wochenplänen und vor Fahrstunden.')}</span>
                 </span>
               </label>
 
@@ -738,7 +726,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                     onChange={(e) => setReminder24hEnabled(e.target.checked)}
                     className="rounded border-slate-300 text-teal-700"
                   />
-                  <span>24 Stunden vorher erinnern</span>
+                  <span>{tr('24 Stunden vorher erinnern')}</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input
@@ -747,7 +735,7 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                     onChange={(e) => setReminder2hEnabled(e.target.checked)}
                     className="rounded border-slate-300 text-teal-700"
                   />
-                  <span>2 Stunden vorher Kurz-Ping</span>
+                  <span>{tr('2 Stunden vorher Kurz-Ping')}</span>
                 </label>
               </div>
 
@@ -759,10 +747,9 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   className="mt-0.5 rounded border-slate-300 text-teal-700"
                 />
                 <span>
-                  <strong>Wöchentliche Zeitfenster-Erinnerung</strong>
+                  <strong>{tr('Wöchentliche Zeitfenster-Erinnerung')}</strong>
                   <span className="block text-[11px] text-slate-500">
-                    Kurzer Wochen-Check per E-Mail, falls sich deine Zeiten ändern.
-                  </span>
+                    {tr('Kurzer Wochen-Check per E-Mail, falls sich deine Zeiten ändern.')}</span>
                 </span>
               </label>
 
@@ -774,10 +761,9 @@ export const StudentOnboardingWizard: React.FC<StudentOnboardingWizardProps> = (
                   className="mt-0.5 rounded border-slate-300 text-teal-700"
                 />
                 <span>
-                  <strong>Ride-Buddy-Fahrgemeinschaften erlauben (Opt-In)</strong>
+                  <strong>{tr('Ride-Buddy-Fahrgemeinschaften erlauben (Opt-In)')}</strong>
                   <span className="block text-[11px] text-slate-500">
-                    Ermöglicht nahtlose Übergaben mit befreundeten Fahrschülern (nur Vornamen sichtbar).
-                  </span>
+                    {tr('Ermöglicht nahtlose Übergaben mit befreundeten Fahrschülern (nur Vornamen sichtbar).')}</span>
                 </span>
               </label>
             </div>

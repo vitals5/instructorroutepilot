@@ -5,6 +5,7 @@ import {
   DEFAULT_COMPETENCY_AREAS,
   evaluateStudentCompetencySummary,
 } from '../../domain/competencies';
+import { useI18n } from '../../store/I18nContext';
 import type {
   CompetencyAreaConfigDto,
   CompetencyStatus,
@@ -34,6 +35,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
   onChangeStatus,
   onApproveExamReadiness,
 }) => {
+  const { tr } = useI18n();
   const effectiveAreas =
     areas && areas.length > 0 ? areas : [...DEFAULT_COMPETENCY_AREAS];
   const effectiveChecks = checksOverride ?? student.competencyChecks ?? [];
@@ -57,7 +59,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-700">
           <ClipboardCheck className="h-4 w-4 text-teal-700" />
-          <span>Prüfungsreife-Checkliste (Kompetenz-Ampel)</span>
+          <span>{tr('Prüfungsreife-Checkliste (Kompetenz-Ampel)')}</span>
         </div>
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -66,8 +68,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
               : 'bg-slate-100 text-slate-700'
           }`}
         >
-          Kompetenz-Check: {summary.greenCount} von {summary.totalCount} Bereichen auf Grün
-        </span>
+          {tr('Kompetenz-Check:')}{' '}{summary.greenCount} von {summary.totalCount} {tr('Bereichen auf Grün')}</span>
       </div>
 
       {/* Gesamt-Fortschrittsbalken */}
@@ -82,11 +83,11 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
         </div>
         {!editable && !summary.allCompetenciesGreen && (
           <p className="text-[11px] text-slate-500">
-            Offene Schwerpunkte bis zur Prüfungsreife:{' '}
+            {tr('Offene Schwerpunkte bis zur Prüfungsreife:')}{' '}
             <strong>
               {effectiveAreas
                 .filter((a) => (statusMap.get(a.key) ?? 'red') !== 'green')
-                .map((a) => a.label)
+                .map((a) => tr(a.label))
                 .slice(0, 3)
                 .join(' · ')}
             </strong>
@@ -99,10 +100,8 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
           <div className="flex items-start gap-2">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
             <div>
-              <strong>Alle Voraussetzungen erfüllt!</strong> Pflicht-Sonderfahrten
-              {student.licenseClass === 'B197' ? ', B197-Schaltanteil' : ''} und alle{' '}
-              {summary.totalCount} Kompetenzbereiche stehen auf Grün.
-            </div>
+              <strong>{tr('Alle Voraussetzungen erfüllt!')}</strong> {tr('Pflicht-Sonderfahrten')}{' '}{student.licenseClass === 'B197' ? tr(', B197-Schaltanteil') : ''} {tr('und alle')}{' '}
+              {summary.totalCount} {tr('Kompetenzbereiche stehen auf Grün.')}</div>
           </div>
           <button
             type="button"
@@ -111,7 +110,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
             <Award className="h-3.5 w-3.5" />
-            <span>Schüler jetzt als prüfungsreif freigeben</span>
+            <span>{tr('Schüler jetzt als prüfungsreif freigeben')}</span>
           </button>
         </div>
       )}
@@ -119,7 +118,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
       {Boolean(student.examReadinessApproved) && (
         <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
-          <span>Prüfungsreife freigegeben</span>
+          <span>{tr('Prüfungsreife freigegeben')}</span>
         </div>
       )}
 
@@ -136,11 +135,11 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
                 <div className="flex items-center gap-1.5 font-semibold text-slate-800">
                   <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`} />
                   <span className="truncate">
-                    {idx + 1}. {area.label}
+                    {idx + 1}. {tr(area.label)}
                   </span>
                 </div>
                 {area.description && !compact && (
-                  <p className="mt-0.5 pl-4 text-[11px] text-slate-500">{area.description}</p>
+                  <p className="mt-0.5 pl-4 text-[11px] text-slate-500">{tr(area.description)}</p>
                 )}
               </div>
 
@@ -154,7 +153,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
                         key={st}
                         type="button"
                         disabled={saving}
-                        title={stMeta.label}
+                        title={tr(stMeta.label)}
                         onClick={() => onChangeStatus(area.key, st)}
                         className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
                           active
@@ -162,7 +161,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
                             : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                         } disabled:opacity-50`}
                       >
-                        {stMeta.shortLabel}
+                        {tr(stMeta.shortLabel)}
                       </button>
                     );
                   })}
@@ -171,7 +170,7 @@ export const CompetencyChecklistCard: React.FC<CompetencyChecklistCardProps> = (
                 <span
                   className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
                 >
-                  {meta.label}
+                  {tr(meta.label)}
                 </span>
               )}
             </div>

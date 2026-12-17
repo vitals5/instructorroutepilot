@@ -1,8 +1,10 @@
 import React from 'react';
 import { Cookie, FileText, Scale, ShieldCheck } from 'lucide-react';
 import { useLegal } from '../../store/LegalContext';
+import { useI18n } from '../../store/I18nContext';
 
 export const LegalFooter: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const { tr } = useI18n();
   const { openLegalDocument, openConsentSettings, consent, myConsents } = useLegal();
 
   return (
@@ -19,24 +21,21 @@ export const LegalFooter: React.FC<{ compact?: boolean }> = ({ compact = false }
             className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-teal-700 hover:underline"
           >
             <Scale className="h-3.5 w-3.5 text-slate-400" />
-            Impressum
-          </button>
+            {tr('Impressum')}</button>
           <button
             type="button"
             onClick={() => openLegalDocument('privacy')}
             className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-teal-700 hover:underline"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
-            Datenschutzerklärung
-          </button>
+            {tr('Datenschutzerklärung')}</button>
           <button
             type="button"
             onClick={() => openLegalDocument('terms')}
             className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-teal-700 hover:underline"
           >
             <FileText className="h-3.5 w-3.5 text-slate-400" />
-            AGB / Nutzungsbedingungen
-          </button>
+            {tr('AGB / Nutzungsbedingungen')}</button>
           <button
             type="button"
             onClick={() =>
@@ -45,28 +44,25 @@ export const LegalFooter: React.FC<{ compact?: boolean }> = ({ compact = false }
             className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-teal-700 hover:underline"
           >
             <FileText className="h-3.5 w-3.5 text-slate-400" />
-            AVV (Art. 28)
-          </button>
+            {tr('AVV (Art. 28)')}</button>
           <button
             type="button"
             onClick={openConsentSettings}
             className="inline-flex items-center gap-1 font-medium text-teal-700 hover:text-teal-900 hover:underline"
           >
             <Cookie className="h-3.5 w-3.5" />
-            Cookie- / Speicher-Einstellungen
-            <span className="ml-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+            {tr('Cookie- / Speicher-Einstellungen')}{' '}<span className="ml-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
               {consent.decided
                 ? consent.externalMaps
                   ? 'Karten aktiv'
                   : 'Nur erforderlich'
-                : 'Offen'}
+                : tr('Offen')}
             </span>
           </button>
         </div>
 
         <span className="text-[11px] text-slate-400">
-          Fahrschulen RoutePilot · KI-Fahrtenplanung für Fahrschulen
-        </span>
+          {tr('Fahrschulen RoutePilot · KI-Fahrtenplanung für Fahrschulen')}</span>
       </div>
     </footer>
   );

@@ -9,6 +9,7 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { WeeklyAvailabilityReminderSettingsDto } from '../../types/api';
 import { SectionCard, ToggleOptionCard } from '../common/UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 const WEEKDAY_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 1, label: 'Montag' },
@@ -21,6 +22,7 @@ const WEEKDAY_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
 ];
 
 export const AvailabilityReminderSettingsCard: React.FC = () => {
+  const { tr } = useI18n();
   const { workspace } = useInstructor();
   const { pushToast } = useToast();
 
@@ -91,13 +93,13 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
     <SectionCard
       tone="amber"
       icon={<CalendarClock className="h-4.5 w-4.5" />}
-      title="Automatischer Zeitfenster-Reminder („Zeitfenster-Stupser“)"
-      subtitle="Erinnert wöchentlich automatisch nur aktive Schüler, die für die kommende Woche noch keine ausreichenden Zeitfenster (und kein gedecktes Stundenkontingent) haben."
+      title={tr('Automatischer Zeitfenster-Reminder („Zeitfenster-Stupser“)')}
+      subtitle={tr('Erinnert wöchentlich automatisch nur aktive Schüler, die für die kommende Woche noch keine ausreichenden Zeitfenster (und kein gedecktes Stundenkontingent) haben.')}
     >
       {loading && !settings ? (
         <div className="flex items-center gap-2 py-3 text-xs text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-          <span>Lade Reminder-Konfiguration…</span>
+          <span>{tr('Lade Reminder-Konfiguration…')}</span>
         </div>
       ) : (
         <div className="space-y-4">
@@ -105,15 +107,14 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
             tone="amber"
             checked={enabled}
             onChange={setEnabled}
-            title="Wöchentlichen automatischen Zeitfenster-Reminder aktivieren"
-            description="Maximal 1 automatische Erinnerung pro Schüler und Ziel-Kalenderwoche (mit Direktlink zum Zeitfenster-Tab; Pausierte, Abgemeldete oder im Urlaub gesperrte Schüler werden nie angeschrieben)."
+            title={tr('Wöchentlichen automatischen Zeitfenster-Reminder aktivieren')}
+            description={tr('Maximal 1 automatische Erinnerung pro Schüler und Ziel-Kalenderwoche (mit Direktlink zum Zeitfenster-Tab; Pausierte, Abgemeldete oder im Urlaub gesperrte Schüler werden nie angeschrieben).')}
           />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Versand-Wochentag
-              </label>
+                {tr('Versand-Wochentag')}</label>
               <select
                 value={weekday}
                 onChange={(e) => setWeekday(Number(e.target.value))}
@@ -122,7 +123,7 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
               >
                 {WEEKDAY_OPTIONS.map((w) => (
                   <option key={w.value} value={w.value}>
-                    {w.label}
+                    {tr(w.label)}
                   </option>
                 ))}
               </select>
@@ -130,8 +131,7 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Uhrzeit (Europe/Berlin)
-              </label>
+                {tr('Uhrzeit (Europe/Berlin)')}</label>
               <input
                 type="time"
                 value={time}
@@ -143,32 +143,30 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Ziel-Horizont
-              </label>
+                {tr('Ziel-Horizont')}</label>
               <select
                 value={horizonDays}
                 onChange={(e) => setHorizonDays(Number(e.target.value))}
                 disabled={!enabled}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:opacity-50"
               >
-                <option value={7}>7 Tage (kommende Woche Mo–So)</option>
-                <option value={14}>14 Tage (nächste 2 Wochen)</option>
+                <option value={7}>{tr('7 Tage (kommende Woche Mo–So)')}</option>
+                <option value={14}>{tr('14 Tage (nächste 2 Wochen)')}</option>
               </select>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Mindest-Zeitfenster (Abdeckung)
-              </label>
+                {tr('Mindest-Zeitfenster (Abdeckung)')}</label>
               <select
                 value={minSlots}
                 onChange={(e) => setMinSlots(Number(e.target.value))}
                 disabled={!enabled}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:opacity-50"
               >
-                <option value={1}>Mind. 1 Zeitfenster (Standard)</option>
-                <option value={2}>Mind. 2 Zeitfenster</option>
-                <option value={3}>Mind. 3 Zeitfenster</option>
+                <option value={1}>{tr('Mind. 1 Zeitfenster (Standard)')}</option>
+                <option value={2}>{tr('Mind. 2 Zeitfenster')}</option>
+                <option value={3}>{tr('Mind. 3 Zeitfenster')}</option>
               </select>
             </div>
           </div>
@@ -176,11 +174,11 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
           {settings && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3.5 py-2.5 text-xs text-amber-950">
               <span>
-                <strong>Nächster Zielzeitraum:</strong> {settings.nextTargetWeekKey} (
+                <strong>{tr('Nächster Zielzeitraum:')}</strong> {settings.nextTargetWeekKey} (
                 {formatDateDe(settings.nextTargetRangeStart)} –{' '}
-                {formatDateDe(settings.nextTargetRangeEnd)}) · Ebene:{' '}
+                {formatDateDe(settings.nextTargetRangeEnd)}{tr(') · Ebene:')}{' '}
                 {settings.canEditSchoolDefaults
-                  ? 'Fahrschul-Standard'
+                  ? tr('Fahrschul-Standard')
                   : settings.scope === 'instructor'
                     ? 'Persönliche Fahrlehrer-Regel'
                     : 'Fahrschul-Standard (individuell anpassbar)'}
@@ -196,7 +194,7 @@ export const AvailabilityReminderSettingsCard: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-700 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>{saving ? 'Speichere…' : 'Zeitfenster-Reminder speichern'}</span>
+              <span>{saving ? tr('Speichere…') : tr('Zeitfenster-Reminder speichern')}</span>
             </button>
           </div>
         </div>

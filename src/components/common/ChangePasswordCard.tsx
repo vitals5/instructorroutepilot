@@ -3,8 +3,10 @@ import { KeyRound } from 'lucide-react';
 import { apiChangePassword } from '../../services/apiClient';
 import { useToast } from '../../store/ToastContext';
 import { SectionCard } from './UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 export const ChangePasswordCard: React.FC = () => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -42,14 +44,13 @@ export const ChangePasswordCard: React.FC = () => {
     <SectionCard
       tone="slate"
       icon={<KeyRound className="h-4.5 w-4.5" />}
-      title="Passwort ändern"
-      subtitle="Mindestens 10 Zeichen. Gilt ab dem nächsten Login."
+      title={tr('Passwort ändern')}
+      subtitle={tr('Mindestens 10 Zeichen. Gilt ab dem nächsten Login.')}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">
-            Aktuelles Passwort
-          </label>
+            {tr('Aktuelles Passwort')}</label>
           <input
             type="password"
             required
@@ -60,8 +61,7 @@ export const ChangePasswordCard: React.FC = () => {
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">
-            Neues Passwort
-          </label>
+            {tr('Neues Passwort')}</label>
           <input
             type="password"
             required
@@ -73,8 +73,7 @@ export const ChangePasswordCard: React.FC = () => {
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">
-            Wiederholen
-          </label>
+            {tr('Wiederholen')}</label>
           <input
             type="password"
             required
@@ -90,7 +89,7 @@ export const ChangePasswordCard: React.FC = () => {
             disabled={saving}
             className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            {saving ? 'Speichere…' : 'Passwort aktualisieren'}
+            {saving ? tr('Speichere…') : tr('Passwort aktualisieren')}
           </button>
         </div>
       </form>

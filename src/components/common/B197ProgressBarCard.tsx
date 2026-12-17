@@ -20,7 +20,7 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
   issuing = false,
   onIssueAndPrint,
 }) => {
-  const { t, formatDateLocalized } = useI18n();
+  const { t, formatDateLocalized, tr } = useI18n();
   if (!progress.applicable) return null;
 
   const pct = Math.max(
@@ -62,8 +62,7 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
           {isOfflineCached && (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
               <WifiOff className="h-3 w-3" />
-              Offline
-            </span>
+              {tr('Offline')}</span>
           )}
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -107,9 +106,7 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
         </div>
         {progress.signedManualMinutes > 0 && (
           <div className="text-[11px] text-slate-600">
-            Davon digital quittiert: <strong>{progress.signedManualUnits}</strong> Einheiten (
-            {progress.signedManualMinutes} Min.)
-          </div>
+            {tr('Davon digital quittiert:')}{' '}<strong>{progress.signedManualUnits}</strong> {tr('Einheiten (')}{' '}{progress.signedManualMinutes} {tr('Min.)')}</div>
         )}
       </div>
 
@@ -162,7 +159,7 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
                 <div className="text-[11px] text-emerald-800">
                   {t('progress.b197CertIssued')}
                   {certIssuedLabel ? ` (${certIssuedLabel})` : ''}
-                  {progress.certificateNumber ? ` · Nr. ${progress.certificateNumber}` : ''}
+                  {progress.certificateNumber ? tr('· Nr. {{v0}}', { v0: progress.certificateNumber }) : ''}
                 </div>
               ) : progress.readyForPracticalExam ? (
                 <div className="text-[11px] text-emerald-800">{t('progress.b197CertReady')}</div>
@@ -181,7 +178,7 @@ export const B197ProgressBarCard: React.FC<B197ProgressBarCardProps> = ({
               className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" />
-              <span>{progress.certificateStatus === 'issued' ? 'Anlage 7' : 'Ausstellen'}</span>
+              <span>{progress.certificateStatus === 'issued' ? tr('Anlage 7') : tr('Ausstellen')}</span>
             </button>
           )}
         </div>

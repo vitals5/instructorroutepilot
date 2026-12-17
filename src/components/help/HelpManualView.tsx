@@ -18,6 +18,7 @@ import {
   BrandLogo,
 } from '../common/BrandLogo';
 import { HighlightText } from './HighlightText';
+import { useI18n } from '../../store/I18nContext';
 
 const ROLE_LABELS: Record<HelpRole, string> = {
   instructor: 'Fahrlehrer',
@@ -26,6 +27,7 @@ const ROLE_LABELS: Record<HelpRole, string> = {
 };
 
 export const HelpManualView: React.FC = () => {
+  const { tr } = useI18n();
   const {
     currentRole,
     query,
@@ -132,17 +134,16 @@ export const HelpManualView: React.FC = () => {
             <BrandLogo variant="horizontal" className="h-10 w-auto" />
             <div>
               <h2 className="text-base font-bold text-slate-900 sm:text-lg">
-                Benutzerhandbuch &amp; Betriebsdokumentation
-              </h2>
+                {tr('Benutzerhandbuch & Betriebsdokumentation')}</h2>
               <p className="text-xs text-slate-500 sm:text-sm">
-                Vollständige Offline-/Bundle-Dokumentation passend zu Version{' '}
+                {tr('Vollständige Offline-/Bundle-Dokumentation passend zu Version')}{' '}
                 <span className="font-mono font-semibold text-slate-700">
                   {APP_VERSION_INFO.label}
                 </span>{' '}
-                · Ansicht:{' '}
+                {tr('· Ansicht:')}{' '}
                 <strong>
                   {roleFilter === 'all'
-                    ? 'Alle Rollen'
+                    ? tr('Alle Rollen')
                     : ROLE_LABELS[roleFilter]}
                 </strong>
               </p>
@@ -155,7 +156,7 @@ export const HelpManualView: React.FC = () => {
             className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:text-sm"
           >
             <Printer className="h-4 w-4" />
-            <span>Drucken / als PDF</span>
+            <span>{tr('Drucken / als PDF')}</span>
           </button>
         </div>
 
@@ -186,14 +187,14 @@ export const HelpManualView: React.FC = () => {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Handbuch durchsuchen (z. B. B197, RMB 828, Nachtfahrt, Gespann, Backup)…"
+                placeholder={tr('Handbuch durchsuchen (z. B. B197, RMB 828, Nachtfahrt, Gespann, Backup)…')}
                 className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
               />
               {query && (
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  aria-label="Suche zurücksetzen"
+                  aria-label={tr('Suche zurücksetzen')}
                   className="absolute top-2 right-2.5 rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="h-4 w-4" />
@@ -246,8 +247,7 @@ export const HelpManualView: React.FC = () => {
                   : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
               }`}
             >
-              Alle Themen
-            </button>
+              {tr('Alle Themen')}</button>
             {availableCategories.map((cat) => (
               <button
                 key={cat.id}
@@ -274,8 +274,8 @@ export const HelpManualView: React.FC = () => {
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <ListTree className="h-4 w-4 text-teal-700" />
             <h3 className="text-sm font-bold text-slate-900">
-              Inhaltsverzeichnis ({matches.length}{' '}
-              {matches.length === 1 ? 'Thema' : 'Themen'})
+              {tr('Inhaltsverzeichnis (')}{matches.length}{' '}
+              {matches.length === 1 ? tr('Thema') : tr('Themen')})
             </h3>
           </div>
 
@@ -303,8 +303,7 @@ export const HelpManualView: React.FC = () => {
       {matches.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <p className="text-sm font-semibold text-slate-800">
-            Keine Handbucheinträge für „{query}“ gefunden.
-          </p>
+            {tr('Keine Handbucheinträge für „')}{query}{tr('“ gefunden.')}</p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {categoryFilter !== 'all' && (
               <button
@@ -312,8 +311,7 @@ export const HelpManualView: React.FC = () => {
                 onClick={() => setCategoryFilter('all')}
                 className="rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white"
               >
-                Bereichsfilter aufheben
-              </button>
+                {tr('Bereichsfilter aufheben')}</button>
             )}
             {roleFilter !== 'all' && (
               <button
@@ -321,8 +319,7 @@ export const HelpManualView: React.FC = () => {
                 onClick={() => setRoleFilter('all')}
                 className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700"
               >
-                Alle Rollen einblenden
-              </button>
+                {tr('Alle Rollen einblenden')}</button>
             )}
           </div>
         </div>
@@ -357,8 +354,7 @@ export const HelpManualView: React.FC = () => {
       ) : (
         <div className="space-y-4">
           <div className="text-xs font-semibold text-slate-500">
-            Suchergebnisse sortiert nach Relevanz (Titel &amp; Schlagwörter vor Fließtext):
-          </div>
+            {tr('Suchergebnisse sortiert nach Relevanz (Titel & Schlagwörter vor Fließtext):')}</div>
           {matches.map(({ entry }) => (
             <ManualArticleCard
               key={entry.id}
@@ -392,6 +388,7 @@ const ManualArticleCard: React.FC<ManualArticleCardProps> = ({
   canNavigate,
   onNavigate,
 }) => {
+  const { tr } = useI18n();
   return (
     <article
       id={`manual-${entry.id}`}
@@ -427,7 +424,7 @@ const ManualArticleCard: React.FC<ManualArticleCardProps> = ({
             onClick={onNavigate}
             className="no-print inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
           >
-            <span>Bereich öffnen: {entry.deepLink.label}</span>
+            <span>{tr('Bereich öffnen:')}{' '}{entry.deepLink.label}</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
         )}
@@ -457,7 +454,7 @@ const ManualArticleCard: React.FC<ManualArticleCardProps> = ({
         <div className="mt-4 flex gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs leading-relaxed text-amber-950">
           <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div>
-            <span className="font-bold">Praxis-Tipp: </span>
+            <span className="font-bold">{tr('Praxis-Tipp:')}</span>
             <HighlightText text={entry.tip} query={query} />
           </div>
         </div>

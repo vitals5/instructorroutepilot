@@ -34,6 +34,7 @@ import type {
   StudentPortalProfile,
 } from '../../types/api';
 import { BrandLogo } from './BrandLogo';
+import { useI18n } from '../../store/I18nContext';
 
 type Props =
   | {
@@ -64,6 +65,7 @@ interface PrintableLessonRow {
 }
 
 export const DateRangeExportPanel: React.FC<Props> = (props) => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const initialRange = useMemo(() => resolveDateRangePreset('this_week'), []);
 
@@ -183,7 +185,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
       content,
       'text/calendar;charset=utf-8',
     );
-    pushToast('success', `.ics-Kalender exportiert (${printableRows.length} Termine).`);
+    pushToast('success', tr('.ics-Kalender exportiert ({{v0}} Termine).', { v0: printableRows.length }));
   };
 
   const handleExportCsv = async () => {
@@ -205,7 +207,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
       content,
       'text/csv;charset=utf-8',
     );
-    pushToast('success', `Excel-CSV exportiert (${printableRows.length} Termine).`);
+    pushToast('success', tr('Excel-CSV exportiert ({{v0}} Termine).', { v0: printableRows.length }));
   };
 
   const handleExportJson = async () => {
@@ -218,7 +220,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
       content,
       'application/json',
     );
-    pushToast('success', `JSON-Daten exportiert (${printableRows.length} Termine).`);
+    pushToast('success', tr('JSON-Daten exportiert ({{v0}} Termine).', { v0: printableRows.length }));
   };
 
   const handleExportFullWorkspaceJson = async () => {
@@ -239,16 +241,12 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Zeitraum-Export &amp; A4-Druckansicht
-            </h2>
+              {tr('Zeitraum-Export & A4-Druckansicht')}</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Exportiere Termine gezielt für einen Tag, eine Woche, einen Monat oder einen freien
-              Zeitraum als Kalenderdatei (`.ics` inkl. Zeitzone Europe/Berlin), Excel-CSV, JSON
-              oder druckfertigen Tourenzettel (A4).
-            </p>
+              {tr('Exportiere Termine gezielt für einen Tag, eine Woche, einen Monat oder einen freien Zeitraum als Kalenderdatei (`.ics` inkl. Zeitzone Europe/Berlin), Excel-CSV, JSON oder druckfertigen Tourenzettel (A4).')}</p>
           </div>
           <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
-            {printableRows.length} {printableRows.length === 1 ? 'Termin' : 'Termine'}
+            {printableRows.length} {printableRows.length === 1 ? tr('Termin') : tr('Termine')}
           </span>
         </div>
 
@@ -280,7 +278,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
         {/* Date range + optional filters */}
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Von</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">{tr('Von')}</label>
             <input
               type="date"
               value={startDate}
@@ -292,7 +290,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Bis</label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">{tr('Bis')}</label>
             <input
               type="date"
               value={endDate}
@@ -308,14 +306,13 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             <>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Fahrzeug-Filter
-                </label>
+                  {tr('Fahrzeug-Filter')}</label>
                 <select
                   value={vehicleId}
                   onChange={(e) => setVehicleId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
                 >
-                  <option value="">Alle Fahrzeuge</option>
+                  <option value="">{tr('Alle Fahrzeuge')}</option>
                   {props.workspace.vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.code} · {v.label}
@@ -325,14 +322,13 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Filial-Filter
-                </label>
+                  {tr('Filial-Filter')}</label>
                 <select
                   value={branchId}
                   onChange={(e) => setBranchId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
                 >
-                  <option value="">Alle Filialen</option>
+                  <option value="">{tr('Alle Filialen')}</option>
                   {props.workspace.branches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
@@ -351,7 +347,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             onChange={(e) => setIncludeCancelled(e.target.checked)}
             className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
           />
-          <span>Abgesagte / ausgefallene Termine im Export einschließen</span>
+          <span>{tr('Abgesagte / ausgefallene Termine im Export einschließen')}</span>
         </label>
 
         {/* Export actions */}
@@ -362,7 +358,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100"
           >
             <Calendar className="h-4 w-4" />
-            <span>.ics Kalender</span>
+            <span>{tr('.ics Kalender')}</span>
           </button>
           <button
             type="button"
@@ -370,7 +366,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-            <span>Excel-CSV</span>
+            <span>{tr('Excel-CSV')}</span>
           </button>
           <button
             type="button"
@@ -378,7 +374,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
           >
             <FileJson className="h-4 w-4 text-slate-600" />
-            <span>JSON (Zeitraum)</span>
+            <span>{tr('JSON (Zeitraum)')}</span>
           </button>
           <button
             type="button"
@@ -386,7 +382,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
           >
             <Printer className="h-4 w-4" />
-            <span>Druckansicht (A4)</span>
+            <span>{tr('Druckansicht (A4)')}</span>
           </button>
           {props.mode === 'instructor' && (
             <button
@@ -395,7 +391,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Komplett-Backup (.json)</span>
+              <span>{tr('Komplett-Backup (.json)')}</span>
             </button>
           )}
         </div>
@@ -408,8 +404,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
             <div className="tour-print-sheet w-full max-w-5xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
               <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div className="text-xs font-semibold text-slate-600">
-                  A4-Druckvorschau (Tourenzettel / Fahrstunden-Übersicht)
-                </div>
+                  {tr('A4-Druckvorschau (Tourenzettel / Fahrstunden-Übersicht)')}</div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -417,7 +412,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
                   >
                     <Printer className="h-4 w-4" />
-                    <span>Jetzt drucken / Als PDF speichern</span>
+                    <span>{tr('Jetzt drucken / Als PDF speichern')}</span>
                   </button>
                   <button
                     type="button"
@@ -425,7 +420,7 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                     className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <X className="h-4 w-4" />
-                    <span>Schließen</span>
+                    <span>{tr('Schließen')}</span>
                   </button>
                 </div>
               </div>
@@ -436,35 +431,30 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                     <BrandLogo variant="mark" className="h-8 w-8 shrink-0" />
                     <div>
                       <h1 className="text-lg font-bold text-slate-900">
-                        Fahrschulen RoutePilot —{' '}
-                        {props.mode === 'instructor' ? 'Tourenzettel' : 'Fahrstunden-Übersicht'}
+                        {tr('Fahrschulen RoutePilot —')}{' '}
+                        {props.mode === 'instructor' ? tr('Tourenzettel') : tr('Fahrstunden-Übersicht')}
                       </h1>
                       <p className="text-xs text-slate-600">
                         {props.mode === 'instructor'
-                          ? `Fahrlehrer: ${props.workspace.instructorProfile.fullName || '—'}`
-                          : `Fahrschüler: ${props.studentProfile?.fullName || '—'} (Klasse ${
-                              props.studentProfile?.licenseClass ?? ''
-                            })`}
+                          ? tr('Fahrlehrer: {{v0}}', { v0: props.workspace.instructorProfile.fullName || '—' })
+                          : tr('Fahrschüler: {{v0}} (Klasse {{v1}})', { v0: props.studentProfile?.fullName || '—', v1: props.studentProfile?.licenseClass ?? '' })}
                       </p>
                     </div>
                   </div>
                   <div className="text-right text-xs text-slate-700">
                     <div>
-                      <strong>Zeitraum:</strong> {startDate ? formatDateDe(startDate) : 'Beginn'} –{' '}
-                      {endDate ? formatDateDe(endDate) : 'Ende'}
+                      <strong>{tr('Zeitraum:')}</strong> {startDate ? formatDateDe(startDate) : tr('Beginn')} –{' '}
+                      {endDate ? formatDateDe(endDate) : tr('Ende')}
                     </div>
                     <div>
-                      <strong>Summe:</strong> {printableRows.length} Termine · {totalMinutes} Min. (
-                      {(totalMinutes / 45).toFixed(1).replace('.', ',')} AE à 45 Min.)
-                    </div>
+                      <strong>{tr('Summe:')}</strong> {printableRows.length} {tr('Termine ·')}{' '}{totalMinutes} {tr('Min. (')}{' '}{(totalMinutes / 45).toFixed(1).replace('.', ',')} {tr('AE à 45 Min.)')}</div>
                   </div>
                 </div>
               </div>
 
               {groupedByDate.length === 0 ? (
                 <p className="py-8 text-center text-sm text-slate-500">
-                  Keine Termine im gewählten Zeitraum gefunden.
-                </p>
+                  {tr('Keine Termine im gewählten Zeitraum gefunden.')}</p>
               ) : (
                 <div className="mt-4 space-y-5">
                   {groupedByDate.map(([dateIso, dayRows]) => {
@@ -476,20 +466,19 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                             {formatWeekdayShortDe(dateIso)}, {formatDateDe(dateIso)}
                           </span>
                           <span className="font-normal text-slate-600">
-                            {dayRows.length} {dayRows.length === 1 ? 'Fahrt' : 'Fahrten'} · {dayMin}{' '}
-                            Min.
-                          </span>
+                            {dayRows.length} {dayRows.length === 1 ? tr('Fahrt') : tr('Fahrten')} · {dayMin}{' '}
+                            {tr('Min.')}</span>
                         </div>
                         <table className="w-full border-collapse text-left text-[11px]">
                           <thead>
                             <tr className="border-b border-slate-200 text-slate-600">
-                              <th className="py-1.5 pr-2 font-semibold">Uhrzeit</th>
+                              <th className="py-1.5 pr-2 font-semibold">{tr('Uhrzeit')}</th>
                               <th className="py-1.5 pr-2 font-semibold">
-                                {props.mode === 'instructor' ? 'Schüler / Art' : 'Ausbildungsart'}
+                                {props.mode === 'instructor' ? tr('Schüler / Art') : tr('Ausbildungsart')}
                               </th>
-                              <th className="py-1.5 pr-2 font-semibold">Fahrzeug</th>
-                              <th className="py-1.5 pr-2 font-semibold">Abholung → Ziel</th>
-                              <th className="py-1.5 font-semibold">Status / Hinweis</th>
+                              <th className="py-1.5 pr-2 font-semibold">{tr('Fahrzeug')}</th>
+                              <th className="py-1.5 pr-2 font-semibold">{tr('Abholung → Ziel')}</th>
+                              <th className="py-1.5 font-semibold">{tr('Status / Hinweis')}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -498,18 +487,17 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                                 <td className="py-1.5 pr-2 font-mono whitespace-nowrap font-semibold text-slate-900">
                                   {row.startTime}–{row.endTime}
                                   <div className="font-sans text-[10px] font-normal text-slate-500">
-                                    {row.durationMin} Min.
-                                  </div>
+                                    {row.durationMin} {tr('Min.')}</div>
                                 </td>
                                 <td className="py-1.5 pr-2 text-slate-900">
                                   <div className="font-semibold">{row.title}</div>
                                   <div className="text-[10px] text-slate-600">
-                                    {RIDE_CATEGORY_LABELS[row.category] ?? row.category}
+                                    {tr(RIDE_CATEGORY_LABELS[row.category] ?? row.category)}
                                     {row.subtitle ? ` · ${row.subtitle}` : ''}
                                   </div>
                                   {row.lessonTopic && (
                                     <div className="text-[10px] font-medium text-teal-800">
-                                      Thema: {row.lessonTopic}
+                                      {tr('Thema:')}{' '}{row.lessonTopic}
                                     </div>
                                   )}
                                 </td>
@@ -518,15 +506,15 @@ export const DateRangeExportPanel: React.FC<Props> = (props) => {
                                 </td>
                                 <td className="py-1.5 pr-2 text-slate-700">
                                   <div>
-                                    <span className="font-semibold">Ab:</span> {row.pickup}
+                                    <span className="font-semibold">{tr('Ab:')}</span> {row.pickup}
                                   </div>
                                   <div>
-                                    <span className="font-semibold">An:</span> {row.dropoff}
+                                    <span className="font-semibold">{tr('An:')}</span> {row.dropoff}
                                   </div>
                                 </td>
                                 <td className="py-1.5 text-slate-700">
                                   <div className="font-semibold">
-                                    {STATUS_LABELS[row.status] ?? row.status}
+                                    {tr(STATUS_LABELS[row.status] ?? row.status)}
                                   </div>
                                   {row.note && (
                                     <div className="text-[10px] text-slate-500 italic">

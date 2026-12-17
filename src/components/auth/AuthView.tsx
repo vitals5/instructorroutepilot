@@ -135,7 +135,7 @@ declare global {
 
 export const AuthView: React.FC = () => {
   const { login, registerInstructor, acceptStudentInvite, acceptStaffInvite } = useAuth();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const { consent, grantExternalSecurityConsent, openLegalDocument } = useLegal();
   const { pushToast } = useToast();
   const pwa = usePwaInstall();
@@ -423,7 +423,7 @@ export const AuthView: React.FC = () => {
     try {
       if (mode === 'login') {
         const loggedUser = await login(email.trim(), password, turnstileToken || undefined);
-        pushToast('success', `Willkommen zurück, ${loggedUser.fullName}!`);
+        pushToast('success', tr('Willkommen zurück, {{v0}}!', { v0: loggedUser.fullName }));
       } else if (mode === 'register') {
         if (password.length < 10) {
           setErrorMsg('Das Passwort muss mindestens 10 Zeichen lang sein.');
@@ -559,7 +559,7 @@ export const AuthView: React.FC = () => {
           window.history.replaceState({}, '', window.location.pathname);
         }
       }
-      pushToast('success', `Zugang aktiviert — willkommen, ${loggedUser.fullName}!`);
+      pushToast('success', tr('Zugang aktiviert — willkommen, {{v0}}!', { v0: loggedUser.fullName }));
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Einladung konnte nicht angenommen werden.',
@@ -594,7 +594,7 @@ export const AuthView: React.FC = () => {
         acceptTermsAndPrivacy: true,
       });
       clearStaffInviteFromUrl();
-      pushToast('success', `Mitarbeiter-Zugang aktiviert — willkommen, ${loggedUser.fullName}!`);
+      pushToast('success', tr('Mitarbeiter-Zugang aktiviert — willkommen, {{v0}}!', { v0: loggedUser.fullName }));
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Mitarbeiter-Einladung konnte nicht angenommen werden.',
@@ -632,14 +632,11 @@ export const AuthView: React.FC = () => {
           </div>
           <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
             <span className="rounded-full border border-emerald-200/80 bg-emerald-50/85 px-3 py-1 text-emerald-800">
-              DSGVO-konform (EU-Server)
-            </span>
+              {tr('DSGVO-konform (EU-Server)')}</span>
             <span className="rounded-full border border-[#2a7787]/25 bg-[#13d3c6]/10 px-3 py-1 text-[#072f53]">
-              KI &amp; B197-Logik
-            </span>
+              {tr('KI & B197-Logik')}</span>
             <span className="rounded-full border border-sky-200/80 bg-sky-50/85 px-3 py-1 text-sky-800">
-              iCal (.ics) &amp; OSRM
-            </span>
+              {tr('iCal (.ics) & OSRM')}</span>
           </div>
         </div>
 
@@ -656,8 +653,7 @@ export const AuthView: React.FC = () => {
                     href="./landing.html"
                     className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition hover:border-teal-300 hover:bg-teal-50"
                   >
-                    Produktübersicht
-                  </a>
+                    {tr('Produktübersicht')}</a>
                 </div>
               </div>
               <p className="text-xs font-medium text-slate-500">
@@ -668,20 +664,17 @@ export const AuthView: React.FC = () => {
             <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200/80 bg-gradient-to-r from-slate-50 to-teal-50/40 px-3 py-2 text-xs">
               <span className="flex items-center gap-1.5 font-medium text-slate-700">
                 <ShieldCheck className="h-4 w-4 text-teal-700" />
-                EU-Cloud-Server
-              </span>
+                {tr('EU-Cloud-Server')}</span>
               {apiOnline === true ? (
                 <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Verbunden
-                </span>
+                  {tr('Verbunden')}</span>
               ) : apiOnline === false ? (
                 <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
                   <WifiOff className="h-3.5 w-3.5" />
-                  Nicht erreichbar
-                </span>
+                  {tr('Nicht erreichbar')}</span>
               ) : (
-                <span className="text-slate-400">Prüfe…</span>
+                <span className="text-slate-400">{tr('Prüfe…')}</span>
               )}
             </div>
 
@@ -689,13 +682,12 @@ export const AuthView: React.FC = () => {
           <div className="mt-5 space-y-4">
             <div className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs font-semibold text-teal-900">
               <MailCheck className="h-4 w-4 text-teal-700" />
-              <span>E-Mail-Bestätigung</span>
+              <span>{tr('E-Mail-Bestätigung')}</span>
             </div>
 
             {urlVerifyStatus === 'verifying' ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                Prüfe Bestätigungslink…
-              </div>
+                {tr('Prüfe Bestätigungslink…')}</div>
             ) : urlVerifyStatus === 'success' ? (
               <div className="space-y-3">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs font-medium text-emerald-900">
@@ -712,7 +704,7 @@ export const AuthView: React.FC = () => {
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
                 >
                   <LogIn className="h-4 w-4" />
-                  <span>Jetzt anmelden</span>
+                  <span>{tr('Jetzt anmelden')}</span>
                 </button>
               </div>
             ) : (
@@ -729,8 +721,7 @@ export const AuthView: React.FC = () => {
                   }}
                   className="w-full rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800"
                 >
-                  6-stelligen Code eingeben oder Link neu anfordern
-                </button>
+                  {tr('6-stelligen Code eingeben oder Link neu anfordern')}</button>
                 <button
                   type="button"
                   onClick={() => {
@@ -740,8 +731,7 @@ export const AuthView: React.FC = () => {
                   }}
                   className="w-full rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Zur Anmeldung
-                </button>
+                  {tr('Zur Anmeldung')}</button>
               </div>
             )}
           </div>
@@ -749,13 +739,12 @@ export const AuthView: React.FC = () => {
           <div className="mt-5 space-y-4">
             <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/75 px-3.5 py-2.5 text-xs font-semibold text-indigo-950">
               <Users className="h-4 w-4 text-indigo-700" />
-              <span>Mitarbeiter-Einladung annehmen</span>
+              <span>{tr('Mitarbeiter-Einladung annehmen')}</span>
             </div>
 
             {staffInviteLoading ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                Prüfe Mitarbeiter-Einladung…
-              </div>
+                {tr('Prüfe Mitarbeiter-Einladung…')}</div>
             ) : staffInviteError || !staffInviteInfo ? (
               <div className="space-y-3">
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
@@ -766,38 +755,36 @@ export const AuthView: React.FC = () => {
                   onClick={clearStaffInviteFromUrl}
                   className="w-full rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Zur normalen Anmeldung
-                </button>
+                  {tr('Zur normalen Anmeldung')}</button>
               </div>
             ) : (
               <form onSubmit={(e) => void handleAcceptStaffInvite(e)} className="space-y-4">
                 <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      Fahrschule: <strong>{staffInviteInfo.schoolName}</strong>
+                      {tr('Fahrschule:')}{' '}<strong>{staffInviteInfo.schoolName}</strong>
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(staffInviteInfo.role)}`}
                     >
-                      {getRoleLabelDe(staffInviteInfo.role)}
+                      {tr(getRoleLabelDe(staffInviteInfo.role))}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Konto-E-Mail: <span className="font-mono">{staffInviteInfo.email}</span>
+                    {tr('Konto-E-Mail:')}{' '}<span className="font-mono">{staffInviteInfo.email}</span>
                   </div>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Ihr Name
-                  </label>
+                    {tr('Ihr Name')}</label>
                   <input
                     type="text"
                     required
                     minLength={2}
                     value={staffInviteFullName}
                     onChange={(e) => setStaffInviteFullName(e.target.value)}
-                    placeholder="Vor- und Nachname"
+                    placeholder={tr('Vor- und Nachname')}
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                   />
                 </div>
@@ -805,8 +792,7 @@ export const AuthView: React.FC = () => {
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <label className="block text-xs font-semibold text-slate-700">
-                      Neues Passwort (mind. 10 Zeichen)
-                    </label>
+                      {tr('Neues Passwort (mind. 10 Zeichen)')}</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -818,7 +804,7 @@ export const AuthView: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
                     >
                       <Sparkles className="h-3 w-3" />
-                      <span>Sicheres Passwort generieren</span>
+                      <span>{tr('Sicheres Passwort generieren')}</span>
                     </button>
                   </div>
                   <div className="flex gap-1.5">
@@ -830,13 +816,13 @@ export const AuthView: React.FC = () => {
                       autoComplete="new-password"
                       value={staffInvitePassword}
                       onChange={(e) => setStaffInvitePassword(e.target.value)}
-                      placeholder="Mindestens 10 Zeichen"
+                      placeholder={tr('Mindestens 10 Zeichen')}
                       className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowStaffInvitePassword((v) => !v)}
-                      title={showStaffInvitePassword ? 'Verbergen' : 'Anzeigen'}
+                      title={showStaffInvitePassword ? tr('Verbergen') : tr('Anzeigen')}
                       className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
                     >
                       {showStaffInvitePassword ? (
@@ -856,7 +842,7 @@ export const AuthView: React.FC = () => {
                             )
                             .catch(() => {});
                         }}
-                        title="Passwort kopieren"
+                        title={tr('Passwort kopieren')}
                         className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
                       >
                         <Copy className="h-4 w-4" />
@@ -867,8 +853,7 @@ export const AuthView: React.FC = () => {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Passwort wiederholen
-                  </label>
+                    {tr('Passwort wiederholen')}</label>
                   <input
                     type={showStaffInvitePassword ? 'text' : 'password'}
                     required
@@ -877,17 +862,15 @@ export const AuthView: React.FC = () => {
                     autoComplete="new-password"
                     value={staffInviteConfirmPassword}
                     onChange={(e) => setStaffInviteConfirmPassword(e.target.value)}
-                    placeholder="Passwort bestätigen"
+                    placeholder={tr('Passwort bestätigen')}
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
                   <p className="text-[11px] leading-relaxed text-slate-600">
-                    Ihr Konto wird der Fahrschule <strong>{staffInviteInfo.schoolName}</strong>{' '}
-                    zugeordnet (der Auftragsverarbeitungsvertrag nach Art. 28 DSGVO besteht für
-                    die Fahrschule als Mandant).
-                  </p>
+                    {tr('Ihr Konto wird der Fahrschule')}{' '}<strong>{staffInviteInfo.schoolName}</strong>{' '}
+                    {tr('zugeordnet (der Auftragsverarbeitungsvertrag nach Art. 28 DSGVO besteht für die Fahrschule als Mandant).')}</p>
                   <label className="flex cursor-pointer items-start gap-2">
                     <input
                       type="checkbox"
@@ -896,24 +879,21 @@ export const AuthView: React.FC = () => {
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                     />
                     <span>
-                      Ich akzeptiere die{' '}
+                      {tr('Ich akzeptiere die')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('terms')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        AGB &amp; Nutzungsbedingungen
-                      </button>{' '}
-                      und habe die{' '}
+                        {tr('AGB & Nutzungsbedingungen')}</button>{' '}
+                      {tr('und habe die')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('privacy')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        Datenschutzerklärung
-                      </button>{' '}
-                      zur Kenntnis genommen. *
-                    </span>
+                        {tr('Datenschutzerklärung')}</button>{' '}
+                      {tr('zur Kenntnis genommen. *')}</span>
                   </label>
                 </div>
 
@@ -953,8 +933,7 @@ export const AuthView: React.FC = () => {
 
             {inviteLoading ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                Prüfe Einladungslink…
-              </div>
+                {tr('Prüfe Einladungslink…')}</div>
             ) : inviteError || !inviteInfo ? (
               <div className="space-y-3">
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
@@ -965,19 +944,17 @@ export const AuthView: React.FC = () => {
                   onClick={clearInviteFromUrl}
                   className="w-full rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Zur normalen Anmeldung
-                </button>
+                  {tr('Zur normalen Anmeldung')}</button>
               </div>
             ) : (
               <form onSubmit={(e) => void handleAcceptInvite(e)} className="space-y-4">
                 <div className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-                  Einladung für <strong>{inviteInfo.studentName}</strong>
+                  {tr('Einladung für')}{' '}<strong>{inviteInfo.studentName}</strong>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    E-Mail-Adresse für Ihren Login
-                  </label>
+                    {tr('E-Mail-Adresse für Ihren Login')}</label>
                   <input
                     type="email"
                     required
@@ -992,8 +969,7 @@ export const AuthView: React.FC = () => {
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <label className="block text-xs font-semibold text-slate-700">
-                      Neues Passwort (mind. 10 Zeichen)
-                    </label>
+                      {tr('Neues Passwort (mind. 10 Zeichen)')}</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -1005,7 +981,7 @@ export const AuthView: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
                     >
                       <Sparkles className="h-3 w-3" />
-                      <span>Sicheres Passwort generieren</span>
+                      <span>{tr('Sicheres Passwort generieren')}</span>
                     </button>
                   </div>
                   <div className="flex gap-1.5">
@@ -1017,13 +993,13 @@ export const AuthView: React.FC = () => {
                       autoComplete="new-password"
                       value={invitePassword}
                       onChange={(e) => setInvitePassword(e.target.value)}
-                      placeholder="Mindestens 10 Zeichen"
+                      placeholder={tr('Mindestens 10 Zeichen')}
                       className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowInvitePassword((v) => !v)}
-                      title={showInvitePassword ? 'Verbergen' : 'Anzeigen'}
+                      title={showInvitePassword ? tr('Verbergen') : tr('Anzeigen')}
                       className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
                     >
                       {showInvitePassword ? (
@@ -1041,7 +1017,7 @@ export const AuthView: React.FC = () => {
                             .then(() => pushToast('success', 'Passwort in Zwischenablage kopiert.'))
                             .catch(() => {});
                         }}
-                        title="Passwort kopieren"
+                        title={tr('Passwort kopieren')}
                         className="rounded-xl border border-slate-300 px-2.5 text-slate-600 hover:bg-slate-50"
                       >
                         <Copy className="h-4 w-4" />
@@ -1052,8 +1028,7 @@ export const AuthView: React.FC = () => {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Passwort wiederholen
-                  </label>
+                    {tr('Passwort wiederholen')}</label>
                   <input
                     type={showInvitePassword ? 'text' : 'password'}
                     required
@@ -1062,19 +1037,15 @@ export const AuthView: React.FC = () => {
                     autoComplete="new-password"
                     value={inviteConfirmPassword}
                     onChange={(e) => setInviteConfirmPassword(e.target.value)}
-                    placeholder="Passwort bestätigen"
+                    placeholder={tr('Passwort bestätigen')}
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
                   <p className="leading-relaxed">
-                    <strong>Datenschutzhinweis (Art. 13/14 DSGVO):</strong> Verantwortliche Stelle
-                    für Ihre Ausbildungsplanung ist{' '}
-                    <strong>{inviteInfo.instructorName || 'Ihr Fahrlehrer / Ihre Fahrschule'}</strong>.
-                    Fahrschulen RoutePilot verarbeitet Ihre Daten im Auftrag Ihres Fahrlehrers
-                    ausschließlich zur Termin- und Routenplanung auf EU-Servern.
-                  </p>
+                    <strong>{tr('Datenschutzhinweis (Art. 13/14 DSGVO):')}</strong> {tr('Verantwortliche Stelle für Ihre Ausbildungsplanung ist')}{' '}
+                    <strong>{inviteInfo.instructorName || 'Ihr Fahrlehrer / Ihre Fahrschule'}</strong>{tr('. Fahrschulen RoutePilot verarbeitet Ihre Daten im Auftrag Ihres Fahrlehrers ausschließlich zur Termin- und Routenplanung auf EU-Servern.')}</p>
                   <label className="flex cursor-pointer items-start gap-2">
                     <input
                       type="checkbox"
@@ -1083,24 +1054,21 @@ export const AuthView: React.FC = () => {
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                     />
                     <span>
-                      Ich akzeptiere die{' '}
+                      {tr('Ich akzeptiere die')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('terms')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        AGB &amp; Nutzungsbedingungen
-                      </button>{' '}
-                      (soweit für Fahrschüler einschlägig) und habe die{' '}
+                        {tr('AGB & Nutzungsbedingungen')}</button>{' '}
+                      {tr('(soweit für Fahrschüler einschlägig) und habe die')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('privacy')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        Datenschutzerklärung
-                      </button>{' '}
-                      sowie den Hinweis zur Datenverarbeitung zur Kenntnis genommen. *
-                    </span>
+                        {tr('Datenschutzerklärung')}</button>{' '}
+                      {tr('sowie den Hinweis zur Datenverarbeitung zur Kenntnis genommen. *')}</span>
                   </label>
                 </div>
 
@@ -1186,7 +1154,7 @@ export const AuthView: React.FC = () => {
                       minLength={2}
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="z. B. Max Mustermann"
+                      placeholder={tr('z. B. Max Mustermann')}
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                     />
                   </div>
@@ -1198,13 +1166,11 @@ export const AuthView: React.FC = () => {
                       type="text"
                       value={schoolName}
                       onChange={(e) => setSchoolName(e.target.value)}
-                      placeholder="z. B. Fahrschule Mustermann GmbH"
+                      placeholder={tr('z. B. Fahrschule Mustermann GmbH')}
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                     />
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Sie starten automatisch als eigener Fahrschul-Mandant und können später
-                      weitere Fahrlehrer oder eine Bürokraft einladen.
-                    </p>
+                      {tr('Sie starten automatisch als eigener Fahrschul-Mandant und können später weitere Fahrlehrer oder eine Bürokraft einladen.')}</p>
                   </div>
                 </>
               )}
@@ -1227,8 +1193,7 @@ export const AuthView: React.FC = () => {
               {mode === 'verify' ? (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    6-stelliger Bestätigungscode aus der E-Mail
-                  </label>
+                    {tr('6-stelliger Bestätigungscode aus der E-Mail')}</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1253,7 +1218,7 @@ export const AuthView: React.FC = () => {
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === 'register' ? 'Mindestens 10 Zeichen' : '••••••••'}
+                    placeholder={mode === 'register' ? tr('Mindestens 10 Zeichen') : '••••••••'}
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
                   />
                 </div>
@@ -1269,24 +1234,21 @@ export const AuthView: React.FC = () => {
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                     />
                     <span>
-                      Ich akzeptiere die{' '}
+                      {tr('Ich akzeptiere die')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('terms')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        AGB &amp; Nutzungsbedingungen
-                      </button>{' '}
-                      und habe die{' '}
+                        {tr('AGB & Nutzungsbedingungen')}</button>{' '}
+                      {tr('und habe die')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('privacy')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        Datenschutzerklärung
-                      </button>{' '}
-                      zur Kenntnis genommen. *
-                    </span>
+                        {tr('Datenschutzerklärung')}</button>{' '}
+                      {tr('zur Kenntnis genommen. *')}</span>
                   </label>
 
                   <label className="flex cursor-pointer items-start gap-2">
@@ -1297,16 +1259,14 @@ export const AuthView: React.FC = () => {
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                     />
                     <span>
-                      Ich schließe als Verantwortlicher den{' '}
+                      {tr('Ich schließe als Verantwortlicher den')}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDocument('dpa_avv')}
                         className="font-semibold text-teal-700 underline hover:text-teal-900"
                       >
-                        Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO)
-                      </button>{' '}
-                      verbindlich mit dem Plattform-Betreiber ab. *
-                    </span>
+                        {tr('Auftragsverarbeitungsvertrag (AVV nach Art. 28 DSGVO)')}</button>{' '}
+                      {tr('verbindlich mit dem Plattform-Betreiber ab. *')}</span>
                   </label>
                 </div>
               )}
@@ -1318,18 +1278,15 @@ export const AuthView: React.FC = () => {
                   </div>
                 ) : (
                   <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                    <p className="font-semibold">Sicherheitsprüfung erforderlich (Turnstile)</p>
+                    <p className="font-semibold">{tr('Sicherheitsprüfung erforderlich (Turnstile)')}</p>
                     <p className="leading-relaxed text-amber-800">
-                      Zum Schutz vor automatisierten Anmeldeversuchen wird Cloudflare Turnstile
-                      benötigt. Ohne Einwilligung wird das externe Widget nicht geladen.
-                    </p>
+                      {tr('Zum Schutz vor automatisierten Anmeldeversuchen wird Cloudflare Turnstile benötigt. Ohne Einwilligung wird das externe Widget nicht geladen.')}</p>
                     <button
                       type="button"
                       onClick={grantExternalSecurityConsent}
                       className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
                     >
-                      Sicherheitsprüfung (Cloudflare Turnstile) laden
-                    </button>
+                      {tr('Sicherheitsprüfung (Cloudflare Turnstile) laden')}</button>
                   </div>
                 )
               )}
@@ -1348,7 +1305,7 @@ export const AuthView: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100"
                     >
                       <MailCheck className="h-3.5 w-3.5" />
-                      <span>Bestätigungscode eingeben / E-Mail erneut senden</span>
+                      <span>{tr('Bestätigungscode eingeben / E-Mail erneut senden')}</span>
                     </button>
                   )}
                 </div>
@@ -1388,8 +1345,8 @@ export const AuthView: React.FC = () => {
                     />
                     <span>
                       {resendCooldownSec > 0
-                        ? `Erneut senden in ${resendCooldownSec}s`
-                        : 'Bestätigungs-E-Mail erneut senden'}
+                        ? tr('Erneut senden in {{v0}}s', { v0: resendCooldownSec })
+                        : tr('Bestätigungs-E-Mail erneut senden')}
                     </span>
                   </button>
                   <button
@@ -1401,8 +1358,7 @@ export const AuthView: React.FC = () => {
                     }}
                     className="text-xs font-medium text-slate-500 hover:text-slate-800"
                   >
-                    Zur Anmeldung
-                  </button>
+                    {tr('Zur Anmeldung')}</button>
                 </div>
               )}
             </form>
@@ -1410,17 +1366,11 @@ export const AuthView: React.FC = () => {
             <div className="mt-5 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
               {mode === 'login' ? (
                 <>
-                  <strong>Für Fahrschüler:</strong> Ihre Zugangsdaten oder Ihren persönlichen
-                  Einladungslink erhalten Sie direkt von Ihrem Fahrlehrer. Admins und Fahrlehrer
-                  melden sich ebenfalls hier an.
-                </>
+                  <strong>{tr('Für Fahrschüler:')}</strong> {tr('Ihre Zugangsdaten oder Ihren persönlichen Einladungslink erhalten Sie direkt von Ihrem Fahrlehrer. Admins und Fahrlehrer melden sich ebenfalls hier an.')}</>
               ) : mode === 'register' ? (
                 <div className="space-y-1.5">
                   <div>
-                    Nach der Registrierung erhalten Sie eine Bestätigungs-E-Mail (Link &amp;
-                    6-stelliger Code). Erst danach ist Ihr Fahrlehrer-Konto mit Starter-Fuhrpark
-                    freigeschaltet.
-                  </div>
+                    {tr('Nach der Registrierung erhalten Sie eine Bestätigungs-E-Mail (Link & 6-stelliger Code). Erst danach ist Ihr Fahrlehrer-Konto mit Starter-Fuhrpark freigeschaltet.')}</div>
                   <button
                     type="button"
                     onClick={() => {
@@ -1430,14 +1380,11 @@ export const AuthView: React.FC = () => {
                     }}
                     className="font-semibold text-teal-700 hover:underline"
                   >
-                    Bereits registriert? Bestätigungscode eingeben →
-                  </button>
+                    {tr('Bereits registriert? Bestätigungscode eingeben →')}</button>
                 </div>
               ) : (
                 <>
-                  Klicken Sie in der E-Mail direkt auf den Bestätigungslink oder geben Sie oben
-                  den 6-stelligen Code ein (maximal 5 Versuche).
-                </>
+                  {tr('Klicken Sie in der E-Mail direkt auf den Bestätigungslink oder geben Sie oben den 6-stelligen Code ein (maximal 5 Versuche).')}</>
               )}
             </div>
           </>
@@ -1450,15 +1397,15 @@ export const AuthView: React.FC = () => {
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>App auf Gerät installieren (PWA)</span>
+            <span>{tr('App auf Gerät installieren (PWA)')}</span>
           </button>
         )}
 
           <div
             className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-400"
-            title={`${APP_VERSION_INFO.tooltip} · API: ${API_BASE_URL}`}
+            title={tr('{{v0}} · API: {{v1}}', { v0: APP_VERSION_INFO.tooltip, v1: API_BASE_URL })}
           >
-            <span>DSGVO-EU-Backend</span>
+            <span>{tr('DSGVO-EU-Backend')}</span>
             <span className="font-mono text-[10.5px] text-slate-500">
               {APP_VERSION_INFO.label}
             </span>

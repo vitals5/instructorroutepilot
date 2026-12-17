@@ -302,7 +302,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [availabilityReminderOptIn, setAvailabilityReminderOptIn] = useState(true);
   const [allowRideBuddy, setAllowRideBuddy] = useState(true);
   const [preferredLanguage, setPreferredLanguage] = useState<SupportedLanguage>('de');
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [theoryExamPassed, setTheoryExamPassed] = useState(false);
   const [theoryExamPassedDate, setTheoryExamPassedDate] = useState('');
   const [basicTrainingCompleted, setBasicTrainingCompleted] = useState(false);
@@ -432,7 +432,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       if (total > 0) {
         pushToast(
           'success',
-          `${res.updatedStudents} Schüler und ${res.updatedBranches} Filialen mit GPS-Koordinaten ergänzt.`,
+          tr('{{v0}} Schüler und {{v1}} Filialen mit GPS-Koordinaten ergänzt.', { v0: res.updatedStudents, v1: res.updatedBranches }),
         );
       } else {
         pushToast(
@@ -607,7 +607,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const url = buildStudentInviteLink(stu.activeInviteToken);
     try {
       await navigator.clipboard.writeText(url);
-      pushToast('success', `Aktiver Einladungslink für ${stu.fullName} kopiert.`);
+      pushToast('success', tr('Aktiver Einladungslink für {{v0}} kopiert.', { v0: stu.fullName }));
     } catch {
       setInviteModalData({
         studentName: stu.fullName,
@@ -764,7 +764,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       } else {
         setHomeLat(String(res.lat));
         setHomeLng(String(res.lng));
-        pushToast('success', `Koordinaten über ${res.provider} ermittelt.`);
+        pushToast('success', tr('Koordinaten über {{v0}} ermittelt.', { v0: res.provider }));
       }
     } finally {
       setGeocoding(false);
@@ -942,7 +942,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       setQuickAddOpen(false);
       pushToast(
         'success',
-        `${stu?.fullName ?? quickName.trim()} per 30-Sek.-Schnell-Anlage erstellt.`,
+        tr('{{v0}} per 30-Sek.-Schnell-Anlage erstellt.', { v0: stu?.fullName ?? quickName.trim() }),
       );
     } catch (err) {
       pushToast(
@@ -964,13 +964,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       });
       pushToast(
         'success',
-        `${archiveTarget.fullName} als „${
-          archiveTargetStatus === 'passed' ? 'Bestanden' : 'Archiviert'
-        }“ markiert${
-          res.cancelledRidesCount > 0
+        tr('{{v0}} als „{{v1}}“ markiert{{v2}}.', { v0: archiveTarget.fullName, v1: archiveTargetStatus === 'passed' ? 'Bestanden' : 'Archiviert', v2: res.cancelledRidesCount > 0
             ? ` (${res.cancelledRidesCount} Zukunftsfahrt(en) storniert)`
-            : ''
-        }.`,
+            : '' }),
       );
       setArchiveTarget(null);
     } catch (err) {
@@ -987,7 +983,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setRestoringId(stu.id);
     try {
       await restoreStudent(stu.id, false);
-      pushToast('success', `${stu.fullName} wurde wieder als aktiver Schüler aktiviert.`);
+      pushToast('success', tr('{{v0}} wurde wieder als aktiver Schüler aktiviert.', { v0: stu.fullName }));
     } catch (err) {
       pushToast(
         'error',
@@ -1043,10 +1039,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         await navigator.clipboard?.writeText(shareText);
         pushToast(
           'info',
-          `${stu.fullName} hat keine E-Mail-Adresse hinterlegt — Erinnerungstext wurde in die Zwischenablage kopiert.`,
+          tr('{{v0}} hat keine E-Mail-Adresse hinterlegt — Erinnerungstext wurde in die Zwischenablage kopiert.', { v0: stu.fullName }),
         );
       } catch {
-        pushToast('warning', `${stu.fullName} hat keine E-Mail-Adresse hinterlegt.`);
+        pushToast('warning', tr('{{v0}} hat keine E-Mail-Adresse hinterlegt.', { v0: stu.fullName }));
       }
       return;
     }
@@ -1054,7 +1050,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setRequestingAvailId(stu.id);
     try {
       const res = await requestStudentAvailability(stu.id);
-      pushToast('success', `Zeitfenster-Bitte per E-Mail an ${res.sentTo} gesendet.`);
+      pushToast('success', tr('Zeitfenster-Bitte per E-Mail an {{v0}} gesendet.', { v0: res.sentTo }));
     } catch (err) {
       pushToast(
         'error',
@@ -1168,7 +1164,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Schüler oder Adresse suchen…"
+              placeholder={tr('Schüler oder Adresse suchen…')}
               className="rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -1177,10 +1173,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             onChange={(e) => setClassFilter(e.target.value as 'all' | LicenseClass)}
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
           >
-            <option value="all">Alle Klassen ({workspace.students.length})</option>
+            <option value="all">{tr('Alle Klassen (')}{workspace.students.length})</option>
             {ALL_LICENSE_CLASSES.map((cls) => (
               <option key={cls} value={cls}>
-                {LICENSE_CLASS_LABELS[cls]}
+                {tr(LICENSE_CLASS_LABELS[cls])}
               </option>
             ))}
           </select>
@@ -1191,10 +1187,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             }
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
           >
-            <option value="all">Alle Portal-Stati</option>
-            <option value="active">Portal aktiv ({portalActiveCount})</option>
-            <option value="invited">Eingeladen ({invitedCount})</option>
-            <option value="no_portal">Nur Planung ohne Portal ({noPortalCount})</option>
+            <option value="all">{tr('Alle Portal-Stati')}</option>
+            <option value="active">{tr('Portal aktiv (')}{portalActiveCount})</option>
+            <option value="invited">{tr('Eingeladen (')}{invitedCount})</option>
+            <option value="no_portal">{tr('Nur Planung ohne Portal (')}{noPortalCount})</option>
           </select>
           <select
             value={examFilter}
@@ -1203,9 +1199,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             }
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
           >
-            <option value="all">Alle Prüfungs-Stati</option>
-            <option value="upcoming_exams">Mit Prüfungstermin</option>
-            <option value="bottlenecks">Nur Engpässe / erhöhter Takt</option>
+            <option value="all">{tr('Alle Prüfungs-Stati')}</option>
+            <option value="upcoming_exams">{tr('Mit Prüfungstermin')}</option>
+            <option value="bottlenecks">{tr('Nur Engpässe / erhöhter Takt')}</option>
           </select>
           <button
             type="button"
@@ -1218,8 +1214,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           >
             <Flame className="h-3.5 w-3.5 text-amber-600" />
             <span>
-              Nur Intensiv-/Ferienschüler (
-              {workspace.students.filter((s) => isStudentIntensiveTodayOrSoon(s, todayIso())).length})
+              {tr('Nur Intensiv-/Ferienschüler (')}{' '}{workspace.students.filter((s) => isStudentIntensiveTodayOrSoon(s, todayIso())).length})
             </span>
           </button>
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
@@ -1288,7 +1283,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <Navigation className="h-3.5 w-3.5" />
               )}
               <span>
-                Fehlende GPS-Daten ermitteln ({missingGpsStudents.length})
+                {tr('Fehlende GPS-Daten ermitteln (')}{missingGpsStudents.length})
               </span>
             </button>
           )}
@@ -1298,7 +1293,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50/70 px-3.5 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-100"
           >
             <Upload className="h-4 w-4" />
-            <span>Importieren</span>
+            <span>{tr('Importieren')}</span>
           </button>
           <button
             type="button"
@@ -1306,7 +1301,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100"
           >
             <QuickAddIcon className="h-4 w-4" />
-            <span>+ Schnell-Schüler</span>
+            <span>{tr('+ Schnell-Schüler')}</span>
           </button>
           <button
             type="button"
@@ -1314,7 +1309,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
           >
             <Plus className="h-4 w-4" />
-            <span>Neuer Fahrschüler</span>
+            <span>{tr('Neuer Fahrschüler')}</span>
           </button>
         </div>
         </div>
@@ -1323,16 +1318,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Users className="h-6 w-6" />}
-          title="Keine Fahrschüler gefunden"
-          description="Legen Sie Fahrschüler inklusive Führerscheinklasse (B, B197, B78, BE, A/A2/A1/AM), Wohnort und optionalen Portal-Zugangsdaten an."
+          title={tr('Keine Fahrschüler gefunden')}
+          description={tr('Legen Sie Fahrschüler inklusive Führerscheinklasse (B, B197, B78, BE, A/A2/A1/AM), Wohnort und optionalen Portal-Zugangsdaten an.')}
           action={
             <button
               type="button"
               onClick={openCreate}
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
             >
-              Ersten Fahrschüler anlegen
-            </button>
+              {tr('Ersten Fahrschüler anlegen')}</button>
           }
         />
       ) : (
@@ -1382,13 +1376,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           onClick={() => void handleToggleFavorite(stu)}
                           title={
                             isFav
-                              ? 'Aus Favoriten entfernen'
-                              : 'Als Favorit markieren (für KI-Planer)'
+                              ? tr('Aus Favoriten entfernen')
+                              : tr('Als Favorit markieren (für KI-Planer)')
                           }
                           aria-label={
                             isFav
-                              ? `${stu.fullName} aus Favoriten entfernen`
-                              : `${stu.fullName} als Favorit markieren`
+                              ? tr('{{v0}} aus Favoriten entfernen', { v0: stu.fullName })
+                              : tr('{{v0}} als Favorit markieren', { v0: stu.fullName })
                           }
                           className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
                             isFav
@@ -1402,11 +1396,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           {stu.fullName}
                         </h3>
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
-                          Klasse {stu.licenseClass}
+                          {tr('Klasse')}{' '}{stu.licenseClass}
                         </span>
                         {stu.preferredLanguage && stu.preferredLanguage !== 'de' && (
                           <span
-                            title={`Portalsprache & E-Mails: ${SUPPORTED_LANGUAGE_META[stu.preferredLanguage]?.germanLabel ?? stu.preferredLanguage}`}
+                            title={tr('Portalsprache & E-Mails: {{v0}}', { v0: SUPPORTED_LANGUAGE_META[stu.preferredLanguage]?.germanLabel ?? stu.preferredLanguage })}
                             className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-800"
                           >
                             {SUPPORTED_LANGUAGE_META[stu.preferredLanguage]?.shortBadge ??
@@ -1428,93 +1422,80 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         {portalState === 'active' ? (
                           <>
                             <span
-                              title={`Portal aktiv: ${stu.email}`}
+                              title={tr('Portal aktiv: {{v0}}', { v0: stu.email })}
                               className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
                             >
-                              <UserCheck className="h-3 w-3" /> Portal aktiv
-                            </span>
+                              <UserCheck className="h-3 w-3" /> {tr('Portal aktiv')}</span>
                             {stu.onboardingCompletedAt ? (
                               <span
-                                title={`Start-Einrichtung abgeschlossen (${formatDateDe(stu.onboardingCompletedAt.slice(0, 10))})`}
+                                title={tr('Start-Einrichtung abgeschlossen ({{v0}})', { v0: formatDateDe(stu.onboardingCompletedAt.slice(0, 10)) })}
                                 className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
                               >
-                                Onboarding erledigt ✓
-                              </span>
+                                {tr('Onboarding erledigt ✓')}</span>
                             ) : (
                               <span
-                                title="Schüler hat die 3-Schritte-Start-Einrichtung noch nicht abgeschlossen"
+                                title={tr('Schüler hat die 3-Schritte-Start-Einrichtung noch nicht abgeschlossen')}
                                 className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200"
                               >
-                                Einrichtung noch offen
-                              </span>
+                                {tr('Einrichtung noch offen')}</span>
                             )}
                           </>
                         ) : portalState === 'disabled' ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                            Deaktiviert
-                          </span>
+                            {tr('Deaktiviert')}</span>
                         ) : portalState === 'invited' ? (
                           <span
-                            title="Einladung offen – Schüler kann bereits vollständig verplant werden"
+                            title={tr('Einladung offen – Schüler kann bereits vollständig verplant werden')}
                             className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
                           >
-                            <Clock className="h-3 w-3" /> Wartet auf Aktivierung
-                          </span>
+                            <Clock className="h-3 w-3" /> {tr('Wartet auf Aktivierung')}</span>
                         ) : (
                           <span
-                            title="Kein Schüler-Login & keine E-Mail – voll verplanbar, jederzeit einladbar"
+                            title={tr('Kein Schüler-Login & keine E-Mail – voll verplanbar, jederzeit einladbar')}
                             className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800"
                           >
-                            <Clock className="h-3 w-3" /> Nur Planung (ohne Portal)
-                          </span>
+                            <Clock className="h-3 w-3" /> {tr('Nur Planung (ohne Portal)')}</span>
                         )}
                         {Boolean(stu.email?.trim()) && !stu.reminderEmailsEnabled && (
                           <span
-                            title="Automatische E-Mail-Terminerinnerungen für diesen Schüler deaktiviert"
+                            title={tr('Automatische E-Mail-Terminerinnerungen für diesen Schüler deaktiviert')}
                             className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
                           >
-                            <BellOff className="h-3 w-3" /> Erinnerungen aus
-                          </span>
+                            <BellOff className="h-3 w-3" /> {tr('Erinnerungen aus')}</span>
                         )}
                         {stu.openForShortNotice === false && (
                           <span
-                            title="Nicht im Spontan-Nachrücker-Radar bei kurzfristigen Absagen berücksichtigen"
+                            title={tr('Nicht im Spontan-Nachrücker-Radar bei kurzfristigen Absagen berücksichtigen')}
                             className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
                           >
-                            <Radar className="h-3 w-3" /> Kein Spontan-Nachrücker
-                          </span>
+                            <Radar className="h-3 w-3" /> {tr('Kein Spontan-Nachrücker')}</span>
                         )}
                         {nextIntensive && (
                           <span
                             title={`${nextIntensive.title}: ${formatDateDe(nextIntensive.startDate)}–${formatDateDe(nextIntensive.endDate)} · ${nextIntensive.intensiveUnitsPerWeek} Std./Woche (${nextIntensive.dailyStartTime}–${nextIntensive.dailyEndTime})`}
                             className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-300"
                           >
-                            <Flame className="h-3 w-3 text-amber-600" /> Intensiv / Ferien
-                          </span>
+                            <Flame className="h-3 w-3 text-amber-600" /> {tr('Intensiv / Ferien')}</span>
                         )}
                         {stu.createdViaQuickAdd && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
-                            <QuickAddIcon className="h-3 w-3" /> Schnell-Anlage
-                          </span>
+                            <QuickAddIcon className="h-3 w-3" /> {tr('Schnell-Anlage')}</span>
                         )}
                         {stu.trainingStatus === 'passed' ? (
                           <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-                            Bestanden
-                          </span>
+                            {tr('Bestanden')}</span>
                         ) : isStudentArchivedOrPassed(stu) ? (
                           <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                            Archiviert
-                          </span>
+                            {tr('Archiviert')}</span>
                         ) : stu.trainingStatus === 'paused' || stu.studentStatus === 'paused' ? (
                           <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                            Pausiert
-                          </span>
+                            {tr('Pausiert')}</span>
                         ) : null}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        {regUnits} allg. Std. · Wunsch:{' '}
-                        {stu.desiredLessonsPerWeek}×/Woche ({stu.lessonDurationMin} Min.) ·{' '}
-                        {branch ? branch.name : 'Keine Filiale'}
+                        {regUnits} {tr('allg. Std. · Wunsch:')}{' '}
+                        {stu.desiredLessonsPerWeek}{tr('×/Woche (')}{stu.lessonDurationMin} {tr('Min.) ·')}{' '}
+                        {branch ? branch.name : tr('Keine Filiale')}
                       </p>
                     </div>
                     <VehicleBadge
@@ -1566,16 +1547,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       <GraduationCap className="h-3.5 w-3.5 shrink-0" />
                       {stu.examCountdown.examStatus === 'passed' ? (
                         <span>
-                          Prüfung bestanden
-                          {stu.examCountdown.examDateIso
+                          {tr('Prüfung bestanden')}{' '}{stu.examCountdown.examDateIso
                             ? ` (${formatDateDe(stu.examCountdown.examDateIso)})`
                             : ''}
                         </span>
                       ) : stu.examCountdown.examStatus === 'failed' ? (
-                        <span>Nicht bestanden (14 T. Sperrfrist)</span>
+                        <span>{tr('Nicht bestanden (14 T. Sperrfrist)')}</span>
                       ) : (
                         <span>
-                          Prüfung {formatExamCountdownLabel(stu.examCountdown.daysUntilExam)}
+                          {tr('Prüfung')}{' '}{formatExamCountdownLabel(stu.examCountdown.daysUntilExam)}
                           {stu.examCountdown.examDateIso
                             ? ` (${formatDateDe(stu.examCountdown.examDateIso)}${
                                 stu.examCountdown.examTime
@@ -1583,10 +1563,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   : ''
                               })`
                             : ''}{' '}
-                          · Soll:{' '}
+                          {tr('· Soll:')}{' '}
                           {stu.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')}{' '}
-                          Std./Wo.
-                        </span>
+                          {tr('Std./Wo.')}</span>
                       )}
                     </div>
                   )}
@@ -1598,7 +1577,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       {reqSpecial.overland > 0 && (
                         <MiniProgressBar
-                          label="Überland"
+                          label={tr('Überland')}
                           current={stu.completedOverlandUnits ?? 0}
                           target={reqSpecial.overland}
                           tone="emerald"
@@ -1606,7 +1585,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       )}
                       {reqSpecial.highway > 0 && (
                         <MiniProgressBar
-                          label="Autobahn"
+                          label={tr('Autobahn')}
                           current={stu.completedHighwayUnits ?? 0}
                           target={reqSpecial.highway}
                           tone="sky"
@@ -1614,7 +1593,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       )}
                       {reqSpecial.night > 0 && (
                         <MiniProgressBar
-                          label="Nacht"
+                          label={tr('Nacht')}
                           current={stu.completedNightUnits ?? 0}
                           target={reqSpecial.night}
                           tone="indigo"
@@ -1622,7 +1601,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       )}
                       {(stu.completedSpecialUnits ?? 0) > 0 && (
                         <span className="inline-flex items-center rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-800">
-                          Klassen-SF: {stu.completedSpecialUnits}
+                          {tr('Klassen-SF:')}{' '}{stu.completedSpecialUnits}
                         </span>
                       )}
                     </div>
@@ -1663,8 +1642,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       }
                       return (
                         <div className="mt-1.5 text-[11px] font-medium text-emerald-800">
-                          Empfohlene Block-Ketten: {chainParts.join(' · ')} Einh.
-                        </div>
+                          {tr('Empfohlene Block-Ketten:')}{' '}{chainParts.join(' · ')} {tr('Einh.')}</div>
                       );
                     })()}
 
@@ -1684,7 +1662,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          Theorie: {prog.theoryPassed ? '✓ Bestanden' : 'Offen'}
+                          {tr('Theorie:')}{' '}{prog.theoryPassed ? tr('✓ Bestanden') : tr('Offen')}
                         </span>
                         <span
                           className={`rounded-full px-2 py-0.5 font-semibold ${
@@ -1693,7 +1671,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          Grundausb.: {prog.basicTrainingCompleted ? '✓' : 'Offen'}
+                          {tr('Grundausb.:')}{' '}{prog.basicTrainingCompleted ? '✓' : tr('Offen')}
                         </span>
                         {prog.isB197 && (
                           <span
@@ -1703,7 +1681,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 : 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'
                             }`}
                           >
-                            Schaltwagen {prog.b197ManualDone}/{prog.b197ManualTarget}
+                            {tr('Schaltwagen')}{' '}{prog.b197ManualDone}/{prog.b197ManualTarget}
                           </span>
                         )}
                         <span
@@ -1713,7 +1691,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               : 'bg-amber-50 text-amber-800'
                           }`}
                         >
-                          {prog.examReadinessApproved ? 'Prüfungsreif ✓' : 'In Ausbildung'}
+                          {prog.examReadinessApproved ? tr('Prüfungsreif ✓') : tr('In Ausbildung')}
                         </span>
                         {(() => {
                           const comp = evaluateStudentCompetencySummary(
@@ -1728,7 +1706,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   : 'bg-slate-100 text-slate-700'
                               }`}
                             >
-                              Kompetenz {comp.greenCount}/{comp.totalCount}
+                              {tr('Kompetenz')}{' '}{comp.greenCount}/{comp.totalCount}
                             </span>
                           );
                         })()}
@@ -1749,7 +1727,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   })()}
 
                   <div className="mt-2 text-xs text-slate-600">
-                    <span className="font-semibold text-slate-700">Fahrzeugregel:</span>{' '}
+                    <span className="font-semibold text-slate-700">{tr('Fahrzeugregel:')}</span>{' '}
                     {stu.nextLessonVehicle.reason}
                   </div>
 
@@ -1766,35 +1744,30 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     </div>
                     {stu.homeLat !== null && stu.homeLng !== null ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        GPS aktiv
-                      </span>
+                        {tr('GPS aktiv')}</span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                        Keine GPS-Koordinaten
-                      </span>
+                        {tr('Keine GPS-Koordinaten')}</span>
                     )}
                   </div>
 
                   <div className="mt-2 text-[11px] text-slate-500">
-                    Zeitfenster:{' '}
+                    {tr('Zeitfenster:')}{' '}
                     {
                       stu.availabilities.filter(
                         (a) => resolveAvailabilityPriority(a) !== 'blocked',
                       ).length
                     }{' '}
-                    verfügbar
-                    {stu.availabilities.filter(
+                    {tr('verfügbar')}{' '}{stu.availabilities.filter(
                       (a) =>
                         resolveAvailabilityPriority(a) === 'preferred' &&
                         !isAvailabilitySlotExpired(a, todayIso()),
                     ).length > 0
-                      ? ` (${
-                          stu.availabilities.filter(
+                      ? tr('({{v0}} Wunschzeit)', { v0: stu.availabilities.filter(
                             (a) =>
                               resolveAvailabilityPriority(a) === 'preferred' &&
                               !isAvailabilitySlotExpired(a, todayIso()),
-                          ).length
-                        } Wunschzeit)`
+                          ).length })
                       : ''}{' '}
                     ·{' '}
                     {
@@ -1802,17 +1775,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         (a) => resolveAvailabilityPriority(a) === 'blocked',
                       ).length
                     }{' '}
-                    Ausschlüsse
-                    {stu.email ? ` · ${stu.email}` : ' · Ohne E-Mail-Adresse'}
+                    {tr('Ausschlüsse')}{' '}{stu.email ? ` · ${stu.email}` : tr('· Ohne E-Mail-Adresse')}
                   </div>
 
                   {stu.inviteDeliveryStatus === 'failed' && stu.accountStatus === 'pending_activation' && (
                     <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Einladungs-E-Mail unzustellbar: {stu.inviteDeliveryError || 'SMTP-Fehler'}.
-                        Bitte E-Mail prüfen oder Einladungslink direkt per Messenger kopieren.
-                      </span>
+                        {tr('Einladungs-E-Mail unzustellbar:')}{' '}{stu.inviteDeliveryError || 'SMTP-Fehler'}{tr('. Bitte E-Mail prüfen oder Einladungslink direkt per Messenger kopieren.')}</span>
                     </div>
                   )}
                 </div>
@@ -1825,7 +1795,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
-                      <span>Ins Portal einladen</span>
+                      <span>{tr('Ins Portal einladen')}</span>
                     </button>
                   )}
                   {portalState === 'invited' && stu.activeInviteToken && (
@@ -1833,10 +1803,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       type="button"
                       onClick={() => void handleCopyActiveInvite(stu)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      title="Aktiven Einladungslink kopieren (ohne den gesendeten Link zu entwerten)"
+                      title={tr('Aktiven Einladungslink kopieren (ohne den gesendeten Link zu entwerten)')}
                     >
                       <Copy className="h-3.5 w-3.5" />
-                      <span>Link kopieren</span>
+                      <span>{tr('Link kopieren')}</span>
                     </button>
                   )}
                   {portalState === 'invited' && (
@@ -1849,7 +1819,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       {stu.email ? <Send className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
                       <span>
                         {creatingInviteId === stu.id
-                          ? 'Sende…'
+                          ? tr('Sende…')
                           : stu.email
                             ? 'Einladung erneut senden'
                             : 'Neuen Link erzeugen'}
@@ -1860,10 +1830,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     type="button"
                     onClick={() => setDrawerStudentId(stu.id)}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    title="Kompakte Kurzansicht rechts öffnen"
+                    title={tr('Kompakte Kurzansicht rechts öffnen')}
                   >
                     <Eye className="h-3.5 w-3.5 text-teal-700" />
-                    <span>Kurzansicht</span>
+                    <span>{tr('Kurzansicht')}</span>
                   </button>
                   <button
                     type="button"
@@ -1872,19 +1842,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       setHistoryEditRideId(null);
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/60 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
-                    title="Chronologische Ausbildungs- & Terminhistorie anzeigen"
+                    title={tr('Chronologische Ausbildungs- & Terminhistorie anzeigen')}
                   >
                     <History className="h-3.5 w-3.5" />
-                    <span>Historie</span>
+                    <span>{tr('Historie')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setProofStudent(stu)}
                     className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
-                    title="Unterschriftsreifen Sammel-Ausbildungsnachweis (A4 / PDF) drucken"
+                    title={tr('Unterschriftsreifen Sammel-Ausbildungsnachweis (A4 / PDF) drucken')}
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    <span>Ausbildungsnachweis</span>
+                    <span>{tr('Ausbildungsnachweis')}</span>
                   </button>
                   <button
                     type="button"
@@ -1892,7 +1862,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    <span>Bearbeiten</span>
+                    <span>{tr('Bearbeiten')}</span>
                   </button>
                   {isStudentArchivedOrPassed(stu) ? (
                     <button
@@ -1903,7 +1873,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     >
                       <RestoreStudentIcon className="h-3.5 w-3.5" />
                       <span>
-                        {restoringId === stu.id ? 'Reaktiviere…' : 'Wiederherstellen'}
+                        {restoringId === stu.id ? tr('Reaktiviere…') : tr('Wiederherstellen')}
                       </span>
                     </button>
                   ) : (
@@ -1919,17 +1889,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
                       <ArchiveStudentIcon className="h-3.5 w-3.5" />
-                      <span>Archivieren</span>
+                      <span>{tr('Archivieren')}</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setAnonymizeTarget(stu)}
                     className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50"
-                    title="Personenbezogene Daten (Name, E-Mail, Adresse, Telefon, Zeiten) unwiderruflich entfernen; Stundenstatistik bleibt anonym erhalten"
+                    title={tr('Personenbezogene Daten (Name, E-Mail, Adresse, Telefon, Zeiten) unwiderruflich entfernen; Stundenstatistik bleibt anonym erhalten')}
                   >
                     <ShieldOff className="h-3.5 w-3.5" />
-                    <span>Anonymisieren</span>
+                    <span>{tr('Anonymisieren')}</span>
                   </button>
                   <button
                     type="button"
@@ -1937,7 +1907,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>Löschen</span>
+                    <span>{tr('Löschen')}</span>
                   </button>
                 </div>
               </div>
@@ -1967,7 +1937,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <Modal
         isOpen={modalOpen}
-        title={editing ? 'Fahrschüler bearbeiten' : 'Neuen Fahrschüler anlegen'}
+        title={editing ? tr('Fahrschüler bearbeiten') : tr('Neuen Fahrschüler anlegen')}
         onClose={() => setModalOpen(false)}
         maxWidthClass="max-w-3xl"
       >
@@ -2004,8 +1974,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Name *
-                  </label>
+                    {tr('Name *')}</label>
                   <input
                     type="text"
                     required
@@ -2018,32 +1987,29 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
                       <span>
-                        Hinweis: Es existiert bereits ein aktiver Fahrschüler namens „
-                        {duplicateNameMatches[0].fullName}“ (Klasse{' '}
+                        {tr('Hinweis: Es existiert bereits ein aktiver Fahrschüler namens „')}{' '}{duplicateNameMatches[0].fullName}{tr('“ (Klasse')}{' '}
                         {duplicateNameMatches[0].licenseClass}
                         {duplicateNameMatches[0].homeCity
                           ? `, ${duplicateNameMatches[0].homeCity}`
                           : ''}
-                        ). Bitte prüfe, ob es sich um einen Doppel-Eintrag handelt.
-                      </span>
+                        {tr('). Bitte prüfe, ob es sich um einen Doppel-Eintrag handelt.')}</span>
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Kürzel</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Kürzel')}</label>
                   <input
                     type="text"
                     maxLength={12}
                     value={shortCode}
                     onChange={(e) => setShortCode(e.target.value)}
-                    placeholder="z. B. LW"
+                    placeholder={tr('z. B. LW')}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Telefon
-                  </label>
+                    {tr('Telefon')}</label>
                   <input
                     type="text"
                     value={phone}
@@ -2053,14 +2019,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Stammfiliale
-                  </label>
+                    {tr('Stammfiliale')}</label>
                   <select
                     value={defaultBranchId}
                     onChange={(e) => setDefaultBranchId(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="">Keine feste Filiale</option>
+                    <option value="">{tr('Keine feste Filiale')}</option>
                     {workspace.branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -2071,14 +2036,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 {schoolInstructors.length > 0 && (
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Hauptfahrlehrer
-                    </label>
+                      {tr('Hauptfahrlehrer')}</label>
                     <select
                       value={primaryInstructorId}
                       onChange={(e) => setPrimaryInstructorId(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                     >
-                      <option value="">Kein fester (Fahrschul-Pool)</option>
+                      <option value="">{tr('Kein fester (Fahrschul-Pool)')}</option>
                       {schoolInstructors.map((inst) => (
                         <option key={inst.id} value={inst.id}>
                           {inst.fullName}
@@ -2088,15 +2052,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </div>
                 )}
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Status')}</label>
                   <select
                     value={studentStatus}
                     onChange={(e) => setStudentStatus(e.target.value as StudentStatus)}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="active">Aktiv</option>
-                    <option value="paused">Pausiert</option>
-                    <option value="completed">Abgeschlossen</option>
+                    <option value="active">{tr('Aktiv')}</option>
+                    <option value="paused">{tr('Pausiert')}</option>
+                    <option value="completed">{tr('Abgeschlossen')}</option>
                   </select>
                 </div>
               </div>
@@ -2104,8 +2068,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="grid grid-cols-1 gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-3.5 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Ausbildungsklasse
-                  </label>
+                    {tr('Ausbildungsklasse')}</label>
                   <select
                     value={licenseClass}
                     onChange={(e) => setLicenseClass(e.target.value as LicenseClass)}
@@ -2113,15 +2076,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   >
                     {ALL_LICENSE_CLASSES.map((cls) => (
                       <option key={cls} value={cls}>
-                        {LICENSE_CLASS_LABELS[cls]}
+                        {tr(LICENSE_CLASS_LABELS[cls])}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Dauer je Termin
-                  </label>
+                    {tr('Dauer je Termin')}</label>
                   <select
                     value={lessonDurationMin}
                     onChange={(e) =>
@@ -2129,15 +2091,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value={45}>45 Minuten</option>
-                    <option value={90}>90 Minuten (Doppelstunde)</option>
-                    <option value={135}>135 Minuten</option>
+                    <option value={45}>{tr('45 Minuten')}</option>
+                    <option value={90}>{tr('90 Minuten (Doppelstunde)')}</option>
+                    <option value={135}>{tr('135 Minuten')}</option>
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Std./Woche (Wunsch)
-                  </label>
+                    {tr('Std./Woche (Wunsch)')}</label>
                   <input
                     type="number"
                     min={0}
@@ -2153,8 +2114,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">
-                    Wohn- / Abholadresse
-                  </span>
+                    {tr('Wohn- / Abholadresse')}</span>
                   <button
                     type="button"
                     onClick={() => void handleGeocode()}
@@ -2162,13 +2122,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-teal-700 ring-1 ring-slate-200"
                   >
                     <Search className="h-3 w-3" />
-                    <span>{geocoding ? 'Suche…' : 'Koordinaten über OSM ermitteln'}</span>
+                    <span>{geocoding ? tr('Suche…') : tr('Koordinaten über OSM ermitteln')}</span>
                   </button>
                 </div>
                 <div className="mt-2.5">
                   <input
                     type="text"
-                    placeholder="Straße Hausnummer, PLZ Ort (z. B. Ob. Bachstraße 14, 94315 Straubing)"
+                    placeholder={tr('Straße Hausnummer, PLZ Ort (z. B. Ob. Bachstraße 14, 94315 Straubing)')}
                     value={homeAddress}
                     onChange={(e) => setHomeAddress(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -2199,7 +2159,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
                 <div className="mt-2 font-mono text-[11px] text-slate-500">
                   {!homeAddress.trim()
-                    ? 'Optional: Bei Eingabe einer Adresse/eines Orts werden die GPS-Koordinaten beim Speichern automatisch bestimmt.'
+                    ? tr('Optional: Bei Eingabe einer Adresse/eines Orts werden die GPS-Koordinaten beim Speichern automatisch bestimmt.')
                     : editing && homeAddress.trim() !== initialHomeAddress.trim()
                       ? 'Adresse geändert — GPS-Koordinaten werden beim Speichern automatisch neu bestimmt.'
                       : homeLat.trim() &&
@@ -2229,7 +2189,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               return (
                 <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50/40 p-4">
                   <h3 className="text-xs font-bold tracking-wide text-teal-900 uppercase">
-                    Fahrzeugzuordnung, B197-Schwelle &amp; Stunden-Zähler (Klasse {licenseClass})
+                    {tr('Fahrzeugzuordnung, B197-Schwelle & Stunden-Zähler (Klasse')}{' '}{licenseClass})
                   </h3>
 
                   {modalB197Info && (
@@ -2240,15 +2200,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           : 'bg-blue-100/80 text-blue-900'
                       }`}
                     >
-                      B197-Status: {modalB197Info.label}
+                      {tr('B197-Status:')}{' '}{modalB197Info.label}
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Hauptfahrzeug-Vorgabe
-                      </label>
+                        {tr('Hauptfahrzeug-Vorgabe')}</label>
                       <select
                         value={vehicleOverrideId}
                         onChange={(e) => {
@@ -2259,10 +2218,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         }}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                       >
-                        <option value="">Automatisch nach Klassenregel</option>
+                        <option value="">{tr('Automatisch nach Klassenregel')}</option>
                         {workspace.vehicles.map((v) => (
                           <option key={v.id} value={v.id}>
-                            {v.code} · {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
+                            {v.code} · {tr(VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual'])}
                           </option>
                         ))}
                       </select>
@@ -2270,17 +2229,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Zweitfahrzeug / Anhänger / Begleitung
-                      </label>
+                        {tr('Zweitfahrzeug / Anhänger / Begleitung')}</label>
                       <select
                         value={secondaryVehicleOverrideId}
                         onChange={(e) => setSecondaryVehicleOverrideId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                       >
-                        <option value="">Automatisch / keins</option>
+                        <option value="">{tr('Automatisch / keins')}</option>
                         {workspace.vehicles.map((v) => (
                           <option key={v.id} value={v.id}>
-                            {v.code} · {v.label} ({VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']})
+                            {v.code} · {v.label} ({tr(VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual'])})
                           </option>
                         ))}
                       </select>
@@ -2289,8 +2247,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {licenseClass === 'B197' && (
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          B197: Schaltphase ab Allg.-Std.
-                        </label>
+                          {tr('B197: Schaltphase ab Allg.-Std.')}</label>
                         <input
                           type="number"
                           min={1}
@@ -2306,30 +2263,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                   {licenseClass === 'BE' && (
                     <div className="rounded-xl bg-teal-50/80 px-3 py-2 text-xs text-teal-900">
-                      <strong>Regel Klasse BE:</strong> Zugfahrzeug (Schalter/Automatik) flexibel
-                      und Übungsstunden optional auch ohne Anhänger möglich. Die{' '}
-                      <strong>5 Pflicht-Sonderfahrten</strong> (3× Überland, 1× Autobahn, 1× Nacht)
-                      werden immer mit Anhänger geplant.
-                    </div>
+                      <strong>{tr('Regel Klasse BE:')}</strong> {tr('Zugfahrzeug (Schalter/Automatik) flexibel und Übungsstunden optional auch ohne Anhänger möglich. Die')}{' '}
+                      <strong>{tr('5 Pflicht-Sonderfahrten')}</strong> {tr('(3× Überland, 1× Autobahn, 1× Nacht) werden immer mit Anhänger geplant.')}</div>
                   )}
 
                   {['A', 'A2', 'A1', 'AM'].includes(licenseClass) && (
                     <div className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                      <strong>Verbundregel Motorrad ({licenseClass}):</strong> Das Motorrad wird
-                      automatisch zusammen mit einem freien Begleitfahrzeug (PKW, Schalter oder
-                      Automatik) geplant.
-                    </div>
+                      <strong>{tr('Verbundregel Motorrad (')}{licenseClass}):</strong> {tr('Das Motorrad wird automatisch zusammen mit einem freien Begleitfahrzeug (PKW, Schalter oder Automatik) geplant.')}</div>
                   )}
 
                   <div>
                     <div className="mb-1.5 text-xs font-semibold text-slate-700">
-                      Absolvierte Einheiten (automatisch bei „Absolviert“ + manuell korrigierbar)
-                    </div>
+                      {tr('Absolvierte Einheiten (automatisch bei „Absolviert“ + manuell korrigierbar)')}</div>
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                          Allgemein (Ist)
-                        </label>
+                          {tr('Allgemein (Ist)')}</label>
                         <input
                           type="number"
                           min={0}
@@ -2341,8 +2290,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                          Überland{' '}
-                          {reqModalSpecial.overland > 0 ? `(Soll ${reqModalSpecial.overland})` : ''}
+                          {tr('Überland')}{' '}
+                          {reqModalSpecial.overland > 0 ? tr('(Soll {{v0}})', { v0: reqModalSpecial.overland }) : ''}
                         </label>
                         <input
                           type="number"
@@ -2355,8 +2304,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                          Autobahn{' '}
-                          {reqModalSpecial.highway > 0 ? `(Soll ${reqModalSpecial.highway})` : ''}
+                          {tr('Autobahn')}{' '}
+                          {reqModalSpecial.highway > 0 ? tr('(Soll {{v0}})', { v0: reqModalSpecial.highway }) : ''}
                         </label>
                         <input
                           type="number"
@@ -2369,8 +2318,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                          Nacht{' '}
-                          {reqModalSpecial.night > 0 ? `(Soll ${reqModalSpecial.night})` : ''}
+                          {tr('Nacht')}{' '}
+                          {reqModalSpecial.night > 0 ? tr('(Soll {{v0}})', { v0: reqModalSpecial.night }) : ''}
                         </label>
                         <input
                           type="number"
@@ -2383,8 +2332,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                          Klassen-SF (Ist)
-                        </label>
+                          {tr('Klassen-SF (Ist)')}</label>
                         <input
                           type="number"
                           min={0}
@@ -2439,7 +2387,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                             <GraduationCap className="h-4 w-4 text-indigo-700" />
-                            <span>Prüfungs-Countdown &amp; Soll-Takt</span>
+                            <span>{tr('Prüfungs-Countdown & Soll-Takt')}</span>
                           </div>
                           {livePreviewCountdown && (
                             <span
@@ -2455,7 +2403,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               }`}
                             >
                               {livePreviewCountdown.examStatus === 'passed'
-                                ? 'Bestanden'
+                                ? tr('Bestanden')
                                 : livePreviewCountdown.examStatus === 'failed'
                                   ? 'Nicht bestanden (14 T. Sperrfrist)'
                                   : livePreviewCountdown.readinessStatus === 'critical_bottleneck'
@@ -2470,8 +2418,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-slate-700">
-                              Prüfungs-Status
-                            </label>
+                              {tr('Prüfungs-Status')}</label>
                             <select
                               value={practicalExamStatus}
                               onChange={(e) =>
@@ -2479,16 +2426,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               }
                               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                             >
-                              <option value="none">Kein Termin</option>
-                              <option value="scheduled">Angesetzt</option>
-                              <option value="passed">Bestanden</option>
-                              <option value="failed">Nicht bestanden (Sperrfrist)</option>
+                              <option value="none">{tr('Kein Termin')}</option>
+                              <option value="scheduled">{tr('Angesetzt')}</option>
+                              <option value="passed">{tr('Bestanden')}</option>
+                              <option value="failed">{tr('Nicht bestanden (Sperrfrist)')}</option>
                             </select>
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-slate-700">
-                              Prüfungstermin (Datum)
-                            </label>
+                              {tr('Prüfungstermin (Datum)')}</label>
                             <input
                               type="date"
                               value={practicalExamDate}
@@ -2504,8 +2450,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-slate-700">
-                              Prüfungsuhrzeit (optional)
-                            </label>
+                              {tr('Prüfungsuhrzeit (optional)')}</label>
                             <input
                               type="time"
                               value={practicalExamTime}
@@ -2518,8 +2463,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <div>
                             <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                              Prüfungsdauer (Min.)
-                            </label>
+                              {tr('Prüfungsdauer (Min.)')}</label>
                             <input
                               type="number"
                               min={30}
@@ -2532,7 +2476,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           </div>
                           <div>
                             <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                              Geschätzte Rest-Übungsstunden (à {lessonDurationMin}m)
+                              {tr('Geschätzte Rest-Übungsstunden (à')}{' '}{lessonDurationMin}m)
                             </label>
                             <input
                               type="number"
@@ -2547,8 +2491,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           </div>
                           <div>
                             <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                              Puffer-Tage vor Prüfung
-                            </label>
+                              {tr('Puffer-Tage vor Prüfung')}</label>
                             <input
                               type="number"
                               min={0}
@@ -2568,7 +2511,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               onChange={(e) => setPracticalExamVisibleToStudent(e.target.checked)}
                               className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                             />
-                            <span>Prüfungs-Countdown im Schüler-Portal anzeigen</span>
+                            <span>{tr('Prüfungs-Countdown im Schüler-Portal anzeigen')}</span>
                           </label>
                           <label className="flex items-center gap-2 text-slate-700">
                             <input
@@ -2578,8 +2521,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                             />
                             <span>
-                              Wochenziel in der KI-Planung automatisch auf Soll-Takt anheben
-                            </span>
+                              {tr('Wochenziel in der KI-Planung automatisch auf Soll-Takt anheben')}</span>
                           </label>
                           <label
                             className={`flex items-center gap-2 ${
@@ -2595,15 +2537,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             />
                             <Lock className="h-3.5 w-3.5 shrink-0 text-rose-600" />
                             <span>
-                              Prüfungs-Block im Kalender reservieren (gesperrt, blockiert Fahrlehrer
-                              &amp; Fahrzeug)
-                            </span>
+                              {tr('Prüfungs-Block im Kalender reservieren (gesperrt, blockiert Fahrlehrer & Fahrzeug)')}</span>
                           </label>
                           {!canSyncExamBlock && (
                             <p className="pl-6 text-[11px] text-slate-500">
-                              Hinweis: Für die automatische Kalender-Reservierung Status „Angesetzt“,
-                              Datum und Prüfungsuhrzeit eintragen.
-                            </p>
+                              {tr('Hinweis: Für die automatische Kalender-Reservierung Status „Angesetzt“, Datum und Prüfungsuhrzeit eintragen.')}</p>
                           )}
                         </div>
 
@@ -2612,10 +2550,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             {livePreviewCountdown.examStatus === 'failed' ? (
                               <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-900">
                                 <p className="font-semibold">
-                                  Gesetzliche Sperrfrist (14 Tage nach nicht bestandener Prüfung)
-                                </p>
+                                  {tr('Gesetzliche Sperrfrist (14 Tage nach nicht bestandener Prüfung)')}</p>
                                 <p className="text-[11px]">
-                                  Frühester Wiederholungstermin:{' '}
+                                  {tr('Frühester Wiederholungstermin:')}{' '}
                                   <strong>
                                     {livePreviewCountdown.failedRetakeEarliestDateIso
                                       ? formatDateDe(
@@ -2625,8 +2562,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   </strong>
                                   {livePreviewCountdown.failedRetakeRemainingDays !== null &&
                                   livePreviewCountdown.failedRetakeRemainingDays > 0
-                                    ? ` (noch ${livePreviewCountdown.failedRetakeRemainingDays} Tage)`
-                                    : ' (Sperrfrist abgelaufen – neuer Termin möglich)'}
+                                    ? tr('(noch {{v0}} Tage)', { v0: livePreviewCountdown.failedRetakeRemainingDays })
+                                    : tr('(Sperrfrist abgelaufen – neuer Termin möglich)')}
                                 </p>
                                 <button
                                   type="button"
@@ -2640,7 +2577,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-800"
                                 >
                                   <CalendarClock className="h-3.5 w-3.5" />
-                                  <span>Neuen Wiederholungstermin setzen</span>
+                                  <span>{tr('Neuen Wiederholungstermin setzen')}</span>
                                 </button>
                               </div>
                             ) : (
@@ -2648,54 +2585,46 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                   <div className="rounded-lg bg-slate-50 p-2">
                                     <div className="text-[10px] font-semibold text-slate-500 uppercase">
-                                      Countdown &amp; Stichtag
-                                    </div>
+                                      {tr('Countdown & Stichtag')}</div>
                                     <div className="mt-0.5 font-bold text-slate-900">
                                       {formatExamCountdownLabel(livePreviewCountdown.daysUntilExam)}
                                     </div>
                                     <div className="text-[11px] text-slate-600">
-                                      Trainings-Stichtag:{' '}
+                                      {tr('Trainings-Stichtag:')}{' '}
                                       {livePreviewCountdown.effectiveCutoffDateIso
                                         ? formatDateDe(livePreviewCountdown.effectiveCutoffDateIso)
                                         : '–'}{' '}
-                                      ({livePreviewCountdown.effectiveTrainingDays} Tage /{' '}
+                                      ({livePreviewCountdown.effectiveTrainingDays} {tr('Tage /')}{' '}
                                       {livePreviewCountdown.remainingWeeks
                                         .toFixed(1)
                                         .replace('.', ',')}{' '}
-                                      Wo.)
-                                    </div>
+                                      {tr('Wo.)')}</div>
                                   </div>
                                   <div className="rounded-lg bg-slate-50 p-2">
                                     <div className="text-[10px] font-semibold text-slate-500 uppercase">
-                                      Offener Bedarf
-                                    </div>
+                                      {tr('Offener Bedarf')}</div>
                                     <div className="mt-0.5 font-bold text-slate-900">
-                                      {livePreviewCountdown.totalRemainingUnits} Std. noch offen
-                                    </div>
+                                      {livePreviewCountdown.totalRemainingUnits} {tr('Std. noch offen')}</div>
                                     <div className="text-[11px] text-slate-600">
-                                      SF: {livePreviewCountdown.openSpecialUnits.total} (ÜL{' '}
-                                      {livePreviewCountdown.openSpecialUnits.overland}, AB{' '}
+                                      {tr('SF:')}{' '}{livePreviewCountdown.openSpecialUnits.total} {tr('(ÜL')}{' '}
+                                      {livePreviewCountdown.openSpecialUnits.overland}{tr(', AB')}{' '}
                                       {livePreviewCountdown.openSpecialUnits.highway}, N{' '}
-                                      {livePreviewCountdown.openSpecialUnits.night}) · Übung:{' '}
-                                      {livePreviewCountdown.estimatedRemainingRegularUnits} ·
-                                      geplant: −{livePreviewCountdown.futurePlannedUnits}
+                                      {livePreviewCountdown.openSpecialUnits.night}{tr(') · Übung:')}{' '}
+                                      {livePreviewCountdown.estimatedRemainingRegularUnits} {tr('· geplant: −')}{livePreviewCountdown.futurePlannedUnits}
                                     </div>
                                   </div>
                                   <div className="rounded-lg bg-slate-50 p-2">
                                     <div className="text-[10px] font-semibold text-slate-500 uppercase">
-                                      Soll-Takt vs. Wunsch
-                                    </div>
+                                      {tr('Soll-Takt vs. Wunsch')}</div>
                                     <div className="mt-0.5 font-mono font-bold text-slate-900">
                                       {livePreviewCountdown.requiredUnitsPerWeek
                                         .toFixed(1)
                                         .replace('.', ',')}{' '}
-                                      Std./Wo.
-                                    </div>
+                                      {tr('Std./Wo.')}</div>
                                     <div className="text-[11px] text-slate-600">
-                                      Wunsch: {livePreviewCountdown.desiredLessonsPerWeek} Std./Wo.
-                                      {livePreviewCountdown.hasAvailabilitySlots &&
+                                      {tr('Wunsch:')}{' '}{livePreviewCountdown.desiredLessonsPerWeek} {tr('Std./Wo.')}{' '}{livePreviewCountdown.hasAvailabilitySlots &&
                                       livePreviewCountdown.availableCapacityUnitsUntilExam !== null
-                                        ? ` · Kapazität: ${livePreviewCountdown.availableCapacityUnitsUntilExam} Std.`
+                                        ? tr('· Kapazität: {{v0}} Std.', { v0: livePreviewCountdown.availableCapacityUnitsUntilExam })
                                         : ''}
                                     </div>
                                   </div>
@@ -2744,10 +2673,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                     >
                                       <Clock className="h-3.5 w-3.5" />
                                       <span>
-                                        Wunsch-Kontingent auf{' '}
-                                        {livePreviewCountdown.recommendedWeeklyTarget} Std./Wo.
-                                        anheben
-                                      </span>
+                                        {tr('Wunsch-Kontingent auf')}{' '}
+                                        {livePreviewCountdown.recommendedWeeklyTarget} {tr('Std./Wo. anheben')}</span>
                                     </button>
                                   )}
                               </>
@@ -2926,16 +2853,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="space-y-3 rounded-xl border border-sky-200/80 bg-sky-50/35 p-3.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <KeyRound className="h-4 w-4 text-sky-700" />
-                  <span>Fahrschüler-Zugang &amp; Benachrichtigungen (kein Initialpasswort nötig)</span>
+                  <span>{tr('Fahrschüler-Zugang & Benachrichtigungen (kein Initialpasswort nötig)')}</span>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    E-Mail-Adresse (optional für Portal-Einladung &amp; Erinnerungen)
-                  </label>
+                    {tr('E-Mail-Adresse (optional für Portal-Einladung & Erinnerungen)')}</label>
                   <input
                     type="email"
-                    placeholder="schueler@beispiel.de (leer = nur Planung ohne Portal)"
+                    placeholder={tr('schueler@beispiel.de (leer = nur Planung ohne Portal)')}
                     value={email}
                     onChange={(e) => {
                       const nextVal = e.target.value;
@@ -2983,12 +2909,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-white/90 p-2.5 text-[11px] leading-relaxed text-slate-700">
                     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
                     <span>
-                      <strong>Modus „Nur Planung“:</strong> Ohne E-Mail-Adresse werden kein
-                      Portal-Login und keine automatischen E-Mail-Erinnerungen aktiviert. Der
-                      Schüler kann trotzdem sofort verplant werden; die Einladung ist jederzeit
-                      nachträglich möglich. Bitte informiere den Fahrschüler gemäß Art. 13 DSGVO
-                      über die Datenverarbeitung (z. B. über den Ausbildungsvertrag).
-                    </span>
+                      <strong>{tr('Modus „Nur Planung“:')}</strong> {tr('Ohne E-Mail-Adresse werden kein Portal-Login und keine automatischen E-Mail-Erinnerungen aktiviert. Der Schüler kann trotzdem sofort verplant werden; die Einladung ist jederzeit nachträglich möglich. Bitte informiere den Fahrschüler gemäß Art. 13 DSGVO über die Datenverarbeitung (z. B. über den Ausbildungsvertrag).')}</span>
                   </div>
                 )}
 
@@ -2999,17 +2920,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       disabled={!email.trim()}
                       checked={Boolean(email.trim()) && reminderEmailsEnabled}
                       onChange={setReminderEmailsEnabled}
-                      title="Automatische Terminerinnerungen per E-Mail"
+                      title={tr('Automatische Terminerinnerungen per E-Mail')}
                       description={
                         email.trim()
-                          ? '24h-/2h-Erinnerungen inkl. .ics-Kalenderanhang, Google-Maps-Link & 1-Klick-Abmeldelink.'
-                          : 'Erst aktiv, sobald eine E-Mail-Adresse hinterlegt ist.'
+                          ? tr('24h-/2h-Erinnerungen inkl. .ics-Kalenderanhang, Google-Maps-Link & 1-Klick-Abmeldelink.')
+                          : tr('Erst aktiv, sobald eine E-Mail-Adresse hinterlegt ist.')
                       }
                     />
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-700">
                       <span className="text-[11px] font-semibold text-slate-500">
-                        Zeitpunkte (E-Mail &amp; Push):
-                      </span>
+                        {tr('Zeitpunkte (E-Mail & Push):')}</span>
                       <label className="flex cursor-pointer items-center gap-1.5">
                         <input
                           type="checkbox"
@@ -3017,7 +2937,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           onChange={(e) => setReminder24hEnabled(e.target.checked)}
                           className="rounded border-slate-300 text-teal-700"
                         />
-                        <span>24 Std. vorher</span>
+                        <span>{tr('24 Std. vorher')}</span>
                       </label>
                       <label className="flex cursor-pointer items-center gap-1.5">
                         <input
@@ -3026,7 +2946,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           onChange={(e) => setReminder2hEnabled(e.target.checked)}
                           className="rounded border-slate-300 text-teal-700"
                         />
-                        <span>2 Std. vorher (Kurz-Ping)</span>
+                        <span>{tr('2 Std. vorher (Kurz-Ping)')}</span>
                       </label>
                     </div>
                   </div>
@@ -3040,49 +2960,47 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       }}
                       title={
                         editing
-                          ? 'Neuen Einladungslink beim Speichern senden'
-                          : 'Einladungs-E-Mail beim Anlegen senden'
+                          ? tr('Neuen Einladungslink beim Speichern senden')
+                          : tr('Einladungs-E-Mail beim Anlegen senden')
                       }
-                      description="Versendet einen persönlichen Aktivierungslink per E-Mail."
+                      description={tr('Versendet einen persönlichen Aktivierungslink per E-Mail.')}
                     />
                   )}
                   <ToggleOptionCard
                     tone="teal"
                     checked={openForShortNotice}
                     onChange={setOpenForShortNotice}
-                    title="Spontan verfügbar / Nachrücker-Liste"
-                    description="Bei kurzfristigen Terminabsagen im Nachrücker-Radar berücksichtigen."
+                    title={tr('Spontan verfügbar / Nachrücker-Liste')}
+                    description={tr('Bei kurzfristigen Terminabsagen im Nachrücker-Radar berücksichtigen.')}
                   />
                   <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Individuelle Absagefrist (Std., optional)
-                    </label>
+                      {tr('Individuelle Absagefrist (Std., optional)')}</label>
                     <input
                       type="number"
                       min={0}
                       max={168}
-                      placeholder="Fahrschul-Standard"
+                      placeholder={tr('Fahrschul-Standard')}
                       value={customFreeCancellationHours}
                       onChange={(e) => setCustomFreeCancellationHours(e.target.value)}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                     />
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Überschreibt für diesen Schüler die schulweite bzw. Klassen-Stornofrist (leer = Standard).
-                    </p>
+                      {tr('Überschreibt für diesen Schüler die schulweite bzw. Klassen-Stornofrist (leer = Standard).')}</p>
                   </div>
                   <ToggleOptionCard
                     tone="amber"
                     checked={availabilityReminderOptIn}
                     onChange={setAvailabilityReminderOptIn}
-                    title="Wöchentliche Zeitfenster-Erinnerung per E-Mail"
-                    description="Erinnert den Schüler wöchentlich automatisch an fehlende Zeitfenster (nur falls noch keine Verfügbarkeiten für die Folgewoche vorliegen)."
+                    title={tr('Wöchentliche Zeitfenster-Erinnerung per E-Mail')}
+                    description={tr('Erinnert den Schüler wöchentlich automatisch an fehlende Zeitfenster (nur falls noch keine Verfügbarkeiten für die Folgewoche vorliegen).')}
                   />
                   <ToggleOptionCard
                     tone="sky"
                     checked={allowRideBuddy}
                     onChange={setAllowRideBuddy}
-                    title="Ride-Buddy-Fahrgemeinschaft erlauben (0-Min.-Übergabe)"
-                    description="Ermöglicht nahtlose Übergaben auf demselben Fahrzeug mit verknüpften Ride-Buddies (nur Vorname für Partner sichtbar)."
+                    title={tr('Ride-Buddy-Fahrgemeinschaft erlauben (0-Min.-Übergabe)')}
+                    description={tr('Ermöglicht nahtlose Übergaben auf demselben Fahrzeug mit verknüpften Ride-Buddies (nur Vorname für Partner sichtbar).')}
                   />
                 </div>
 
@@ -3109,11 +3027,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     <div className="space-y-2.5 rounded-xl border border-violet-200 bg-violet-50/40 p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-violet-950">
-                          🤝 Ride-Buddy-Fahrgemeinschaften
-                        </span>
+                          {tr('🤝 Ride-Buddy-Fahrgemeinschaften')}</span>
                         <span className="text-[11px] text-violet-800">
-                          0 Min. Übergabepuffer auf selbem Fahrzeug
-                        </span>
+                          {tr('0 Min. Übergabepuffer auf selbem Fahrzeug')}</span>
                       </div>
 
                       {linkedPairs.length > 0 ? (
@@ -3141,7 +3057,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                     }`}
                                   >
                                     {pair.effectiveActive
-                                      ? 'Aktiv'
+                                      ? tr('Aktiv')
                                       : !allowRideBuddy
                                         ? 'Pausiert (eigener Opt-Out)'
                                         : !partnerOptIn
@@ -3169,7 +3085,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                                 >
                                   <Trash2 className="h-3 w-3" />
-                                  <span>Lösen</span>
+                                  <span>{tr('Lösen')}</span>
                                 </button>
                               </div>
                             );
@@ -3177,8 +3093,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         </div>
                       ) : (
                         <p className="text-[11px] text-slate-600">
-                          Noch kein Ride-Buddy verknüpft.
-                        </p>
+                          {tr('Noch kein Ride-Buddy verknüpft.')}</p>
                       )}
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -3187,10 +3102,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           onChange={(e) => setNewBuddyPartnerId(e.target.value)}
                           className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         >
-                          <option value="">Fahrschüler zum Verknüpfen wählen…</option>
+                          <option value="">{tr('Fahrschüler zum Verknüpfen wählen…')}</option>
                           {partnerCandidates.map((cand) => (
                             <option key={cand.id} value={cand.id}>
-                              {cand.fullName} (Klasse {cand.licenseClass})
+                              {cand.fullName} {tr('(Klasse')}{' '}{cand.licenseClass})
                             </option>
                           ))}
                         </select>
@@ -3219,7 +3134,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          <span>Buddy verknüpfen</span>
+                          <span>{tr('Buddy verknüpfen')}</span>
                         </button>
                       </div>
                     </div>
@@ -3228,8 +3143,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                 <p className="text-[11px] leading-relaxed text-slate-500">
                   {email.trim()
-                    ? 'Der Fahrschüler vergibt bei der Aktivierung über seinen persönlichen Link selbst ein sicheres Passwort. Bis zur Aktivierung steht der Status auf „Wartet auf Aktivierung“ und der Schüler kann bereits uneingeschränkt verplant werden.'
-                    : 'Ohne E-Mail-Adresse kann jederzeit auch später über „Ins Portal einladen“ ein Einladungslink erstellt oder eine E-Mail nachgetragen werden.'}
+                    ? tr('Der Fahrschüler vergibt bei der Aktivierung über seinen persönlichen Link selbst ein sicheres Passwort. Bis zur Aktivierung steht der Status auf „Wartet auf Aktivierung“ und der Schüler kann bereits uneingeschränkt verplant werden.')
+                    : tr('Ohne E-Mail-Adresse kann jederzeit auch später über „Ins Portal einladen“ ein Einladungslink erstellt oder eine E-Mail nachgetragen werden.')}
                 </p>
 
                 {editing && (
@@ -3242,14 +3157,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           className="text-[11px] font-semibold text-teal-700 hover:underline"
                         >
                           {showManualPassword
-                            ? 'Manuelles Passwort ausblenden'
-                            : 'Optional: Passwort manuell setzen / zurücksetzen'}
+                            ? tr('Manuelles Passwort ausblenden')
+                            : tr('Optional: Passwort manuell setzen / zurücksetzen')}
                         </button>
                         {showManualPassword && (
                           <div className="mt-2 flex gap-1.5">
                             <input
                               type="text"
-                              placeholder="Neues Passwort (min. 10 Zeichen)"
+                              placeholder={tr('Neues Passwort (min. 10 Zeichen)')}
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
                               className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
@@ -3259,15 +3174,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               onClick={generateRandomStudentPass}
                               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                             >
-                              Generieren
-                            </button>
+                              {tr('Generieren')}</button>
                           </div>
                         )}
                       </>
                     ) : (
                       <p className="text-[11px] text-slate-500">
-                        Optionales Passwort ist erst nach Hinterlegen einer E-Mail-Adresse möglich.
-                      </p>
+                        {tr('Optionales Passwort ist erst nach Hinterlegen einer E-Mail-Adresse möglich.')}</p>
                     )}
                   </div>
                 )}
@@ -3335,16 +3248,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         </div>
                       ) : (
                         <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                          Hinweis: Weitere feste Abhol-/Zielorte (z. B. Berufsschule,
-                          Arbeitsplatz, Bahnhof) sowie Ferien-/Intensiv-Zeiträume können
-                          direkt nach dem Anlegen gepflegt werden.
-                        </div>
+                          {tr('Hinweis: Weitere feste Abhol-/Zielorte (z. B. Berufsschule, Arbeitsplatz, Bahnhof) sowie Ferien-/Intensiv-Zeiträume können direkt nach dem Anlegen gepflegt werden.')}</div>
                       )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-slate-700">
-                          Verfügbare Zeitfenster, Abhol-/Zielorte &amp; Ausschlüsse
-                        </span>
+                          {tr('Verfügbare Zeitfenster, Abhol-/Zielorte & Ausschlüsse')}</span>
                         <div className="flex flex-wrap gap-1.5">
                           <button
                             type="button"
@@ -3366,8 +3275,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             }
                             className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                           >
-                            + Wunschzeit
-                          </button>
+                            {tr('+ Wunschzeit')}</button>
                           <button
                             type="button"
                             onClick={() =>
@@ -3388,8 +3296,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             }
                             className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800"
                           >
-                            + Wöchentlich
-                          </button>
+                            {tr('+ Wöchentlich')}</button>
                           <button
                             type="button"
                             onClick={() =>
@@ -3410,8 +3317,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             }
                             className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
                           >
-                            + Einzeldatum
-                          </button>
+                            {tr('+ Einzeldatum')}</button>
                           <button
                             type="button"
                             onClick={() =>
@@ -3432,8 +3338,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             }
                             className="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700"
                           >
-                            + Sperrzeit
-                          </button>
+                            {tr('+ Sperrzeit')}</button>
                         </div>
                       </div>
 
@@ -3491,7 +3396,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 >
                                   {DAY_NAMES.map((d) => (
                                     <option key={d.num} value={d.num}>
-                                      {d.label}
+                                      {tr(d.label)}
                                     </option>
                                   ))}
                                 </select>
@@ -3535,7 +3440,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                             <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
                               <label className="flex items-center gap-1.5 font-medium text-slate-700">
-                                <span>Priorität:</span>
+                                <span>{tr('Priorität:')}</span>
                                 <select
                                   value={effPrio}
                                   onChange={(e) => {
@@ -3554,13 +3459,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   }}
                                   className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
                                 >
-                                  <option value="preferred">Wunschzeit (KI priorisiert)</option>
-                                  <option value="available">Möglich</option>
-                                  <option value="blocked">Nicht verfügbar / Sperrzeit</option>
+                                  <option value="preferred">{tr('Wunschzeit (KI priorisiert)')}</option>
+                                  <option value="available">{tr('Möglich')}</option>
+                                  <option value="blocked">{tr('Nicht verfügbar / Sperrzeit')}</option>
                                 </select>
                               </label>
                               <label className="flex items-center gap-1.5 font-medium text-slate-700">
-                                <span>Gültig bis (optional):</span>
+                                <span>{tr('Gültig bis (optional):')}</span>
                                 <input
                                   type="date"
                                   value={av.validUntil ?? ''}
@@ -3578,7 +3483,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               </label>
                               {expired && av.validUntil && (
                                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                                  Abgelaufen ({formatDateDe(av.validUntil)})
+                                  {tr('Abgelaufen (')}{formatDateDe(av.validUntil)})
                                 </span>
                               )}
                             </div>
@@ -3600,8 +3505,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               />
                             ) : (
                               <div className="text-[11px] font-medium text-rose-700">
-                                Harte Sperrzeit – in diesem Zeitraum wird der Schüler nicht verplant.
-                              </div>
+                                {tr('Harte Sperrzeit – in diesem Zeitraum wird der Schüler nicht verplant.')}</div>
                             )}
                           </div>
                         );
@@ -3619,14 +3523,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               onClick={() => setModalOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={saving}
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {saving ? 'Speichere…' : 'Speichern'}
+              {saving ? tr('Speichere…') : tr('Speichern')}
             </button>
           </div>
         </form>
@@ -3634,7 +3537,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <Modal
         isOpen={Boolean(inviteModalData)}
-        title="Einmal-Einladungslink für Fahrschüler"
+        title={tr('Einmal-Einladungslink für Fahrschüler')}
         subtitle={inviteModalData?.studentName}
         onClose={() => setInviteModalData(null)}
         maxWidthClass="max-w-lg"
@@ -3645,7 +3548,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
                 <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                 <span>
-                  Einladungs-E-Mail wurde erfolgreich an{' '}
+                  {tr('Einladungs-E-Mail wurde erfolgreich an')}{' '}
                   <strong>{inviteModalData.studentEmail}</strong> gesendet.
                 </span>
               </div>
@@ -3654,15 +3557,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
                 <span>
-                  E-Mail-Zustellung fehlgeschlagen: {inviteModalData.deliveryError}. Du kannst den
-                  Link direkt kopieren und z. B. per WhatsApp/Signal senden.
-                </span>
+                  {tr('E-Mail-Zustellung fehlgeschlagen:')}{' '}{inviteModalData.deliveryError}{tr('. Du kannst den Link direkt kopieren und z. B. per WhatsApp/Signal senden.')}</span>
               </div>
             )}
             <p className="text-xs leading-relaxed text-slate-600">
-              Dieser kryptografische Einladungslink ist <strong>7 Tage gültig</strong> und nach der
-              einmaligen Passwort-Aktivierung durch den Fahrschüler sofort entwertet.
-            </p>
+              {tr('Dieser kryptografische Einladungslink ist')}{' '}<strong>{tr('7 Tage gültig')}</strong> {tr('und nach der einmaligen Passwort-Aktivierung durch den Fahrschüler sofort entwertet.')}</p>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] break-all text-slate-800">
               {inviteModalData.inviteUrl}
             </div>
@@ -3672,8 +3571,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 onClick={() => setInviteModalData(null)}
                 className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700"
               >
-                Schließen
-              </button>
+                {tr('Schließen')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -3685,7 +3583,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Copy className="h-3.5 w-3.5" />
-                <span>Link kopieren</span>
+                <span>{tr('Link kopieren')}</span>
               </button>
             </div>
           </div>
@@ -3694,7 +3592,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <Modal
         isOpen={Boolean(portalInviteTarget)}
-        title="Schüler ins Portal einladen"
+        title={tr('Schüler ins Portal einladen')}
         subtitle={portalInviteTarget?.fullName}
         onClose={() => !submittingPortalInvite && setPortalInviteTarget(null)}
         maxWidthClass="max-w-lg"
@@ -3704,12 +3602,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <div className="space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-teal-950">
                 <Mail className="h-4 w-4 text-teal-700" />
-                <span>Weg 1 (Empfohlen): E-Mail-Adresse eintragen &amp; einladen</span>
+                <span>{tr('Weg 1 (Empfohlen): E-Mail-Adresse eintragen & einladen')}</span>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-600">
-                Speichert die E-Mail-Adresse direkt beim Schüler, aktiviert auf Wunsch künftige
-                Terminerinnerungen und sendet den Aktivierungslink per E-Mail.
-              </p>
+                {tr('Speichert die E-Mail-Adresse direkt beim Schüler, aktiviert auf Wunsch künftige Terminerinnerungen und sendet den Aktivierungslink per E-Mail.')}</p>
               <input
                 type="email"
                 placeholder="schueler@beispiel.de"
@@ -3730,7 +3626,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   ) : (
                     <Send className="h-3.5 w-3.5" />
                   )}
-                  <span>E-Mail speichern &amp; Einladung senden</span>
+                  <span>{tr('E-Mail speichern & Einladung senden')}</span>
                 </button>
               </div>
             </div>
@@ -3738,12 +3634,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                 <Link2 className="h-4 w-4 text-sky-700" />
-                <span>Weg 2: Einmal-Link für WhatsApp / Messenger erzeugen</span>
+                <span>{tr('Weg 2: Einmal-Link für WhatsApp / Messenger erzeugen')}</span>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-600">
-                Kein E-Mail-Eintrag nötig: Der Fahrschüler öffnet den Link am Handy, trägt seine
-                E-Mail-Adresse selbst ein und vergibt sein Passwort.
-              </p>
+                {tr('Kein E-Mail-Eintrag nötig: Der Fahrschüler öffnet den Link am Handy, trägt seine E-Mail-Adresse selbst ein und vergibt sein Passwort.')}</p>
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -3752,7 +3646,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-white px-3.5 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
                 >
                   <Link2 className="h-3.5 w-3.5" />
-                  <span>Link zum Selbst-Eintragen erzeugen</span>
+                  <span>{tr('Link zum Selbst-Eintragen erzeugen')}</span>
                 </button>
               </div>
             </div>
@@ -3762,9 +3656,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <ConfirmDialog
         isOpen={pendingDowngradeConfirm}
-        title="E-Mail & Portal-Zugang wirklich entfernen?"
+        title={tr('E-Mail & Portal-Zugang wirklich entfernen?')}
         message={`Wenn du für „${editing?.fullName ?? ''}“ die E-Mail-Adresse entfernst, werden der bestehende Portal-Login und alle aktiven Sitzungen widerrufen sowie künftige Termin-Erinnerungen gestoppt. Bereits geplante und künftige Fahrstunden bleiben im Plan („Nur Planung“) vollständig erhalten.`}
-        confirmLabel="Portalzugang entfernen & speichern"
+        confirmLabel={tr('Portalzugang entfernen & speichern')}
         destructive
         onConfirm={() => {
           setPendingDowngradeConfirm(false);
@@ -3775,9 +3669,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <ConfirmDialog
         isOpen={Boolean(anonymizeTarget)}
-        title="Fahrschüler nach DSGVO anonymisieren?"
+        title={tr('Fahrschüler nach DSGVO anonymisieren?')}
         message={`Für „${anonymizeTarget?.fullName ?? ''}“ werden Name, E-Mail, Telefonnummer, Wohnadresse, Notizen, Portalzugang und Zeitfenster unwiderruflich entfernt. Geplante/abgeschlossene Termine bleiben anonymisiert für Ihre Ausbildungs- und Fahrzeugstatistik erhalten.`}
-        confirmLabel="Unwiderruflich anonymisieren"
+        confirmLabel={tr('Unwiderruflich anonymisieren')}
         destructive
         onConfirm={async () => {
           if (!anonymizeTarget) return;
@@ -3797,9 +3691,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        title="Fahrschüler löschen?"
+        title={tr('Fahrschüler löschen?')}
         message={`Möchten Sie „${deleteTarget?.fullName ?? ''}“ inklusive aller zugehörigen Termine und Zeitfenster löschen?`}
-        confirmLabel="Löschen"
+        confirmLabel={tr('Löschen')}
         destructive
         onConfirm={async () => {
           if (!deleteTarget) return;
@@ -3816,7 +3710,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <Modal
         isOpen={Boolean(historyStudent)}
-        title={`Ausbildungs- & Terminhistorie: ${historyStudent?.fullName ?? ''}`}
+        title={tr('Ausbildungs- & Terminhistorie: {{v0}}', { v0: historyStudent?.fullName ?? '' })}
         onClose={() => {
           setHistoryStudent(null);
           setHistoryEditRideId(null);
@@ -3885,13 +3779,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap gap-2">
                   <span className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-900">
-                    Absolviert: {completedRides.length}
+                    {tr('Absolviert:')}{' '}{completedRides.length}
                   </span>
                   <span className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-900">
-                    Geplant: {scheduledRides.length}
+                    {tr('Geplant:')}{' '}{scheduledRides.length}
                   </span>
                   <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-900">
-                    Sonderfahrten: {specialRidesCount}
+                    {tr('Sonderfahrten:')}{' '}{specialRidesCount}
                   </span>
                 </div>
                 <button
@@ -3900,14 +3794,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>Ausbildungsnachweis drucken / PDF</span>
+                  <span>{tr('Ausbildungsnachweis drucken / PDF')}</span>
                 </button>
               </div>
 
               {allStudentRides.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                  Für diesen Fahrschüler sind noch keine Termine im Plan vorhanden.
-                </p>
+                  {tr('Für diesen Fahrschüler sind noch keine Termine im Plan vorhanden.')}</p>
               ) : (
                 <div className="max-h-[65vh] space-y-2.5 overflow-y-auto pr-1">
                   {allStudentRides.map((ride) => (
@@ -3919,8 +3812,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-slate-900">
                             {formatDateDe(ride.date)} · {ride.startTime}–{ride.endTime} (
-                            {ride.durationMin} Min.)
-                          </span>
+                            {ride.durationMin} {tr('Min.)')}</span>
                           <CategoryBadge category={ride.category ?? 'regular'} compact />
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
@@ -3934,7 +3826,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             }`}
                           >
                             {ride.status === 'completed'
-                              ? 'Absolviert'
+                              ? tr('Absolviert')
                               : ride.status === 'locked'
                                 ? 'Fixiert'
                                 : ride.status === 'confirmed'
@@ -3951,20 +3843,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           {ride.signatureStatus === 'signed_in_car' && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
                               <CheckCircle2 className="h-3 w-3" />
-                              Quittiert (Fzg.)
-                            </span>
+                              {tr('Quittiert (Fzg.)')}</span>
                           )}
                           {ride.signatureStatus === 'confirmed_via_portal' && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 ring-1 ring-sky-200">
                               <CheckCircle2 className="h-3 w-3" />
-                              Portal-Quittung
-                            </span>
+                              {tr('Portal-Quittung')}</span>
                           )}
                           {ride.status === 'completed' &&
                             (!ride.signatureStatus || ride.signatureStatus === 'unsigned') && (
                               <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-200">
-                                Quittung offen
-                              </span>
+                                {tr('Quittung offen')}</span>
                             )}
                         </div>
                         <button
@@ -3973,12 +3862,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                         >
                           <Pencil className="h-3 w-3" />
-                          <span>Thema &amp; Notiz</span>
+                          <span>{tr('Thema & Notiz')}</span>
                         </button>
                       </div>
 
                       <div className="mt-1.5 text-slate-600">
-                        Fahrzeug: <strong>{ride.vehicleCode}</strong>
+                        {tr('Fahrzeug:')}{' '}<strong>{ride.vehicleCode}</strong>
                         {ride.secondaryVehicleCode ? ` + ${ride.secondaryVehicleCode}` : ''} ·{' '}
                         {ride.pickupLabel} → {ride.dropoffLabel}
                       </div>
@@ -3986,7 +3875,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       {ride.lessonTopic?.trim() && (
                         <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50/70 px-2 py-0.5 font-medium text-teal-900">
                           <BookOpen className="h-3 w-3 shrink-0 text-teal-700" />
-                          <span>Thema: {ride.lessonTopic.trim()}</span>
+                          <span>{tr('Thema:')}{' '}{ride.lessonTopic.trim()}</span>
                         </div>
                       )}
 
@@ -3994,7 +3883,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-200/80 bg-amber-50/45 px-2.5 py-1.5 text-slate-700">
                           <Lock className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
                           <span>
-                            <strong>Interne Notiz:</strong> {ride.internalNotes.trim()}
+                            <strong>{tr('Interne Notiz:')}</strong> {ride.internalNotes.trim()}
                           </span>
                         </div>
                       )}
@@ -4007,7 +3896,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <div className="mt-2.5 space-y-2 rounded-xl border border-teal-200 bg-slate-50/80 p-2.5">
                             {isRideLocked ? (
                               <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-2 text-xs text-emerald-900">
-                                <strong>Thema durch Schüler-Quittung gesperrt:</strong>{' '}
+                                <strong>{tr('Thema durch Schüler-Quittung gesperrt:')}</strong>{' '}
                                 {ride.lessonTopic?.trim() || 'Kein Thema hinterlegt'}
                               </div>
                             ) : (
@@ -4029,7 +3918,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-2.5">
                               <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                                 <Lock className="h-3.5 w-3.5 text-amber-700" />
-                                <span>Interne Notiz (nur für Fahrschule)</span>
+                                <span>{tr('Interne Notiz (nur für Fahrschule)')}</span>
                               </label>
                               <textarea
                                 rows={2}
@@ -4050,8 +3939,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 onClick={() => setHistoryEditRideId(null)}
                                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
                               >
-                                Abbrechen
-                              </button>
+                                {tr('Abbrechen')}</button>
                               <button
                                 type="button"
                                 disabled={savingHistoryRide}
@@ -4059,7 +3947,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                               >
                                 {savingHistoryRide && <Loader2 className="h-3 w-3 animate-spin" />}
-                                <span>Speichern</span>
+                                <span>{tr('Speichern')}</span>
                               </button>
                             </div>
                           </div>
@@ -4087,30 +3975,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <Modal
         isOpen={quickAddOpen}
-        title="30-Sek.-Schnell-Schüler anlegen"
+        title={tr('30-Sek.-Schnell-Schüler anlegen')}
         onClose={() => setQuickAddOpen(false)}
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={(e) => void handleSubmitQuickCreate(e)} className="space-y-3.5 text-xs">
           <p className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-indigo-950">
-            Für spontane Neuanmeldungen: Nur Name und Klasse sind nötig. Bei einem späteren
-            CSV-Import wird dieser Datensatz automatisch erkannt und vervollständigt.
-          </p>
+            {tr('Für spontane Neuanmeldungen: Nur Name und Klasse sind nötig. Bei einem späteren CSV-Import wird dieser Datensatz automatisch erkannt und vervollständigt.')}</p>
           <div>
-            <label className="mb-1 block font-semibold text-slate-700">Name *</label>
+            <label className="mb-1 block font-semibold text-slate-700">{tr('Name *')}</label>
             <input
               type="text"
               required
               autoFocus
               value={quickName}
               onChange={(e) => setQuickName(e.target.value)}
-              placeholder="z. B. Lukas Weber"
+              placeholder={tr('z. B. Lukas Weber')}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-semibold text-slate-700">Führerscheinklasse *</label>
+              <label className="mb-1 block font-semibold text-slate-700">{tr('Führerscheinklasse *')}</label>
               <select
                 value={quickClass}
                 onChange={(e) => setQuickClass(e.target.value as LicenseClass)}
@@ -4118,13 +4004,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               >
                 {ALL_LICENSE_CLASSES.map((cls) => (
                   <option key={cls} value={cls}>
-                    {LICENSE_CLASS_LABELS[cls]}
+                    {tr(LICENSE_CLASS_LABELS[cls])}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-semibold text-slate-700">Telefon / Mobil</label>
+              <label className="mb-1 block font-semibold text-slate-700">{tr('Telefon / Mobil')}</label>
               <input
                 type="tel"
                 value={quickPhone}
@@ -4136,8 +4022,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
           <div>
             <label className="mb-1 block font-semibold text-slate-700">
-              Wohnadresse / Treffpunkt (optional)
-            </label>
+              {tr('Wohnadresse / Treffpunkt (optional)')}</label>
             <input
               type="text"
               value={quickAddress}
@@ -4148,13 +4033,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
           <div>
             <label className="mb-1 block font-semibold text-slate-700">
-              E-Mail-Adresse (optional)
-            </label>
+              {tr('E-Mail-Adresse (optional)')}</label>
             <input
               type="email"
               value={quickEmail}
               onChange={(e) => setQuickEmail(e.target.value)}
-              placeholder="optional (ohne E-Mail direkt im Planer nutzbar)"
+              placeholder={tr('optional (ohne E-Mail direkt im Planer nutzbar)')}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -4164,15 +4048,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               onClick={() => setQuickAddOpen(false)}
               className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={quickSaving}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
             >
               <QuickAddIcon className="h-3.5 w-3.5" />
-              <span>{quickSaving ? 'Lege an…' : 'Schnell anlegen'}</span>
+              <span>{quickSaving ? tr('Lege an…') : tr('Schnell anlegen')}</span>
             </button>
           </div>
         </form>
@@ -4180,7 +4063,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       <Modal
         isOpen={Boolean(archiveTarget)}
-        title={`Fahrschüler archivieren: ${archiveTarget?.fullName ?? ''}`}
+        title={tr('Fahrschüler archivieren: {{v0}}', { v0: archiveTarget?.fullName ?? '' })}
         onClose={() => setArchiveTarget(null)}
         maxWidthClass="max-w-lg"
       >
@@ -4195,12 +4078,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           return (
             <div className="space-y-4 text-xs">
               <p className="text-slate-600">
-                Archivierte und bestandene Schüler werden nicht mehr in der KI-Planung, den
-                wöchentlichen Erinnerungsmails und dem Lückenfüller-Radar berücksichtigt. Historie,
-                Quittungen und der A4-Ausbildungsnachweis bleiben erhalten.
-              </p>
+                {tr('Archivierte und bestandene Schüler werden nicht mehr in der KI-Planung, den wöchentlichen Erinnerungsmails und dem Lückenfüller-Radar berücksichtigt. Historie, Quittungen und der A4-Ausbildungsnachweis bleiben erhalten.')}</p>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Ziel-Status</label>
+                <label className="mb-1 block font-semibold text-slate-700">{tr('Ziel-Status')}</label>
                 <select
                   value={archiveTargetStatus}
                   onChange={(e) =>
@@ -4208,15 +4088,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   }
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                 >
-                  <option value="archived">Archiviert / Ausbildung beendet</option>
-                  <option value="passed">Prüfung bestanden</option>
+                  <option value="archived">{tr('Archiviert / Ausbildung beendet')}</option>
+                  <option value="passed">{tr('Prüfung bestanden')}</option>
                 </select>
               </div>
               {futureRides.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900">
                   <div className="font-semibold">
-                    Achtung: Es existieren noch {futureRides.length} zukünftige aktive Fahrstunde(n)
-                    ab heute ({futureRides.slice(0, 3).map((r) => formatDateDe(r.date)).join(', ')}
+                    {tr('Achtung: Es existieren noch')}{' '}{futureRides.length} {tr('zukünftige aktive Fahrstunde(n) ab heute (')}{futureRides.slice(0, 3).map((r) => formatDateDe(r.date)).join(', ')}
                     {futureRides.length > 3 ? '…' : ''}).
                   </div>
                   <label className="flex cursor-pointer items-center gap-2 font-medium">
@@ -4226,7 +4105,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       onChange={(e) => setArchiveCancelFuture(e.target.checked)}
                       className="rounded border-rose-400 text-rose-700"
                     />
-                    <span>Zukünftige Fahrten automatisch stornieren &amp; Slots freigeben</span>
+                    <span>{tr('Zukünftige Fahrten automatisch stornieren & Slots freigeben')}</span>
                   </label>
                 </div>
               )}
@@ -4236,8 +4115,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   onClick={() => setArchiveTarget(null)}
                   className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700"
                 >
-                  Abbrechen
-                </button>
+                  {tr('Abbrechen')}</button>
                 <button
                   type="button"
                   disabled={archivingBusy}
@@ -4245,7 +4123,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
                 >
                   <ArchiveStudentIcon className="h-3.5 w-3.5" />
-                  <span>{archivingBusy ? 'Archiviere…' : 'Jetzt archivieren'}</span>
+                  <span>{archivingBusy ? tr('Archiviere…') : tr('Jetzt archivieren')}</span>
                 </button>
               </div>
             </div>

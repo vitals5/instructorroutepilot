@@ -99,6 +99,7 @@ import {
   getEffectiveVehicleAllowedWindowsForDate,
 } from '../../domain/vehicleAvailability';
 import type { VehicleDto } from '../../types/api';
+import { useI18n } from '../../store/I18nContext';
 
 const PLANNER_PROGRESS_STEPS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'geocoding', label: 'GPS' },
@@ -158,6 +159,7 @@ function addDaysIsoLocal(isoDate: string, deltaDays: number): string {
 }
 
 export const AiPlannerView: React.FC = () => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const {
     workspace,
@@ -385,7 +387,7 @@ export const AiPlannerView: React.FC = () => {
         setSelectedPrevDraftIds([]);
         pushToast(
           'info',
-          `Keine Wochen-Blocker in der Vorwoche (${formatDateDe(res.sourceRangeStart)}–${formatDateDe(res.sourceRangeEnd)}) gefunden.`,
+          tr('Keine Wochen-Blocker in der Vorwoche ({{v0}}–{{v1}}) gefunden.', { v0: formatDateDe(res.sourceRangeStart), v1: formatDateDe(res.sourceRangeEnd) }),
         );
         return;
       }
@@ -428,12 +430,12 @@ export const AiPlannerView: React.FC = () => {
       if (res.conflictingRides.length > 0) {
         pushToast(
           'warning',
-          `${createdCount} Blocker übernommen, aber ${res.conflictingRides.length} bestehende Fahrt(en) überschneiden sich!`,
+          tr('{{v0}} Blocker übernommen, aber {{v1}} bestehende Fahrt(en) überschneiden sich!', { v0: createdCount, v1: res.conflictingRides.length }),
         );
       } else {
         pushToast(
           'success',
-          `${createdCount} Wochen-Blocker als feste Planungssperre übernommen.`,
+          tr('{{v0}} Wochen-Blocker als feste Planungssperre übernommen.', { v0: createdCount }),
         );
       }
     } catch (err) {
@@ -450,7 +452,7 @@ export const AiPlannerView: React.FC = () => {
     setDeletingTimeBlockId(block.id);
     try {
       await deleteScheduleTimeBlock(block.id);
-      pushToast('info', `Zeitblock „${block.title}“ gelöscht.`);
+      pushToast('info', tr('Zeitblock „{{v0}}“ gelöscht.', { v0: block.title }));
     } catch (err) {
       pushToast(
         'error',
@@ -530,7 +532,7 @@ export const AiPlannerView: React.FC = () => {
       if (aiLimits.maxStudentsPerPlan > 0 && prev.length >= aiLimits.maxStudentsPerPlan) {
         pushToast(
           'warning',
-          `Maximal ${aiLimits.maxStudentsPerPlan} Fahrschüler pro KI-Planungslauf auswählbar (Schulbestand bleibt unbegrenzt).`,
+          tr('Maximal {{v0}} Fahrschüler pro KI-Planungslauf auswählbar (Schulbestand bleibt unbegrenzt).', { v0: aiLimits.maxStudentsPerPlan }),
         );
         return prev;
       }
@@ -577,21 +579,21 @@ export const AiPlannerView: React.FC = () => {
     if (daysExceeded) {
       pushToast(
         'error',
-        `Maximal ${aiLimits.maxPlanningDays} Planungstage pro KI-Lauf erlaubt (${selectedDaysCount} ausgewählt).`,
+        tr('Maximal {{v0}} Planungstage pro KI-Lauf erlaubt ({{v1}} ausgewählt).', { v0: aiLimits.maxPlanningDays, v1: selectedDaysCount }),
       );
       return;
     }
     if (studentsExceeded) {
       pushToast(
         'error',
-        `Maximal ${aiLimits.maxStudentsPerPlan} Schüler pro KI-Planungslauf erlaubt (${effectiveStudentCount} aktiv). Bitte Auswahl aufteilen.`,
+        tr('Maximal {{v0}} Schüler pro KI-Planungslauf erlaubt ({{v1}} aktiv). Bitte Auswahl aufteilen.', { v0: aiLimits.maxStudentsPerPlan, v1: effectiveStudentCount }),
       );
       return;
     }
     if (dailyLimitReached) {
       pushToast(
         'error',
-        `Tageslimit von ${aiLimits.maxRunsPerInstructorPerDay} KI-Planungsläufen erreicht.`,
+        tr('Tageslimit von {{v0}} KI-Planungsläufen erreicht.', { v0: aiLimits.maxRunsPerInstructorPerDay }),
       );
       return;
     }
@@ -788,19 +790,18 @@ export const AiPlannerView: React.FC = () => {
             <div>
               {latestRevertibleBatch ? (
                 <span>
-                  <strong>Letzter übernommener KI-Plan:</strong>{' '}
+                  <strong>{tr('Letzter übernommener KI-Plan:')}</strong>{' '}
                   {formatBatchPeriodLabel(
                     latestRevertibleBatch.periodStart,
                     latestRevertibleBatch.periodEnd,
                   )}{' '}
-                  ({latestRevertibleBatch.remainingRidesCount} aktive Termin(e)
-                  {latestRevertibleBatch.protectedCount > 0
-                    ? `, davon ${latestRevertibleBatch.protectedCount} geschützt`
+                  ({latestRevertibleBatch.remainingRidesCount} {tr('aktive Termin(e)')}{' '}{latestRevertibleBatch.protectedCount > 0
+                    ? tr(', davon {{v0}} geschützt', { v0: latestRevertibleBatch.protectedCount })
                     : ''}
                   ).
                 </span>
               ) : (
-                <span>KI-Planungshistorie der letzten 7 Tage einsehen oder prüfen.</span>
+                <span>{tr('KI-Planungshistorie der letzten 7 Tage einsehen oder prüfen.')}</span>
               )}
             </div>
           </div>
@@ -819,9 +820,8 @@ export const AiPlannerView: React.FC = () => {
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>
-                  Letzten KI-Plan rückgängig machen ({latestRevertibleBatch.remainingRidesCount}{' '}
-                  Termine)
-                </span>
+                  {tr('Letzten KI-Plan rückgängig machen (')}{latestRevertibleBatch.remainingRidesCount}{' '}
+                  {tr('Termine)')}</span>
               </button>
             )}
             <button
@@ -836,7 +836,7 @@ export const AiPlannerView: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <History className="h-3.5 w-3.5" />
-              <span>Letzte KI-Läufe (7 Tage)</span>
+              <span>{tr('Letzte KI-Läufe (7 Tage)')}</span>
             </button>
           </div>
         </div>
@@ -915,14 +915,13 @@ export const AiPlannerView: React.FC = () => {
         leadingVisual={
           <BrandBenefitBadge variant="ki-planung" className="h-11 w-11 shrink-0 drop-shadow-2xs" />
         }
-        title="KI-Routenoptimierung starten"
-        subtitle="Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#)."
+        title={tr('KI-Routenoptimierung starten')}
+        subtitle={tr('Alle Schüler-, Filial- und Sonderort-Daten werden vor dem OpenRouter-Aufruf auf dem EU-Server DSGVO-konform pseudonymisiert (S#, F#, X#).')}
         action={
           <>
             <ContextHelpLink category="ai-planner" />
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-              <ShieldCheck className="h-3.5 w-3.5" /> EU-Proxy aktiv
-            </span>
+              <ShieldCheck className="h-3.5 w-3.5" /> {tr('EU-Proxy aktiv')}</span>
           </>
         }
       >
@@ -934,7 +933,7 @@ export const AiPlannerView: React.FC = () => {
                 <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
                   1
                 </span>
-                <span>Zeitraum &amp; Fahrten-Kategorien</span>
+                <span>{tr('Zeitraum & Fahrten-Kategorien')}</span>
               </div>
               {aiLimits.maxPlanningDays > 0 && (
                 <span
@@ -945,17 +944,14 @@ export const AiPlannerView: React.FC = () => {
                   }`}
                 >
                   {selectedDaysCount > 0 ? `${selectedDaysCount} / ` : ''}max.{' '}
-                  {aiLimits.maxPlanningDays} Tage pro Lauf
-                </span>
+                  {aiLimits.maxPlanningDays} {tr('Tage pro Lauf')}</span>
               )}
             </div>
 
             {daysExceeded && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
                 <span>
-                  Der Zeitraum umfasst <strong>{selectedDaysCount} Kalendertage</strong> (zulässig:
-                  maximal <strong>{aiLimits.maxPlanningDays} Tage</strong> pro KI-Planungslauf).
-                </span>
+                  {tr('Der Zeitraum umfasst')}{' '}<strong>{selectedDaysCount} {tr('Kalendertage')}</strong> {tr('(zulässig: maximal')}{' '}<strong>{aiLimits.maxPlanningDays} {tr('Tage')}</strong> {tr('pro KI-Planungslauf).')}</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -963,16 +959,14 @@ export const AiPlannerView: React.FC = () => {
                   }
                   className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
                 >
-                  Auf {aiLimits.maxPlanningDays} Tage kürzen
-                </button>
+                  {tr('Auf')}{' '}{aiLimits.maxPlanningDays} {tr('Tage kürzen')}</button>
               </div>
             )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Zeitraum von
-                </label>
+                  {tr('Zeitraum von')}</label>
                 <input
                   type="date"
                   required
@@ -990,8 +984,7 @@ export const AiPlannerView: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Zeitraum bis
-                </label>
+                  {tr('Zeitraum bis')}</label>
                 <input
                   type="date"
                   required
@@ -1020,8 +1013,7 @@ export const AiPlannerView: React.FC = () => {
                   }}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  Diese Woche
-                </button>
+                  {tr('Diese Woche')}</button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1031,22 +1023,19 @@ export const AiPlannerView: React.FC = () => {
                   }}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  Nächste Woche
-                </button>
+                  {tr('Nächste Woche')}</button>
               </div>
             </div>
             <p className="text-[11px] text-slate-500">
-              Hinweis: Keine Planung für vergangene Tage. „Diese Woche“ wählt die Restwoche ab
-              morgen.
-            </p>
+              {tr('Hinweis: Keine Planung für vergangene Tage. „Diese Woche“ wählt die Restwoche ab morgen.')}</p>
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 font-medium text-teal-900">
                 <Home className="h-3.5 w-3.5 text-teal-700" />
                 {workspace.instructorProfile.endOfDayAnchorEnabled !== false ? (
                   <>
-                    Tagesend-Zielort-Anker: <strong>
+                    {tr('Tagesend-Zielort-Anker:')}{' '}<strong>
                       {workspace.instructorProfile.endOfDayAnchorType === 'branch'
-                        ? 'Filiale'
+                        ? tr('Filiale')
                         : workspace.instructorProfile.endOfDayAnchorType === 'vehicle_home'
                           ? 'Fahrzeug-Stellplatz'
                           : workspace.instructorProfile.endOfDayAnchorType === 'custom'
@@ -1054,33 +1043,30 @@ export const AiPlannerView: React.FC = () => {
                             : 'Wohnort Fahrlehrer'}
                     </strong>{' '}
                     ({workspace.instructorProfile.endOfDayWeight === 'high'
-                      ? 'Stark'
+                      ? tr('Stark')
                       : workspace.instructorProfile.endOfDayWeight === 'low'
                         ? 'Leicht'
                         : 'Mittel'})
                   </>
                 ) : (
-                  <span>Tagesend-Zielort-Anker: Ausgeschaltet</span>
+                  <span>{tr('Tagesend-Zielort-Anker: Ausgeschaltet')}</span>
                 )}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 font-medium text-indigo-900">
                 <Moon className="h-3.5 w-3.5 text-indigo-700" />
-                Nachtfahrten:{' '}
+                {tr('Nachtfahrten:')}{' '}
                 <strong>
                   {workspace.school?.nightRideRuleMode === 'after_sunset'
-                    ? 'ab Sonnenuntergang'
-                    : 'ab bürgerl. Dämmerung'}
+                    ? tr('ab Sonnenuntergang')
+                    : tr('ab bürgerl. Dämmerung')}
                 </strong>
                 {(workspace.school?.nightRideOffsetMinutes ?? 0) !== 0
-                  ? ` (${(workspace.school?.nightRideOffsetMinutes ?? 0) > 0 ? '+' : ''}${
-                      workspace.school?.nightRideOffsetMinutes
-                    } Min.)`
+                  ? tr('({{v0}}{{v1}} Min.)', { v0: (workspace.school?.nightRideOffsetMinutes ?? 0) > 0 ? '+' : '', v1: workspace.school?.nightRideOffsetMinutes })
                   : ''}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-medium text-emerald-900">
-                Sonderfahrten-Blöcke: ÜL {specialPreferredUnits.overland} · AB{' '}
-                {specialPreferredUnits.highway} · NF {specialPreferredUnits.night} Einh. (
-                {specialChainMode === 'strict_bundled' ? 'Strikt' : 'Bevorzugt'})
+                {tr('Sonderfahrten-Blöcke: ÜL')}{' '}{specialPreferredUnits.overland} {tr('· AB')}{' '}
+                {specialPreferredUnits.highway} {tr('· NF')}{' '}{specialPreferredUnits.night} {tr('Einh. (')}{' '}{specialChainMode === 'strict_bundled' ? tr('Strikt') : tr('Bevorzugt')})
               </span>
             </div>
           </div>
@@ -1092,22 +1078,17 @@ export const AiPlannerView: React.FC = () => {
                   2
                 </span>
                 <span>
-                  Wochen-Blocker &amp; Theorieunterricht für diesen Planungszeitraum prüfen /
-                  ergänzen
-                </span>
+                  {tr('Wochen-Blocker & Theorieunterricht für diesen Planungszeitraum prüfen / ergänzen')}</span>
               </div>
               <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">
                 {rangeTimeBlocks.length === 1
-                  ? '1 Blocker im Zeitraum'
-                  : `${rangeTimeBlocks.length} Blocker im Zeitraum`}
+                  ? tr('1 Blocker im Zeitraum')
+                  : tr('{{v0}} Blocker im Zeitraum', { v0: rangeTimeBlocks.length })}
               </span>
             </div>
 
             <p className="mb-3 text-xs text-slate-600">
-              Flexible Zeitblöcke (z. B. wechselnde Theoriekurse, Besprechungen) sperren den
-              Fahrlehrer inklusive Pufferzeit für praktische KI-Fahrten und setzen optional einen
-              Filial-Anker. Theoriezeiten zählen <strong>nicht</strong> auf das 495-Min.-FahrlG-Praxiskonto.
-            </p>
+              {tr('Flexible Zeitblöcke (z. B. wechselnde Theoriekurse, Besprechungen) sperren den Fahrlehrer inklusive Pufferzeit für praktische KI-Fahrten und setzen optional einen Filial-Anker. Theoriezeiten zählen')}{' '}<strong>nicht</strong> {tr('auf das 495-Min.-FahrlG-Praxiskonto.')}</p>
 
             {rangeTimeBlocks.length === 0 && (
               <div
@@ -1126,14 +1107,12 @@ export const AiPlannerView: React.FC = () => {
                   <div>
                     <div className="font-semibold">
                       {confirmedNoTimeBlocks
-                        ? 'Keine Wochen-Blocker nötig — Planung erfolgt bewusst ohne Theorie-Sperrzeiten.'
-                        : 'Für diesen Zeitraum sind noch 0 Wochen-Blocker (z. B. Theorieunterricht) eingetragen.'}
+                        ? tr('Keine Wochen-Blocker nötig — Planung erfolgt bewusst ohne Theorie-Sperrzeiten.')
+                        : tr('Für diesen Zeitraum sind noch 0 Wochen-Blocker (z. B. Theorieunterricht) eingetragen.')}
                     </div>
                     {!confirmedNoTimeBlocks && (
                       <div className="mt-0.5 text-[11px] text-amber-900">
-                        Sanfte Erinnerung: Falls diese Woche Theorieunterricht oder eine Filial-Sperrzeit
-                        ansteht, am besten vorab ergänzen — sonst einfach als „Keine Blocker nötig“ bestätigen.
-                      </div>
+                        {tr('Sanfte Erinnerung: Falls diese Woche Theorieunterricht oder eine Filial-Sperrzeit ansteht, am besten vorab ergänzen — sonst einfach als „Keine Blocker nötig“ bestätigen.')}</div>
                     )}
                   </div>
                 </div>
@@ -1147,7 +1126,7 @@ export const AiPlannerView: React.FC = () => {
                   }`}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>{confirmedNoTimeBlocks ? 'Hinweis wieder zeigen' : 'Keine Blocker nötig'}</span>
+                  <span>{confirmedNoTimeBlocks ? tr('Hinweis wieder zeigen') : tr('Keine Blocker nötig')}</span>
                 </button>
               </div>
             )}
@@ -1170,7 +1149,7 @@ export const AiPlannerView: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-800"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Eigener Zeitblock</span>
+                <span>{tr('Eigener Zeitblock')}</span>
               </button>
               <button
                 type="button"
@@ -1183,7 +1162,7 @@ export const AiPlannerView: React.FC = () => {
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
-                <span>Blöcke der Vorwoche als Entwurf laden</span>
+                <span>{tr('Blöcke der Vorwoche als Entwurf laden')}</span>
               </button>
             </div>
 
@@ -1192,12 +1171,10 @@ export const AiPlannerView: React.FC = () => {
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold text-violet-950">
-                      Entwurf aus Vorwoche ({formatDateDe(prevWeekDrafts.sourceRangeStart)} –{' '}
-                      {formatDateDe(prevWeekDrafts.sourceRangeEnd)} → +7 Tage)
-                    </div>
+                      {tr('Entwurf aus Vorwoche (')}{formatDateDe(prevWeekDrafts.sourceRangeStart)} –{' '}
+                      {formatDateDe(prevWeekDrafts.sourceRangeEnd)} {tr('→ +7 Tage)')}</div>
                     <p className="text-[11px] text-slate-600">
-                      Uhrzeiten/Filialen prüfen, gewünschte Einträge anhaken und übernehmen.
-                    </p>
+                      {tr('Uhrzeiten/Filialen prüfen, gewünschte Einträge anhaken und übernehmen.')}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -1208,8 +1185,7 @@ export const AiPlannerView: React.FC = () => {
                       }}
                       className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
                     >
-                      Schließen
-                    </button>
+                      {tr('Schließen')}</button>
                     <button
                       type="button"
                       onClick={handleApplyPrevWeekDrafts}
@@ -1217,7 +1193,7 @@ export const AiPlannerView: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-violet-800 disabled:opacity-50"
                     >
                       {applyingPrevDrafts && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      <span>Übernehmen ({selectedPrevDraftIds.length})</span>
+                      <span>{tr('Übernehmen (')}{selectedPrevDraftIds.length})</span>
                     </button>
                   </div>
                 </div>
@@ -1275,13 +1251,11 @@ export const AiPlannerView: React.FC = () => {
                         <div className="flex items-center gap-1.5">
                           {draft.duplicateInTargetRange && (
                             <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                              Bereits eingetragen
-                            </span>
+                              {tr('Bereits eingetragen')}</span>
                           )}
                           {draftConflicts.length > 0 && (
                             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                              {draftConflicts.length} Fahrt-Konflikt(e)
-                            </span>
+                              {draftConflicts.length} {tr('Fahrt-Konflikt(e)')}</span>
                           )}
                         </div>
                       </label>
@@ -1318,13 +1292,12 @@ export const AiPlannerView: React.FC = () => {
                       <div className="min-w-0 space-y-0.5 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold uppercase ring-1 ring-black/10">
-                            {SCHEDULE_TIME_BLOCK_CATEGORY_SHORT[block.blockCategory]}
+                            {tr(SCHEDULE_TIME_BLOCK_CATEGORY_SHORT[block.blockCategory])}
                           </span>
                           <span className="font-bold">{block.title}</span>
                           {!block.instructorId && (
                             <span className="rounded-full bg-purple-700 px-2 py-0.5 text-[10px] font-semibold text-white">
-                              Fahrschulweit
-                            </span>
+                              {tr('Fahrschulweit')}</span>
                           )}
                           {bName && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-medium text-slate-800 ring-1 ring-black/10">
@@ -1335,19 +1308,17 @@ export const AiPlannerView: React.FC = () => {
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-[11px] opacity-90">
                           <span className="font-semibold">
-                            {formatDateDe(block.blockDate)} · {block.startTime}–{block.endTime} Uhr
-                          </span>
+                            {formatDateDe(block.blockDate)} · {block.startTime}–{block.endTime} {tr('Uhr')}</span>
                           {(block.bufferBeforeMin > 0 || block.bufferAfterMin > 0) && (
                             <span>
-                              (KI-Sperrzeit mit Puffer: {win.effectiveStartTime}–
+                              {tr('(KI-Sperrzeit mit Puffer:')}{' '}{win.effectiveStartTime}–
                               {win.effectiveEndTime})
                             </span>
                           )}
                           {conflicts.length > 0 && (
                             <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-950">
                               <AlertTriangle className="h-3 w-3" />
-                              Überschneidet {conflicts.length} bestehende Fahrt(en)
-                            </span>
+                              {tr('Überschneidet')}{' '}{conflicts.length} {tr('bestehende Fahrt(en)')}</span>
                           )}
                         </div>
                       </div>
@@ -1358,17 +1329,17 @@ export const AiPlannerView: React.FC = () => {
                             setTimeBlockModalState({ isOpen: true, initialBlock: block })
                           }
                           className="inline-flex items-center gap-1 rounded-lg border border-black/15 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-white"
-                          title="Zeitblock bearbeiten"
+                          title={tr('Zeitblock bearbeiten')}
                         >
                           <Edit3 className="h-3 w-3" />
-                          <span>Bearbeiten</span>
+                          <span>{tr('Bearbeiten')}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteRangeTimeBlock(block)}
                           disabled={deletingTimeBlockId === block.id}
                           className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white/90 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                          title="Zeitblock löschen"
+                          title={tr('Zeitblock löschen')}
                         >
                           {deletingTimeBlockId === block.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -1469,15 +1440,12 @@ export const AiPlannerView: React.FC = () => {
                         <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                         <div>
                           <div className="font-semibold">
-                            Schaltwagen-Hinweis: Im gewählten Zeitraum ist kein Schaltwagen für
-                            Sie zugewiesen
-                          </div>
+                            {tr('Schaltwagen-Hinweis: Im gewählten Zeitraum ist kein Schaltwagen für Sie zugewiesen')}</div>
                           <div className="mt-0.5 text-[11px] text-amber-900">
-                            {needingManualCount} Schüler der Klasse B / B197 (Schaltphase) in der
-                            Auswahl{' '}
+                            {needingManualCount} {tr('Schüler der Klasse B / B197 (Schaltphase) in der Auswahl')}{' '}
                             {earliestNextManual
-                              ? `· Nächste Schaltwagen-Zuweisung (${earliestNextManual.vehicle.code}): ab KW ${earliestNextManual.isoWeek} (${formatDateDe(earliestNextManual.date)})`
-                              : '· Keine Schaltwagen-Freigabe in den nächsten 8 Wochen hinterlegt'}
+                              ? tr('· Nächste Schaltwagen-Zuweisung ({{v0}}): ab KW {{v1}} ({{v2}})', { v0: earliestNextManual.vehicle.code, v1: earliestNextManual.isoWeek, v2: formatDateDe(earliestNextManual.date) })
+                              : tr('· Keine Schaltwagen-Freigabe in den nächsten 8 Wochen hinterlegt')}
                           </div>
                         </div>
                       </div>
@@ -1487,14 +1455,14 @@ export const AiPlannerView: React.FC = () => {
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
                       >
                         <Repeat className="h-3.5 w-3.5" />
-                        <span>Zeiten / Tausch prüfen</span>
+                        <span>{tr('Zeiten / Tausch prüfen')}</span>
                       </button>
                     </div>
                   )}
 
                   <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-[11px] text-slate-700">
                     <Repeat className="h-3.5 w-3.5 shrink-0 text-teal-700" />
-                    <span className="font-semibold">Geteilte Pool-Fahrzeuge:</span>
+                    <span className="font-semibold">{tr('Geteilte Pool-Fahrzeuge:')}</span>
                     {sharedVehicles.map((sv) => {
                       const daysAssigned = rangeDates.filter(
                         (d) =>
@@ -1516,8 +1484,7 @@ export const AiPlannerView: React.FC = () => {
                               : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
                           }`}
                         >
-                          {sv.code}: {daysAssigned}/{rangeDates.length} Tage zugewiesen
-                        </button>
+                          {sv.code}: {daysAssigned}/{rangeDates.length} {tr('Tage zugewiesen')}</button>
                       );
                     })}
                   </div>
@@ -1532,7 +1499,7 @@ export const AiPlannerView: React.FC = () => {
               onClick={() => setPlannerStep(2)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-800"
             >
-              <span>Weiter zu Schritt 2: Schüler &amp; Optionen →</span>
+              <span>{tr('Weiter zu Schritt 2: Schüler & Optionen →')}</span>
             </button>
           </div>
           </div>
@@ -1546,7 +1513,7 @@ export const AiPlannerView: React.FC = () => {
                 </span>
                 <span>
                   {selectedStudentIds.length > 0
-                    ? `Fahrschüler-Auswahl (${selectedStudentIds.length} manuell ausgewählt)`
+                    ? tr('Fahrschüler-Auswahl ({{v0}} manuell ausgewählt)', { v0: selectedStudentIds.length })
                     : favoriteStudents.length > 0
                       ? `Fahrschüler-Auswahl (leer = ${favoriteStudents.length} Favoriten von ${workspace.instructorProfile.fullName})`
                       : `Fahrschüler-Auswahl (leer = alle ${activeStudents.length} aktiven Schüler)`}
@@ -1561,8 +1528,7 @@ export const AiPlannerView: React.FC = () => {
                         : 'bg-white text-teal-800 ring-teal-200'
                     }`}
                   >
-                    {effectiveStudentCount} / max. {aiLimits.maxStudentsPerPlan} pro KI-Lauf
-                  </span>
+                    {effectiveStudentCount} / max. {aiLimits.maxStudentsPerPlan} {tr('pro KI-Lauf')}</span>
                 )}
                 {schoolInstructors.length > 1 && (
                   <div className="inline-flex rounded-lg border border-teal-200 bg-white p-0.5 text-[11px]">
@@ -1601,7 +1567,7 @@ export const AiPlannerView: React.FC = () => {
                   }`}
                 >
                   <Flame className="h-3.5 w-3.5 text-amber-600" />
-                  <span>Nur Intensiv-/Ferienschüler ({intensiveInRangeCount})</span>
+                  <span>{tr('Nur Intensiv-/Ferienschüler (')}{intensiveInRangeCount})</span>
                 </button>
                 {selectedStudentIds.length > 0 && (
                   <button
@@ -1609,56 +1575,46 @@ export const AiPlannerView: React.FC = () => {
                     onClick={() => setSelectedStudentIds([])}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
                   >
-                    Auswahl leeren
-                  </button>
+                    {tr('Auswahl leeren')}</button>
                 )}
               </div>
             </div>
             {schoolInstructors.length > 1 && selectedStudentIds.length === 0 && (
               <p className="mb-2.5 text-[11px] text-teal-900/80">
-                Ohne Einzelauswahl plant die KI automatisch{' '}
+                {tr('Ohne Einzelauswahl plant die KI automatisch')}{' '}
                 {favoriteStudents.length > 0
-                  ? `die ${favoriteStudents.length} als Favorit (★) markierten Schüler von ${workspace.instructorProfile.fullName}`
-                  : 'alle aktiven Schüler der Fahrschule'}
-                . Für Urlaubs- oder Krankheitsvertretung einfach zusätzliche Schüler anklicken.
-              </p>
+                  ? tr('die {{v0}} als Favorit (★) markierten Schüler von {{v1}}', { v0: favoriteStudents.length, v1: workspace.instructorProfile.fullName })
+                  : tr('alle aktiven Schüler der Fahrschule')}
+                {tr('. Für Urlaubs- oder Krankheitsvertretung einfach zusätzliche Schüler anklicken.')}</p>
             )}
             {aiLimits.maxStudentsPerPlan > 0 &&
               activeStudents.length > aiLimits.maxStudentsPerPlan &&
               !studentsExceeded && (
                 <p className="mb-2 text-[11px] text-teal-900/75">
-                  Hinweis: Das Limit von maximal {aiLimits.maxStudentsPerPlan} Schülern gilt nur{' '}
-                  <strong>pro KI-Planungslauf</strong> – in Ihrer Fahrschule können beliebig viele
-                  Schüler verwaltet werden.
-                </p>
+                  {tr('Hinweis: Das Limit von maximal')}{' '}{aiLimits.maxStudentsPerPlan} {tr('Schülern gilt nur')}{' '}
+                  <strong>{tr('pro KI-Planungslauf')}</strong> {tr('– in Ihrer Fahrschule können beliebig viele Schüler verwaltet werden.')}</p>
               )}
             {studentsExceeded && (
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
                 <span>
-                  Für diesen Lauf wären <strong>{effectiveStudentCount} Schüler</strong> aktiv
-                  (maximal zulässig pro KI-Planungslauf: <strong>{aiLimits.maxStudentsPerPlan}</strong>
-                  ). Der gesamte Schülerbestand bleibt natürlich unberührt – bitte Planung in zwei
-                  Läufe aufteilen.
-                </span>
+                  {tr('Für diesen Lauf wären')}{' '}<strong>{effectiveStudentCount} {tr('Schüler')}</strong> {tr('aktiv (maximal zulässig pro KI-Planungslauf:')}{' '}<strong>{aiLimits.maxStudentsPerPlan}</strong>
+                  {tr('). Der gesamte Schülerbestand bleibt natürlich unberührt – bitte Planung in zwei Läufe aufteilen.')}</span>
                 <button
                   type="button"
                   onClick={selectTopStudentsForPlan}
                   className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
                 >
-                  Erste {aiLimits.maxStudentsPerPlan}{' '}
-                  {favoriteStudents.length > 0 ? 'Favoriten' : 'Schüler'} auswählen
-                </button>
+                  {tr('Erste')}{' '}{aiLimits.maxStudentsPerPlan}{' '}
+                  {favoriteStudents.length > 0 ? tr('Favoriten') : tr('Schüler')} {tr('auswählen')}</button>
               </div>
             )}
             {missingGpsCount > 0 && (
               <div className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                Hinweis: {missingGpsCount}{' '}
+                {tr('Hinweis:')}{' '}{missingGpsCount}{' '}
                 {missingGpsCount === 1
-                  ? 'aktiver Fahrschüler hat'
-                  : 'aktive Fahrschüler haben'}{' '}
-                noch keine GPS-Koordinaten — diese werden beim Start der KI-Planung
-                automatisch über OSM ermittelt.
-              </div>
+                  ? tr('aktiver Fahrschüler hat')
+                  : tr('aktive Fahrschüler haben')}{' '}
+                {tr('noch keine GPS-Koordinaten — diese werden beim Start der KI-Planung automatisch über OSM ermittelt.')}</div>
             )}
 
             {availabilityCoverage && availabilityCoverage.totalSelected > 0 && (
@@ -1673,7 +1629,7 @@ export const AiPlannerView: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">
                       {availabilityCoverage.coveredCount} von {availabilityCoverage.totalSelected}{' '}
-                      ausgewählten Schülern haben Zeitfenster (oder ihr Wochenkontingent) für{' '}
+                      {tr('ausgewählten Schülern haben Zeitfenster (oder ihr Wochenkontingent) für')}{' '}
                       {availabilityCoverage.weekKey} hinterlegt
                     </span>
                     {loadingCoverage && (
@@ -1686,8 +1642,8 @@ export const AiPlannerView: React.FC = () => {
                         className="rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200 hover:bg-white"
                       >
                         {showMissingCoverageDetails
-                          ? 'Liste ausblenden'
-                          : `${availabilityCoverage.missingCount} fehlend anzeigen`}
+                          ? tr('Liste ausblenden')
+                          : tr('{{v0}} fehlend anzeigen', { v0: availabilityCoverage.missingCount })}
                       </button>
                     )}
                   </div>
@@ -1733,8 +1689,8 @@ export const AiPlannerView: React.FC = () => {
                       )}
                       <span>
                         {availabilityCoverage.remindableCount > 0
-                          ? `Jetzt ${availabilityCoverage.remindableCount} säumige Schüler erinnern`
-                          : 'Keine E-Mail-Adresse / Opt-Out'}
+                          ? tr('Jetzt {{v0}} säumige Schüler erinnern', { v0: availabilityCoverage.remindableCount })
+                          : tr('Keine E-Mail-Adresse / Opt-Out')}
                       </span>
                     </button>
                   )}
@@ -1796,12 +1752,11 @@ export const AiPlannerView: React.FC = () => {
                         className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-300"
                       >
                         <Flame className="h-3 w-3 text-amber-600" />
-                        Intensiv / Ferien
-                      </span>
+                        {tr('Intensiv / Ferien')}</span>
                     )}
                     {s.practicalExamStatus === 'scheduled' && s.examCountdown && (
                       <span
-                        title={`Praktische Prüfung am ${s.examCountdown.examDateIso ?? ''} · Soll: ${s.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',')} Std./Wo.`}
+                        title={tr('Praktische Prüfung am {{v0}} · Soll: {{v1}} Std./Wo.', { v0: s.examCountdown.examDateIso ?? '', v1: s.examCountdown.requiredUnitsPerWeek.toFixed(1).replace('.', ',') })}
                         className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ring-1 ${
                           s.examCountdown.readinessStatus === 'critical_bottleneck'
                             ? 'bg-rose-50 text-rose-800 ring-rose-200'
@@ -1810,7 +1765,7 @@ export const AiPlannerView: React.FC = () => {
                               : 'bg-emerald-50 text-emerald-800 ring-emerald-200'
                         }`}
                       >
-                        Prüf. {s.examCountdown.daysUntilExam ?? '?'}T
+                        {tr('Prüf.')}{' '}{s.examCountdown.daysUntilExam ?? '?'}T
                       </span>
                     )}
                     <VehicleBadge
@@ -1823,11 +1778,10 @@ export const AiPlannerView: React.FC = () => {
                     />
                     {hasColleagueBooking && (
                       <span
-                        title="Im gewählten Zeitraum bereits bei einem Kollegen verplant"
+                        title={tr('Im gewählten Zeitraum bereits bei einem Kollegen verplant')}
                         className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200"
                       >
-                        Kollege
-                      </span>
+                        {tr('Kollege')}</span>
                     )}
                   </button>
                 );
@@ -1843,11 +1797,10 @@ export const AiPlannerView: React.FC = () => {
             >
               <div>
                 <div className="text-xs font-bold text-slate-800">
-                  Erweiterte KI-Optionen (Blockgröße, Kategorien &amp; Sonderfahrten-Ketten)
-                </div>
+                  {tr('Erweiterte KI-Optionen (Blockgröße, Kategorien & Sonderfahrten-Ketten)')}</div>
                 <div className="text-[11px] text-slate-500">
-                  Max. {maxBlockUnits} Std. ({maxBlockUnits * 45} Min.) · {enabledCategories.length}{' '}
-                  Kategorien · {specialChainMode === 'strict_bundled' ? 'Strikt gebündelt' : 'Bevorzugt gebündelt'}
+                  {tr('Max.')}{' '}{maxBlockUnits} {tr('Std. (')}{maxBlockUnits * 45} {tr('Min.) ·')}{' '}{enabledCategories.length}{' '}
+                  {tr('Kategorien ·')}{' '}{specialChainMode === 'strict_bundled' ? tr('Strikt gebündelt') : tr('Bevorzugt gebündelt')}
                 </div>
               </div>
               {advancedOptionsOpen ? (
@@ -1863,16 +1816,14 @@ export const AiPlannerView: React.FC = () => {
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <div className="text-xs font-semibold text-slate-700">
-                        Maximale Blockgröße (nacheinander)
-                      </div>
+                        {tr('Maximale Blockgröße (nacheinander)')}</div>
                       <p className="text-[11px] text-slate-500">
-                        Begrenzt einzelne und nahtlos gebündelte Fahrstunden (à 45 Min.) pro Schüler.
-                      </p>
+                        {tr('Begrenzt einzelne und nahtlos gebündelte Fahrstunden (à 45 Min.) pro Schüler.')}</p>
                     </div>
                     <div
                       className="inline-flex shrink-0 flex-wrap gap-1.5"
                       role="group"
-                      aria-label="Maximale Blockgröße"
+                      aria-label={tr('Maximale Blockgröße')}
                     >
                       {MAX_BLOCK_UNIT_OPTIONS.map((units) => {
                         const active = maxBlockUnits === units;
@@ -1887,14 +1838,13 @@ export const AiPlannerView: React.FC = () => {
                                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                             }`}
                           >
-                            <div className="text-xs font-bold">{units} Std.</div>
+                            <div className="text-xs font-bold">{units} {tr('Std.')}</div>
                             <div
                               className={`text-[10px] ${
                                 active ? 'text-indigo-100' : 'text-slate-500'
                               }`}
                             >
-                              max. {units * 45} Min.
-                            </div>
+                              max. {units * 45} {tr('Min.')}</div>
                           </button>
                         );
                       })}
@@ -1905,15 +1855,14 @@ export const AiPlannerView: React.FC = () => {
                 <div className="rounded-xl border border-indigo-200/70 bg-white/85 p-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-700">
-                      Fahrten-Kategorien für diese KI-Planung
-                    </span>
+                      {tr('Fahrten-Kategorien für diese KI-Planung')}</span>
                     <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
                       <input
                         type="checkbox"
                         checked={preferSpecialBlocks}
                         onChange={(e) => setPreferSpecialBlocks(e.target.checked)}
                       />
-                      <span>Sonderfahrten bevorzugt als Verbundblock bündeln</span>
+                      <span>{tr('Sonderfahrten bevorzugt als Verbundblock bündeln')}</span>
                     </label>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -1934,8 +1883,8 @@ export const AiPlannerView: React.FC = () => {
                             onChange={() => toggleCategory(cat)}
                           />
                           <span>
-                            {RIDE_CATEGORY_LABELS[cat]}
-                            {cat === 'night' ? ' (nutzt saisonale Dunkelzeiten)' : ''}
+                            {tr(RIDE_CATEGORY_LABELS[cat])}
+                            {cat === 'night' ? tr('(nutzt saisonale Dunkelzeiten)') : ''}
                           </span>
                         </label>
                       );
@@ -1946,8 +1895,7 @@ export const AiPlannerView: React.FC = () => {
                       <div className="mt-3 space-y-2 border-t border-slate-200/80 pt-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-slate-700">
-                            Ketten- &amp; Blockungs-Regel für Sonderfahrten
-                          </span>
+                            {tr('Ketten- & Blockungs-Regel für Sonderfahrten')}</span>
                           <select
                             value={specialChainMode}
                             onChange={(e) =>
@@ -1955,14 +1903,14 @@ export const AiPlannerView: React.FC = () => {
                             }
                             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
                           >
-                            <option value="prefer_bundled">Bevorzugt gebündelt</option>
-                            <option value="strict_bundled">Strikt gebündelt</option>
+                            <option value="prefer_bundled">{tr('Bevorzugt gebündelt')}</option>
+                            <option value="strict_bundled">{tr('Strikt gebündelt')}</option>
                           </select>
                         </div>
                         <div className="flex flex-wrap gap-3 text-[11px]">
                           {enabledCategories.includes('overland') && (
                             <label className="inline-flex items-center gap-1.5 font-medium text-emerald-900">
-                              <span>Überland-Block:</span>
+                              <span>{tr('Überland-Block:')}</span>
                               <select
                                 value={specialPreferredUnits.overland}
                                 onChange={(e) =>
@@ -1975,15 +1923,14 @@ export const AiPlannerView: React.FC = () => {
                               >
                                 {SPECIAL_RIDE_UNIT_RANGES.overland.map((u) => (
                                   <option key={u} value={u}>
-                                    {u} Einh. ({u * 45} Min.)
-                                  </option>
+                                    {u} {tr('Einh. (')}{u * 45} {tr('Min.)')}</option>
                                 ))}
                               </select>
                             </label>
                           )}
                           {enabledCategories.includes('highway') && (
                             <label className="inline-flex items-center gap-1.5 font-medium text-sky-900">
-                              <span>Autobahn-Block:</span>
+                              <span>{tr('Autobahn-Block:')}</span>
                               <select
                                 value={specialPreferredUnits.highway}
                                 onChange={(e) =>
@@ -1996,15 +1943,14 @@ export const AiPlannerView: React.FC = () => {
                               >
                                 {SPECIAL_RIDE_UNIT_RANGES.highway.map((u) => (
                                   <option key={u} value={u}>
-                                    {u} Einh. ({u * 45} Min.)
-                                  </option>
+                                    {u} {tr('Einh. (')}{u * 45} {tr('Min.)')}</option>
                                 ))}
                               </select>
                             </label>
                           )}
                           {enabledCategories.includes('night') && (
                             <label className="inline-flex items-center gap-1.5 font-medium text-indigo-900">
-                              <span>Nacht-Block:</span>
+                              <span>{tr('Nacht-Block:')}</span>
                               <select
                                 value={specialPreferredUnits.night}
                                 onChange={(e) =>
@@ -2017,8 +1963,7 @@ export const AiPlannerView: React.FC = () => {
                               >
                                 {SPECIAL_RIDE_UNIT_RANGES.night.map((u) => (
                                   <option key={u} value={u}>
-                                    {u} Einh. ({u * 45} Min.)
-                                  </option>
+                                    {u} {tr('Einh. (')}{u * 45} {tr('Min.)')}</option>
                                 ))}
                               </select>
                             </label>
@@ -2026,9 +1971,7 @@ export const AiPlannerView: React.FC = () => {
                         </div>
                         {maxBlockUnits === 1 && (
                           <p className="text-[11px] font-medium text-amber-700">
-                            Hinweis: Da oben „Maximale Blockgröße = 1 Std.“ gewählt ist, werden alle
-                            Fahrten für diesen Lauf auf 45 Min. begrenzt.
-                          </p>
+                            {tr('Hinweis: Da oben „Maximale Blockgröße = 1 Std.“ gewählt ist, werden alle Fahrten für diesen Lauf auf 45 Min. begrenzt.')}</p>
                         )}
                       </div>
                     )}
@@ -2043,11 +1986,11 @@ export const AiPlannerView: React.FC = () => {
                 <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-white">
                   4
                 </span>
-                <span>Optionaler Hinweis &amp; Berechnung starten</span>
+                <span>{tr('Optionaler Hinweis & Berechnung starten')}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium normal-case">
                 <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-slate-200">
-                  Timeout: {aiLimits.timeoutSeconds} s
+                  {tr('Timeout:')}{' '}{aiLimits.timeoutSeconds} s
                 </span>
                 {aiLimits.maxRunsPerInstructorPerDay > 0 && (
                   <span
@@ -2057,8 +2000,7 @@ export const AiPlannerView: React.FC = () => {
                         : 'bg-white text-slate-600 ring-slate-200'
                     }`}
                   >
-                    Heute: {aiLimits.todayRunsUsed ?? 0}/{aiLimits.maxRunsPerInstructorPerDay} Läufe
-                  </span>
+                    {tr('Heute:')}{' '}{aiLimits.todayRunsUsed ?? 0}/{aiLimits.maxRunsPerInstructorPerDay} {tr('Läufe')}</span>
                 )}
                 {aiLimits.monthlyTokenBudgetPerSchool > 0 && (
                   <span
@@ -2068,10 +2010,9 @@ export const AiPlannerView: React.FC = () => {
                         : 'bg-white text-slate-600 ring-slate-200'
                     }`}
                   >
-                    Monat Schule:{' '}
+                    {tr('Monat Schule:')}{' '}
                     {(aiLimits.monthTokensUsedSchool ?? 0).toLocaleString('de-DE')} /{' '}
-                    {aiLimits.monthlyTokenBudgetPerSchool.toLocaleString('de-DE')} Tokens
-                  </span>
+                    {aiLimits.monthlyTokenBudgetPerSchool.toLocaleString('de-DE')} {tr('Tokens')}</span>
                 )}
               </div>
             </div>
@@ -2079,7 +2020,7 @@ export const AiPlannerView: React.FC = () => {
             {hasHardLimitBlock && (
               <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
                 {dailyLimitReached
-                  ? `Das Tageslimit von ${aiLimits.maxRunsPerInstructorPerDay} KI-Planungsläufen ist heute erreicht.`
+                  ? tr('Das Tageslimit von {{v0}} KI-Planungsläufen ist heute erreicht.', { v0: aiLimits.maxRunsPerInstructorPerDay })
                   : monthlyBudgetReached
                     ? `Das monatliche Token-Budget dieser Fahrschule (${aiLimits.monthlyTokenBudgetPerSchool.toLocaleString('de-DE')} Tokens) ist ausgeschöpft.`
                     : daysExceeded
@@ -2091,13 +2032,12 @@ export const AiPlannerView: React.FC = () => {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <label className="mb-1 block text-xs font-medium text-slate-600">
-                  Regieanweisung an den KI-Planer (wird vor Übertragung anonymisiert)
-                </label>
+                  {tr('Regieanweisung an den KI-Planer (wird vor Übertragung anonymisiert)')}</label>
                 <input
                   type="text"
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
-                  placeholder="z. B. Nachmittags möglichst Prüfungsgebiet anfahren oder Schalt-Termine bündeln"
+                  placeholder={tr('z. B. Nachmittags möglichst Prüfungsgebiet anfahren oder Schalt-Termine bündeln')}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
@@ -2112,7 +2052,7 @@ export const AiPlannerView: React.FC = () => {
                   <Sparkles className="h-4 w-4" />
                 )}
                 <span>
-                  {isJobRunning ? 'Optimiere Fahrplan…' : 'KI-Fahrplan berechnen'}
+                  {isJobRunning ? tr('Optimiere Fahrplan…') : tr('KI-Fahrplan berechnen')}
                 </span>
               </button>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -2121,8 +2061,7 @@ export const AiPlannerView: React.FC = () => {
                   onClick={() => setPlannerStep(1)}
                   className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  ← Zurück zu Schritt 1
-                </button>
+                  {tr('← Zurück zu Schritt 1')}</button>
               </div>
             </div>
           </div>
@@ -2136,17 +2075,15 @@ export const AiPlannerView: React.FC = () => {
           aiJobState?.status !== 'cancelled' && (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center">
               <p className="text-sm font-semibold text-slate-800">
-                Aktuell liegt noch kein KI-Planvorschlag vor.
-              </p>
+                {tr('Aktuell liegt noch kein KI-Planvorschlag vor.')}</p>
               <p className="mt-1 text-xs text-slate-500">
-                Starte in Schritt 2 eine Berechnung, um hier den Routen- und Terminvorschlag zu prüfen.
-              </p>
+                {tr('Starte in Schritt 2 eine Berechnung, um hier den Routen- und Terminvorschlag zu prüfen.')}</p>
               <button
                 type="button"
                 onClick={() => setPlannerStep(2)}
                 className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-800"
               >
-                <span>← Zu Schritt 2: Planung starten</span>
+                <span>{tr('← Zu Schritt 2: Planung starten')}</span>
               </button>
             </div>
           )}
@@ -2165,7 +2102,7 @@ export const AiPlannerView: React.FC = () => {
                       </span>
                       {aiJobState.attempt > 1 && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                          Korrekturlauf {aiJobState.attempt - 1}/{aiJobState.maxRepairPasses || 5}
+                          {tr('Korrekturlauf')}{' '}{aiJobState.attempt - 1}/{aiJobState.maxRepairPasses || 5}
                         </span>
                       )}
                     </div>
@@ -2178,9 +2115,7 @@ export const AiPlannerView: React.FC = () => {
                             : 'Die Berechnung läuft asynchron auf dem EU-Server (kein Browser-/Proxy-Timeout).')}
                     </p>
                     <p className="mt-0.5 text-[11px] font-medium text-indigo-800/90">
-                      Läuft im Hintergrund auf dem Server weiter – du kannst die App am Handy
-                      wechseln oder schließen und später zurückkehren.
-                    </p>
+                      {tr('Läuft im Hintergrund auf dem Server weiter – du kannst die App am Handy wechseln oder schließen und später zurückkehren.')}</p>
                   </div>
                 </div>
 
@@ -2189,8 +2124,8 @@ export const AiPlannerView: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800"
                     title={
                       aiJobState.attempt > 1
-                        ? `Aktueller Korrekturlauf startet wieder ab 0 (Gesamtlaufzeit: ${formatClockDuration(aiJobState.elapsedMs)})`
-                        : 'Aktuelle Laufzeit / Timeout pro Durchlauf'
+                        ? tr('Aktueller Korrekturlauf startet wieder ab 0 (Gesamtlaufzeit: {{v0}})', { v0: formatClockDuration(aiJobState.elapsedMs) })
+                        : tr('Aktuelle Laufzeit / Timeout pro Durchlauf')
                     }
                   >
                     <Clock className="h-3.5 w-3.5 text-indigo-600" />
@@ -2198,7 +2133,7 @@ export const AiPlannerView: React.FC = () => {
                     {formatClockDuration(aiJobState.timeoutMs)}
                     {aiJobState.attempt > 1 && (
                       <span className="ml-0.5 text-[10px] font-normal text-slate-500">
-                        (Ges. {formatClockDuration(aiJobState.elapsedMs)})
+                        {tr('(Ges.')}{' '}{formatClockDuration(aiJobState.elapsedMs)})
                       </span>
                     )}
                   </span>
@@ -2208,7 +2143,7 @@ export const AiPlannerView: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                   >
                     <Square className="h-3 w-3 fill-rose-600" />
-                    <span>Abbrechen</span>
+                    <span>{tr('Abbrechen')}</span>
                   </button>
                 </div>
               </div>
@@ -2221,18 +2156,16 @@ export const AiPlannerView: React.FC = () => {
                 )}
                 {aiJobState.reasoningEffort && (
                   <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                    Reasoning: {aiJobState.reasoningEffort}
+                    {tr('Reasoning:')}{' '}{aiJobState.reasoningEffort}
                   </span>
                 )}
                 {aiJobState.studentCount > 0 && (
                   <span className="rounded-md bg-teal-50 px-2 py-0.5 font-medium text-teal-800">
-                    {aiJobState.studentCount} Schüler
-                  </span>
+                    {aiJobState.studentCount} {tr('Schüler')}</span>
                 )}
                 {aiJobState.detectedRidesCount > 0 && (
                   <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
-                    {aiJobState.detectedRidesCount} Fahrstunden entworfen
-                  </span>
+                    {aiJobState.detectedRidesCount} {tr('Fahrstunden entworfen')}</span>
                 )}
               </div>
 
@@ -2273,15 +2206,13 @@ export const AiPlannerView: React.FC = () => {
                   <span className="flex flex-wrap items-center gap-2">
                     <span>
                       {showLiveReasoning
-                        ? 'KI-Gedankengang (Reasoning) ausblenden'
-                        : 'KI-Gedankengang (Reasoning) anzeigen'}
+                        ? tr('KI-Gedankengang (Reasoning) ausblenden')
+                        : tr('KI-Gedankengang (Reasoning) anzeigen')}
                     </span>
                     <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10.5px] font-medium text-slate-600 ring-1 ring-slate-200">
-                      {aiJobState.reasoningChars.toLocaleString('de-DE')} Zeichen
-                    </span>
+                      {aiJobState.reasoningChars.toLocaleString('de-DE')} {tr('Zeichen')}</span>
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800 ring-1 ring-emerald-200">
-                      DSGVO-Pseudonyme (S#/F#/V#)
-                    </span>
+                      {tr('DSGVO-Pseudonyme (S#/F#/V#)')}</span>
                   </span>
                   {showLiveReasoning ? (
                     <ChevronUp className="h-4 w-4 text-slate-500" />
@@ -2293,8 +2224,7 @@ export const AiPlannerView: React.FC = () => {
                   <div className="border-t border-slate-200 p-3">
                     {aiJobState.reasoningTruncated && (
                       <p className="mb-1.5 text-[11px] text-amber-800">
-                        Live-Anzeige auf 64.000 Zeichen begrenzt (Stream läuft im Hintergrund weiter).
-                      </p>
+                        {tr('Live-Anzeige auf 64.000 Zeichen begrenzt (Stream läuft im Hintergrund weiter).')}</p>
                     )}
                     <pre
                       ref={liveReasoningPreRef}
@@ -2333,11 +2263,11 @@ export const AiPlannerView: React.FC = () => {
                     </span>
                     {aiJobState.diagnosticReportCode && (
                       <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
-                        Diagnose-ID: {aiJobState.diagnosticReportCode}
+                        {tr('Diagnose-ID:')}{' '}{aiJobState.diagnosticReportCode}
                       </span>
                     )}
                     <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200">
-                      Laufzeit: {formatClockDuration(aiJobState.elapsedMs)}
+                      {tr('Laufzeit:')}{' '}{formatClockDuration(aiJobState.elapsedMs)}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-700">
@@ -2345,8 +2275,8 @@ export const AiPlannerView: React.FC = () => {
                   </p>
                   {(aiJobState.errorCode || aiJobState.httpStatus) && (
                     <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                      Code: {aiJobState.errorCode ?? 'ERROR'}
-                      {aiJobState.httpStatus ? ` · HTTP ${aiJobState.httpStatus}` : ''}
+                      {tr('Code:')}{' '}{aiJobState.errorCode ?? 'ERROR'}
+                      {aiJobState.httpStatus ? tr('· HTTP {{v0}}', { v0: aiJobState.httpStatus }) : ''}
                     </p>
                   )}
                 </div>
@@ -2354,7 +2284,7 @@ export const AiPlannerView: React.FC = () => {
               <button
                 type="button"
                 onClick={clearAiJobState}
-                title="Meldung schließen"
+                title={tr('Meldung schließen')}
                 className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
@@ -2367,29 +2297,26 @@ export const AiPlannerView: React.FC = () => {
                   <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                     <span>
-                      Diagnosebericht <code className="font-mono font-bold">{reportResult.reportCode}</code> an Admin übermittelt
-                      {reportResult.emailSent
-                        ? ' (E-Mail-Benachrichtigung versendet).'
-                        : ' (im Admin-Portal gespeichert).'}
+                      {tr('Diagnosebericht')}{' '}<code className="font-mono font-bold">{reportResult.reportCode}</code> {tr('an Admin übermittelt')}{' '}{reportResult.emailSent
+                        ? tr('(E-Mail-Benachrichtigung versendet).')
+                        : tr('(im Admin-Portal gespeichert).')}
                     </span>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <label className="block text-xs font-semibold text-slate-700">
-                      Diagnose für den Admin melden (DSGVO-anonymisiert, ohne Schüler-Klarnamen)
-                    </label>
+                      {tr('Diagnose für den Admin melden (DSGVO-anonymisiert, ohne Schüler-Klarnamen)')}</label>
                     <textarea
                       rows={2}
                       maxLength={1200}
                       value={reportNoteDraft}
                       onChange={(e) => setReportNoteDraft(e.target.value)}
-                      placeholder="Optionaler kurzer Hinweis, was passiert ist (bitte keine Schüler-Klarnamen eintragen)…"
+                      placeholder={tr('Optionaler kurzer Hinweis, was passiert ist (bitte keine Schüler-Klarnamen eintragen)…')}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-500">
-                        Sendet Modell, Phasen-Timings, Fehlercode und anonymisierte Debug-Daten per Portal &amp; E-Mail an den Admin.
-                      </span>
+                        {tr('Sendet Modell, Phasen-Timings, Fehlercode und anonymisierte Debug-Daten per Portal & E-Mail an den Admin.')}</span>
                       <button
                         type="button"
                         disabled={submittingReport}
@@ -2402,7 +2329,7 @@ export const AiPlannerView: React.FC = () => {
                           <Send className="h-3.5 w-3.5" />
                         )}
                         <span>
-                          {submittingReport ? 'Sende Diagnose…' : 'Diagnose an Admin senden'}
+                          {submittingReport ? tr('Sende Diagnose…') : tr('Diagnose an Admin senden')}
                         </span>
                       </button>
                     </div>
@@ -2421,8 +2348,7 @@ export const AiPlannerView: React.FC = () => {
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Planungsvorschlag ({stagedProposal.lessons.length} Fahrstunden)
-              </h3>
+                {tr('Planungsvorschlag (')}{stagedProposal.lessons.length} {tr('Fahrstunden)')}</h3>
               <p className="mt-0.5 text-xs text-slate-600">{stagedProposal.summary}</p>
               {stagedProposal.summaryDetails?.vehicleBlocksNote &&
                 !stagedProposal.summary.includes(
@@ -2438,7 +2364,7 @@ export const AiPlannerView: React.FC = () => {
                 {stagedProposal.usedModel}
               </span>
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
-                {stagedProposal.routingSource === 'osrm' ? 'OSRM-Straßenrouten' : 'PLZ-Schätzung'}
+                {stagedProposal.routingSource === 'osrm' ? tr('OSRM-Straßenrouten') : tr('PLZ-Schätzung')}
               </span>
             </div>
           </div>
@@ -2449,8 +2375,7 @@ export const AiPlannerView: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
                   <span className="font-semibold">
-                    Lokaler Optimierungs-Fallback wurde aktiviert
-                    {stagedProposal.debugInfo?.fallbackReason
+                    {tr('Lokaler Optimierungs-Fallback wurde aktiviert')}{' '}{stagedProposal.debugInfo?.fallbackReason
                       ? `: ${stagedProposal.debugInfo.fallbackReason}`
                       : '.'}
                   </span>
@@ -2463,7 +2388,7 @@ export const AiPlannerView: React.FC = () => {
                 {reportResult ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-900">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    An Admin gemeldet ({reportResult.reportCode})
+                    {tr('An Admin gemeldet (')}{reportResult.reportCode})
                   </span>
                 ) : (
                   <button
@@ -2472,7 +2397,7 @@ export const AiPlannerView: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
                   >
                     <Send className="h-3 w-3" />
-                    <span>Problem / Fallback an Admin melden</span>
+                    <span>{tr('Problem / Fallback an Admin melden')}</span>
                   </button>
                 )}
               </div>
@@ -2483,7 +2408,7 @@ export const AiPlannerView: React.FC = () => {
                     maxLength={1200}
                     value={reportNoteDraft}
                     onChange={(e) => setReportNoteDraft(e.target.value)}
-                    placeholder="Optionaler Hinweis für den Admin (DSGVO: bitte keine Schüler-Klarnamen eingeben)…"
+                    placeholder={tr('Optionaler Hinweis für den Admin (DSGVO: bitte keine Schüler-Klarnamen eingeben)…')}
                     className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
                   />
                   <div className="flex justify-end">
@@ -2495,7 +2420,7 @@ export const AiPlannerView: React.FC = () => {
                     >
                       <Send className="h-3.5 w-3.5" />
                       <span>
-                        {submittingReport ? 'Sende…' : 'Diagnosebericht absenden'}
+                        {submittingReport ? tr('Sende…') : tr('Diagnosebericht absenden')}
                       </span>
                     </button>
                   </div>
@@ -2508,7 +2433,7 @@ export const AiPlannerView: React.FC = () => {
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <div className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle className="h-4 w-4" />
-                <span>Validierungshinweise ({stagedProposal.validationIssues.length})</span>
+                <span>{tr('Validierungshinweise (')}{stagedProposal.validationIssues.length})</span>
               </div>
               <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
                 {stagedProposal.validationIssues.map((iss) => (
@@ -2537,15 +2462,13 @@ export const AiPlannerView: React.FC = () => {
                         </span>
                       )}
                       <span className="font-mono font-bold text-slate-900">
-                        {formatDateDe(l.date)} · {l.startTime}–{l.endTime} ({l.durationMin} Min.)
-                      </span>
+                        {formatDateDe(l.date)} · {l.startTime}–{l.endTime} ({l.durationMin} {tr('Min.)')}</span>
                       <span className="font-bold text-slate-900">
                         {s?.fullName ?? l.studentId}
                       </span>
                       {s && !s.email?.trim() && (
                         <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 ring-1 ring-sky-200">
-                          Ohne E-Mail
-                        </span>
+                          {tr('Ohne E-Mail')}</span>
                       )}
                       <CategoryBadge category={l.category ?? 'regular'} />
                       <VehicleBadge
@@ -2557,28 +2480,27 @@ export const AiPlannerView: React.FC = () => {
                       />
                       {isCombined && (
                         <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
-                          Verbundblock ({unitsCount}×)
+                          {tr('Verbundblock (')}{unitsCount}×)
                         </span>
                       )}
                       {l.attachedToLockedRideId && (
                         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                          Angedockt
-                        </span>
+                          {tr('Angedockt')}</span>
                       )}
                       {l.buddyHandoverFirstName && (
                         <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10.5px] font-semibold text-violet-800 ring-1 ring-violet-200">
-                          🤝 Übergabe: {l.buddyHandoverFirstName}
+                          {tr('🤝 Übergabe:')}{' '}{l.buddyHandoverFirstName}
                         </span>
                       )}
                       {l.lessonTopic?.trim() && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-800 ring-1 ring-teal-200">
                           <BookOpen className="h-3 w-3 shrink-0" />
-                          <span>Thema: {l.lessonTopic.trim()}</span>
+                          <span>{tr('Thema:')}{' '}{l.lessonTopic.trim()}</span>
                         </span>
                       )}
                       {l.lessonNumberFrom !== undefined && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10.5px] font-medium text-slate-700 ring-1 ring-slate-200">
-                          Termin #{l.lessonNumberFrom}
+                          {tr('Termin #')}{l.lessonNumberFrom}
                           {l.lessonNumberTo && l.lessonNumberTo !== l.lessonNumberFrom
                             ? `–#${l.lessonNumberTo}`
                             : ''}
@@ -2587,13 +2509,12 @@ export const AiPlannerView: React.FC = () => {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-slate-600">
                       <span>
-                        {l.pickupLabel} → {l.dropoffLabel} · Anfahrt ~{l.estimatedDeadheadMin} Min.
-                        {l.aiNote ? ` · ${l.aiNote}` : ''}
+                        {l.pickupLabel} → {l.dropoffLabel} {tr('· Anfahrt ~')}{l.estimatedDeadheadMin} {tr('Min.')}{' '}{l.aiNote ? ` · ${l.aiNote}` : ''}
                       </span>
                       {isOneWayRide(l) && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-cyan-50 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 ring-1 ring-cyan-200">
                           <Route className="h-2.5 w-2.5" />
-                          <span>Einweg</span>
+                          <span>{tr('Einweg')}</span>
                         </span>
                       )}
                     </div>
@@ -2625,11 +2546,11 @@ export const AiPlannerView: React.FC = () => {
                           ),
                         );
                     }}
-                    title="Termintext für WhatsApp/SMS in die Zwischenablage kopieren"
+                    title={tr('Termintext für WhatsApp/SMS in die Zwischenablage kopieren')}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                   >
                     <Copy className="h-3.5 w-3.5" />
-                    <span>Text kopieren</span>
+                    <span>{tr('Text kopieren')}</span>
                   </button>
                 </div>
               );
@@ -2639,15 +2560,14 @@ export const AiPlannerView: React.FC = () => {
           {stagedProposal.unscheduled.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
               <div className="font-semibold text-slate-800">
-                Nicht eingeplante Wünsche:
-              </div>
+                {tr('Nicht eingeplante Wünsche:')}</div>
               <ul className="mt-1 space-y-1 text-slate-600">
                 {stagedProposal.unscheduled.map((u, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-1.5">
                     <strong>{u.studentName}</strong>
                     {u.category && <CategoryBadge category={u.category} compact showRegular />}
                     <span>
-                      ({u.scheduledLessons}/{u.requestedLessons} Std.): {u.reason}
+                      ({u.scheduledLessons}/{u.requestedLessons} {tr('Std.):')}{' '}{u.reason}
                     </span>
                   </li>
                 ))}
@@ -2658,17 +2578,16 @@ export const AiPlannerView: React.FC = () => {
           {stagedProposal.darknessWindows && stagedProposal.darknessWindows.length > 0 && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs text-indigo-950">
               <div className="font-semibold">
-                Saisonale Dunkelheitsfenster (Nachtfahrten nur in diesen Zeiten):
-              </div>
+                {tr('Saisonale Dunkelheitsfenster (Nachtfahrten nur in diesen Zeiten):')}</div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {stagedProposal.darknessWindows.map((dw) => (
                   <span
                     key={dw.date}
                     className="rounded-lg bg-white px-2 py-0.5 font-mono text-[11px] ring-1 ring-indigo-200"
                   >
-                    {dw.weekday.slice(0, 2)} {formatDateDe(dw.date)}: bis {dw.morningDarkUntil} / ab{' '}
-                    {dw.eveningDarkFrom} (SA {dw.sunrise} · SU {dw.sunset}
-                    {dw.civilDusk ? ` · BDG ${dw.civilDusk}` : ''})
+                    {dw.weekday.slice(0, 2)} {formatDateDe(dw.date)}{tr(': bis')}{' '}{dw.morningDarkUntil} / ab{' '}
+                    {dw.eveningDarkFrom} {tr('(SA')}{' '}{dw.sunrise} {tr('· SU')}{' '}{dw.sunset}
+                    {dw.civilDusk ? tr('· BDG {{v0}}', { v0: dw.civilDusk }) : ''})
                   </span>
                 ))}
               </div>
@@ -2713,7 +2632,7 @@ export const AiPlannerView: React.FC = () => {
                       checked={includeExistingOnMap}
                       onChange={(e) => setIncludeExistingOnMap(e.target.checked)}
                     />
-                    <span>Bestandstermine einblenden ({existingOnActiveDate.length})</span>
+                    <span>{tr('Bestandstermine einblenden (')}{existingOnActiveDate.length})</span>
                   </label>
                 )}
               </div>
@@ -2740,8 +2659,7 @@ export const AiPlannerView: React.FC = () => {
             >
               <span className="inline-flex items-center gap-1.5">
                 <Bug className="h-4 w-4 text-teal-700" />
-                DSGVO-Vorschau &amp; KI-Debug (KI-Response &amp; Prompts prüfen)
-              </span>
+                {tr('DSGVO-Vorschau & KI-Debug (KI-Response & Prompts prüfen)')}</span>
               {showPrivacyPreview ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
@@ -2797,8 +2715,7 @@ export const AiPlannerView: React.FC = () => {
                               : 'text-slate-600 hover:bg-slate-100'
                           }`}
                         >
-                          KI-Response (Debug)
-                        </button>
+                          {tr('KI-Response (Debug)')}</button>
                         {(dbg?.reasoningText || (dbg?.reasoningChars ?? 0) > 0) && (
                           <button
                             type="button"
@@ -2809,7 +2726,7 @@ export const AiPlannerView: React.FC = () => {
                                 : 'text-slate-600 hover:bg-slate-100'
                             }`}
                           >
-                            Reasoning ({(dbg?.reasoningChars ?? dbg?.reasoningText?.length ?? 0).toLocaleString('de-DE')} Z.)
+                            {tr('Reasoning (')}{(dbg?.reasoningChars ?? dbg?.reasoningText?.length ?? 0).toLocaleString('de-DE')} Z.)
                           </button>
                         )}
                         <button
@@ -2821,8 +2738,7 @@ export const AiPlannerView: React.FC = () => {
                               : 'text-slate-600 hover:bg-slate-100'
                           }`}
                         >
-                          User-Prompt
-                        </button>
+                          {tr('User-Prompt')}</button>
                         <button
                           type="button"
                           onClick={() => setPromptPreviewMode('system')}
@@ -2832,8 +2748,7 @@ export const AiPlannerView: React.FC = () => {
                               : 'text-slate-600 hover:bg-slate-100'
                           }`}
                         >
-                          System-Prompt
-                        </button>
+                          {tr('System-Prompt')}</button>
                       </div>
                       <button
                         type="button"
@@ -2846,7 +2761,7 @@ export const AiPlannerView: React.FC = () => {
                         className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
                       >
                         <Copy className="h-3 w-3" />
-                        <span>Kopieren</span>
+                        <span>{tr('Kopieren')}</span>
                       </button>
                     </div>
                   </div>
@@ -2861,24 +2776,24 @@ export const AiPlannerView: React.FC = () => {
                               : 'bg-emerald-50 text-emerald-800 ring-emerald-200'
                           }`}
                         >
-                          {stagedProposal.usedFallback ? 'Fallback aktiv' : 'KI erfolgreich'}
+                          {stagedProposal.usedFallback ? tr('Fallback aktiv') : tr('KI erfolgreich')}
                         </span>
                         {dbg && (
                           <>
                             <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                              Versuche: {dbg.attempts}
+                              {tr('Versuche:')}{' '}{dbg.attempts}
                             </span>
                             <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                              Dauer: {(dbg.durationMs / 1000).toFixed(2)}s
+                              {tr('Dauer:')}{' '}{(dbg.durationMs / 1000).toFixed(2)}s
                             </span>
                             {dbg.diagnosticReportCode && (
                               <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                                Diagnose: {dbg.diagnosticReportCode}
+                                {tr('Diagnose:')}{' '}{dbg.diagnosticReportCode}
                               </span>
                             )}
                             {dbg.phaseTimings && (
                               <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                                Timings: {[
+                                {tr('Timings:')}{' '}{[
                                   dbg.phaseTimings.geocodingMs !== undefined
                                     ? `GPS ${(dbg.phaseTimings.geocodingMs / 1000).toFixed(1)}s`
                                     : null,
@@ -2901,18 +2816,17 @@ export const AiPlannerView: React.FC = () => {
                             )}
                             {(dbg.promptTokens !== undefined || dbg.completionTokens !== undefined) && (
                               <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                                Tokens: {(dbg.promptTokens ?? 0).toLocaleString('de-DE')} In /{' '}
-                                {(dbg.completionTokens ?? 0).toLocaleString('de-DE')} Out
-                                {dbg.reasoningTokens !== undefined && dbg.reasoningTokens > 0
-                                  ? ` (${dbg.reasoningTokens.toLocaleString('de-DE')} Reasoning)`
+                                {tr('Tokens:')}{' '}{(dbg.promptTokens ?? 0).toLocaleString('de-DE')} {tr('In /')}{' '}
+                                {(dbg.completionTokens ?? 0).toLocaleString('de-DE')} {tr('Out')}{' '}{dbg.reasoningTokens !== undefined && dbg.reasoningTokens > 0
+                                  ? tr('({{v0}} Reasoning)', { v0: dbg.reasoningTokens.toLocaleString('de-DE') })
                                   : ''}
-                                {dbg.tokensEstimated ? ' · geschätzt' : ''}
+                                {dbg.tokensEstimated ? tr('· geschätzt') : ''}
                               </span>
                             )}
                             {dbg.costUsd !== undefined && (
                               <span className="rounded-full bg-white px-2 py-0.5 font-mono ring-1 ring-slate-200">
-                                Kosten: ${dbg.costUsd.toFixed(4)}
-                                {dbg.costIsEstimated ? ' (geschätzt)' : ''}
+                                {tr('Kosten: $')}{dbg.costUsd.toFixed(4)}
+                                {dbg.costIsEstimated ? tr('(geschätzt)') : ''}
                               </span>
                             )}
                             {dbg.finishReason && (
@@ -2929,15 +2843,14 @@ export const AiPlannerView: React.FC = () => {
                           </>
                         )}
                         <span className="rounded-full bg-white px-2 py-0.5 font-medium ring-1 ring-slate-200">
-                          Abdeckung: {plannedDatesCount} Tag(e) ·{' '}
-                          {Math.min(coveredStudentIds.size, totalAnonStudents)}/{totalAnonStudents} Schüler berücksichtigt
-                        </span>
+                          {tr('Abdeckung:')}{' '}{plannedDatesCount} {tr('Tag(e) ·')}{' '}
+                          {Math.min(coveredStudentIds.size, totalAnonStudents)}/{totalAnonStudents} {tr('Schüler berücksichtigt')}</span>
                       </div>
 
                       {dbg?.fallbackReason && (
                         <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
                           <div className="font-semibold">
-                            Fallback-Ursache: {dbg.fallbackReason}
+                            {tr('Fallback-Ursache:')}{' '}{dbg.fallbackReason}
                           </div>
                           {dbg.validationErrors && dbg.validationErrors.length > 0 && (
                             <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -2958,8 +2871,7 @@ export const AiPlannerView: React.FC = () => {
                   {promptPreviewMode === 'response' && dbg?.repairedFromRawResponse && (
                     <details className="rounded-lg border border-slate-200 bg-white p-2.5">
                       <summary className="cursor-pointer font-semibold text-slate-700">
-                        Ersten KI-Entwurf vor automatischer Reparatur anzeigen
-                      </summary>
+                        {tr('Ersten KI-Entwurf vor automatischer Reparatur anzeigen')}</summary>
                       <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[10.5px] text-slate-100">
                         {dbg.repairedFromRawResponse}
                       </pre>
@@ -3011,15 +2923,9 @@ export const AiPlannerView: React.FC = () => {
                     />
                     <span>
                       <strong className="block text-slate-900">
-                        Termin-E-Mails inkl. Kalenderdatei (.ics) bei verbindlicher Übernahme an
-                        Fahrschüler senden
-                      </strong>
+                        {tr('Termin-E-Mails inkl. Kalenderdatei (.ics) bei verbindlicher Übernahme an Fahrschüler senden')}</strong>
                       <span className="text-slate-600">
-                        Für {eligibleCount} von {stagedProposal.lessons.length} vorgeschlagenen
-                        Terminen ist eine aktive Schüler-E-Mail hinterlegt (Opt-outs werden
-                        respektiert). Bei „Als KI-Entwürfe übernehmen“ werden grundsätzlich keine
-                        E-Mails versendet.
-                      </span>
+                        {tr('Für')}{' '}{eligibleCount} von {stagedProposal.lessons.length} {tr('vorgeschlagenen Terminen ist eine aktive Schüler-E-Mail hinterlegt (Opt-outs werden respektiert). Bei „Als KI-Entwürfe übernehmen“ werden grundsätzlich keine E-Mails versendet.')}</span>
                     </span>
                   </label>
 
@@ -3030,13 +2936,10 @@ export const AiPlannerView: React.FC = () => {
                         <strong>
                           {noEmailLessons.length}{' '}
                           {noEmailLessons.length === 1
-                            ? 'vorgeschlagener Termin betrifft einen Schüler'
-                            : 'vorgeschlagene Termine betreffen Schüler'}{' '}
-                          ohne E-Mail-Adresse
-                        </strong>{' '}
-                        ({noEmailNames.join(', ')}). Bitte informiere diese Fahrschüler manuell
-                        per Telefon oder WhatsApp (z. B. über „Text kopieren“).
-                      </span>
+                            ? tr('vorgeschlagener Termin betrifft einen Schüler')
+                            : tr('vorgeschlagene Termine betreffen Schüler')}{' '}
+                          {tr('ohne E-Mail-Adresse')}</strong>{' '}
+                        ({noEmailNames.join(', ')}{tr('). Bitte informiere diese Fahrschüler manuell per Telefon oder WhatsApp (z. B. über „Text kopieren“).')}</span>
                     </div>
                   )}
                 </div>
@@ -3050,7 +2953,7 @@ export const AiPlannerView: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Verwerfen</span>
+                <span>{tr('Verwerfen')}</span>
               </button>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -3060,7 +2963,7 @@ export const AiPlannerView: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>Als Entwurf übernehmen (unsichtbar für Schüler)</span>
+                  <span>{tr('Als Entwurf übernehmen (unsichtbar für Schüler)')}</span>
                 </button>
                 <button
                   type="button"
@@ -3068,7 +2971,7 @@ export const AiPlannerView: React.FC = () => {
                   onClick={() => void handleAccept('confirmed')}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
                 >
-                  <span>Direkt freigeben &amp; benachrichtigen</span>
+                  <span>{tr('Direkt freigeben & benachrichtigen')}</span>
                 </button>
               </div>
             </div>

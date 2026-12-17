@@ -14,6 +14,7 @@ import type {
   SpecialLocationDto,
   StudentSavedLocationDto,
 } from '../../types/api';
+import { useI18n } from '../../store/I18nContext';
 
 export interface AvailabilityLocationSelectorProps {
   slot: AvailabilitySlotDto;
@@ -73,6 +74,7 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
   specialLocations,
   compact = false,
 }) => {
+  const { tr } = useI18n();
   const defaultHome =
     savedLocations.find((l) => l.isDefaultHome) ??
     savedLocations.find((l) => l.locationCategory === 'home') ??
@@ -208,8 +210,7 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
       {/* Quick route preset chips */}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
-          Schnellwahl:
-        </span>
+          {tr('Schnellwahl:')}</span>
         {chips.map((chip) => {
           const curPickupType = slot.pickupLocationType ?? 'student_location';
           const curPickupId = slot.pickupLocationId ?? (defaultHome?.id ?? null);
@@ -259,47 +260,46 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-            Abholort
-          </label>
+            {tr('Abholort')}</label>
           <select
             value={pickupValue}
             onChange={(e) => handlePickupSelect(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
             <option value={defaultHome ? `student_location:${defaultHome.id}` : 'default_home'}>
-              {defaultHome ? `${defaultHome.label} (Wohnort Standard)` : 'Wohnort (Standard)'}
+              {defaultHome ? tr('{{v0}} (Wohnort Standard)', { v0: defaultHome.label }) : tr('Wohnort (Standard)')}
             </option>
             {savedLocations.filter((l) => l.id !== defaultHome?.id).length > 0 && (
-              <optgroup label="Gespeicherte Orte">
+              <optgroup label={tr('Gespeicherte Orte')}>
                 {savedLocations
                   .filter((l) => l.id !== defaultHome?.id)
                   .map((loc) => (
                     <option key={loc.id} value={`student_location:${loc.id}`}>
-                      {loc.label} ({STUDENT_LOCATION_CATEGORY_LABELS[loc.locationCategory]})
+                      {loc.label} ({tr(STUDENT_LOCATION_CATEGORY_LABELS[loc.locationCategory])})
                     </option>
                   ))}
               </optgroup>
             )}
             {branches.length > 0 && (
-              <optgroup label="Filialen">
+              <optgroup label={tr('Filialen')}>
                 {branches.map((b) => (
                   <option key={b.id} value={`branch:${b.id}`}>
-                    Filiale: {b.name}
+                    {tr('Filiale:')}{' '}{b.name}
                   </option>
                 ))}
               </optgroup>
             )}
             {visibleSpecials.length > 0 && (
-              <optgroup label="Sonder-Treffpunkte">
+              <optgroup label={tr('Sonder-Treffpunkte')}>
                 {visibleSpecials.map((sl) => (
                   <option key={sl.id} value={`special_location:${sl.id}`}>
-                    Treffpunkt: {sl.label}
+                    {tr('Treffpunkt:')}{' '}{sl.label}
                   </option>
                 ))}
               </optgroup>
             )}
-            <optgroup label="Sonstiges">
-              <option value="custom_adhoc">Einmalige Sonderadresse…</option>
+            <optgroup label={tr('Sonstiges')}>
+              <option value="custom_adhoc">{tr('Einmalige Sonderadresse…')}</option>
             </optgroup>
           </select>
 
@@ -329,8 +329,8 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span>
                     {slot.id
-                      ? 'Ohne GPS-Treffer – bitte Straße/PLZ prüfen'
-                      : 'GPS wird beim Speichern geprüft'}
+                      ? tr('Ohne GPS-Treffer – bitte Straße/PLZ prüfen')
+                      : tr('GPS wird beim Speichern geprüft')}
                   </span>
                 </span>
               )}
@@ -340,46 +340,45 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
 
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-            Zielort / Absetzen
-          </label>
+            {tr('Zielort / Absetzen')}</label>
           <select
             value={dropoffValue}
             onChange={(e) => handleDropoffSelect(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
-            <option value="same_as_pickup">Wie Abholort</option>
-            <option value="flexible">Flexibel (KI wählt optimalen Zielort)</option>
+            <option value="same_as_pickup">{tr('Wie Abholort')}</option>
+            <option value="flexible">{tr('Flexibel (KI wählt optimalen Zielort)')}</option>
             {savedLocations.length > 0 ? (
-              <optgroup label="Gespeicherte Orte">
+              <optgroup label={tr('Gespeicherte Orte')}>
                 {savedLocations.map((loc) => (
                   <option key={loc.id} value={`student_location:${loc.id}`}>
-                    {loc.label} ({STUDENT_LOCATION_CATEGORY_LABELS[loc.locationCategory]})
+                    {loc.label} ({tr(STUDENT_LOCATION_CATEGORY_LABELS[loc.locationCategory])})
                   </option>
                 ))}
               </optgroup>
             ) : (
-              <option value="default_home">Wohnort</option>
+              <option value="default_home">{tr('Wohnort')}</option>
             )}
             {branches.length > 0 && (
-              <optgroup label="Filialen">
+              <optgroup label={tr('Filialen')}>
                 {branches.map((b) => (
                   <option key={b.id} value={`branch:${b.id}`}>
-                    Filiale: {b.name}
+                    {tr('Filiale:')}{' '}{b.name}
                   </option>
                 ))}
               </optgroup>
             )}
             {visibleSpecials.length > 0 && (
-              <optgroup label="Sonder-Treffpunkte">
+              <optgroup label={tr('Sonder-Treffpunkte')}>
                 {visibleSpecials.map((sl) => (
                   <option key={sl.id} value={`special_location:${sl.id}`}>
-                    Treffpunkt: {sl.label}
+                    {tr('Treffpunkt:')}{' '}{sl.label}
                   </option>
                 ))}
               </optgroup>
             )}
-            <optgroup label="Sonstiges">
-              <option value="custom_adhoc">Einmalige Zieladresse…</option>
+            <optgroup label={tr('Sonstiges')}>
+              <option value="custom_adhoc">{tr('Einmalige Zieladresse…')}</option>
             </optgroup>
           </select>
 
@@ -406,8 +405,8 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span>
                     {slot.id
-                      ? 'Ohne GPS-Treffer – bitte Straße/PLZ prüfen'
-                      : 'GPS wird beim Speichern geprüft'}
+                      ? tr('Ohne GPS-Treffer – bitte Straße/PLZ prüfen')
+                      : tr('GPS wird beim Speichern geprüft')}
                   </span>
                 </span>
               )}
@@ -433,8 +432,8 @@ export const AvailabilityLocationSelector: React.FC<AvailabilityLocationSelector
             )}
             <span>
               {resolved.isFlexibleDropoff
-                ? `Flexibles Ziel: ${resolved.pickupLabel} → KI wählt Ziel`
-                : `Einwegfahrt: ${resolved.pickupLabel} → ${resolved.dropoffLabel}`}
+                ? tr('Flexibles Ziel: {{v0}} → KI wählt Ziel', { v0: resolved.pickupLabel })
+                : tr('Einwegfahrt: {{v0}} → {{v1}}', { v0: resolved.pickupLabel, v1: resolved.dropoffLabel })}
             </span>
           </span>
         </div>

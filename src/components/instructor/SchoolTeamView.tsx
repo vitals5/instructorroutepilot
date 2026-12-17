@@ -41,6 +41,7 @@ import { BrandBenefitBadge } from '../common/BrandLogo';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Modal } from '../common/Modal';
 import { SectionCard, SummaryStrip, ToggleOptionCard } from '../common/UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 export function buildStaffInviteLink(token: string): string {
   if (typeof window === 'undefined') {
@@ -50,6 +51,7 @@ export function buildStaffInviteLink(token: string): string {
 }
 
 export const SchoolTeamView: React.FC = () => {
+  const { tr } = useI18n();
   const { user, refreshMe } = useAuth();
   const { canManageSchool, reloadWorkspace, updateSchoolCompetencyAreas } = useInstructor();
   const { pushToast } = useToast();
@@ -137,9 +139,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
   if (!canManageSchool) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-        Nur die Fahrschulleitung (Rolle „Fahrschulleitung“) kann Fahrschul-Stammdaten und
-        Mitarbeiter-Einladungen verwalten.
-      </div>
+        {tr('Nur die Fahrschulleitung (Rolle „Fahrschulleitung“) kann Fahrschul-Stammdaten und Mitarbeiter-Einladungen verwalten.')}</div>
     );
   }
 
@@ -198,7 +198,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
       } else if (invSendEmail && res.emailError) {
         pushToast(
           'warning',
-          `Einladung erstellt, aber E-Mail-Versand fehlgeschlagen (${res.emailError}). Bitte Link manuell kopieren.`,
+          tr('Einladung erstellt, aber E-Mail-Versand fehlgeschlagen ({{v0}}). Bitte Link manuell kopieren.', { v0: res.emailError }),
         );
       } else {
         pushToast('success', 'Einladungslink erstellt.');
@@ -258,7 +258,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
       const count = upcomingRidesCount ?? 0;
       pushToast(
         'warning',
-        `${displayName} ist jetzt Zuteiler / Büro. Im Kalender liegen noch ${count} offene künftige Fahrstunde${count === 1 ? '' : 'n'} — bitte bei Bedarf umplanen.`,
+        tr('{{v0}} ist jetzt Zuteiler / Büro. Im Kalender liegen noch {{v1}} offene künftige Fahrstunde{{v2}} — bitte bei Bedarf umplanen.', { v0: displayName, v1: count, v2: count === 1 ? '' : 'n' }),
       );
       return;
     }
@@ -393,7 +393,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
       const res = await apiDeleteSchoolStaff(target.id);
       setStaff(res.staff);
       await reloadWorkspace();
-      pushToast('info', `${target.fullName} aus dem Fahrschul-Team entfernt.`);
+      pushToast('info', tr('{{v0}} aus dem Fahrschul-Team entfernt.', { v0: target.fullName }));
     } catch (err) {
       pushToast(
         'error',
@@ -450,8 +450,8 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
       <SectionCard
         tone="indigo"
         icon={<Building2 className="h-4.5 w-4.5" />}
-        title="Fahrschul-Stammdaten & AVV"
-        subtitle="Zentrale Angaben für Ihren gesamten Betrieb (gilt für alle Filialen, Fahrzeuge, Schüler und Kollegen)."
+        title={tr('Fahrschul-Stammdaten & AVV')}
+        subtitle={tr('Zentrale Angaben für Ihren gesamten Betrieb (gilt für alle Filialen, Fahrzeuge, Schüler und Kollegen).')}
         action={
           <button
             type="button"
@@ -460,41 +460,38 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
+            <span>{tr('Aktualisieren')}</span>
           </button>
         }
       >
         <form onSubmit={(e) => void handleSaveSchool(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Name der Fahrschule *
-            </label>
+              {tr('Name der Fahrschule *')}</label>
             <input
               type="text"
               required
               minLength={2}
               value={schoolName}
               onChange={(e) => setSchoolName(e.target.value)}
-              placeholder="z. B. Fahrschule Musterstadt GmbH"
+              placeholder={tr('z. B. Fahrschule Musterstadt GmbH')}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Anschrift / Hauptsitz (optional)
-            </label>
+              {tr('Anschrift / Hauptsitz (optional)')}</label>
             <input
               type="text"
               value={schoolAddress}
               onChange={(e) => setSchoolAddress(e.target.value)}
-              placeholder="z. B. Theresienplatz 1, 94315 Straubing"
+              placeholder={tr('z. B. Theresienplatz 1, 94315 Straubing')}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Ø Ertrag pro 45-Min.-Einheit (€, optional für ROI-Hochrechnung im Report)
-            </label>
+              {tr('Ø Ertrag pro 45-Min.-Einheit (€, optional für ROI-Hochrechnung im Report)')}</label>
             <input
               type="number"
               step="0.5"
@@ -502,7 +499,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               max="1000"
               value={schoolUnitRevenueDraft}
               onChange={(e) => setSchoolUnitRevenueDraft(e.target.value)}
-              placeholder="z. B. 60.00 (leer lassen zum Deaktivieren)"
+              placeholder={tr('z. B. 60.00 (leer lassen zum Deaktivieren)')}
               className="w-full max-w-sm rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
@@ -511,8 +508,8 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
               <span>
                 {school?.dpaAcceptedAt
-                  ? `Auftragsverarbeitungsvertrag (AVV v${school.dpaVersion ?? '1.0'}) auf Betriebsebene abgeschlossen.`
-                  : 'AVV wird auf Fahrschulebene geführt.'}
+                  ? tr('Auftragsverarbeitungsvertrag (AVV v{{v0}}) auf Betriebsebene abgeschlossen.', { v0: school.dpaVersion ?? '1.0' })
+                  : tr('AVV wird auf Fahrschulebene geführt.')}
               </span>
             </div>
             <button
@@ -525,7 +522,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               ) : (
                 <Save className="h-3.5 w-3.5" />
               )}
-              <span>Stammdaten speichern</span>
+              <span>{tr('Stammdaten speichern')}</span>
             </button>
           </div>
         </form>
@@ -535,29 +532,27 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
       <SectionCard
         tone="teal"
         icon={<UserPlus className="h-4.5 w-4.5" />}
-        title="Fahrlehrer & Zuteiler einladen"
-        subtitle="Laden Sie weitere Fahrlehrer, Bürokraft-/Zuteiler-Konten oder Co-Administratoren direkt in Ihre Fahrschule ein."
+        title={tr('Fahrlehrer & Zuteiler einladen')}
+        subtitle={tr('Laden Sie weitere Fahrlehrer, Bürokraft-/Zuteiler-Konten oder Co-Administratoren direkt in Ihre Fahrschule ein.')}
       >
         <form onSubmit={(e) => void handleCreateInvite(e)} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Vollständiger Name *
-              </label>
+                {tr('Vollständiger Name *')}</label>
               <input
                 type="text"
                 required
                 minLength={2}
                 value={invName}
                 onChange={(e) => setInvName(e.target.value)}
-                placeholder="z. B. Thomas Meier"
+                placeholder={tr('z. B. Thomas Meier')}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                E-Mail-Adresse *
-              </label>
+                {tr('E-Mail-Adresse *')}</label>
               <input
                 type="email"
                 required
@@ -568,7 +563,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Rolle *</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Rolle *')}</label>
               <select
                 value={invRole}
                 onChange={(e) =>
@@ -576,9 +571,9 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                 }
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="instructor">Fahrlehrer (eigener Kalender & Vertretung)</option>
-                <option value="dispatcher">Zuteiler / Büro (plant für alle Fahrlehrer)</option>
-                <option value="school_admin">Fahrschulleitung (Vollzugriff im Betrieb)</option>
+                <option value="instructor">{tr('Fahrlehrer (eigener Kalender & Vertretung)')}</option>
+                <option value="dispatcher">{tr('Zuteiler / Büro (plant für alle Fahrlehrer)')}</option>
+                <option value="school_admin">{tr('Fahrschulleitung (Vollzugriff im Betrieb)')}</option>
               </select>
             </div>
           </div>
@@ -587,8 +582,8 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
             tone="teal"
             checked={invSendEmail}
             onChange={setInvSendEmail}
-            title="Einladungs-E-Mail automatisch per SMTP senden"
-            description="Alternativ oder zusätzlich können Sie den persönlichen Aktivierungslink unten direkt kopieren und per Messenger weitergeben."
+            title={tr('Einladungs-E-Mail automatisch per SMTP senden')}
+            description={tr('Alternativ oder zusätzlich können Sie den persönlichen Aktivierungslink unten direkt kopieren und per Messenger weitergeben.')}
           />
 
           <div className="flex justify-end">
@@ -602,14 +597,14 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               ) : (
                 <Send className="h-3.5 w-3.5" />
               )}
-              <span>Einladung erstellen</span>
+              <span>{tr('Einladung erstellen')}</span>
             </button>
           </div>
         </form>
 
         {lastCreatedLink && (
           <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs">
-            <div className="font-semibold text-teal-900">Aktivierungslink erstellt:</div>
+            <div className="font-semibold text-teal-900">{tr('Aktivierungslink erstellt:')}</div>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <input
                 type="text"
@@ -623,7 +618,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                 className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Copy className="h-3.5 w-3.5" />
-                <span>Kopieren</span>
+                <span>{tr('Kopieren')}</span>
               </button>
             </div>
           </div>
@@ -632,7 +627,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
         {invites.length > 0 && (
           <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
             <h4 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Offene Mitarbeiter-Einladungen ({invites.length})
+              {tr('Offene Mitarbeiter-Einladungen (')}{invites.length})
             </h4>
             {invites.map((inv) => {
               const url = inv.activeInviteToken ? buildStaffInviteLink(inv.activeInviteToken) : null;
@@ -645,10 +640,10 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                     <span className="font-semibold text-slate-900">{inv.fullName}</span>
                     <span className="font-mono text-slate-500">{inv.email}</span>
                     <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${getRoleBadgeClass(inv.role)}`}>
-                      {getRoleLabelDe(inv.role)}
+                      {tr(getRoleLabelDe(inv.role))}
                     </span>
                     <span className="text-[11px] text-slate-500">
-                      gültig bis {formatDateDe(inv.expiresAt.slice(0, 10))}
+                      {tr('gültig bis')}{' '}{formatDateDe(inv.expiresAt.slice(0, 10))}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -659,7 +654,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                       >
                         <Copy className="h-3 w-3" />
-                        <span>Link kopieren</span>
+                        <span>{tr('Link kopieren')}</span>
                       </button>
                     )}
                     <button
@@ -668,7 +663,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                       className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
                     >
                       <Trash2 className="h-3 w-3" />
-                      <span>Widerrufen</span>
+                      <span>{tr('Widerrufen')}</span>
                     </button>
                   </div>
                 </div>
@@ -687,18 +682,18 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
             className="h-11 w-11 shrink-0 drop-shadow-2xs"
           />
         }
-        title={`Fahrschul-Team (${staff.length})`}
-        subtitle="Verwalten Sie Rollen, aktiven Status und Zugriffe aller Mitarbeiter in Ihrem Betrieb."
+        title={tr('Fahrschul-Team ({{v0}})', { v0: staff.length })}
+        subtitle={tr('Verwalten Sie Rollen, aktiven Status und Zugriffe aller Mitarbeiter in Ihrem Betrieb.')}
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2 pr-3 font-semibold">Name</th>
-                <th className="py-2 pr-3 font-semibold">E-Mail</th>
-                <th className="py-2 pr-3 font-semibold">Rolle</th>
-                <th className="py-2 pr-3 font-semibold">Status</th>
-                <th className="py-2 text-right font-semibold">Aktionen</th>
+                <th className="py-2 pr-3 font-semibold">{tr('Name')}</th>
+                <th className="py-2 pr-3 font-semibold">{tr('E-Mail')}</th>
+                <th className="py-2 pr-3 font-semibold">{tr('Rolle')}</th>
+                <th className="py-2 pr-3 font-semibold">{tr('Status')}</th>
+                <th className="py-2 text-right font-semibold">{tr('Aktionen')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -712,8 +707,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                         {m.fullName}
                         {isSelf && (
                           <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] text-slate-700">
-                            Sie
-                          </span>
+                            {tr('Sie')}</span>
                         )}
                       </div>
                       {m.role !== 'dispatcher' && (
@@ -725,13 +719,12 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                                 key={cls}
                                 className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200"
                               >
-                                Kl. {cls}
+                                {tr('Kl.')}{' '}{cls}
                               </span>
                             ))
                           ) : (
                             <span className="text-[10px] font-normal text-slate-500">
-                              Alle Klassen
-                            </span>
+                              {tr('Alle Klassen')}</span>
                           )}
                         </div>
                       )}
@@ -749,9 +742,9 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                         }
                         className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800 disabled:opacity-50"
                       >
-                        <option value="school_admin">Fahrschulleitung</option>
-                        <option value="instructor">Fahrlehrer</option>
-                        <option value="dispatcher">Zuteiler / Büro</option>
+                        <option value="school_admin">{tr('Fahrschulleitung')}</option>
+                        <option value="instructor">{tr('Fahrlehrer')}</option>
+                        <option value="dispatcher">{tr('Zuteiler / Büro')}</option>
                       </select>
                     </td>
                     <td className="py-3 pr-3">
@@ -765,10 +758,10 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                         {m.isActive ? (
                           <>
                             <CheckCircle2 className="h-3 w-3" />
-                            <span>Aktiv</span>
+                            <span>{tr('Aktiv')}</span>
                           </>
                         ) : (
-                          <span>Deaktiviert</span>
+                          <span>{tr('Deaktiviert')}</span>
                         )}
                       </span>
                     </td>
@@ -778,7 +771,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                           type="button"
                           disabled={isBusy}
                           onClick={() => openEditModal(m)}
-                          title="Name & Rolle bearbeiten"
+                          title={tr('Name & Rolle bearbeiten')}
                           className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-50"
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -789,7 +782,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleToggleStaffActive(m)}
-                              title={m.isActive ? 'Deaktivieren' : 'Aktivieren'}
+                              title={m.isActive ? tr('Deaktivieren') : tr('Aktivieren')}
                               className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-50"
                             >
                               {m.isActive ? (
@@ -802,7 +795,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                               type="button"
                               disabled={isBusy}
                               onClick={() => setDeleteTarget(m)}
-                              title="Aus Fahrschule entfernen"
+                              title={tr('Aus Fahrschule entfernen')}
                               className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -822,15 +815,15 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
       <SectionCard
         tone="teal"
         icon={<FileCheck2 className="h-4.5 w-4.5" />}
-        title="Prüfungsreife-Checkliste (6 Kompetenzbereiche)"
-        subtitle="Standardisierte Bereiche der praktischen Ausbildungsampel (für alle Fahrlehrer und Schüler dieser Fahrschule anpassbar)."
+        title={tr('Prüfungsreife-Checkliste (6 Kompetenzbereiche)')}
+        subtitle={tr('Standardisierte Bereiche der praktischen Ausbildungsampel (für alle Fahrlehrer und Schüler dieser Fahrschule anpassbar).')}
         action={
           <button
             type="button"
             onClick={() => setCompetencyEditorOpen((prev) => !prev)}
             className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
           >
-            {competencyEditorOpen ? 'Ausblenden' : 'Bereiche anpassen'}
+            {competencyEditorOpen ? tr('Ausblenden') : tr('Bereiche anpassen')}
           </button>
         }
       >
@@ -843,8 +836,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               >
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Bereich {idx + 1} – Bezeichnung *
-                  </label>
+                    {tr('Bereich')}{' '}{idx + 1} {tr('– Bezeichnung *')}</label>
                   <input
                     type="text"
                     maxLength={120}
@@ -861,8 +853,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Beschreibung (optional)
-                  </label>
+                    {tr('Beschreibung (optional)')}</label>
                   <input
                     type="text"
                     maxLength={220}
@@ -900,8 +891,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                 }}
                 className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                Standard wiederherstellen
-              </button>
+                {tr('Standard wiederherstellen')}</button>
               <button
                 type="button"
                 disabled={savingCompetencies || competencyDraft.some((a) => !a.label.trim())}
@@ -929,13 +919,13 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingCompetencies ? 'Speichere…' : 'Checkliste speichern'}</span>
+                <span>{savingCompetencies ? tr('Speichere…') : tr('Checkliste speichern')}</span>
               </button>
             </div>
           </div>
         ) : (
           <p className="text-xs text-slate-600">
-            Aktiv sind <strong>{competencyDraft.length} Ausbildungsbereiche</strong> (z. B.{' '}
+            {tr('Aktiv sind')}{' '}<strong>{competencyDraft.length} {tr('Ausbildungsbereiche')}</strong> (z. B.{' '}
             {competencyDraft
               .slice(0, 3)
               .map((a) => a.label)
@@ -947,14 +937,14 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
 
       <Modal
         isOpen={Boolean(editTarget)}
-        title="Mitarbeiter bearbeiten"
+        title={tr('Mitarbeiter bearbeiten')}
         subtitle={editTarget?.email ?? undefined}
         onClose={() => !savingEdit && setEditTarget(null)}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={(e) => void handleSaveStaffEdit(e)} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Name')}</label>
             <input
               type="text"
               required
@@ -966,7 +956,7 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Rolle</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Rolle')}</label>
             <select
               value={editRole}
               onChange={(e) =>
@@ -974,25 +964,23 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
-              <option value="school_admin">Fahrschulleitung</option>
-              <option value="instructor">Fahrlehrer</option>
-              <option value="dispatcher">Zuteiler / Büro</option>
+              <option value="school_admin">{tr('Fahrschulleitung')}</option>
+              <option value="instructor">{tr('Fahrlehrer')}</option>
+              <option value="dispatcher">{tr('Zuteiler / Büro')}</option>
             </select>
           </div>
           {editRole !== 'dispatcher' && (
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-slate-800">
-                  Fahrerlaubnisklassen (für Vertretungs-Assistent)
-                </label>
+                  {tr('Fahrerlaubnisklassen (für Vertretungs-Assistent)')}</label>
                 {editTeachingLicenseClasses.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setEditTeachingLicenseClasses([])}
                     className="text-[11px] font-semibold text-teal-700 hover:underline"
                   >
-                    Alle erlauben
-                  </button>
+                    {tr('Alle erlauben')}</button>
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -1015,22 +1003,16 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
                 })}
               </div>
               <p className="mt-1.5 text-[11px] text-slate-600">
-                Keine Auswahl = alle Klassen erlaubt. Gewählte Klassen beschränken z. B. Motorrad (A/A1/A2/AM) oder Anhänger (BE).
-              </p>
+                {tr('Keine Auswahl = alle Klassen erlaubt. Gewählte Klassen beschränken z. B. Motorrad (A/A1/A2/AM) oder Anhänger (BE).')}</p>
             </div>
           )}
           {editTarget && editTarget.role !== 'dispatcher' && editRole === 'dispatcher' && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              Hinweis: Bestehende Fahrstunden dieses Mitarbeiters bleiben im Kalender erhalten und
-              sollten bei Bedarf manuell auf einen anderen Fahrlehrer umgeplant werden.
-            </div>
+              {tr('Hinweis: Bestehende Fahrstunden dieses Mitarbeiters bleiben im Kalender erhalten und sollten bei Bedarf manuell auf einen anderen Fahrlehrer umgeplant werden.')}</div>
           )}
           {editTarget && editTarget.id === user?.id && editRole !== 'school_admin' && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              Achtung: Wenn Sie Ihre eigene Rolle von „Fahrschulleitung“ ändern, verlieren Sie
-              sofort den Zugriff auf diese Team-Verwaltung (nur zulässig, sofern noch eine weitere
-              aktive Fahrschulleitung existiert).
-            </div>
+              {tr('Achtung: Wenn Sie Ihre eigene Rolle von „Fahrschulleitung“ ändern, verlieren Sie sofort den Zugriff auf diese Team-Verwaltung (nur zulässig, sofern noch eine weitere aktive Fahrschulleitung existiert).')}</div>
           )}
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -1039,15 +1021,14 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
               onClick={() => setEditTarget(null)}
               className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={savingEdit}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               {savingEdit ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              <span>{savingEdit ? 'Speichere…' : 'Speichern'}</span>
+              <span>{savingEdit ? tr('Speichere…') : tr('Speichern')}</span>
             </button>
           </div>
         </form>
@@ -1055,9 +1036,9 @@ const TEACHING_LICENSE_CLASS_OPTIONS: LicenseClass[] = [
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        title="Mitarbeiter entfernen?"
+        title={tr('Mitarbeiter entfernen?')}
         message={`Möchten Sie „${deleteTarget?.fullName ?? ''}“ wirklich aus dieser Fahrschule entfernen? Gemeinsame Fahrzeuge, Filialen und Schüler bleiben erhalten; bisherige Fahrten bleiben im Kalender sichtbar.`}
-        confirmLabel="Endgültig entfernen"
+        confirmLabel={tr('Endgültig entfernen')}
         destructive
         onConfirm={() => void handleConfirmDeleteStaff()}
         onCancel={() => setDeleteTarget(null)}

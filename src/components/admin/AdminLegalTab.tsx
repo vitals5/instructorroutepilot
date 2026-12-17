@@ -23,6 +23,7 @@ import type {
   LegalOperatorConfigDto,
 } from '../../types/api';
 import { LegalMarkdown } from '../legal/LegalMarkdown';
+import { useI18n } from '../../store/I18nContext';
 
 const DOC_META: Record<LegalDocType, { label: string; hint: string }> = {
   imprint: {
@@ -84,6 +85,7 @@ function resolvePreviewPlaceholders(
 }
 
 export const AdminLegalTab: React.FC = () => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const { refreshPublicLegal } = useLegal();
 
@@ -196,8 +198,7 @@ export const AdminLegalTab: React.FC = () => {
   if (loading || !operatorDraft || !overview) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-        Lade Betreiberdaten &amp; Rechtstexte…
-      </div>
+        {tr('Lade Betreiberdaten & Rechtstexte…')}</div>
     );
   }
 
@@ -212,11 +213,9 @@ export const AdminLegalTab: React.FC = () => {
             <Scale className="h-5 w-5 text-teal-700" />
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Betreiber- &amp; Impressumsdaten (§ 5 DDG / Art. 13 DSGVO)
-              </h2>
+                {tr('Betreiber- & Impressumsdaten (§ 5 DDG / Art. 13 DSGVO)')}</h2>
               <p className="text-xs text-slate-500">
-                Änderungen fließen automatisch in alle nicht manuell überschriebenen Rechtstexte ein.
-              </p>
+                {tr('Änderungen fließen automatisch in alle nicht manuell überschriebenen Rechtstexte ein.')}</p>
             </div>
           </div>
           <button
@@ -225,15 +224,13 @@ export const AdminLegalTab: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Aktualisieren
-          </button>
+            {tr('Aktualisieren')}</button>
         </div>
 
         <form onSubmit={(e) => void handleSaveOperator(e)} className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Name / Vertretungsberechtigter *
-            </label>
+              {tr('Name / Vertretungsberechtigter *')}</label>
             <input
               type="text"
               required
@@ -245,8 +242,7 @@ export const AdminLegalTab: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Firma / Projektbezeichnung
-            </label>
+              {tr('Firma / Projektbezeichnung')}</label>
             <input
               type="text"
               value={operatorDraft.company}
@@ -257,8 +253,7 @@ export const AdminLegalTab: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Ladungsfähige Straße &amp; Hausnummer *
-            </label>
+              {tr('Ladungsfähige Straße & Hausnummer *')}</label>
             <input
               type="text"
               required
@@ -270,7 +265,7 @@ export const AdminLegalTab: React.FC = () => {
 
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">PLZ *</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('PLZ *')}</label>
               <input
                 type="text"
                 required
@@ -282,7 +277,7 @@ export const AdminLegalTab: React.FC = () => {
               />
             </div>
             <div className="col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Ort *</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Ort *')}</label>
               <input
                 type="text"
                 required
@@ -294,7 +289,7 @@ export const AdminLegalTab: React.FC = () => {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Land *</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Land *')}</label>
             <input
               type="text"
               required
@@ -306,8 +301,7 @@ export const AdminLegalTab: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Kontakt-E-Mail (§ 5 DDG) *
-            </label>
+              {tr('Kontakt-E-Mail (§ 5 DDG) *')}</label>
             <input
               type="email"
               required
@@ -319,8 +313,7 @@ export const AdminLegalTab: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Telefonnummer
-            </label>
+              {tr('Telefonnummer')}</label>
             <input
               type="text"
               value={operatorDraft.phone}
@@ -331,21 +324,19 @@ export const AdminLegalTab: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              USt-IdNr. (optional)
-            </label>
+              {tr('USt-IdNr. (optional)')}</label>
             <input
               type="text"
               value={operatorDraft.vatId}
               onChange={(e) => setOperatorDraft({ ...operatorDraft, vatId: e.target.value })}
-              placeholder="z. B. DE123456789"
+              placeholder={tr('z. B. DE123456789')}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Verantwortlicher (§ 18 Abs. 2 MStV / DSGVO)
-            </label>
+              {tr('Verantwortlicher (§ 18 Abs. 2 MStV / DSGVO)')}</label>
             <input
               type="text"
               value={operatorDraft.responsiblePerson}
@@ -358,8 +349,7 @@ export const AdminLegalTab: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Zuständige Datenschutz-Aufsichtsbehörde
-            </label>
+              {tr('Zuständige Datenschutz-Aufsichtsbehörde')}</label>
             <input
               type="text"
               value={operatorDraft.supervisoryAuthority}
@@ -377,7 +367,7 @@ export const AdminLegalTab: React.FC = () => {
               className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              {savingOperator ? 'Speichere…' : 'Betreiberdaten speichern'}
+              {savingOperator ? tr('Speichere…') : tr('Betreiberdaten speichern')}
             </button>
           </div>
         </form>
@@ -390,12 +380,9 @@ export const AdminLegalTab: React.FC = () => {
             <FileText className="h-5 w-5 text-teal-700" />
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Rechtstexte &amp; Versionierung (AGB, Datenschutz, AVV, Impressum)
-              </h2>
+                {tr('Rechtstexte & Versionierung (AGB, Datenschutz, AVV, Impressum)')}</h2>
               <p className="text-xs text-slate-500">
-                Eine Erhöhung der Versionsnummer bei AGB, Datenschutz oder AVV fordert bestehende
-                Fahrlehrer beim nächsten Login automatisch zur erneuten Zustimmung auf.
-              </p>
+                {tr('Eine Erhöhung der Versionsnummer bei AGB, Datenschutz oder AVV fordert bestehende Fahrlehrer beim nächsten Login automatisch zur erneuten Zustimmung auf.')}</p>
             </div>
           </div>
 
@@ -405,7 +392,7 @@ export const AdminLegalTab: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Eye className="h-3.5 w-3.5" />
-            {showPreview ? 'Editor anzeigen' : 'Markdown-Vorschau'}
+            {showPreview ? tr('Editor anzeigen') : tr('Markdown-Vorschau')}
           </button>
         </div>
 
@@ -426,7 +413,7 @@ export const AdminLegalTab: React.FC = () => {
                 {DOC_META[docType].label}{' '}
                 <span className="opacity-75">
                   (v{meta?.version ?? '1.0'}
-                  {meta?.isCustomized ? ' · Angepasst' : ''})
+                  {meta?.isCustomized ? tr('· Angepasst') : ''})
                 </span>
               </button>
             );
@@ -438,8 +425,7 @@ export const AdminLegalTab: React.FC = () => {
             <p className="text-xs text-slate-600">{DOC_META[selectedDoc].hint}</p>
             <div className="w-40">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Dokument-Version
-              </label>
+                {tr('Dokument-Version')}</label>
               <input
                 type="text"
                 value={docVersion}
@@ -451,7 +437,7 @@ export const AdminLegalTab: React.FC = () => {
           </div>
 
           <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3.5 py-2.5 text-[11px] text-teal-900">
-            <span className="font-semibold">Dynamische Betreiber-Platzhalter:</span>{' '}
+            <span className="font-semibold">{tr('Dynamische Betreiber-Platzhalter:')}</span>{' '}
             {TEMPLATE_PLACEHOLDERS.map((token, idx) => (
               <React.Fragment key={token}>
                 <code className="rounded bg-white px-1 py-0.5 font-mono text-[10.5px] text-teal-800 ring-1 ring-teal-200">
@@ -460,8 +446,7 @@ export const AdminLegalTab: React.FC = () => {
                 {idx < TEMPLATE_PLACEHOLDERS.length - 1 ? ' · ' : ''}
               </React.Fragment>
             ))}{' '}
-            — werden automatisch aus den oben gespeicherten Betreiberdaten (§ 5 DDG) ersetzt.
-          </div>
+            {tr('— werden automatisch aus den oben gespeicherten Betreiberdaten (§ 5 DDG) ersetzt.')}</div>
 
           {showPreview ? (
             <div className="max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-5">
@@ -484,8 +469,7 @@ export const AdminLegalTab: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Auf Standardtext zurücksetzen
-            </button>
+              {tr('Auf Standardtext zurücksetzen')}</button>
 
             <button
               type="button"
@@ -494,7 +478,7 @@ export const AdminLegalTab: React.FC = () => {
               className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {savingDoc ? 'Speichere…' : 'Dokument & Version speichern'}
+              {savingDoc ? tr('Speichere…') : tr('Dokument & Version speichern')}
             </button>
           </div>
         </div>
@@ -506,37 +490,22 @@ export const AdminLegalTab: React.FC = () => {
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
           <div className="space-y-2 text-xs text-amber-950">
             <h3 className="flex items-center gap-1.5 text-sm font-bold">
-              Organisatorische Betreiber-Pflichten (AVV-Unterauftragsverarbeiter &amp; Art. 30 DSGVO)
-            </h3>
+              {tr('Organisatorische Betreiber-Pflichten (AVV-Unterauftragsverarbeiter & Art. 30 DSGVO)')}</h3>
             <p className="leading-relaxed text-amber-900">
-              Folgende rechtliche/organisatorische Schritte außerhalb des Source-Codes müssen vor
-              dem kommerziellen Produktivbetrieb abgeschlossen sein:
-            </p>
+              {tr('Folgende rechtliche/organisatorische Schritte außerhalb des Source-Codes müssen vor dem kommerziellen Produktivbetrieb abgeschlossen sein:')}</p>
             <ul className="list-disc space-y-1 pl-4 text-amber-900">
               <li>
-                <strong>Hetzner Online GmbH:</strong> AVV im Hetzner Konfigurator/Cloud-Console
-                elektronisch abschließen.
-              </li>
+                <strong>{tr('Hetzner Online GmbH:')}</strong> {tr('AVV im Hetzner Konfigurator/Cloud-Console elektronisch abschließen.')}</li>
               <li>
-                <strong>Cloudflare:</strong> Data Processing Addendum (DPA) in den Account-Einstellungen
-                aktivieren (EU-Edge/Standardvertragsklauseln).
-              </li>
+                <strong>{tr('Cloudflare:')}</strong> {tr('Data Processing Addendum (DPA) in den Account-Einstellungen aktivieren (EU-Edge/Standardvertragsklauseln).')}</li>
               <li>
-                <strong>OpenRouter &amp; STRATO AG (SMTP-Anbieter):</strong> DPA/AVV bei OpenRouter
-                sowie AVV bei der STRATO AG (bzw. dem konfigurierten SMTP-Anbieter) dokumentieren
-                (KI erhält nur serverseitig pseudonymisierte Kürzel).
-              </li>
+                <strong>{tr('OpenRouter & STRATO AG (SMTP-Anbieter):')}</strong> {tr('DPA/AVV bei OpenRouter sowie AVV bei der STRATO AG (bzw. dem konfigurierten SMTP-Anbieter) dokumentieren (KI erhält nur serverseitig pseudonymisierte Kürzel).')}</li>
               <li>
-                <strong>Verzeichnis von Verarbeitungstätigkeiten (Art. 30 DSGVO):</strong> Interne
-                Dokumentation der TOMs (Argon2id, AES-256-GCM, JWT/Refresh-Rotation, verschlüsselte
-                Backups) sowie anwaltliche Prüfung der finalen AGB &amp; AVV-Texte.
-              </li>
+                <strong>{tr('Verzeichnis von Verarbeitungstätigkeiten (Art. 30 DSGVO):')}</strong> {tr('Interne Dokumentation der TOMs (Argon2id, AES-256-GCM, JWT/Refresh-Rotation, verschlüsselte Backups) sowie anwaltliche Prüfung der finalen AGB & AVV-Texte.')}</li>
             </ul>
             <p className="flex items-center gap-1.5 pt-1 text-[11px] font-medium text-amber-800">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              Hinweis: Die mitgelieferten Texte sind technisch vollständige Mustertexte und ersetzen
-              keine individuelle Rechtsberatung.
-            </p>
+              {tr('Hinweis: Die mitgelieferten Texte sind technisch vollständige Mustertexte und ersetzen keine individuelle Rechtsberatung.')}</p>
           </div>
         </div>
       </section>

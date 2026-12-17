@@ -9,8 +9,10 @@ import { useInstructor } from '../../store/InstructorContext';
 import { useToast } from '../../store/ToastContext';
 import type { LicenseClass } from '../../types/api';
 import { SectionCard, ToggleOptionCard } from '../common/UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 export const CancellationPolicySettingsCard: React.FC = () => {
+  const { tr } = useI18n();
   const { workspace, canManageSchool, updateSchoolCancellationPolicy } = useInstructor();
   const { pushToast } = useToast();
 
@@ -85,34 +87,32 @@ export const CancellationPolicySettingsCard: React.FC = () => {
     <SectionCard
       tone="indigo"
       icon={<CalendarClock className="h-4.5 w-4.5" />}
-      title="Absagefristen, Ausfall-Regeln & Self-Service-Terminwünsche (LH-M03)"
-      subtitle="Definiert verbindliche kostenfreie Stornofristen (Werktag/Wochenende/Führerscheinklasse), automatische Standby-Pushs bei Kurzfrist-Absagen sowie Schüler-Terminwünsche."
+      title={tr('Absagefristen, Ausfall-Regeln & Self-Service-Terminwünsche (LH-M03)')}
+      subtitle={tr('Definiert verbindliche kostenfreie Stornofristen (Werktag/Wochenende/Führerscheinklasse), automatische Standby-Pushs bei Kurzfrist-Absagen sowie Schüler-Terminwünsche.')}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
           <div className="flex items-center gap-2 text-slate-700">
             <ShieldCheck className="h-4 w-4 text-indigo-700" />
             <span>
-              Standard-Stornofrist:{' '}
-              <strong className="text-slate-900">{freeCancellationHours} Std. vor Beginn</strong>
+              {tr('Standard-Stornofrist:')}{' '}
+              <strong className="text-slate-900">{freeCancellationHours} {tr('Std. vor Beginn')}</strong>
               {weekendHoursInput.trim() !== '' && (
-                <span> · Wochenende: {weekendHoursInput} Std.</span>
+                <span> {tr('· Wochenende:')}{' '}{weekendHoursInput} {tr('Std.')}</span>
               )}
-              {billableOnLateCancel ? ' · verspätet = kostenpflichtig' : ' · nur Hinweis'}
+              {billableOnLateCancel ? tr('· verspätet = kostenpflichtig') : tr('· nur Hinweis')}
             </span>
           </div>
           {!canManageSchool && (
             <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-500 ring-1 ring-slate-200">
-              Nur durch Fahrschulleitung änderbar
-            </span>
+              {tr('Nur durch Fahrschulleitung änderbar')}</span>
           )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Standard-Frist Werktage (Std.)
-            </label>
+              {tr('Standard-Frist Werktage (Std.)')}</label>
             <input
               type="number"
               min={0}
@@ -124,32 +124,29 @@ export const CancellationPolicySettingsCard: React.FC = () => {
               }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
             />
-            <p className="mt-1 text-[11px] text-slate-500">z. B. 24 oder 48 Stunden (0 = keine Frist).</p>
+            <p className="mt-1 text-[11px] text-slate-500">{tr('z. B. 24 oder 48 Stunden (0 = keine Frist).')}</p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Abweichende Wochenend-Frist (Std.)
-            </label>
+              {tr('Abweichende Wochenend-Frist (Std.)')}</label>
             <input
               type="number"
               min={0}
               max={168}
-              placeholder="wie Standard"
+              placeholder={tr('wie Standard')}
               disabled={!canManageSchool}
               value={weekendHoursInput}
               onChange={(e) => setWeekendHoursInput(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
             />
             <p className="mt-1 text-[11px] text-slate-500">
-              Optional für Sa/So-Termine (leer lassen = Standard-Frist).
-            </p>
+              {tr('Optional für Sa/So-Termine (leer lassen = Standard-Frist).')}</p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Nachrücker-Auto-Trigger (Std.)
-            </label>
+              {tr('Nachrücker-Auto-Trigger (Std.)')}</label>
             <input
               type="number"
               min={1}
@@ -164,8 +161,7 @@ export const CancellationPolicySettingsCard: React.FC = () => {
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
             />
             <p className="mt-1 text-[11px] text-slate-500">
-              Berechnet Top-Nachrücker &amp; sendet Web-Push bei Absagen &lt; N Std. (Standard: 72 Std.).
-            </p>
+              {tr('Berechnet Top-Nachrücker & sendet Web-Push bei Absagen < N Std. (Standard: 72 Std.).')}</p>
           </div>
         </div>
 
@@ -175,24 +171,24 @@ export const CancellationPolicySettingsCard: React.FC = () => {
             checked={billableOnLateCancel}
             disabled={!canManageSchool}
             onChange={setBillableOnLateCancel}
-            title="Fristüberschreitung als kostenpflichtig markieren"
-            description="Setzt abgesagte Termine nach Ablauf der Frist automatisch auf „cancelled_billable“ (inkl. Bestätigungs-Checkbox für den Schüler)."
+            title={tr('Fristüberschreitung als kostenpflichtig markieren')}
+            description={tr('Setzt abgesagte Termine nach Ablauf der Frist automatisch auf „cancelled_billable“ (inkl. Bestätigungs-Checkbox für den Schüler).')}
           />
           <ToggleOptionCard
             tone="amber"
             checked={autoTriggerStandbyRadar}
             disabled={!canManageSchool}
             onChange={setAutoTriggerStandbyRadar}
-            title="Standby-Nachrücker-Radar bei Stornos vorab berechnen"
-            description="Ermittelt bei Absagen innerhalb des Fensters sofort passende Nachrücker und sendet einen DSGVO-minimierten Web-Push."
+            title={tr('Standby-Nachrücker-Radar bei Stornos vorab berechnen')}
+            description={tr('Ermittelt bei Absagen innerhalb des Fensters sofort passende Nachrücker und sendet einen DSGVO-minimierten Web-Push.')}
           />
           <ToggleOptionCard
             tone="teal"
             checked={allowStudentSlotRequests}
             disabled={!canManageSchool}
             onChange={setAllowStudentSlotRequests}
-            title="Self-Service-Terminwünsche im Schüler-Portal erlauben"
-            description="Erlaubt Fahrschülern, offene Slots direkt zu buchen oder Wunsch-Zeitfenster in die Dispositions-Inbox zu senden."
+            title={tr('Self-Service-Terminwünsche im Schüler-Portal erlauben')}
+            description={tr('Erlaubt Fahrschülern, offene Slots direkt zu buchen oder Wunsch-Zeitfenster in die Dispositions-Inbox zu senden.')}
           />
         </div>
 
@@ -201,11 +197,9 @@ export const CancellationPolicySettingsCard: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-slate-800">
-                Abweichende Absagefristen je Führerscheinklasse (optional)
-              </div>
+                {tr('Abweichende Absagefristen je Führerscheinklasse (optional)')}</div>
               <div className="text-[11px] text-slate-500">
-                z. B. Klasse BE (Anhänger) oder Klasse A mit längeren Planungsfristen als Standard.
-              </div>
+                {tr('z. B. Klasse BE (Anhänger) oder Klasse A mit längeren Planungsfristen als Standard.')}</div>
             </div>
             {canManageSchool && availableClassesForAdd.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -220,7 +214,7 @@ export const CancellationPolicySettingsCard: React.FC = () => {
                 >
                   {availableClassesForAdd.map((cls) => (
                     <option key={cls} value={cls}>
-                      {LICENSE_CLASS_LABELS[cls]}
+                      {tr(LICENSE_CLASS_LABELS[cls])}
                     </option>
                   ))}
                 </select>
@@ -247,7 +241,7 @@ export const CancellationPolicySettingsCard: React.FC = () => {
                   className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-800"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Hinzufügen</span>
+                  <span>{tr('Hinzufügen')}</span>
                 </button>
               </div>
             )}
@@ -278,7 +272,7 @@ export const CancellationPolicySettingsCard: React.FC = () => {
                   ) : (
                     <span>{hrs}</span>
                   )}
-                  <span className="text-slate-600">Std.</span>
+                  <span className="text-slate-600">{tr('Std.')}</span>
                   {canManageSchool && (
                     <button
                       type="button"
@@ -290,7 +284,7 @@ export const CancellationPolicySettingsCard: React.FC = () => {
                         })
                       }
                       className="rounded p-0.5 text-rose-600 hover:bg-rose-50"
-                      title="Klassen-Abweichung entfernen"
+                      title={tr('Klassen-Abweichung entfernen')}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -303,15 +297,14 @@ export const CancellationPolicySettingsCard: React.FC = () => {
 
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
           <label className="mb-1 block text-xs font-semibold text-slate-700">
-            AGB-/Hinweis-Text bei verspäteter Schüler-Absage (optional)
-          </label>
+            {tr('AGB-/Hinweis-Text bei verspäteter Schüler-Absage (optional)')}</label>
           <textarea
             rows={2}
             maxLength={600}
             disabled={!canManageSchool}
             value={cancellationFeeNotice}
             onChange={(e) => setCancellationFeeNotice(e.target.value)}
-            placeholder="z. B. Bei Absagen innerhalb von 24 Std. vor Fahrtbeginn wird gemäß Ausbildungsvertrag eine Ausfallgebühr von 75 % des Stundenpreises berechnet, sofern kein Ersatztermin vergeben werden kann."
+            placeholder={tr('z. B. Bei Absagen innerhalb von 24 Std. vor Fahrtbeginn wird gemäß Ausbildungsvertrag eine Ausfallgebühr von 75 % des Stundenpreises berechnet, sofern kein Ersatztermin vergeben werden kann.')}
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs disabled:opacity-50"
           />
         </div>
@@ -325,7 +318,7 @@ export const CancellationPolicySettingsCard: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-800 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>{saving ? 'Speichere…' : 'Absagefristen & Self-Service speichern'}</span>
+              <span>{saving ? tr('Speichere…') : tr('Absagefristen & Self-Service speichern')}</span>
             </button>
           </div>
         )}

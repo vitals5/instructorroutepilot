@@ -15,6 +15,7 @@ import {
 import { useToast } from '../../store/ToastContext';
 import type { AdminAiUsageReportDto, AiUsageFeature } from '../../types/api';
 import { SectionCard } from '../common/UiChrome';
+import { useI18n } from '../../store/I18nContext';
 
 type UsageRangeOption = 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
 type UsageFeatureFilter = 'all' | AiUsageFeature;
@@ -47,6 +48,7 @@ function formatDateTimeDe(iso: string | null): string {
 }
 
 export const AdminAiUsageTab: React.FC = () => {
+  const { tr } = useI18n();
   const { pushToast } = useToast();
   const [range, setRange] = useState<UsageRangeOption>('month');
   const [fromDate, setFromDate] = useState('');
@@ -92,7 +94,7 @@ export const AdminAiUsageTab: React.FC = () => {
         to: range === 'custom' && toDate ? toDate : undefined,
         feature,
       });
-      pushToast('success', `CSV-Export heruntergeladen (${res.filename}).`);
+      pushToast('success', tr('CSV-Export heruntergeladen ({{v0}}).', { v0: res.filename }));
     } catch (err) {
       pushToast(
         'error',
@@ -111,8 +113,8 @@ export const AdminAiUsageTab: React.FC = () => {
     <SectionCard
       tone="indigo"
       icon={<Coins className="h-4.5 w-4.5" />}
-      title="KI-Verbrauch & Kosten pro Fahrschule und Fahrlehrer"
-      subtitle="Auswertung aller KI-Läufe (Planung & CSV-Import) inklusive Prompt-, Completion-, Reasoning-Tokens und OpenRouter-Kosten (inkl. geschätzter Abbruch-Tokens)."
+      title={tr('KI-Verbrauch & Kosten pro Fahrschule und Fahrlehrer')}
+      subtitle={tr('Auswertung aller KI-Läufe (Planung & CSV-Import) inklusive Prompt-, Completion-, Reasoning-Tokens und OpenRouter-Kosten (inkl. geschätzter Abbruch-Tokens).')}
       action={
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -126,7 +128,7 @@ export const AdminAiUsageTab: React.FC = () => {
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            <span>CSV-Export</span>
+            <span>{tr('CSV-Export')}</span>
           </button>
           <button
             type="button"
@@ -135,7 +137,7 @@ export const AdminAiUsageTab: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
+            <span>{tr('Aktualisieren')}</span>
           </button>
         </div>
       }
@@ -187,14 +189,14 @@ export const AdminAiUsageTab: React.FC = () => {
               </div>
             )}
             <select
-              aria-label="KI-Funktion filtern"
+              aria-label={tr('KI-Funktion filtern')}
               value={feature}
               onChange={(e) => setFeature(e.target.value as UsageFeatureFilter)}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
             >
-              <option value="all">Alle KI-Funktionen</option>
-              <option value="schedule_plan">Nur KI-Fahrplaner</option>
-              <option value="csv_import_mapping">Nur CSV-Import-Assistent</option>
+              <option value="all">{tr('Alle KI-Funktionen')}</option>
+              <option value="schedule_plan">{tr('Nur KI-Fahrplaner')}</option>
+              <option value="csv_import_mapping">{tr('Nur CSV-Import-Assistent')}</option>
             </select>
           </div>
         </div>
@@ -202,15 +204,13 @@ export const AdminAiUsageTab: React.FC = () => {
         {loading && !report ? (
           <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-8 text-xs text-slate-500">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Berechne KI-Verbrauchsdaten…
-          </div>
+            {tr('Berechne KI-Verbrauchsdaten…')}</div>
         ) : report ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                 <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                  KI-Läufe (Erfolg / Fallback)
-                </div>
+                  {tr('KI-Läufe (Erfolg / Fallback)')}</div>
                 <div className="mt-1 text-lg font-bold text-slate-900">
                   {report.totals.runsCount.toLocaleString('de-DE')}{' '}
                   <span className="text-xs font-medium text-slate-500">
@@ -219,68 +219,62 @@ export const AdminAiUsageTab: React.FC = () => {
                 </div>
                 {report.totals.estimatedRuns > 0 && (
                   <div className="mt-0.5 text-[11px] text-amber-700">
-                    inkl. {report.totals.estimatedRuns} geschätzter Timeout-/Abbruch-Läufe
-                  </div>
+                    inkl. {report.totals.estimatedRuns} {tr('geschätzter Timeout-/Abbruch-Läufe')}</div>
                 )}
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                 <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                  Tokens gesamt
-                </div>
+                  {tr('Tokens gesamt')}</div>
                 <div className="mt-1 font-mono text-lg font-bold text-slate-900">
                   {report.totals.totalTokens.toLocaleString('de-DE')}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-slate-500">
-                  In: {report.totals.promptTokens.toLocaleString('de-DE')} · Out:{' '}
+                  {tr('In:')}{' '}{report.totals.promptTokens.toLocaleString('de-DE')} {tr('· Out:')}{' '}
                   {report.totals.completionTokens.toLocaleString('de-DE')}
                   {report.totals.reasoningTokens > 0
-                    ? ` (Reasoning: ${report.totals.reasoningTokens.toLocaleString('de-DE')})`
+                    ? tr('(Reasoning: {{v0}})', { v0: report.totals.reasoningTokens.toLocaleString('de-DE') })
                     : ''}
                 </div>
               </div>
 
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5">
                 <div className="text-[11px] font-semibold text-indigo-800 uppercase">
-                  Kosten gesamt
-                </div>
+                  {tr('Kosten gesamt')}</div>
                 <div className="mt-1 font-mono text-lg font-bold text-indigo-950">
                   {formatEur(report.totals.costEur)}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-indigo-700">
-                  {formatUsd(report.totals.costUsd)} · Kurs {report.usdToEurRate}
+                  {formatUsd(report.totals.costUsd)} {tr('· Kurs')}{' '}{report.usdToEurRate}
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                 <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                  Ø pro KI-Lauf
-                </div>
+                  {tr('Ø pro KI-Lauf')}</div>
                 <div className="mt-1 font-mono text-lg font-bold text-slate-900">
                   {formatEur(report.totals.avgCostEurPerRun)}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-slate-500">
-                  Ø {report.totals.avgTokensPerRun.toLocaleString('de-DE')} Tokens / Lauf
-                </div>
+                  Ø {report.totals.avgTokensPerRun.toLocaleString('de-DE')} {tr('Tokens / Lauf')}</div>
               </div>
             </div>
 
             {report.bySchool.length === 0 ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                Für den gewählten Zeitraum liegen noch keine KI-Läufe vor.
-              </div>
+                {tr('Für den gewählten Zeitraum liegen noch keine KI-Läufe vor.')}</div>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                 <table className="min-w-full divide-y divide-slate-200 text-xs">
                   <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 uppercase">
                     <tr>
-                      <th className="px-3.5 py-2.5 text-left">Fahrschule / Fahrlehrer</th>
-                      <th className="px-3 py-2.5 text-right">Läufe</th>
-                      <th className="px-3 py-2.5 text-right">Prompt</th>
-                      <th className="px-3 py-2.5 text-right">Completion</th>
-                      <th className="px-3 py-2.5 text-right">Gesamt-Tokens</th>
-                      <th className="px-3 py-2.5 text-right">Kosten (EUR / USD)</th>
-                      <th className="px-3 py-2.5 text-right">Letzter Lauf</th>
+                      <th className="px-3.5 py-2.5 text-left">{tr('Fahrschule / Fahrlehrer')}</th>
+                      <th className="px-3 py-2.5 text-right">{tr('Läufe')}</th>
+                      <th className="px-3 py-2.5 text-right">{tr('Prompt')}</th>
+                      <th className="px-3 py-2.5 text-right">{tr('Completion')}</th>
+                      <th className="px-3 py-2.5 text-right">{tr('Gesamt-Tokens')}</th>
+                      <th className="px-3 py-2.5 text-right">{tr('Kosten (EUR / USD)')}</th>
+                      <th className="px-3 py-2.5 text-right">{tr('Letzter Lauf')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -302,15 +296,13 @@ export const AdminAiUsageTab: React.FC = () => {
                                 )}
                                 <span>{sch.schoolName}</span>
                                 <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
-                                  {sch.instructors.length} Fahrer
-                                </span>
+                                  {sch.instructors.length} {tr('Fahrer')}</span>
                                 {sch.estimatedRuns > 0 && (
                                   <span
-                                    title="Enthält geschätzte Tokens bei Timeouts/Abbrüchen"
+                                    title={tr('Enthält geschätzte Tokens bei Timeouts/Abbrüchen')}
                                     className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
                                   >
-                                    ~{sch.estimatedRuns} geschätzt
-                                  </span>
+                                    ~{sch.estimatedRuns} {tr('geschätzt')}</span>
                                 )}
                               </span>
                             </td>
@@ -350,8 +342,7 @@ export const AdminAiUsageTab: React.FC = () => {
                                     <span>{inst.instructorName}</span>
                                     {inst.estimatedRuns > 0 && (
                                       <span className="rounded bg-amber-50 px-1 py-0.5 text-[10px] text-amber-800 ring-1 ring-amber-200">
-                                        ~{inst.estimatedRuns} geschätzt
-                                      </span>
+                                        ~{inst.estimatedRuns} {tr('geschätzt')}</span>
                                     )}
                                   </div>
                                 </td>
@@ -392,8 +383,7 @@ export const AdminAiUsageTab: React.FC = () => {
             {report.byModel.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="mb-2 text-[11px] font-bold text-slate-600 uppercase">
-                  Verbrauch nach KI-Modell
-                </div>
+                  {tr('Verbrauch nach KI-Modell')}</div>
                 <div className="flex flex-wrap gap-2">
                   {report.byModel.map((m) => (
                     <div
@@ -404,7 +394,7 @@ export const AdminAiUsageTab: React.FC = () => {
                         {m.model}
                       </div>
                       <div className="text-slate-600">
-                        {m.runsCount} Läufe · {m.totalTokens.toLocaleString('de-DE')} Tokens ·{' '}
+                        {m.runsCount} {tr('Läufe ·')}{' '}{m.totalTokens.toLocaleString('de-DE')} {tr('Tokens ·')}{' '}
                         <strong>{formatEur(m.costEur)}</strong>
                       </div>
                     </div>

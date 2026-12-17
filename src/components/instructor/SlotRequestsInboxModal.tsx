@@ -24,6 +24,7 @@ import type { LicenseClass, RideCategory, SlotRequestDto } from '../../types/api
 import { Modal } from '../common/Modal';
 import { SegmentedTabs } from '../common/UiChrome';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
+import { useI18n } from '../../store/I18nContext';
 
 interface SlotRequestsInboxModalProps {
   isOpen: boolean;
@@ -43,6 +44,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
   onClose,
   defaultDate,
 }) => {
+  const { tr } = useI18n();
   const {
     workspace,
     slotRequests,
@@ -141,7 +143,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
     setBusyId(req.id);
     try {
       await rejectSlotRequest(req.id, d.decisionNote.trim() || null);
-      pushToast('info', `Terminwunsch von ${req.studentName ?? 'Schüler'} abgelehnt.`);
+      pushToast('info', tr('Terminwunsch von {{v0}} abgelehnt.', { v0: req.studentName ?? 'Schüler' }));
     } catch (err) {
       pushToast(
         'error',
@@ -167,7 +169,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
         pickupNote: slotPickupNote.trim() || null,
       });
       setSlotPickupNote('');
-      pushToast('success', `Offener Buchungs-Slot für ${formatDateDe(slotDate)} erstellt.`);
+      pushToast('success', tr('Offener Buchungs-Slot für {{v0}} erstellt.', { v0: formatDateDe(slotDate) }));
     } catch (err) {
       pushToast(
         'error',
@@ -204,8 +206,8 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Terminwünsche & Offene Buchungs-Slots (Self-Service)"
-      subtitle="Prüft Schüler-Terminwünsche live gegen Routen-, Verkehrs- & § 28 FahrlG-Regeln und verwaltet direkt buchbare freie Lücken."
+      title={tr('Terminwünsche & Offene Buchungs-Slots (Self-Service)')}
+      subtitle={tr('Prüft Schüler-Terminwünsche live gegen Routen-, Verkehrs- & § 28 FahrlG-Regeln und verwaltet direkt buchbare freie Lücken.')}
       maxWidthClass="max-w-4xl"
     >
       <div className="space-y-4">
@@ -240,7 +242,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${reloading ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
+            <span>{tr('Aktualisieren')}</span>
           </button>
         </div>
 
@@ -249,8 +251,8 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
             <div className="flex items-center justify-between text-xs text-slate-600">
               <span>
                 {pendingSlotRequestsCount === 0
-                  ? 'Aktuell keine offenen Terminwünsche.'
-                  : `${pendingSlotRequestsCount} offene ${pendingSlotRequestsCount === 1 ? 'Anfrage' : 'Anfragen'} warten auf Disposition.`}
+                  ? tr('Aktuell keine offenen Terminwünsche.')
+                  : tr('{{v0}} offene {{v1}} warten auf Disposition.', { v0: pendingSlotRequestsCount, v1: pendingSlotRequestsCount === 1 ? 'Anfrage' : 'Anfragen' })}
               </span>
               <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
                 <input
@@ -259,14 +261,13 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                   onChange={(e) => setShowDecided(e.target.checked)}
                   className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
-                <span>Bearbeitete anzeigen</span>
+                <span>{tr('Bearbeitete anzeigen')}</span>
               </label>
             </div>
 
             {visibleRequests.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
-                Keine passenden Terminwunsch-Anfragen vorhanden.
-              </div>
+                {tr('Keine passenden Terminwunsch-Anfragen vorhanden.')}</div>
             ) : (
               <div className="space-y-3">
                 {visibleRequests.map((req) => {
@@ -290,7 +291,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                             </span>
                             {req.studentLicenseClass && (
                               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                                Klasse {req.studentLicenseClass}
+                                {tr('Klasse')}{' '}{req.studentLicenseClass}
                               </span>
                             )}
                             <CategoryBadge category={req.category} compact />
@@ -306,7 +307,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                               }`}
                             >
                               {req.status === 'pending'
-                                ? 'Offen'
+                                ? tr('Offen')
                                 : req.status === 'approved'
                                   ? 'Übernommen'
                                   : req.status === 'rejected'
@@ -318,9 +319,8 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                             <span className="inline-flex items-center gap-1 font-semibold">
                               <Clock3 className="h-3.5 w-3.5 text-teal-700" />
                               {formatWeekdayShortDe(req.requestedDate)}, {formatDateDe(req.requestedDate)}{' '}
-                              · Fenster {req.windowStart}–{req.windowEnd} ({req.preferredDurationMin}{' '}
-                              Min.)
-                            </span>
+                              {tr('· Fenster')}{' '}{req.windowStart}–{req.windowEnd} ({req.preferredDurationMin}{' '}
+                              {tr('Min.)')}</span>
                             <span className="inline-flex items-center gap-1 text-slate-600">
                               <MapPin className="h-3.5 w-3.5 text-slate-400" />
                               {req.pickupLabel || req.pickupAddress || req.pickupType}
@@ -328,7 +328,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                           </div>
                           {req.studentNote && (
                             <p className="rounded-lg bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700">
-                              Schüler-Hinweis: „{req.studentNote}“
+                              {tr('Schüler-Hinweis: „')}{req.studentNote}“
                             </p>
                           )}
                         </div>
@@ -345,9 +345,9 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                               <>
                                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
                                 <span>
-                                  Passt ({feas.proposedStartTime}–{feas.proposedEndTime}
+                                  {tr('Passt (')}{feas.proposedStartTime}–{feas.proposedEndTime}
                                   {feas.vehicleCode ? ` · ${feas.vehicleCode}` : ''}
-                                  {feas.travelBeforeMin !== null ? ` · +${feas.travelBeforeMin} Min. Anfahrt` : ''}
+                                  {feas.travelBeforeMin !== null ? tr('· +{{v0}} Min. Anfahrt', { v0: feas.travelBeforeMin }) : ''}
                                   {feas.trafficLabel ? ` · ${feas.trafficLabel}` : ''})
                                 </span>
                               </>
@@ -365,8 +365,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                         <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-12">
                           <div className="sm:col-span-2">
                             <label className="mb-0.5 block text-[10.5px] font-semibold text-slate-600">
-                              Start
-                            </label>
+                              {tr('Start')}</label>
                             <input
                               type="time"
                               value={d.startTime}
@@ -376,8 +375,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                           </div>
                           <div className="sm:col-span-2">
                             <label className="mb-0.5 block text-[10.5px] font-semibold text-slate-600">
-                              Ende
-                            </label>
+                              {tr('Ende')}</label>
                             <input
                               type="time"
                               value={d.endTime}
@@ -387,14 +385,13 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                           </div>
                           <div className="sm:col-span-3">
                             <label className="mb-0.5 block text-[10.5px] font-semibold text-slate-600">
-                              Fahrzeug
-                            </label>
+                              {tr('Fahrzeug')}</label>
                             <select
                               value={d.vehicleId}
                               onChange={(e) => patchDraft(req, { vehicleId: e.target.value })}
                               className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
                             >
-                              <option value="">Automatisch wählen</option>
+                              <option value="">{tr('Automatisch wählen')}</option>
                               {activeVehicles.map((v) => (
                                 <option key={v.id} value={v.id}>
                                   {v.code} · {v.label}
@@ -404,13 +401,12 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                           </div>
                           <div className="sm:col-span-5">
                             <label className="mb-0.5 block text-[10.5px] font-semibold text-slate-600">
-                              Hinweis an Schüler (optional)
-                            </label>
+                              {tr('Hinweis an Schüler (optional)')}</label>
                             <input
                               type="text"
                               value={d.decisionNote}
                               onChange={(e) => patchDraft(req, { decisionNote: e.target.value })}
-                              placeholder="z. B. Treffpunkt Bahnhof oder Alternativvorschlag"
+                              placeholder={tr('z. B. Treffpunkt Bahnhof oder Alternativvorschlag')}
                               className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
                             />
                           </div>
@@ -423,7 +419,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                               className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                             >
                               <XCircle className="h-3.5 w-3.5" />
-                              <span>Ablehnen</span>
+                              <span>{tr('Ablehnen')}</span>
                             </button>
                             <button
                               type="button"
@@ -436,7 +432,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                               ) : (
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                               )}
-                              <span>1-Klick übernehmen</span>
+                              <span>{tr('1-Klick übernehmen')}</span>
                             </button>
                           </div>
                         </div>
@@ -456,11 +452,10 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
               className="rounded-2xl border border-teal-200 bg-teal-50/45 p-4 text-xs space-y-3"
             >
               <div className="font-bold text-teal-950">
-                Neuen offenen Buchungs-Slot freigeben (First-Come-First-Served)
-              </div>
+                {tr('Neuen offenen Buchungs-Slot freigeben (First-Come-First-Served)')}</div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-6">
                 <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">Datum</label>
+                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">{tr('Datum')}</label>
                   <input
                     type="date"
                     required
@@ -470,7 +465,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">Start</label>
+                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">{tr('Start')}</label>
                   <input
                     type="time"
                     required
@@ -480,7 +475,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">Ende</label>
+                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">{tr('Ende')}</label>
                   <input
                     type="time"
                     required
@@ -490,7 +485,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">Kategorie</label>
+                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">{tr('Kategorie')}</label>
                   <select
                     value={slotCategory}
                     onChange={(e) => setSlotCategory(e.target.value as RideCategory)}
@@ -498,19 +493,19 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                   >
                     {ALL_RIDE_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
-                        {RIDE_CATEGORY_LABELS[cat]}
+                        {tr(RIDE_CATEGORY_LABELS[cat])}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">Fahrzeug</label>
+                  <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">{tr('Fahrzeug')}</label>
                   <select
                     value={slotVehicleId}
                     onChange={(e) => setSlotVehicleId(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Standard-Fahrzeug</option>
+                    <option value="">{tr('Standard-Fahrzeug')}</option>
                     {activeVehicles.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.code} · {v.label}
@@ -520,13 +515,12 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                 </div>
                 <div className="sm:col-span-3">
                   <label className="mb-0.5 block text-[11px] font-semibold text-slate-700">
-                    Treffpunkt-/Hinweis für Schüler (optional)
-                  </label>
+                    {tr('Treffpunkt-/Hinweis für Schüler (optional)')}</label>
                   <input
                     type="text"
                     value={slotPickupNote}
                     onChange={(e) => setSlotPickupNote(e.target.value)}
-                    placeholder="z. B. Abholung Filiale Nord oder Wohnort"
+                    placeholder={tr('z. B. Abholung Filiale Nord oder Wohnort')}
                     className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                 </div>
@@ -535,8 +529,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-semibold text-slate-600">
-                    Klassen (leer = alle kompatiblen):
-                  </span>
+                    {tr('Klassen (leer = alle kompatiblen):')}</span>
                   {ALL_LICENSE_CLASSES.map((cls) => {
                     const selected = slotAllowedClasses.includes(cls);
                     return (
@@ -569,15 +562,14 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                   ) : (
                     <Plus className="h-3.5 w-3.5" />
                   )}
-                  <span>Slot freigeben</span>
+                  <span>{tr('Slot freigeben')}</span>
                 </button>
               </div>
             </form>
 
             {openBookingSlots.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
-                Noch keine offenen Buchungs-Slots angelegt.
-              </div>
+                {tr('Noch keine offenen Buchungs-Slots angelegt.')}</div>
             ) : (
               <div className="space-y-2">
                 {openBookingSlots.map((slot) => (
@@ -590,8 +582,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                         {formatWeekdayShortDe(slot.slotDate)}, {formatDateDe(slot.slotDate)}
                       </span>
                       <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono font-semibold text-slate-800">
-                        {slot.startTime}–{slot.endTime} ({slot.durationMin} Min.)
-                      </span>
+                        {slot.startTime}–{slot.endTime} ({slot.durationMin} {tr('Min.)')}</span>
                       <CategoryBadge category={slot.category} compact />
                       {slot.vehicleCode && (
                         <VehicleBadge
@@ -611,8 +602,8 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                         }`}
                       >
                         {slot.status === 'open'
-                          ? 'Frei buchbar'
-                          : `Gebucht (${slot.bookedByStudentName ?? 'Schüler'})`}
+                          ? tr('Frei buchbar')
+                          : tr('Gebucht ({{v0}})', { v0: slot.bookedByStudentName ?? 'Schüler' })}
                       </span>
                       {slot.pickupNote && (
                         <span className="text-slate-600">· {slot.pickupNote}</span>
@@ -626,7 +617,7 @@ export const SlotRequestsInboxModal: React.FC<SlotRequestsInboxModalProps> = ({
                         className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Entfernen</span>
+                        <span>{tr('Entfernen')}</span>
                       </button>
                     )}
                   </div>

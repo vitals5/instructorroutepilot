@@ -132,6 +132,8 @@ export interface InboxActionItem {
   id: string;
   type: InboxActionType;
   title: string;
+  titleTemplate?: string;
+  titleParams?: Record<string, string | number>;
   subtitle: string;
   count: number;
   tone: 'indigo' | 'amber' | 'rose' | 'emerald';
@@ -160,6 +162,11 @@ export function computeInboxSummary(input: InboxSummaryInput): InboxActionItem[]
       id: 'inbox-slot-requests',
       type: 'slot_requests',
       title: `${input.pendingSlotRequestsCount} offene${input.pendingSlotRequestsCount === 1 ? 'r' : ''} Terminwunsch`,
+      titleTemplate:
+        input.pendingSlotRequestsCount === 1
+          ? '1 offener Terminwunsch'
+          : '{{count}} offene Terminwünsche',
+      titleParams: { count: input.pendingSlotRequestsCount },
       subtitle: 'Schüler-Anfragen direkt bestätigen oder ablehnen',
       count: input.pendingSlotRequestsCount,
       tone: 'amber',
@@ -171,6 +178,11 @@ export function computeInboxSummary(input: InboxSummaryInput): InboxActionItem[]
       id: 'inbox-offline-signatures',
       type: 'offline_signatures',
       title: `${input.pendingOfflineSignaturesCount} Offline-Quittung${input.pendingOfflineSignaturesCount === 1 ? '' : 'en'}`,
+      titleTemplate:
+        input.pendingOfflineSignaturesCount === 1
+          ? '1 Offline-Quittung'
+          : '{{count}} Offline-Quittungen',
+      titleParams: { count: input.pendingOfflineSignaturesCount },
       subtitle: 'Digital im Fahrzeug unterschrieben – jetzt synchronisieren',
       count: input.pendingOfflineSignaturesCount,
       tone: 'amber',
@@ -183,6 +195,11 @@ export function computeInboxSummary(input: InboxSummaryInput): InboxActionItem[]
       id: 'inbox-ai-proposal',
       type: 'ai_proposal',
       title: `KI-Planvorschlag bereit (${count} Fahrstunde${count === 1 ? '' : 'n'})`,
+      titleTemplate:
+        count === 1
+          ? 'KI-Planvorschlag bereit (1 Fahrstunde)'
+          : 'KI-Planvorschlag bereit ({{count}} Fahrstunden)',
+      titleParams: { count },
       subtitle: 'Im KI-Planer prüfen und in den Kalender übernehmen',
       count: 1,
       tone: 'emerald',
@@ -205,6 +222,11 @@ export function computeInboxSummary(input: InboxSummaryInput): InboxActionItem[]
       id: 'inbox-unpublished-drafts',
       type: 'unpublished_drafts',
       title: `${input.unpublishedRidesCount} Entwurfs-Termin${input.unpublishedRidesCount === 1 ? '' : 'e'} noch intern`,
+      titleTemplate:
+        input.unpublishedRidesCount === 1
+          ? '1 Entwurfs-Termin noch intern'
+          : '{{count}} Entwurfs-Termine noch intern',
+      titleParams: { count: input.unpublishedRidesCount },
       subtitle: 'Freigeben, damit Schüler Benachrichtigung & WebCal sehen',
       count: input.unpublishedRidesCount,
       tone: 'indigo',
@@ -216,6 +238,11 @@ export function computeInboxSummary(input: InboxSummaryInput): InboxActionItem[]
       id: 'inbox-standby-radar',
       type: 'standby_radar',
       title: `${input.openCancelledStandbyCount} Lücke${input.openCancelledStandbyCount === 1 ? '' : 'n'} im Nachrücker-Radar`,
+      titleTemplate:
+        input.openCancelledStandbyCount === 1
+          ? '1 Lücke im Nachrücker-Radar'
+          : '{{count}} Lücken im Nachrücker-Radar',
+      titleParams: { count: input.openCancelledStandbyCount },
       subtitle: 'Stornierte Termine kurzfristig mit Nachrückern besetzen',
       count: input.openCancelledStandbyCount,
       tone: 'amber',

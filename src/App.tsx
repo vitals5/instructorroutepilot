@@ -11,6 +11,7 @@ import { AuthView } from './components/auth/AuthView';
 import { ToastContainer } from './components/common/ToastContainer';
 import { ConsentBanner } from './components/legal/ConsentBanner';
 import { useAuth } from './store/AuthContext';
+import { useI18n } from './store/I18nContext';
 import { LegalProvider, useLegal } from './store/LegalContext';
 
 function lazyComponent<TProps>(
@@ -47,13 +48,17 @@ const ReConsentModal = lazyComponent(() =>
   import('./components/legal/ReConsentModal').then((m) => m.ReConsentModal),
 );
 
-const RouteLoadingFallback: React.FC = () => (
-  <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
-    Ansicht wird geladen…
-  </div>
-);
+const RouteLoadingFallback: React.FC = () => {
+  const { tr } = useI18n();
+  return (
+    <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
+      {tr('Ansicht wird geladen…')}
+    </div>
+  );
+};
 
 const AppContent: React.FC = () => {
+  const { tr } = useI18n();
   const { user, isAuthReady } = useAuth();
   const { activeDoc } = useLegal();
   const [unsubscribeRouteActive, setUnsubscribeRouteActive] = useState<boolean>(() =>
@@ -146,8 +151,7 @@ const AppContent: React.FC = () => {
   if (!isAuthReady) {
     return (
       <div className="irp-shell-bg flex h-screen items-center justify-center text-sm font-medium text-slate-500">
-        Fahrschulen RoutePilot wird geladen…
-      </div>
+        {tr('Fahrschulen RoutePilot wird geladen…')}</div>
     );
   }
 

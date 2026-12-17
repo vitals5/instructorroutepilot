@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ActiveInstructorTab } from '../../types/api';
+import { useI18n } from '../../store/I18nContext';
 
 interface MobileBottomNavProps {
   activeTab: ActiveInstructorTab;
@@ -35,6 +36,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onQuickCreateStudent,
   onOpenCommandPalette,
 }) => {
+  const { tr } = useI18n();
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
 
   const isMoreActive =
@@ -53,12 +55,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           >
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                Schnell-Aktion wählen
-              </span>
+                {tr('Schnell-Aktion wählen')}</span>
               <button
                 type="button"
                 onClick={() => setQuickSheetOpen(false)}
-                aria-label="Schließen"
+                aria-label={tr('Schließen')}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-4 w-4" />
@@ -75,10 +76,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               >
                 <Plus className="h-5 w-5 shrink-0" />
                 <div>
-                  <div>Neue Fahrstunde anlegen</div>
+                  <div>{tr('Neue Fahrstunde anlegen')}</div>
                   <div className="text-[11px] font-normal text-indigo-100">
-                    Direkt mit Konflikt- &amp; 495-Min-Check buchen
-                  </div>
+                    {tr('Direkt mit Konflikt- & 495-Min-Check buchen')}</div>
                 </div>
               </button>
 
@@ -92,10 +92,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               >
                 <CalendarClock className="h-5 w-5 shrink-0 text-indigo-700" />
                 <div>
-                  <div>Büro-Terminfinder</div>
+                  <div>{tr('Büro-Terminfinder')}</div>
                   <div className="text-[11px] font-normal text-indigo-700">
-                    Besten freien Slot inkl. Umweg-Bewertung finden
-                  </div>
+                    {tr('Besten freien Slot inkl. Umweg-Bewertung finden')}</div>
                 </div>
               </button>
 
@@ -109,10 +108,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               >
                 <UserPlus className="h-5 w-5 shrink-0 text-slate-600" />
                 <div>
-                  <div>+ Schnell-Schüler anlegen</div>
+                  <div>{tr('+ Schnell-Schüler anlegen')}</div>
                   <div className="text-[11px] font-normal text-slate-500">
-                    Name, Klasse &amp; Mobilnummer in 15 Sekunden erfassen
-                  </div>
+                    {tr('Name, Klasse & Mobilnummer in 15 Sekunden erfassen')}</div>
                 </div>
               </button>
 
@@ -126,7 +124,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   className="flex min-h-[44px] items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-start text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Search className="h-4 w-4 shrink-0 text-slate-500" />
-                  <span>Schüler, Fahrzeug oder Einstellung suchen…</span>
+                  <span>{tr('Schüler, Fahrzeug oder Einstellung suchen…')}</span>
                 </button>
               )}
             </div>
@@ -135,7 +133,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       )}
 
       <nav
-        aria-label="Mobile Hauptnavigation"
+        aria-label={tr('Mobile Hauptnavigation')}
         className="no-print fixed inset-x-0 bottom-0 z-[1020] grid grid-cols-5 items-center border-t border-slate-200 bg-white/95 px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.12)] lg:hidden"
       >
         <button
@@ -151,7 +149,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           }`}
         >
           <Calendar className="h-5 w-5" />
-          <span>Kalender</span>
+          <span>{tr('Kalender')}</span>
         </button>
 
         <button
@@ -167,7 +165,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           }`}
         >
           <Sparkles className="h-5 w-5" />
-          <span>KI-Planer</span>
+          <span>{tr('KI-Planer')}</span>
         </button>
 
         <div className="flex items-center justify-center">
@@ -175,7 +173,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             type="button"
             onClick={() => setQuickSheetOpen((prev) => !prev)}
             aria-expanded={quickSheetOpen}
-            aria-label="Schnell-Aktion öffnen"
+            aria-label={tr('Schnell-Aktion öffnen')}
             className={`flex h-12 w-12 -translate-y-2 items-center justify-center rounded-2xl shadow-lg transition-transform active:scale-95 ${
               quickSheetOpen
                 ? 'bg-slate-900 text-white'
@@ -199,7 +197,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           }`}
         >
           <Users className="h-5 w-5" />
-          <span>Schüler</span>
+          <span>{tr('Schüler')}</span>
         </button>
 
         <button
@@ -213,7 +211,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           }`}
         >
           <Menu className="h-5 w-5" />
-          <span>Mehr</span>
+          <span>{tr('Mehr')}</span>
         </button>
       </nav>
     </>

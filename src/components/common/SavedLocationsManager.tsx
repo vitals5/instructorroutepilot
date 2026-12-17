@@ -23,6 +23,7 @@ import type {
   StudentLocationCategory,
   StudentSavedLocationDto,
 } from '../../types/api';
+import { useI18n } from '../../store/I18nContext';
 
 export interface SavedLocationsManagerProps {
   locations: StudentSavedLocationDto[];
@@ -75,6 +76,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
   compact = false,
   title = 'Gespeicherte Abhol- & Zielorte',
 }) => {
+  const { tr } = useI18n();
   const [formOpen, setFormOpen] = useState(false);
   const [editingLoc, setEditingLoc] = useState<StudentSavedLocationDto | null>(null);
   const [label, setLabel] = useState('');
@@ -164,8 +166,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
             <span>{title}</span>
           </h4>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            Schule, Arbeitsplatz oder Bahnhof einmal anlegen und in jedem Zeitfenster mit einem Klick wählen.
-          </p>
+            {tr('Schule, Arbeitsplatz oder Bahnhof einmal anlegen und in jedem Zeitfenster mit einem Klick wählen.')}</p>
         </div>
         {!formOpen && (
           <button
@@ -174,7 +175,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Ort hinzufügen</span>
+            <span>{tr('Ort hinzufügen')}</span>
           </button>
         )}
       </div>
@@ -187,13 +188,13 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div>
-              <p className="font-semibold">Adresse auf Karte nicht eindeutig verortet</p>
+              <p className="font-semibold">{tr('Adresse auf Karte nicht eindeutig verortet')}</p>
               <p>{geocodingWarning}</p>
             </div>
           </div>
           <button
             type="button"
-            aria-label="Warnung schließen"
+            aria-label={tr('Warnung schließen')}
             onClick={() => setGeocodingWarning(null)}
             className="rounded p-0.5 text-amber-700 hover:bg-amber-100"
           >
@@ -212,7 +213,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
         <div className="mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-white p-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800">
-              {editingLoc ? `Ort bearbeiten: ${editingLoc.label}` : 'Neuen Ort anlegen'}
+              {editingLoc ? tr('Ort bearbeiten: {{v0}}', { v0: editingLoc.label }) : tr('Neuen Ort anlegen')}
             </span>
             <button
               type="button"
@@ -226,8 +227,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
           {!editingLoc?.isDefaultHome && (
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Kategorie
-              </label>
+                {tr('Kategorie')}</label>
               <div className="flex flex-wrap gap-1.5">
                 {CATEGORY_ORDER.filter((c) => c !== 'home').map((cat) => {
                   const active = category === cat;
@@ -243,7 +243,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
                       }`}
                     >
                       <CategoryIcon category={cat} className="h-3 w-3" />
-                      <span>{STUDENT_LOCATION_CATEGORY_LABELS[cat]}</span>
+                      <span>{tr(STUDENT_LOCATION_CATEGORY_LABELS[cat])}</span>
                     </button>
                   );
                 })}
@@ -254,20 +254,18 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Bezeichnung *
-              </label>
+                {tr('Bezeichnung *')}</label>
               <input
                 type="text"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                placeholder="z. B. Berufsschule, Bahnhof, Ausbildungsbetrieb"
+                placeholder={tr('z. B. Berufsschule, Bahnhof, Ausbildungsbetrieb')}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
               />
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Adresse *
-              </label>
+                {tr('Adresse *')}</label>
               <input
                 type="text"
                 value={address}
@@ -284,15 +282,14 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
               onClick={closeForm}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
               className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {saving ? 'Speichere & prüfe GPS…' : 'Ort speichern'}
+              {saving ? tr('Speichere & prüfe GPS…') : tr('Ort speichern')}
             </button>
           </div>
         </div>
@@ -300,8 +297,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
 
       {locations.length === 0 ? (
         <p className="mt-2.5 text-xs text-slate-500">
-          Noch keine zusätzlichen Orte angelegt (Standard ist die hinterlegte Wohnadresse).
-        </p>
+          {tr('Noch keine zusätzlichen Orte angelegt (Standard ist die hinterlegte Wohnadresse).')}</p>
       ) : (
         <div className="mt-2.5 space-y-1.5">
           {locations.map((loc) => {
@@ -316,13 +312,12 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
                       <CategoryIcon category={loc.locationCategory} className="h-3 w-3 text-teal-700" />
-                      <span>{STUDENT_LOCATION_CATEGORY_LABELS[loc.locationCategory]}</span>
+                      <span>{tr(STUDENT_LOCATION_CATEGORY_LABELS[loc.locationCategory])}</span>
                     </span>
                     <span className="font-semibold text-slate-900">{loc.label}</span>
                     {loc.isDefaultHome && (
                       <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200">
-                        Standard
-                      </span>
+                        {tr('Standard')}</span>
                     )}
                     <span
                       className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -334,12 +329,12 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
                       {hasGps ? (
                         <>
                           <CheckCircle2 className="h-2.5 w-2.5" />
-                          <span>GPS OK</span>
+                          <span>{tr('GPS OK')}</span>
                         </>
                       ) : (
                         <>
                           <AlertTriangle className="h-2.5 w-2.5" />
-                          <span>Ohne GPS</span>
+                          <span>{tr('Ohne GPS')}</span>
                         </>
                       )}
                     </span>
@@ -353,7 +348,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
                   <button
                     type="button"
                     aria-label={`${loc.label} bearbeiten`}
-                    title="Ort bearbeiten"
+                    title={tr('Ort bearbeiten')}
                     onClick={() => openEditForm(loc)}
                     className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
                   >
@@ -361,7 +356,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
                   </button>
                   {loc.isDefaultHome ? (
                     <span
-                      title="Der primäre Wohnort kann nicht gelöscht werden"
+                      title={tr('Der primäre Wohnort kann nicht gelöscht werden')}
                       className="inline-flex items-center rounded-lg border border-slate-100 bg-slate-50 p-1.5 text-slate-400"
                     >
                       <Lock className="h-3.5 w-3.5" />
@@ -370,7 +365,7 @@ export const SavedLocationsManager: React.FC<SavedLocationsManagerProps> = ({
                     <button
                       type="button"
                       aria-label={`${loc.label} löschen`}
-                      title="Ort löschen"
+                      title={tr('Ort löschen')}
                       disabled={deletingId === loc.id}
                       onClick={() => void handleDelete(loc)}
                       className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-40"

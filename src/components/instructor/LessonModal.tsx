@@ -91,6 +91,7 @@ import type {
 import { Modal } from '../common/Modal';
 import { CategoryBadge, VehicleBadge } from '../common/VehicleBadge';
 import { LessonTopicPicker } from './LessonTopicPicker';
+import { useI18n } from '../../store/I18nContext';
 
 const SERIES_WEEKDAY_PILLS: Array<{ num: number; label: string }> = [
   { num: 1, label: 'Mo' },
@@ -121,6 +122,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   onOpenSignatureModal,
   onClose,
 }) => {
+  const { tr } = useI18n();
   const { user } = useAuth();
   const {
     workspace,
@@ -920,7 +922,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       });
       pushToast(
         'info',
-        `${res.cancelledCount ?? 0} zukünftige Serientermine fahrschulseitig abgesagt.`,
+        tr('{{v0}} zukünftige Serientermine fahrschulseitig abgesagt.', { v0: res.cancelledCount ?? 0 }),
       );
       onClose();
     } catch (err) {
@@ -1004,7 +1006,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           });
           pushToast(
             'success',
-            `${res.updatedCount ?? 0} Serientermine (dieser & zukünftige) aktualisiert.`,
+            tr('{{v0}} Serientermine (dieser & zukünftige) aktualisiert.', { v0: res.updatedCount ?? 0 }),
           );
         } else {
           await updateLesson(initialLesson.id, payload);
@@ -1074,7 +1076,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         });
         pushToast(
           'info',
-          `${res.deletedCount ?? 0} zukünftige Serientermine gelöscht.`,
+          tr('{{v0}} zukünftige Serientermine gelöscht.', { v0: res.deletedCount ?? 0 }),
         );
       } else {
         await deleteLesson(initialLesson.id);
@@ -1089,7 +1091,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      title={initialLesson ? 'Fahrstunde bearbeiten' : 'Neue Fahrstunde anlegen'}
+      title={initialLesson ? tr('Fahrstunde bearbeiten') : tr('Neue Fahrstunde anlegen')}
       onClose={onClose}
       maxWidthClass="max-w-xl"
     >
@@ -1097,10 +1099,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         {liveLesson && !isSigned && isRideActiveStatus(liveLesson.status) && onOpenSignatureModal && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/75 p-3 text-xs">
             <div>
-              <strong className="block text-emerald-950">Digitaler Ausbildungsnachweis</strong>
+              <strong className="block text-emerald-950">{tr('Digitaler Ausbildungsnachweis')}</strong>
               <span className="text-emerald-800">
-                Nach der Fahrt direkt vom Schüler per Finger-Unterschrift quittieren lassen.
-              </span>
+                {tr('Nach der Fahrt direkt vom Schüler per Finger-Unterschrift quittieren lassen.')}</span>
             </div>
             <button
               type="button"
@@ -1108,7 +1109,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
             >
               <PenTool className="h-3.5 w-3.5" />
-              <span>Stunde abschließen &amp; quittieren</span>
+              <span>{tr('Stunde abschließen & quittieren')}</span>
             </button>
           </div>
         )}
@@ -1118,7 +1119,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-bold text-emerald-900">
                 <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                <span>{formatSignatureStatusLabel(liveLesson.signatureStatus)}</span>
+                <span>{tr(formatSignatureStatusLabel(liveLesson.signatureStatus))}</span>
               </div>
               {liveLesson.signedAt && (
                 <span className="text-[11px] text-emerald-800">
@@ -1135,9 +1136,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="flex items-start gap-1.5 text-emerald-900">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                Nachträglicher Änderungsschutz aktiv: Schüler, Datum, Zeit, Kategorie, Fahrzeug und
-                Thema sind gesperrt (interne Notizen bleiben bearbeitbar).
-              </span>
+                {tr('Nachträglicher Änderungsschutz aktiv: Schüler, Datum, Zeit, Kategorie, Fahrzeug und Thema sind gesperrt (interne Notizen bleiben bearbeitbar).')}</span>
             </div>
             {!sigResetOpen ? (
               <button
@@ -1146,7 +1145,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Unterschrift für Korrektur zurücksetzen…</span>
+                <span>{tr('Unterschrift für Korrektur zurücksetzen…')}</span>
               </button>
             ) : (
               <div className="space-y-2 rounded-xl border border-amber-300 bg-white p-2.5">
@@ -1155,7 +1154,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   maxLength={300}
                   value={sigResetReason}
                   onChange={(e) => setSigResetReason(e.target.value)}
-                  placeholder="Korrekturgrund (mind. 3 Zeichen, wird im Audit-Log gespeichert)"
+                  placeholder={tr('Korrekturgrund (mind. 3 Zeichen, wird im Audit-Log gespeichert)')}
                   className="w-full rounded-lg border border-amber-300 px-2.5 py-1.5 text-xs"
                 />
                 <div className="flex justify-end gap-2">
@@ -1165,8 +1164,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     onClick={() => setSigResetOpen(false)}
                     className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
                   >
-                    Abbrechen
-                  </button>
+                    {tr('Abbrechen')}</button>
                   <button
                     type="button"
                     disabled={resettingSig || sigResetReason.trim().length < 3}
@@ -1188,7 +1186,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                   >
                     {resettingSig && <Loader2 className="h-3 w-3 animate-spin" />}
-                    <span>Zurücksetzen bestätigen</span>
+                    <span>{tr('Zurücksetzen bestätigen')}</span>
                   </button>
                 </div>
               </div>
@@ -1202,7 +1200,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-bold text-indigo-950">
                 <Repeat className="h-4 w-4 text-indigo-700" />
-                <span>Serientermin bearbeiten oder stornieren</span>
+                <span>{tr('Serientermin bearbeiten oder stornieren')}</span>
               </div>
               {!isSigned && seriesEditScope === 'this_and_future' && (
                 <button
@@ -1212,8 +1210,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                 >
                   {seriesCancellingFuture
-                    ? 'Sage ab…'
-                    : 'Zukünftige Serientermine absagen'}
+                    ? tr('Sage ab…')
+                    : tr('Zukünftige Serientermine absagen')}
                 </button>
               )}
             </div>
@@ -1225,7 +1223,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   checked={seriesEditScope === 'single'}
                   onChange={() => setSeriesEditScope('single')}
                 />
-                <span>Nur diesen einzelnen Termin</span>
+                <span>{tr('Nur diesen einzelnen Termin')}</span>
               </label>
               <label className="flex cursor-pointer items-center gap-1.5 font-medium">
                 <input
@@ -1234,19 +1232,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   checked={seriesEditScope === 'this_and_future'}
                   onChange={() => setSeriesEditScope('this_and_future')}
                 />
-                <span>Diesen und alle zukünftigen Termine der Serie</span>
+                <span>{tr('Diesen und alle zukünftigen Termine der Serie')}</span>
               </label>
             </div>
             <p className="mt-1 text-[11px] text-indigo-900">
-              Quittierte Termine bleiben immer geschützt und werden nicht überschrieben.
-            </p>
+              {tr('Quittierte Termine bleiben immer geschützt und werden nicht überschrieben.')}</p>
           </div>
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Fahrschüler *
-            </label>
+              {tr('Fahrschüler *')}</label>
             <select
               required
               disabled={isSigned}
@@ -1257,8 +1253,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               {sortedStudents.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.isFavorite ? '★ ' : ''}
-                  {s.fullName} (Klasse {s.licenseClass} · {s.nextLessonVehicle.vehicleCode}
-                  {s.primaryInstructorName ? ` · bei ${s.primaryInstructorName}` : ''})
+                  {s.fullName} {tr('(Klasse')}{' '}{s.licenseClass} · {s.nextLessonVehicle.vehicleCode}
+                  {s.primaryInstructorName ? tr('· bei {{v0}}', { v0: s.primaryInstructorName }) : ''})
                 </option>
               ))}
             </select>
@@ -1302,8 +1298,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Kategorie (Grundausbildung / Sonderfahrt)
-            </label>
+              {tr('Kategorie (Grundausbildung / Sonderfahrt)')}</label>
             <div className="flex flex-wrap gap-1.5">
               {ALL_CALENDAR_RIDE_CATEGORIES.map((cat) => {
                 const active = category === cat;
@@ -1325,7 +1320,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     type="button"
                     disabled={isSigned}
                     onClick={() => handleCategoryChange(cat)}
-                    title={RIDE_CATEGORY_LABELS[cat]}
+                    title={tr(RIDE_CATEGORY_LABELS[cat])}
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                       active
                         ? 'border-teal-700 bg-teal-700 text-white shadow-2xs'
@@ -1340,7 +1335,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Datum *</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Datum *')}</label>
             <input
               type="date"
               required
@@ -1353,7 +1348,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Start</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Start')}</label>
               <input
                 type="time"
                 required
@@ -1364,7 +1359,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Ende</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Ende')}</label>
               <input
                 type="time"
                 required
@@ -1377,7 +1372,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </div>
 
           <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-600">Dauer-Schnellwahl:</span>
+            <span className="text-xs font-semibold text-slate-600">{tr('Dauer-Schnellwahl:')}</span>
             <div className="flex flex-wrap gap-1.5">
               {([45, 90, 135, 180] as const).map((durMin) => {
                 const currentDur = timeToMinutes(endTime) - timeToMinutes(startTime);
@@ -1396,8 +1391,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    {durMin} Min.
-                  </button>
+                    {durMin} {tr('Min.')}</button>
                 );
               })}
             </div>
@@ -1408,14 +1402,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-semibold text-emerald-950">
                   <Layers className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>Sonderfahrt als Block anlegen</span>
+                  <span>{tr('Sonderfahrt als Block anlegen')}</span>
                 </div>
                 <span className="text-[11px] font-medium text-emerald-900">
-                  Absolviert: {specialBlockRec.completedUnits}/{specialBlockRec.requiredUnits}
+                  {tr('Absolviert:')}{' '}{specialBlockRec.completedUnits}/{specialBlockRec.requiredUnits}
                   {specialBlockRec.scheduledUnits > 0
-                    ? ` · Geplant: ${specialBlockRec.scheduledUnits}`
+                    ? tr('· Geplant: {{v0}}', { v0: specialBlockRec.scheduledUnits })
                     : ''}{' '}
-                  · Offen: <strong>{specialBlockRec.remainingUnits} Einh.</strong>
+                  {tr('· Offen:')}{' '}<strong>{specialBlockRec.remainingUnits} {tr('Einh.')}</strong>
                 </span>
               </div>
 
@@ -1442,8 +1436,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       }`}
                     >
                       <span>
-                        {u} Einh. ({u * 45} Min.)
-                      </span>
+                        {u} {tr('Einh. (')}{u * 45} {tr('Min.)')}</span>
                       {isRec && (
                         <span
                           className={`rounded px-1 text-[9px] font-bold uppercase ${
@@ -1452,8 +1445,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                               : 'bg-emerald-100 text-emerald-800'
                           }`}
                         >
-                          Empfohlen
-                        </span>
+                          {tr('Empfohlen')}</span>
                       )}
                     </button>
                   );
@@ -1462,18 +1454,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
               {specialBlockRec.wasCappedToRemaining && (
                 <p className="text-[11px] font-medium text-sky-900">
-                  Hinweis Rest-Einheit: Standard-Blockgröße ({specialBlockRec.preferredUnits} Einh.)
-                  wurde automatisch auf {specialBlockRec.recommendedDurationMin} Min. (
-                  {specialBlockRec.recommendedUnits} Einh.) begrenzt, da nur noch{' '}
-                  {specialBlockRec.remainingUnits} Pflicht-Einheit
-                  {specialBlockRec.remainingUnits === 1 ? '' : 'en'} offen ist.
-                </p>
+                  {tr('Hinweis Rest-Einheit: Standard-Blockgröße (')}{specialBlockRec.preferredUnits} {tr('Einh.) wurde automatisch auf')}{' '}{specialBlockRec.recommendedDurationMin} {tr('Min. (')}{' '}{specialBlockRec.recommendedUnits} {tr('Einh.) begrenzt, da nur noch')}{' '}
+                  {specialBlockRec.remainingUnits} {tr('Pflicht-Einheit')}{' '}{specialBlockRec.remainingUnits === 1 ? '' : 'en'} {tr('offen ist.')}</p>
               )}
 
               {specialBlockRec.packageBreakdown.length > 0 && (
                 <p className="text-[11px] text-slate-600">
-                  Rest-Aufteilung laut Ketten-Regel: {specialBlockRec.packageBreakdown.join(' + ')} Einh.
-                </p>
+                  {tr('Rest-Aufteilung laut Ketten-Regel:')}{' '}{specialBlockRec.packageBreakdown.join(' + ')} {tr('Einh.')}</p>
               )}
 
               {specialExcessWarning && (
@@ -1494,8 +1481,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           >
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-800">
-                Abhol-/Zielort, Fahrzeug &amp; Filiale
-              </div>
+                {tr('Abhol-/Zielort, Fahrzeug & Filiale')}</div>
               <div className="truncate text-[11px] text-slate-500">
                 {pickupLabel || 'Wohnort'}
                 {dropoffLabel && dropoffLabel !== pickupLabel ? ` → ${dropoffLabel}` : ''} ·{' '}
@@ -1513,13 +1499,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="space-y-3 border-t border-slate-100 p-3.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Filiale</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Filiale')}</label>
                   <select
                     value={branchId}
                     onChange={(e) => setBranchId(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="">Keine Filiale</option>
+                    <option value="">{tr('Keine Filiale')}</option>
                     {workspace.branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -1530,8 +1516,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Hauptfahrzeug (Terminvorgabe)
-                  </label>
+                    {tr('Hauptfahrzeug (Terminvorgabe)')}</label>
                   <select
                     disabled={isSigned}
                     value={vehicleOverrideId}
@@ -1539,11 +1524,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
                   >
                     <option value="">
-                      Automatisch ({selectedStudent?.nextLessonVehicle.vehicleCode ?? 'Regel'})
+                      {tr('Automatisch (')}{selectedStudent?.nextLessonVehicle.vehicleCode ?? 'Regel'})
                     </option>
                     {workspace.vehicles.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {v.code} · {VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']}
+                        {v.code} · {tr(VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual'])}
                       </option>
                     ))}
                   </select>
@@ -1551,8 +1536,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Zweitfahrzeug / Anhänger / Begleitung
-                  </label>
+                    {tr('Zweitfahrzeug / Anhänger / Begleitung')}</label>
                   <select
                     disabled={isSigned}
                     value={secondaryVehicleId}
@@ -1561,12 +1545,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   >
                     <option value="">
                       {selectedStudent?.licenseClass === 'BE'
-                        ? 'Keines (Übungsstunde ohne Anhänger)'
-                        : 'Keines'}
+                        ? tr('Keines (Übungsstunde ohne Anhänger)')
+                        : tr('Keines')}
                     </option>
                     {workspace.vehicles.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {v.code} · {v.label} ({VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual']})
+                        {v.code} · {v.label} ({tr(VEHICLE_TYPE_LABELS[v.vehicleType ?? 'car_manual'])})
                       </option>
                     ))}
                   </select>
@@ -1574,9 +1558,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     ['A', 'A2', 'A1', 'AM'].includes(selectedStudent.licenseClass) &&
                     !secondaryVehicleId && (
                       <p className="mt-1 text-[11px] font-medium text-amber-700">
-                        Hinweis: Motorrad-Schulung ({selectedStudent.licenseClass}) benötigt ein
-                        Begleitfahrzeug (PKW, Schalter oder Automatik).
-                      </p>
+                        {tr('Hinweis: Motorrad-Schulung (')}{selectedStudent.licenseClass}{tr(') benötigt ein Begleitfahrzeug (PKW, Schalter oder Automatik).')}</p>
                     )}
                   {selectedStudent?.licenseClass === 'BE' &&
                     (category === 'overland' ||
@@ -1585,15 +1567,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       category === 'special_class') &&
                     !secondaryVehicleId && (
                       <p className="mt-1 text-[11px] font-medium text-amber-700">
-                        Pflichthinweis BE: Für die 5 vorgeschriebenen Sonderfahrten (3× Überland, 1×
-                        Autobahn, 1× Nacht) ist ein Anhänger erforderlich.
-                      </p>
+                        {tr('Pflichthinweis BE: Für die 5 vorgeschriebenen Sonderfahrten (3× Überland, 1× Autobahn, 1× Nacht) ist ein Anhänger erforderlich.')}</p>
                     )}
                   {selectedStudent?.licenseClass === 'BE' && category === 'regular' && (
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Klasse BE: Bei Übungsstunden ist der Anhänger optional und das Zugfahrzeug
-                      (Schalter/Automatik) flexibel. Pflicht mit Anhänger sind die 5 Sonderfahrten.
-                    </p>
+                      {tr('Klasse BE: Bei Übungsstunden ist der Anhänger optional und das Zugfahrzeug (Schalter/Automatik) flexibel. Pflicht mit Anhänger sind die 5 Sonderfahrten.')}</p>
                   )}
                 </div>
               </div>
@@ -1847,7 +1825,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                     <Route className="h-3.5 w-3.5 text-teal-700" />
-                    <span>Abhol- &amp; Zielort</span>
+                    <span>{tr('Abhol- & Zielort')}</span>
                   </span>
                   {matchingSlot && (
                     <button
@@ -1856,7 +1834,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
                     >
                       <Navigation className="h-3 w-3" />
-                      <span>Aus passendem Zeitfenster übernehmen</span>
+                      <span>{tr('Aus passendem Zeitfenster übernehmen')}</span>
                     </button>
                   )}
                 </div>
@@ -1864,16 +1842,15 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Abholort
-                    </label>
+                      {tr('Abholort')}</label>
                     <select
                       value={pickupPreset}
                       onChange={(e) => applyPickupPreset(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
                     >
-                      <option value="home">Wohnort Fahrschüler</option>
+                      <option value="home">{tr('Wohnort Fahrschüler')}</option>
                       {savedLocs.length > 0 && (
-                        <optgroup label="Gespeicherte Schüler-Orte">
+                        <optgroup label={tr('Gespeicherte Schüler-Orte')}>
                           {savedLocs.map((loc) => (
                             <option key={loc.id} value={`student_loc:${loc.id}`}>
                               {loc.label}
@@ -1882,24 +1859,24 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                         </optgroup>
                       )}
                       {(workspace?.branches.length ?? 0) > 0 && (
-                        <optgroup label="Filialen">
+                        <optgroup label={tr('Filialen')}>
                           {workspace?.branches.map((b) => (
                             <option key={b.id} value={`branch:${b.id}`}>
-                              Filiale: {b.name}
+                              {tr('Filiale:')}{' '}{b.name}
                             </option>
                           ))}
                         </optgroup>
                       )}
                       {activeSpecials.length > 0 && (
-                        <optgroup label="Sonder-Treffpunkte">
+                        <optgroup label={tr('Sonder-Treffpunkte')}>
                           {activeSpecials.map((sl) => (
                             <option key={sl.id} value={`special:${sl.id}`}>
-                              Treffpunkt: {sl.label}
+                              {tr('Treffpunkt:')}{' '}{sl.label}
                             </option>
                           ))}
                         </optgroup>
                       )}
-                      <option value="manual">Manuell / Typ wählen…</option>
+                      <option value="manual">{tr('Manuell / Typ wählen…')}</option>
                     </select>
 
                     {pickupPreset === 'manual' && (
@@ -1913,10 +1890,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                           }}
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         >
-                          <option value="home">Wohnort Fahrschüler</option>
-                          <option value="branch">Fahrschul-Filiale</option>
-                          <option value="meeting_point">Treffpunkt (Anhänger / Zweirad / Sonderort)</option>
-                          <option value="custom">Abweichende Adresse</option>
+                          <option value="home">{tr('Wohnort Fahrschüler')}</option>
+                          <option value="branch">{tr('Fahrschul-Filiale')}</option>
+                          <option value="meeting_point">{tr('Treffpunkt (Anhänger / Zweirad / Sonderort)')}</option>
+                          <option value="custom">{tr('Abweichende Adresse')}</option>
                         </select>
                         {(pickupType === 'custom' || pickupType === 'meeting_point') && (
                           <input
@@ -1940,17 +1917,16 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Zielort
-                    </label>
+                      {tr('Zielort')}</label>
                     <select
                       value={dropoffPreset}
                       onChange={(e) => applyDropoffPreset(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
                     >
-                      <option value="same_as_pickup">Wie Abholort</option>
-                      <option value="home">Wohnort Fahrschüler</option>
+                      <option value="same_as_pickup">{tr('Wie Abholort')}</option>
+                      <option value="home">{tr('Wohnort Fahrschüler')}</option>
                       {savedLocs.length > 0 && (
-                        <optgroup label="Gespeicherte Schüler-Orte">
+                        <optgroup label={tr('Gespeicherte Schüler-Orte')}>
                           {savedLocs.map((loc) => (
                             <option key={loc.id} value={`student_loc:${loc.id}`}>
                               {loc.label}
@@ -1959,24 +1935,24 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                         </optgroup>
                       )}
                       {(workspace?.branches.length ?? 0) > 0 && (
-                        <optgroup label="Filialen">
+                        <optgroup label={tr('Filialen')}>
                           {workspace?.branches.map((b) => (
                             <option key={b.id} value={`branch:${b.id}`}>
-                              Filiale: {b.name}
+                              {tr('Filiale:')}{' '}{b.name}
                             </option>
                           ))}
                         </optgroup>
                       )}
                       {activeSpecials.length > 0 && (
-                        <optgroup label="Sonder-Treffpunkte">
+                        <optgroup label={tr('Sonder-Treffpunkte')}>
                           {activeSpecials.map((sl) => (
                             <option key={sl.id} value={`special:${sl.id}`}>
-                              Treffpunkt: {sl.label}
+                              {tr('Treffpunkt:')}{' '}{sl.label}
                             </option>
                           ))}
                         </optgroup>
                       )}
-                      <option value="manual">Manuell / Typ wählen…</option>
+                      <option value="manual">{tr('Manuell / Typ wählen…')}</option>
                     </select>
 
                     {dropoffPreset === 'manual' && (
@@ -1990,10 +1966,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                           }}
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         >
-                          <option value="home">Wohnort Fahrschüler</option>
-                          <option value="branch">Fahrschul-Filiale</option>
-                          <option value="meeting_point">Treffpunkt (Anhänger / Zweirad / Sonderort)</option>
-                          <option value="custom">Abweichende Adresse</option>
+                          <option value="home">{tr('Wohnort Fahrschüler')}</option>
+                          <option value="branch">{tr('Fahrschul-Filiale')}</option>
+                          <option value="meeting_point">{tr('Treffpunkt (Anhänger / Zweirad / Sonderort)')}</option>
+                          <option value="custom">{tr('Abweichende Adresse')}</option>
                         </select>
                         {(dropoffType === 'custom' || dropoffType === 'meeting_point') && (
                           <input
@@ -2033,9 +2009,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                             : 'bg-slate-200/80 text-slate-700'
                         }`}
                       >
-                        Anfahrt von vorherigem Termin ({prevRide?.endTime}): ~{prevTransferMin}{' '}
-                        Min. (Lücke {prevGapMin} Min.)
-                      </span>
+                        {tr('Anfahrt von vorherigem Termin (')}{prevRide?.endTime}): ~{prevTransferMin}{' '}
+                        {tr('Min. (Lücke')}{' '}{prevGapMin} {tr('Min.)')}</span>
                     )}
                     {nextTransferMin !== null && nextGapMin !== null && (
                       <span
@@ -2045,9 +2020,8 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                             : 'bg-slate-200/80 text-slate-700'
                         }`}
                       >
-                        Weg zum nächsten Termin ({nextRide?.startTime}): ~{nextTransferMin}{' '}
-                        Min. (Lücke {nextGapMin} Min.)
-                      </span>
+                        {tr('Weg zum nächsten Termin (')}{nextRide?.startTime}): ~{nextTransferMin}{' '}
+                        {tr('Min. (Lücke')}{' '}{nextGapMin} {tr('Min.)')}</span>
                     )}
                   </div>
                 )}
@@ -2066,18 +2040,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           >
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-800">
-                Thema, Notizen, Status &amp; Kompetenz-Ampel
-              </div>
+                {tr('Thema, Notizen, Status & Kompetenz-Ampel')}</div>
               <div className="truncate text-[11px] text-slate-500">
                 {status === 'confirmed'
-                  ? 'Bestätigt'
+                  ? tr('Bestätigt')
                   : status === 'locked'
                     ? 'Fixiert'
                     : status === 'completed'
                       ? 'Absolviert'
                       : status}{' '}
-                · {lessonTopic.trim() ? lessonTopic.trim() : 'Ohne Thema'}
-                {internalNotes.trim() ? ' · Notiz hinterlegt' : ''}
+                · {lessonTopic.trim() ? lessonTopic.trim() : tr('Ohne Thema')}
+                {internalNotes.trim() ? tr('· Notiz hinterlegt') : ''}
               </div>
             </div>
             {accordionDetailsOpen ? (
@@ -2091,37 +2064,33 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="grid grid-cols-1 gap-3 border-t border-slate-100 p-3.5 sm:grid-cols-2">
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{tr('Status')}</label>
             <select
               disabled={isSigned}
               value={status}
               onChange={(e) => setStatus(e.target.value as LessonStatus)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             >
-              <option value="confirmed">Bestätigt</option>
-              <option value="locked">Fixiert (gesperrt für KI)</option>
-              <option value="completed">Absolviert / wahrgenommen (zählt auf Konto)</option>
-              <option value="draft">KI-Entwurf</option>
-              <option value="cancelled">Abgesagt (kostenfrei · blockiert nichts)</option>
+              <option value="confirmed">{tr('Bestätigt')}</option>
+              <option value="locked">{tr('Fixiert (gesperrt für KI)')}</option>
+              <option value="completed">{tr('Absolviert / wahrgenommen (zählt auf Konto)')}</option>
+              <option value="draft">{tr('KI-Entwurf')}</option>
+              <option value="cancelled">{tr('Abgesagt (kostenfrei · blockiert nichts)')}</option>
               <option value="cancelled_by_student">
-                Vom Schüler abgesagt (kostenfrei · blockiert nichts)
-              </option>
+                {tr('Vom Schüler abgesagt (kostenfrei · blockiert nichts)')}</option>
               <option value="cancelled_by_school">
-                Fahrschulseitig abgesagt / Ausfall (kostenfrei)
-              </option>
+                {tr('Fahrschulseitig abgesagt / Ausfall (kostenfrei)')}</option>
               <option value="cancelled_billable">
-                Kostenpflichtig abgesagt (Abrechnung · blockiert nichts)
-              </option>
+                {tr('Kostenpflichtig abgesagt (Abrechnung · blockiert nichts)')}</option>
               <option value="cancelled_free">
-                Kostenfrei storniert (Slot übernommen · blockiert nichts)
-              </option>
-              <option value="no_show">Nicht erschienen (blockiert nichts)</option>
+                {tr('Kostenfrei storniert (Slot übernommen · blockiert nichts)')}</option>
+              <option value="no_show">{tr('Nicht erschienen (blockiert nichts)')}</option>
             </select>
             {(status === 'completed' || status === 'cancelled_billable') && (
               <p className="mt-1 text-[11px] text-teal-800">
-                Erscheint automatisch im Abrechnungs-Abgleich (Status:{' '}
+                {tr('Erscheint automatisch im Abrechnungs-Abgleich (Status:')}{' '}
                 <strong>
-                  {BILLING_SYNC_STATUS_LABELS[initialLesson?.billingSyncStatus ?? 'pending']}
+                  {tr(BILLING_SYNC_STATUS_LABELS[initialLesson?.billingSyncStatus ?? 'pending'])}
                 </strong>
                 ).
               </p>
@@ -2129,8 +2098,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             {status === 'completed' && selectedStudent && (
               <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50/75 p-2.5 space-y-1.5">
                 <div className="text-[11px] font-semibold text-slate-700">
-                  Schnell-Check Kompetenz-Ampel (optional):
-                </div>
+                  {tr('Schnell-Check Kompetenz-Ampel (optional):')}</div>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {(workspace.school?.competencyAreas?.length
                     ? workspace.school.competencyAreas
@@ -2183,13 +2151,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Planungs- / KI-Hinweis (intern)
-            </label>
+              {tr('Planungs- / KI-Hinweis (intern)')}</label>
             <input
               type="text"
               value={aiNote}
               onChange={(e) => setAiNote(e.target.value)}
-              placeholder="Optionaler Ablauf-Hinweis"
+              placeholder={tr('Optionaler Ablauf-Hinweis')}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -2199,7 +2166,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
                 <div className="mb-1 flex items-center gap-1.5 font-semibold text-emerald-900">
                   <Lock className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>Thema der Fahrstunde (durch Schüler-Quittung gesperrt)</span>
+                  <span>{tr('Thema der Fahrstunde (durch Schüler-Quittung gesperrt)')}</span>
                 </div>
                 <p className="text-slate-800">{lessonTopic.trim() || 'Kein Thema hinterlegt'}</p>
               </div>
@@ -2224,18 +2191,17 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Lock className="h-3.5 w-3.5 text-amber-700" />
-                <span>Interne Notiz (nur für Fahrschule)</span>
+                <span>{tr('Interne Notiz (nur für Fahrschule)')}</span>
               </label>
               <span className="rounded-full border border-amber-300 bg-amber-100/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                Nur intern – nicht für Schüler sichtbar
-              </span>
+                {tr('Nur intern – nicht für Schüler sichtbar')}</span>
             </div>
             <textarea
               rows={2}
               maxLength={1500}
               value={internalNotes}
               onChange={(e) => setInternalNotes(e.target.value)}
-              placeholder="Interne Notizen zu Lernstand, Manöver-Schwerpunkt oder Prüfreife (niemals im Schüler-Portal)"
+              placeholder={tr('Interne Notizen zu Lernstand, Manöver-Schwerpunkt oder Prüfreife (niemals im Schüler-Portal)')}
               className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
             />
             <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-snug text-slate-500">
@@ -2251,7 +2217,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           <div className="space-y-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
             <div className="flex items-center gap-1.5 font-semibold">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
-              <span>Hinweis zur Prüfungsreife (nicht blockierend)</span>
+              <span>{tr('Hinweis zur Prüfungsreife (nicht blockierend)')}</span>
             </div>
             {examMilestoneWarnings.map((w) => (
               <p key={w.code} className="text-[11px]">
@@ -2269,12 +2235,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           >
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-800">
-                Serientermin, Entwurfsmodus &amp; Benachrichtigung
-              </div>
+                {tr('Serientermin, Entwurfsmodus & Benachrichtigung')}</div>
               <div className="truncate text-[11px] text-slate-500">
-                {saveAsDraft ? 'Entwurf (intern)' : 'Veröffentlicht'}
-                {seriesEnabled ? ` · Serie (${selectedSeriesDates.length} Termine)` : ''}
-                {!saveAsDraft && sendCreationEmail ? ' · E-Mail an Schüler' : ''}
+                {saveAsDraft ? tr('Entwurf (intern)') : tr('Veröffentlicht')}
+                {seriesEnabled ? tr('· Serie ({{v0}} Termine)', { v0: selectedSeriesDates.length }) : ''}
+                {!saveAsDraft && sendCreationEmail ? tr('· E-Mail an Schüler') : ''}
               </div>
             </div>
             {accordionSeriesOpen ? (
@@ -2298,11 +2263,11 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     }}
                     className="h-4 w-4 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
                   />
-                  <span>Als Entwurf speichern (noch unsichtbar für Schüler &amp; Kalender-Feed)</span>
+                  <span>{tr('Als Entwurf speichern (noch unsichtbar für Schüler & Kalender-Feed)')}</span>
                 </label>
                 {initialLesson?.buddyHandoverFirstName && (
                   <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-semibold text-violet-900 ring-1 ring-violet-200">
-                    🤝 Übergabe mit {initialLesson.buddyHandoverFirstName}
+                    {tr('🤝 Übergabe mit')}{' '}{initialLesson.buddyHandoverFirstName}
                   </span>
                 )}
               </div>
@@ -2325,11 +2290,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <span>
                 <strong className="flex items-center gap-1.5 text-slate-900">
                   <Repeat className="h-3.5 w-3.5 text-indigo-700" />
-                  <span>Als wöchentlichen Serientermin anlegen</span>
+                  <span>{tr('Als wöchentlichen Serientermin anlegen')}</span>
                 </strong>
                 <span className="text-slate-600">
-                  Plant bis zu {MAX_SERIES_OCCURRENCES} feste Stamm-Termine im gleichen Zeitslot (standardmäßig fixiert für den KI-Planer).
-                </span>
+                  {tr('Plant bis zu')}{' '}{MAX_SERIES_OCCURRENCES} {tr('feste Stamm-Termine im gleichen Zeitslot (standardmäßig fixiert für den KI-Planer).')}</span>
               </span>
             </label>
 
@@ -2338,8 +2302,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Rhythmus
-                    </label>
+                      {tr('Rhythmus')}</label>
                     <select
                       value={seriesIntervalWeeks}
                       onChange={(e) =>
@@ -2347,14 +2310,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       }
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                     >
-                      <option value={1}>{SERIES_INTERVAL_LABELS[1]}</option>
-                      <option value={2}>{SERIES_INTERVAL_LABELS[2]}</option>
+                      <option value={1}>{tr(SERIES_INTERVAL_LABELS[1])}</option>
+                      <option value={2}>{tr(SERIES_INTERVAL_LABELS[2])}</option>
                     </select>
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Laufzeit
-                    </label>
+                      {tr('Laufzeit')}</label>
                     <select
                       value={seriesEndMode}
                       onChange={(e) =>
@@ -2362,16 +2324,15 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       }
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                     >
-                      <option value="count">Anzahl Termine (1–12)</option>
-                      <option value="until">Enddatum festlegen</option>
+                      <option value="count">{tr('Anzahl Termine (1–12)')}</option>
+                      <option value="until">{tr('Enddatum festlegen')}</option>
                     </select>
                   </div>
                   <div>
                     {seriesEndMode === 'count' ? (
                       <>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Anzahl ({plannedSeriesDates.length} Termine)
-                        </label>
+                          {tr('Anzahl (')}{plannedSeriesDates.length} {tr('Termine)')}</label>
                         <div className="flex items-center gap-1">
                           {[4, 6, 8, 12].map((n) => (
                             <button
@@ -2407,7 +2368,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     ) : (
                       <>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Enddatum (max. {MAX_SERIES_OCCURRENCES})
+                          {tr('Enddatum (max.')}{' '}{MAX_SERIES_OCCURRENCES})
                         </label>
                         <input
                           type="date"
@@ -2424,8 +2385,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="mb-1 block text-[11px] font-semibold text-slate-700">
-                      Wochentage (Mehrfachauswahl möglich)
-                    </span>
+                      {tr('Wochentage (Mehrfachauswahl möglich)')}</span>
                     <div className="flex flex-wrap gap-1">
                       {SERIES_WEEKDAY_PILLS.map((wd) => {
                         const active = seriesWeekdays.includes(wd.num);
@@ -2450,7 +2410,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-600">
-                    Vorgeschlagene Daten: {plannedSeriesDates.map(formatDateDe).join(', ') || '—'}
+                    {tr('Vorgeschlagene Daten:')}{' '}{plannedSeriesDates.map(formatDateDe).join(', ') || '—'}
                   </span>
                   <button
                     type="button"
@@ -2463,14 +2423,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     ) : (
                       <CheckCircle2 className="h-3.5 w-3.5" />
                     )}
-                    <span>Termine &amp; Konflikte prüfen</span>
+                    <span>{tr('Termine & Konflikte prüfen')}</span>
                   </button>
                 </div>
 
                 {seriesPreview && (
                   <div className="space-y-2 rounded-lg border border-indigo-200 bg-white p-2.5">
                     <div className="font-semibold text-slate-900">
-                      {seriesPreview.summaryText} · Ausgewählt: {selectedSeriesDates.length}
+                      {seriesPreview.summaryText} {tr('· Ausgewählt:')}{' '}{selectedSeriesDates.length}
                     </div>
                     <div className="max-h-64 space-y-1.5 overflow-y-auto">
                       {seriesPreview.occurrences.map((occ) => {
@@ -2501,33 +2461,31 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                                     </span>
                                     {occ.isAdjusted && (
                                       <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
-                                        Angepasst (statt {formatDateDe(origKey)})
+                                        {tr('Angepasst (statt')}{' '}{formatDateDe(origKey)})
                                       </span>
                                     )}
                                     {occ.holidayName && (
                                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
-                                        Feiertag: {occ.holidayName}
+                                        {tr('Feiertag:')}{' '}{occ.holidayName}
                                       </span>
                                     )}
                                     {occ.preferenceMatch === 'preferred' && (
                                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                                        Wunschzeit
-                                      </span>
+                                        {tr('Wunschzeit')}</span>
                                     )}
                                     {occ.preferenceMatch === 'blocked' && (
                                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
-                                        Gesperrt
-                                      </span>
+                                        {tr('Gesperrt')}</span>
                                     )}
                                   </div>
                                   {occ.conflicts.length > 0 && (
                                     <div className="text-[11px] text-amber-900">
-                                      Konflikt: {occ.conflicts.join(' · ')}
+                                      {tr('Konflikt:')}{' '}{occ.conflicts.join(' · ')}
                                     </div>
                                   )}
                                   {occ.warnings.length > 0 && (
                                     <div className="text-[11px] text-slate-600">
-                                      Hinweis: {occ.warnings.join(' · ')}
+                                      {tr('Hinweis:')}{' '}{occ.warnings.join(' · ')}
                                     </div>
                                   )}
                                 </div>
@@ -2538,16 +2496,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                                   onClick={() => startEditSeriesOccurrence(occ)}
                                   className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
                                 >
-                                  Anpassen
-                                </button>
+                                  {tr('Anpassen')}</button>
                                 {occ.isAdjusted && (
                                   <button
                                     type="button"
                                     onClick={() => resetSeriesOccurrenceOverride(origKey)}
                                     className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 hover:bg-indigo-100"
                                   >
-                                    Zurücksetzen
-                                  </button>
+                                    {tr('Zurücksetzen')}</button>
                                 )}
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -2556,7 +2512,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                                       : 'bg-emerald-200 text-emerald-950'
                                   }`}
                                 >
-                                  {occ.hasConflict ? 'Konflikt' : 'Frei'}
+                                  {occ.hasConflict ? tr('Konflikt') : tr('Frei')}
                                 </span>
                               </div>
                             </div>
@@ -2565,8 +2521,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                               <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-200/80 pt-2">
                                 <div>
                                   <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">
-                                    Ausweichdatum
-                                  </label>
+                                    {tr('Ausweichdatum')}</label>
                                   <input
                                     type="date"
                                     value={overrideDraftDate}
@@ -2576,8 +2531,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                                 </div>
                                 <div>
                                   <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">
-                                    Start
-                                  </label>
+                                    {tr('Start')}</label>
                                   <input
                                     type="time"
                                     value={overrideDraftStart}
@@ -2587,8 +2541,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                                 </div>
                                 <div>
                                   <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">
-                                    Ende
-                                  </label>
+                                    {tr('Ende')}</label>
                                   <input
                                     type="time"
                                     value={overrideDraftEnd}
@@ -2602,15 +2555,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                                   onClick={applySeriesOccurrenceOverride}
                                   className="rounded-lg bg-indigo-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
                                 >
-                                  Übernehmen &amp; neu prüfen
-                                </button>
+                                  {tr('Übernehmen & neu prüfen')}</button>
                                 <button
                                   type="button"
                                   onClick={() => setEditingSeriesOrigDate(null)}
                                   className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                                 >
-                                  Abbrechen
-                                </button>
+                                  {tr('Abbrechen')}</button>
                               </div>
                             )}
                           </div>
@@ -2642,11 +2593,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               />
               <span>
                 <strong className="block text-slate-900">
-                  Termin-E-Mail inkl. Kalenderdatei (.ics) sofort an Fahrschüler senden
-                </strong>
+                  {tr('Termin-E-Mail inkl. Kalenderdatei (.ics) sofort an Fahrschüler senden')}</strong>
                 <span className="text-slate-600">
                   {status !== 'confirmed' && status !== 'locked'
-                    ? 'Hinweis: Nur bestätigte oder fixierte künftige Termine lösen eine Termin-E-Mail aus.'
+                    ? tr('Hinweis: Nur bestätigte oder fixierte künftige Termine lösen eine Termin-E-Mail aus.')
                     : !selectedStudent?.isActive || selectedStudent?.accountStatus === 'disabled'
                       ? 'Hinweis: Schülerkonto ist deaktiviert – es wird keine E-Mail versendet.'
                       : !selectedStudent?.email?.trim()
@@ -2668,8 +2618,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <Moon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div>
               <div className="font-semibold">
-                Dunkelheits-Hinweis (Nachtfahrt · nicht blockierend)
-              </div>
+                {tr('Dunkelheits-Hinweis (Nachtfahrt · nicht blockierend)')}</div>
               <p className="mt-0.5 text-[11px]">{nightDarknessWarning.warningMessage}</p>
             </div>
           </div>
@@ -2687,14 +2636,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
               <span>
-                § 28 FahrlG-Tagesvorschau ({formatDateDe(date)}):{' '}
-                {liveFahrlgStatus.practicalMinutes} / {liveFahrlgStatus.maxDailyPracticalMinutes} Min. (
-                {liveFahrlgStatus.practicalUnits} EH)
-              </span>
+                {tr('§ 28 FahrlG-Tagesvorschau (')}{formatDateDe(date)}):{' '}
+                {liveFahrlgStatus.practicalMinutes} / {liveFahrlgStatus.maxDailyPracticalMinutes} {tr('Min. (')}{' '}{liveFahrlgStatus.practicalUnits} {tr('EH)')}</span>
               <span>
                 {liveFahrlgStatus.limitExceeded
-                  ? `+${liveFahrlgStatus.exceededByMinutes} Min. drüber`
-                  : `Noch ${liveFahrlgStatus.remainingMinutes} Min. frei`}
+                  ? tr('+{{v0}} Min. drüber', { v0: liveFahrlgStatus.exceededByMinutes })
+                  : tr('Noch {{v0}} Min. frei', { v0: liveFahrlgStatus.remainingMinutes })}
               </span>
             </div>
             {liveFahrlgStatus.warnings.map((w, idx) => (
@@ -2704,8 +2651,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             ))}
             {requiresFahrlgStrictBlock && (
               <p className="font-semibold text-rose-800">
-                Speichern gesperrt: Tageslimit gemäß schulweiter FahrlG-Regel (strict_block) überschritten.
-              </p>
+                {tr('Speichern gesperrt: Tageslimit gemäß schulweiter FahrlG-Regel (strict_block) überschritten.')}</p>
             )}
             {needsFahrlgOverrideCheckbox && (
               <label className="mt-1 flex items-start gap-2 rounded-lg border border-amber-300 bg-white/80 p-2 font-medium text-amber-950">
@@ -2716,9 +2662,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
                 />
                 <span>
-                  Trotz FahrlG-Warnung speichern und Compliance-Hinweis ausdrücklich bestätigen
-                  (wird im Audit-Protokoll vermerkt).
-                </span>
+                  {tr('Trotz FahrlG-Warnung speichern und Compliance-Hinweis ausdrücklich bestätigen (wird im Audit-Protokoll vermerkt).')}</span>
               </label>
             )}
           </div>
@@ -2728,24 +2672,21 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           <div className="space-y-2 rounded-xl border border-indigo-300 bg-indigo-50 p-3 text-xs text-indigo-950">
             <div className="flex items-center gap-1.5 font-bold">
               <ShieldAlert className="h-4 w-4 shrink-0 text-indigo-700" />
-              <span>B197-Prüfungsanmelde-Wächter (§ 17a FeV)</span>
+              <span>{tr('B197-Prüfungsanmelde-Wächter (§ 17a FeV)')}</span>
             </div>
             <p>
-              Für <strong>{b197ErrorDetails.studentName}</strong> fehlen noch Voraussetzungen:{' '}
+              {tr('Für')}{' '}<strong>{b197ErrorDetails.studentName}</strong> {tr('fehlen noch Voraussetzungen:')}{' '}
               {b197ErrorDetails.missingManualMinutes > 0 && (
                 <span>
                   <strong>
-                    {b197ErrorDetails.missingManualMinutes} Min. (
-                    {b197ErrorDetails.missingManualUnits} Einheiten)
-                  </strong>{' '}
-                  Schaltwagenpraxis
-                </span>
+                    {b197ErrorDetails.missingManualMinutes} {tr('Min. (')}{' '}{b197ErrorDetails.missingManualUnits} {tr('Einheiten)')}</strong>{' '}
+                  {tr('Schaltwagenpraxis')}</span>
               )}
               {b197ErrorDetails.missingManualMinutes > 0 &&
                 b197ErrorDetails.missingTestDrive &&
                 ' sowie '}
               {b197ErrorDetails.missingTestDrive && (
-                <span>die quittierte 15-Min.-Testfahrt</span>
+                <span>{tr('die quittierte 15-Min.-Testfahrt')}</span>
               )}
               .
             </p>
@@ -2759,9 +2700,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
                   />
                   <span>
-                    Prüfungstermin trotzdem anlegen (z. B. fehlende Schaltstunden sind bis zum
-                    Prüfungstag fest eingeplant) und im Audit-Log dokumentieren
-                  </span>
+                    {tr('Prüfungstermin trotzdem anlegen (z. B. fehlende Schaltstunden sind bis zum Prüfungstag fest eingeplant) und im Audit-Log dokumentieren')}</span>
                 </label>
                 {confirmB197Override && (
                   <input
@@ -2771,16 +2710,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     maxLength={500}
                     value={b197OverrideReason}
                     onChange={(e) => setB197OverrideReason(e.target.value)}
-                    placeholder="Pflicht-Begründung für Audit-Log (mind. 5 Zeichen)…"
+                    placeholder={tr('Pflicht-Begründung für Audit-Log (mind. 5 Zeichen)…')}
                     className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
                   />
                 )}
               </div>
             ) : (
               <p className="font-semibold text-rose-800">
-                Buchung blockiert: Der schulweite B197-Wächter (strict_block) erlaubt die
-                Prüfungsbuchung erst nach vollständigem B197-Nachweis.
-              </p>
+                {tr('Buchung blockiert: Der schulweite B197-Wächter (strict_block) erlaubt die Prüfungsbuchung erst nach vollständigem B197-Nachweis.')}</p>
             )}
           </div>
         )}
@@ -2789,7 +2726,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           <div className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
             <div className="flex items-center gap-1.5 font-semibold">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-700" />
-              <span>Konflikt erkannt</span>
+              <span>{tr('Konflikt erkannt')}</span>
             </div>
             {liveConflicts.map((msg, i) => (
               <p key={i}>{msg}</p>
@@ -2802,21 +2739,19 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           {initialLesson ? (
             confirmDelete ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-semibold text-rose-700">Wirklich löschen?</span>
+                <span className="text-xs font-semibold text-rose-700">{tr('Wirklich löschen?')}</span>
                 <button
                   type="button"
                   onClick={() => void handleDelete()}
                   className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                 >
-                  Ja, endgültig löschen
-                </button>
+                  {tr('Ja, endgültig löschen')}</button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
                   className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
                 >
-                  Abbrechen
-                </button>
+                  {tr('Abbrechen')}</button>
               </div>
             ) : (
               <button
@@ -2825,13 +2760,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 onClick={() => setConfirmDelete(true)}
                 title={
                   isSigned
-                    ? 'Quittierte Stunden können nicht gelöscht werden (Unterschrift zuerst zurücksetzen)'
-                    : 'Termin endgültig löschen'
+                    ? tr('Quittierte Stunden können nicht gelöscht werden (Unterschrift zuerst zurücksetzen)')
+                    : tr('Termin endgültig löschen')
                 }
                 className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-45"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Endgültig löschen</span>
+                <span>{tr('Endgültig löschen')}</span>
               </button>
             )
           ) : (
@@ -2865,7 +2800,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 }}
                 className="rounded-xl border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
               >
-                {publishingDraft ? 'Gebe frei…' : 'Jetzt freigeben'}
+                {publishingDraft ? tr('Gebe frei…') : tr('Jetzt freigeben')}
               </button>
             )}
             <button
@@ -2873,8 +2808,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               onClick={onClose}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
             >
-              Abbrechen
-            </button>
+              {tr('Abbrechen')}</button>
             <button
               type="submit"
               disabled={
@@ -2890,7 +2824,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               }
               className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {saving ? 'Speichere…' : 'Speichern'}
+              {saving ? tr('Speichere…') : tr('Speichern')}
             </button>
           </div>
         </div>
