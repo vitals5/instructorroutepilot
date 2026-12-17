@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { computeActionInboxPopoverRect } from '../components/layout/ActionInboxPopover';
 import {
   SETTINGS_SEARCH_INDEX,
   computeInboxSummary,
@@ -333,5 +334,65 @@ describe('SETTINGS_SEARCH_INDEX & searchCommandPalette', () => {
       manualEntries,
     });
     expect(nacht.some((r) => r.category === 'manual' && r.manualEntryId === 'm1')).toBe(true);
+  });
+});
+
+describe('computeActionInboxPopoverRect', () => {
+  it('clamps centered mobile bell popover completely inside the viewport with margin', () => {
+    const rect = computeActionInboxPopoverRect({
+      anchorRect: { top: 88, bottom: 124, left: 170, right: 206 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+      isRtl: false,
+    });
+    expect(rect.left).toBe(12);
+    expect(rect.width).toBe(352);
+    expect(rect.left + rect.width).toBeLessThanOrEqual(378);
+    expect(rect.top).toBe(132);
+    expect(rect.maxListHeight).toBeGreaterThanOrEqual(140);
+  });
+
+  it('right-aligns popover to the bell on wide desktop LTR viewports', () => {
+    const rect = computeActionInboxPopoverRect({
+      anchorRect: { top: 18, bottom: 54, left: 1244, right: 1280 },
+      viewportWidth: 1440,
+      viewportHeight: 900,
+      isRtl: false,
+    });
+    expect(rect.width).toBe(352);
+    expect(rect.left + rect.width).toBe(1280);
+    expect(rect.top).toBe(62);
+  });
+
+  it('handles RTL alignment on desktop and clamps within mobile portrait viewports', () => {
+    const mobileRtl = computeActionInboxPopoverRect({
+      anchorRect: { top: 88, bottom: 124, left: 170, right: 206 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+      isRtl: true,
+    });
+    expect(mobileRtl.left).toBeGreaterThanOrEqual(12);
+    expect(mobileRtl.left + mobileRtl.width).toBeLessThanOrEqual(378);
+
+    const desktopRtl = computeActionInboxPopoverRect({
+      anchorRect: { top: 18, bottom: 54, left: 160, right: 196 },
+      viewportWidth: 1440,
+      viewportHeight: 900,
+      isRtl: true,
+    });
+    expect(desktopRtl.left).toBe(160);
+  });
+
+  it('clamps top and list height on short viewports', () => {
+    const rect = computeActionInboxPopoverRect({
+      anchorRect: { top: 200, bottom: 236, left: 300, right: 336 },
+      viewportWidth: 360,
+      viewportHeight: 320,
+      isRtl: false,
+    });
+    expect(rect.top).toBeLessThanOrEqual(100);
+    expect(rect.maxListHeight).toBeGreaterThanOrEqual(140);
+    expect(rect.left).toBe(12);
+    expect(rect.width).toBe(336);
   });
 });
