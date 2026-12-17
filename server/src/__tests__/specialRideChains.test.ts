@@ -13,6 +13,33 @@ const STU_2_ID = '44444444-4444-4444-8444-444444444444';
 const BRANCH_1_ID = '55555555-5555-4555-8555-555555555555';
 const VEH_1_ID = '66666666-6666-4666-8666-666666666666';
 
+const FIXED_BY_HOLIDAYS = new Set([
+  '01-01',
+  '01-06',
+  '05-01',
+  '08-15',
+  '10-03',
+  '11-01',
+  '12-25',
+  '12-26',
+]);
+
+function pickFutureNonHolidayTuesdayIso(): string {
+  const dt = new Date();
+  dt.setUTCHours(12, 0, 0, 0);
+  dt.setUTCDate(dt.getUTCDate() + 14);
+  for (let i = 0; i < 60; i += 1) {
+    const iso = dt.toISOString().slice(0, 10);
+    if (dt.getUTCDay() === 2 && !FIXED_BY_HOLIDAYS.has(iso.slice(5))) {
+      return iso;
+    }
+    dt.setUTCDate(dt.getUTCDate() + 1);
+  }
+  return dt.toISOString().slice(0, 10);
+}
+
+const FUTURE_TUESDAY_ISO = pickFutureNonHolidayTuesdayIso();
+
 interface MemSchool {
   id: string;
   name: string;
@@ -213,7 +240,7 @@ function resetMemDb() {
       id: 'av-luca-tue',
       student_id: STU_1_ID,
       day_of_week: 2,
-      specific_date: '2026-12-15',
+      specific_date: FUTURE_TUESDAY_ISO,
       start_time: '08:00',
       end_time: '14:00',
       pickup_override_address: null,
@@ -226,7 +253,7 @@ function resetMemDb() {
       id: 'av-hannah-tue',
       student_id: STU_2_ID,
       day_of_week: 2,
-      specific_date: '2026-12-15',
+      specific_date: FUTURE_TUESDAY_ISO,
       start_time: '14:00',
       end_time: '19:00',
       pickup_override_address: null,
@@ -1263,8 +1290,8 @@ describe('v2.19.0 Special Ride Chain Optimizer & Bundling Rules (#6)', () => {
       url: '/api/plan/generate',
       headers: { authorization: `Bearer ${instToken}` },
       payload: {
-        rangeStart: '2026-12-15',
-        rangeEnd: '2026-12-15',
+        rangeStart: FUTURE_TUESDAY_ISO,
+        rangeEnd: FUTURE_TUESDAY_ISO,
         selectedStudentIds: [STU_1_ID],
         planningOptions: {
           enabledCategories: ['overland'],
